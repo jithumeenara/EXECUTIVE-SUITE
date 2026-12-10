@@ -1,0 +1,21 @@
+# Dependencies and builds (for the future app)
+node_modules/
+.next/
+dist/
+build/
+coverage/
+
+# Environment and secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Office lock files and OS files
+~$*
+.DS_Store
+Thumbs.db
+
+# Local Claude Code settings
+.claude/settings.local.json
