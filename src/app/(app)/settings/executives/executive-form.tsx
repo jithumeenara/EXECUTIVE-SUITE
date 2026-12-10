@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { ActionForm, FormActions, SelectField, SubmitButton, TextField } from "@/components/form";
 import { buttonClass } from "@/components/ui";
-import { saveExecutive } from "../actions";
+import { saveExecutive, saveExecutivePas } from "../actions";
 
 export interface ExecutiveFormValues {
   id?: string;
@@ -54,6 +54,28 @@ export function ExecutiveForm({ values, accounts }: { values: ExecutiveFormValue
         </Link>
         <SubmitButton>{values.id ? "Save" : "Add executive"}</SubmitButton>
       </FormActions>
+    </ActionForm>
+  );
+}
+
+/** Primary and backup PAs for one executive (administrators). */
+export function PaAssignmentForm({ executiveId, pas, primary, backups }: { executiveId: string; pas: { value: string; label: string }[]; primary: string; backups: string[] }) {
+  return (
+    <ActionForm action={saveExecutivePas}>
+      <input type="hidden" name="executiveId" value={executiveId} />
+      <SelectField label="Primary PA" name="primary" defaultValue={primary} options={[{ value: "", label: "No primary PA" }, ...pas]} hint="The executive sees this PA as their contact." />
+      <fieldset className="space-y-2">
+        <legend className="text-sm font-semibold text-ink-soft">Backup PAs</legend>
+        {pas.length === 0 && <p className="text-sm text-muted">No PA accounts yet.</p>}
+        {pas.map((p) => (
+          <label key={p.value} className="flex min-h-11 items-center gap-3 rounded-lg border border-line px-3 text-sm">
+            <input type="checkbox" name="backups" value={p.value} defaultChecked={backups.includes(p.value)} className="size-4 accent-brand-600" />
+            {p.label}
+          </label>
+        ))}
+      </fieldset>
+      <p className="text-xs text-muted">Only PAs listed here see this executive&apos;s programmes, travel and finance. Administrators see everything.</p>
+      <SubmitButton>Save PAs</SubmitButton>
     </ActionForm>
   );
 }

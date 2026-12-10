@@ -13,7 +13,7 @@ export default async function NewExpensePage({ searchParams }: PageProps<"/finan
   const sp = await searchParams;
   const { executive, executives } = await resolveExecutive(user, sp.exec);
   if (!executive) return <EmptyState title="Add the executive's profile first" />;
-  const programmes = await programmeOptions(executive.id);
+  const programmes = await programmeOptions(user, executive.id);
   return (
     <div className="mx-auto max-w-2xl">
       <PageHeader title="Record expense" back={{ href: "/finance", label: "Finance" }} />

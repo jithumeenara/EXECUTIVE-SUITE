@@ -1,21 +1,31 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ChevronRight, KeyRound, ScrollText, ShieldCheck, SlidersHorizontal, UserRound, Users, UserSquare2 } from "lucide-react";
-import { Card, CardBody, CardHeader, PageHeader } from "@/components/ui";
-import { SYSTEM_ADMINS, canManage, requireUser } from "@/lib/authz";
+import { ChevronRight, KeyRound, MonitorSmartphone, ScrollText, ShieldCheck, SlidersHorizontal, UserRound, Users, UserSquare2 } from "lucide-react";
+import { Badge, Card, CardBody, CardHeader, PageHeader } from "@/components/ui";
+import { SYSTEM_ADMINS, requireUser } from "@/lib/authz";
 import { ROLE_LABELS, USER_MANAGERS } from "@/lib/permissions";
+import { isTwoFactorRequired } from "@/lib/two-factor-policy";
+import { getTwoFactorPolicy } from "@/server/system-settings";
 import { ProfileForm } from "./profile-form";
-import { ChangePasswordForm, TwoFactorSettings } from "./security-forms";
+import { ChangePasswordForm, SignOutOtherDevices, TwoFactorSettings } from "./security-forms";
+import { headers } from "next/headers";
+import { auth } from "@/lib/auth";
+import { prisma } from "@/lib/db";
+import { deviceLabel } from "@/lib/device";
+import { formatDateTime } from "@/lib/time";
 
 export const metadata: Metadata = { title: "Settings" };
 
 export default async function SettingsPage() {
   const user = await requireUser();
+  const twoFactorRequired = isTwoFactorRequired(await getTwoFactorPolicy(), user.role);
+  const current = await auth.api.getSession({ headers: await headers() });
+  const sessions = await prisma.session.findMany({ where: { userId: user.id, expiresAt: { gt: new Date() } }, orderBy: { updatedAt: "desc" }, take: 20 });
   const userAdmin = USER_MANAGERS.includes(user.role);
   const systemAdmin = SYSTEM_ADMINS.includes(user.role);
   const links = [
     systemAdmin && { href: "/settings/system", label: "System configuration", desc: "Telegram bot, API keys, organisation name", icon: <SlidersHorizontal className="size-5" /> },
-    canManage(user) && { href: "/settings/executives", label: "Executives", desc: "Who the schedule is for, travel buffer", icon: <UserSquare2 className="size-5" /> },
+    userAdmin && { href: "/settings/executives", label: "Executives", desc: "Who the schedule is for, their PAs, travel buffer", icon: <UserSquare2 className="size-5" /> },
     userAdmin && { href: "/settings/users", label: "Users and roles", desc: systemAdmin ? "All accounts, roles, reset passwords" : "PA and Executive accounts, reset passwords", icon: <Users className="size-5" /> },
     userAdmin && { href: "/settings/audit", label: "Audit log", desc: "Every change, who made it and when", icon: <ScrollText className="size-5" /> },
   ].filter(Boolean) as { href: string; label: string; desc: string; icon: React.ReactNode }[];
@@ -24,7 +34,7 @@ export default async function SettingsPage() {
     <>
       <PageHeader title="Settings" description={`${user.email} · ${ROLE_LABELS[user.role]}`} />
       <div className="grid gap-5 lg:grid-cols-2">
-        <div className="space-y-5">
+        <div className="min-w-0 space-y-5">
           <Card>
             <CardHeader title="Profile" icon={<UserRound />} />
             <CardBody>
@@ -53,11 +63,30 @@ export default async function SettingsPage() {
             </Card>
           )}
         </div>
-        <div className="space-y-5">
+        <div className="min-w-0 space-y-5">
           <Card>
             <CardHeader title="Two-step verification" icon={<ShieldCheck />} description="A code from your phone in addition to your password" />
             <CardBody>
-              <TwoFactorSettings enabled={user.twoFactorEnabled} />
+              <TwoFactorSettings enabled={user.twoFactorEnabled} required={twoFactorRequired} />
+            </CardBody>
+          </Card>
+          <Card>
+            <CardHeader title="Signed-in devices" icon={<MonitorSmartphone />} description="Sign out anything you do not recognise." />
+            <CardBody className="space-y-3">
+              <ul className="divide-y divide-line">
+                {sessions.map((s) => (
+                  <li key={s.id} className="flex items-center justify-between gap-3 py-2.5 text-sm">
+                    <span className="min-w-0">
+                      <span className="block font-semibold">{deviceLabel(s.userAgent)}</span>
+                      <span className="block break-all text-xs text-muted">
+                        {s.ipAddress ?? "unknown address"} · last active {formatDateTime(s.updatedAt)}
+                      </span>
+                    </span>
+                    {s.id === current?.session.id && <Badge tone="success">This device</Badge>}
+                  </li>
+                ))}
+              </ul>
+              <SignOutOtherDevices others={sessions.filter((s) => s.id !== current?.session.id).length} />
             </CardBody>
           </Card>
           <Card>

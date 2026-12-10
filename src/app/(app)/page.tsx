@@ -1,17 +1,21 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { CalendarClock, CheckSquare, Layers, MapPinned, OctagonAlert, Plus } from "lucide-react";
+import { CalendarClock, CheckSquare, Layers, MapPinned, OctagonAlert, Plus, UserRound } from "lucide-react";
 import { Alert, Badge, ButtonLink, Card, CardBody, CardHeader, EmptyState, StatCard } from "@/components/ui";
 import { DayTimeline, IssueList } from "@/components/day-timeline";
 import { QuerySelect } from "@/components/pickers";
 import { TaskToggle } from "@/app/(app)/tasks/task-toggle";
-import { canManage, requireUser } from "@/lib/authz";
+import { canManage, requireUser, taskScope } from "@/lib/authz";
 import { prisma } from "@/lib/db";
 import { effectiveEnd } from "@/lib/conflicts";
 import { JOURNEY_STATUS, PROGRAMME_STATUS, PROGRAMME_STATUSES, TASK_PRIORITY } from "@/lib/labels";
 import { addMinutes, formatDateTime, formatDay, formatDuration, formatLongDay, formatTime, istHour, istMonthRange, minutesBetween, todayKey } from "@/lib/time";
 import { resolveExecutive } from "@/server/executives";
 import { getDayPlan } from "@/server/day-plan";
+import { buildActionQueue } from "@/lib/action-queue";
+import { ActionQueue } from "@/components/action-queue";
+import { Countdown } from "@/components/countdown";
+import { LiveRefresh } from "@/components/live-refresh";
 
 export const metadata: Metadata = { title: "Dashboard" };
 
@@ -31,7 +35,9 @@ export default async function DashboardPage({ searchParams }: PageProps<"/">) {
     return (
       <>
         <Heading name={firstName} />
-        {manage ? (
+        {user.role === "pa" ? (
+          <EmptyState title="No executive is assigned to you yet" description="An administrator assigns PAs in Settings → Executives. You will see the schedule as soon as you are assigned." />
+        ) : manage ? (
           <EmptyState
             title="Add the executive's profile to begin"
             description="Programmes, travel and finance are planned for an executive. Create their profile first."
@@ -47,16 +53,21 @@ export default async function DashboardPage({ searchParams }: PageProps<"/">) {
   const today = todayKey();
   const now = new Date();
   const plan = await getDayPlan(executive, today);
-  const taskWhere = user.role === "executive" ? { assigneeId: user.id } : {};
+  const taskWhere = { AND: [await taskScope(user)] };
   const month = istMonthRange(today.slice(0, 7));
 
-  const [openTasks, openTaskCount, upcomingJourneys, upcomingJourneyCount, monthStatus] = await Promise.all([
+  const myPas =
+    user.role === "executive"
+      ? await prisma.executiveAssignment.findMany({ where: { executiveId: executive.id }, include: { user: { select: { name: true, email: true } } }, orderBy: { role: "asc" } })
+      : [];
+  const [openTasks, openTaskCount, overdueTaskCount, upcomingJourneys, upcomingJourneyCount, monthStatus] = await Promise.all([
     prisma.task.findMany({
       where: { ...taskWhere, status: { not: "DONE" } },
       orderBy: [{ dueAt: { sort: "asc", nulls: "last" } }, { priority: "asc" }],
       take: 5,
     }),
     prisma.task.count({ where: { ...taskWhere, status: { not: "DONE" } } }),
+    prisma.task.count({ where: { ...taskWhere, status: { not: "DONE" }, dueAt: { lt: now } } }),
     prisma.journey.findMany({
       where: { executiveId: executive.id, status: { notIn: ["CANCELLED", "COMPLETED"] }, plannedDeparture: { gte: now } },
       include: { segments: { orderBy: { position: "asc" }, take: 1 } },
@@ -78,6 +89,18 @@ export default async function DashboardPage({ searchParams }: PageProps<"/">) {
   const next = active.find((p) => p.start > now);
   const nextGap = next ? plan.analysis.gaps.find((g) => g.toId === next.id) : undefined;
   const monthTotal = monthStatus.reduce((s, r) => s + r._count, 0);
+  const queue = buildActionQueue({
+    programmes: active,
+    pickups: plan.journeys.flatMap((j) =>
+      j.segments
+        .filter((s) => s.pickupStatus !== "NOT_NEEDED")
+        .map((s) => ({ segmentId: s.id, journeyId: j.id, place: s.pickupPoint ?? s.fromPlace, departAt: s.departAt, status: s.pickupStatus, driverName: s.driverName, driverPhone: s.driverPhone })),
+    ),
+    criticalConflicts: plan.analysis.criticalCount,
+    overdueTasks: overdueTaskCount,
+    now,
+    canManage: manage,
+  });
 
   return (
     <>
@@ -96,6 +119,7 @@ export default async function DashboardPage({ searchParams }: PageProps<"/">) {
           </>
         }
       />
+      <LiveRefresh />
       {sp.denied && <div className="mb-4"><Alert tone="warning">You do not have access to that page.</Alert></div>}
 
       <section aria-label="Summary" className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -113,6 +137,7 @@ export default async function DashboardPage({ searchParams }: PageProps<"/">) {
 
       <div className="grid gap-5 lg:grid-cols-3">
         <div className="min-w-0 space-y-5 lg:col-span-2">
+          <ActionQueue items={queue} />
           {(current || next) && (
             <Card className="border-brand-100">
               <CardBody className="pt-4 sm:pt-5">
@@ -130,8 +155,8 @@ export default async function DashboardPage({ searchParams }: PageProps<"/">) {
                 )}
                 <p className="mt-1 text-sm text-muted">
                   {current
-                    ? `Until ${formatTime(effectiveEnd(current))}${current.venueName ? ` · ${current.venueName}` : ""}`
-                    : next && `Starts ${formatTime(next.start)} (in ${formatDuration(minutesBetween(now, next.start))})${next.venueName ? ` · ${next.venueName}` : ""}`}
+                    ? <>Until {formatTime(effectiveEnd(current))} (ends <Countdown to={effectiveEnd(current).toISOString()} initial={`in ${formatDuration(minutesBetween(now, effectiveEnd(current)))}`} />){current.venueName ? ` · ${current.venueName}` : ""}</>
+                    : next && <>Starts {formatTime(next.start)} (<Countdown to={next.start.toISOString()} initial={`in ${formatDuration(minutesBetween(now, next.start))}`} />){next.venueName ? ` · ${next.venueName}` : ""}</>}
                 </p>
                 {nextGap?.latestDeparture && nextGap.travelMinutes !== 0 && (
                   <p className="mt-2 text-sm font-semibold">
@@ -164,6 +189,30 @@ export default async function DashboardPage({ searchParams }: PageProps<"/">) {
         </div>
 
         <div className="min-w-0 space-y-5">
+          {user.role === "executive" && (
+            <Card>
+              <CardHeader title="Your PA" icon={<UserRound />} />
+              <CardBody>
+                {myPas.length === 0 ? (
+                  <p className="text-sm text-muted">No PA assigned yet.</p>
+                ) : (
+                  <ul className="space-y-2">
+                    {myPas.map((a) => (
+                      <li key={a.id} className="flex items-center justify-between gap-3 text-sm">
+                        <span className="min-w-0">
+                          <span className="block font-semibold">{a.user.name}</span>
+                          <span className="block text-xs text-muted">{a.role === "PRIMARY" ? "Primary PA" : "Backup PA"}</span>
+                        </span>
+                        <a href={`mailto:${a.user.email}`} className="shrink-0 font-semibold text-brand-700 hover:underline">
+                          Email
+                        </a>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </CardBody>
+            </Card>
+          )}
           <Card>
             <CardHeader title="Alerts" icon={<OctagonAlert />} />
             <CardBody>

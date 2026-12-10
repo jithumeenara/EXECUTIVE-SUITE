@@ -5,9 +5,15 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { audit } from "@/lib/audit";
-import { AuthorizationError, MANAGERS, authorize } from "@/lib/authz";
+import { AuthorizationError, MANAGERS, assertExecutiveVisible, authorize, taskScope, type CurrentUser } from "@/lib/authz";
+
+/** The task, if this user may see it (see taskScope). */
+async function visibleTask(user: CurrentUser, id: string) {
+  return prisma.task.findFirst({ where: { id, AND: [await taskScope(user)] } });
+}
 import { enumOf, errorState, formObject, optionalIstDateTime, optionalText, optionalUuid, requiredText, zodErrors, type FormState } from "@/lib/forms";
-import { TASK_PRIORITIES, TASK_STATUSES } from "@/lib/labels";
+import { TASK_PRIORITIES, TASK_PRIORITY, TASK_STATUS, TASK_STATUSES } from "@/lib/labels";
+import { formatDateTime } from "@/lib/time";
 
 const TaskSchema = z.object({
   id: z.string().optional(),
@@ -30,6 +36,12 @@ export async function saveTask(_: FormState, formData: FormData): Promise<FormSt
     if (!parsed.success) return zodErrors(parsed.error);
     const { id, ...data } = parsed.data;
 
+    if (data.programmeId) {
+      const prog = await prisma.programme.findUnique({ where: { id: data.programmeId }, select: { executiveId: true } });
+      if (!prog) return { error: "Choose a valid programme.", fieldErrors: { programmeId: "Choose a valid programme." } };
+      await assertExecutiveVisible(user, prog.executiveId);
+    }
+    if (id && !(await visibleTask(user, id))) throw new AuthorizationError("This task no longer exists.");
     if (data.assigneeId) {
       const assignee = await prisma.user.findUnique({ where: { id: data.assigneeId }, select: { id: true } });
       if (!assignee) return { error: "Choose a valid person.", fieldErrors: { assigneeId: "Choose a valid person." } };
@@ -44,7 +56,12 @@ export async function saveTask(_: FormState, formData: FormData): Promise<FormSt
           where: { id },
           data: { ...data, completedAt: data.status === "DONE" ? (before.completedAt ?? completedAt) : null },
         });
-        await audit(tx, { actorId: user.id, action: "task.update", entityType: "task", entityId: id, summary: `Updated task “${data.title}”` });
+        const changes: string[] = [];
+        if (before.status !== data.status) changes.push(`status ${TASK_STATUS[before.status].label} → ${TASK_STATUS[data.status].label}`);
+        if (before.priority !== data.priority) changes.push(`priority ${TASK_PRIORITY[before.priority].label} → ${TASK_PRIORITY[data.priority].label}`);
+        if ((before.dueAt?.getTime() ?? null) !== (data.dueAt?.getTime() ?? null)) changes.push(`due ${data.dueAt ? formatDateTime(data.dueAt) : "none"}`);
+        if (before.assigneeId !== data.assigneeId) changes.push("assignee changed");
+        await audit(tx, { actorId: user.id, action: "task.update", entityType: "task", entityId: id, summary: `Updated task “${data.title}”${changes.length ? `: ${changes.join(", ")}` : ""}` });
       } else {
         const t = await tx.task.create({ data: { ...data, completedAt, createdById: user.id } });
         await audit(tx, { actorId: user.id, action: "task.create", entityType: "task", entityId: t.id, summary: `Created task “${data.title}”` });
@@ -62,9 +79,8 @@ export async function toggleTask(formData: FormData) {
   const user = await authorize();
   const id = z.uuid().parse(formData.get("id"));
   const done = formData.get("done") === "true";
-  const task = await prisma.task.findUnique({ where: { id } });
-  if (!task) return;
-  if (user.role === "executive" && task.assigneeId !== user.id) throw new AuthorizationError();
+  const task = await visibleTask(user, id);
+  if (!task) throw new AuthorizationError("This task no longer exists.");
   await prisma.$transaction(async (tx) => {
     await tx.task.update({ where: { id }, data: { status: done ? "DONE" : "OPEN", completedAt: done ? new Date() : null } });
     await audit(tx, { actorId: user.id, action: done ? "task.complete" : "task.reopen", entityType: "task", entityId: id, summary: `${done ? "Completed" : "Reopened"} task “${task.title}”` });
@@ -75,6 +91,7 @@ export async function toggleTask(formData: FormData) {
 export async function deleteTask(formData: FormData) {
   const user = await authorize(MANAGERS);
   const id = z.uuid().parse(formData.get("id"));
+  if (!(await visibleTask(user, id))) throw new AuthorizationError("This task no longer exists.");
   await prisma.$transaction(async (tx) => {
     const t = await tx.task.delete({ where: { id } });
     await audit(tx, { actorId: user.id, action: "task.delete", entityType: "task", entityId: id, summary: `Deleted task “${t.title}”` });

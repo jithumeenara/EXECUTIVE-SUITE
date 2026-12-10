@@ -13,7 +13,9 @@ PA-operated app for an executive's daily programmes, travel and pickups. The pla
 
 ## Rules
 
-- Server Actions and Route Handlers are public endpoints: start each one with `authorize(roles)` from `src/lib/authz.ts`, then validate with Zod, then scope by `visibleExecutiveIds`/`assertExecutiveVisible`. Pages call `requireUser()`.
+- Server Actions and Route Handlers are public endpoints: start each one with `authorize(roles)` from `src/lib/authz.ts`, then validate with Zod, then scope by `visibleExecutiveIds`/`assertExecutiveVisible` (tasks: `taskScope`). Pages call `requireUser()`.
+- Visibility: superadmin and admin see every executive; a PA sees only executives in `ExecutiveAssignment` (primary or backup; none means nothing); an executive sees only their own profile. When a record is updated or deleted, check the executive of the **existing** record, not only the one in the form. Option lists (`src/server/options.ts`) are scoped the same way.
+- The dashboard polls `/api/live` (a hash of the latest audit and notification ids, `no-store`) and refreshes when it changes. Any new mutation that writes `audit()` is picked up automatically.
 - Every mutation writes `audit(tx, …)` inside the same transaction. The `audit_logs` table is append-only for the runtime role.
 - Never change official programme times automatically. The conflict engine (`src/lib/conflicts.ts`) only reports and suggests.
 - Store times in UTC; show IST through `src/lib/time.ts`. Store money as integer paise.
@@ -21,6 +23,8 @@ PA-operated app for an executive's daily programmes, travel and pickups. The pla
 - The UI text is English only. Design mobile-first (390 px phone, 820/1180 px tablet, 1440 px desktop). Use the components in `src/components/ui.tsx`.
 - Do not export helpers from `"use server"` files: every export there becomes an endpoint.
 - System configuration (`/settings/system`) is `SYSTEM_ADMINS` only. Secrets go through `sealSecret` (src/lib/secret-box.ts) with SETTINGS_ENCRYPTION_KEY; never return them to the browser or write them to logs or the audit log.
+- Sign-in hardening lives in `src/lib/auth.ts` (lockout hooks, reset email, HIBP) and `src/server/security-events.ts`. The 2FA policy (`security.require2fa`) is enforced by `requireUser`/`authorize` (redirect to `/setup-two-step`) and by the auth route (no `/two-factor/disable` for covered roles). Public pages: `/login*`, `/invite/[token]` (token is the only key; stored as SHA-256).
+- Email goes through `src/server/mailer.ts` (SMTP from System configuration; dev outbox `.dev/mail/`).
 - Never commit `.env`, `.dev/` or credentials. Demo logins live only in `.dev/demo-logins.json`.
 - Not in the basic version: Telegram, background worker, web push, train/flight APIs, Google Routes API, AI.
 

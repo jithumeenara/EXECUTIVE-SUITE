@@ -1,0 +1,100 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { OctagonAlert, ShieldAlert, Info } from "lucide-react";
+import { Badge, Card, CardBody, EmptyState, PageHeader, buttonClass, cn } from "@/components/ui";
+import { requireUser } from "@/lib/authz";
+import { prisma } from "@/lib/db";
+import { formatDateTime } from "@/lib/time";
+import { markAllNotificationsRead, markNotificationRead } from "./actions";
+
+export const metadata: Metadata = { title: "Notifications" };
+
+const FILTERS = { all: "All", unread: "Unread", critical: "Critical" } as const;
+type Filter = keyof typeof FILTERS;
+
+const ICON = { critical: OctagonAlert, warning: ShieldAlert, info: Info } as const;
+const TONE = { critical: "text-brand-700 bg-brand-50", warning: "text-warning-600 bg-warning-50", info: "text-info-600 bg-info-50" } as const;
+
+// Kept safe: only same-site links are followed from a notification.
+const safeHref = (href: string | null) => (href && href.startsWith("/") && !href.startsWith("//") ? href : null);
+
+export default async function NotificationsPage({ searchParams }: PageProps<"/notifications">) {
+  const user = await requireUser();
+  const sp = await searchParams;
+  const filter: Filter = typeof sp.show === "string" && sp.show in FILTERS ? (sp.show as Filter) : "all";
+  const where = { userId: user.id, ...(filter === "unread" ? { readAt: null } : {}), ...(filter === "critical" ? { severity: "critical" } : {}) };
+  const [items, unread] = await Promise.all([
+    prisma.notification.findMany({ where, orderBy: { createdAt: "desc" }, take: 200 }),
+    prisma.notification.count({ where: { userId: user.id, readAt: null } }),
+  ]);
+
+  return (
+    <div className="mx-auto max-w-3xl">
+      <PageHeader
+        title="Notifications"
+        description={unread ? `${unread} unread` : "All caught up"}
+        actions={
+          unread > 0 ? (
+            <form action={markAllNotificationsRead}>
+              <button type="submit" className={buttonClass("secondary")}>
+                Mark all as read
+              </button>
+            </form>
+          ) : undefined
+        }
+      />
+      <nav aria-label="Filter" className="mb-4 flex flex-wrap gap-2">
+        {(Object.keys(FILTERS) as Filter[]).map((f) => (
+          <Link key={f} href={f === "all" ? "/notifications" : `/notifications?show=${f}`} aria-current={f === filter ? "page" : undefined} className={cn("rounded-full border px-4 py-2 text-sm font-semibold", f === filter ? "border-ink bg-ink text-white" : "border-line bg-surface text-ink-soft")}>
+            {FILTERS[f]}
+          </Link>
+        ))}
+      </nav>
+      <Card>
+        <CardBody>
+          {items.length === 0 ? (
+            <EmptyState title="No notifications" description="Security alerts and, later, schedule alerts appear here." />
+          ) : (
+            <ul className="divide-y divide-line">
+              {items.map((n) => {
+                const sev = (n.severity in ICON ? n.severity : "info") as keyof typeof ICON;
+                const Icon = ICON[sev];
+                const href = safeHref(n.href);
+                return (
+                  <li key={n.id} className={cn("flex gap-3 py-3", !n.readAt && "font-medium")}>
+                    <span className={cn("mt-0.5 grid size-9 shrink-0 place-items-center rounded-full", TONE[sev])}>
+                      <Icon className="size-5" aria-hidden="true" />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className="font-semibold">{n.title}</p>
+                        {!n.readAt && <Badge tone="brand">New</Badge>}
+                      </div>
+                      <p className="mt-0.5 text-sm font-normal text-ink-soft">{n.body}</p>
+                      <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted">
+                        <span>{formatDateTime(n.createdAt)}</span>
+                        {href && (
+                          <Link href={href} className="font-semibold text-brand-700 hover:underline">
+                            Open
+                          </Link>
+                        )}
+                        {!n.readAt && (
+                          <form action={markNotificationRead}>
+                            <input type="hidden" name="id" value={n.id} />
+                            <button type="submit" className="font-semibold text-ink-soft hover:text-ink">
+                              Mark as read
+                            </button>
+                          </form>
+                        )}
+                      </div>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </CardBody>
+      </Card>
+    </div>
+  );
+}

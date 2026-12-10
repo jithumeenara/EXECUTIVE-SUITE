@@ -1,45 +1,64 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ChevronRight, MapPin, Plus } from "lucide-react";
+import { AlertTriangle, ChevronRight, MapPin, OctagonAlert, Plus } from "lucide-react";
 import { Badge, ButtonLink, Card, Chips, EmptyState, PageHeader } from "@/components/ui";
 import { canManage, executiveFilter, requireUser } from "@/lib/authz";
 import { prisma } from "@/lib/db";
 import { PROGRAMME_STATUS } from "@/lib/labels";
-import { formatLongDay, formatTime, istDateKey, istDayRange, todayKey } from "@/lib/time";
+import { addDaysKey, formatLongDay, formatTime, istDateKey, istDayRange, parseDateKey, todayKey } from "@/lib/time";
+import { DateJump } from "@/components/pickers";
+import { getDayPlan } from "@/server/day-plan";
 import type { Prisma } from "@/generated/prisma/client";
 
 export const metadata: Metadata = { title: "Programmes" };
 
-const VIEWS = { upcoming: "Upcoming", today: "Today", past: "Past", cancelled: "Cancelled / postponed", all: "All" } as const;
+const VIEWS = { upcoming: "Upcoming", today: "Today", conflicts: "Conflicts (14 days)", past: "Past", cancelled: "Cancelled / postponed", all: "All" } as const;
+/** Conflict checks run for days from today up to this many days ahead. */
+const CHECK_DAYS = 14;
 type View = keyof typeof VIEWS;
 
 export default async function ProgrammesPage({ searchParams }: PageProps<"/programmes">) {
   const user = await requireUser();
   const sp = await searchParams;
   const view: View = typeof sp.view === "string" && sp.view in VIEWS ? (sp.view as View) : "upcoming";
+  const day = typeof sp.date === "string" && parseDateKey(sp.date) ? sp.date : "";
   const q = typeof sp.q === "string" ? sp.q.trim().slice(0, 80) : "";
   const today = istDayRange(todayKey());
   const scope = await executiveFilter(user);
 
-  const where: Prisma.ProgrammeWhereInput = {
+  const checkEnd = istDayRange(addDaysKey(todayKey(), CHECK_DAYS)).start;
+  const where: Prisma.ProgrammeWhereInput = day ? { ...scope, officialStart: { gte: istDayRange(day).start, lt: istDayRange(day).end } } : {
     ...scope,
     ...(q ? { OR: [{ title: { contains: q, mode: "insensitive" } }, { venue: { name: { contains: q, mode: "insensitive" } } }] } : {}),
     ...(view === "upcoming" ? { officialStart: { gte: today.start }, status: { notIn: ["CANCELLED", "POSTPONED"] } } : {}),
     ...(view === "today" ? { officialStart: { gte: today.start, lt: today.end } } : {}),
     ...(view === "past" ? { officialStart: { lt: today.start } } : {}),
     ...(view === "cancelled" ? { status: { in: ["CANCELLED", "POSTPONED"] } } : {}),
+    ...(view === "conflicts" ? { officialStart: { gte: today.start, lt: checkEnd }, status: { notIn: ["CANCELLED", "POSTPONED"] } } : {}),
   };
   const programmes = await prisma.programme.findMany({
     where,
-    include: { venue: { select: { name: true } }, executive: { select: { name: true } } },
+    include: { venue: { select: { name: true } }, executive: { select: { name: true, defaultBufferMinutes: true } } },
     orderBy: { officialStart: view === "past" ? "desc" : "asc" },
     take: 200,
   });
-  const multiExec = new Set(programmes.map((p) => p.executiveId)).size > 1;
+  // Conflict markers for today and the next days (the same checks as the travel planner).
+  const flags = new Map<string, "critical" | "warning">();
+  const toCheck = new Map<string, { executive: { id: string; defaultBufferMinutes: number }; key: string }>();
+  for (const p of programmes) {
+    if (p.officialStart < today.start || p.officialStart >= checkEnd) continue;
+    const key = istDateKey(p.officialStart);
+    toCheck.set(`${p.executiveId}|${key}`, { executive: { id: p.executiveId, defaultBufferMinutes: p.executive.defaultBufferMinutes }, key });
+  }
+  const plans = await Promise.all([...toCheck.values()].map((c) => getDayPlan(c.executive, c.key)));
+  for (const plan of plans)
+    for (const i of plan.analysis.issues) for (const id of i.programmeIds) if (flags.get(id) !== "critical") flags.set(id, i.severity);
+  const listed = view === "conflicts" && !day ? programmes.filter((p) => flags.get(p.id) === "critical") : programmes;
+  const multiExec = new Set(listed.map((p) => p.executiveId)).size > 1;
 
   // Group by IST day for easy scanning on a phone.
   const groups = new Map<string, typeof programmes>();
-  for (const p of programmes) {
+  for (const p of listed) {
     const k = istDateKey(p.officialStart);
     groups.set(k, [...(groups.get(k) ?? []), p]);
   }
@@ -57,7 +76,8 @@ export default async function ProgrammesPage({ searchParams }: PageProps<"/progr
           )
         }
       />
-      <form role="search" className="mb-3">
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+      <form role="search" className="min-w-0 flex-1">
         <input type="hidden" name="view" value={view} />
         <label htmlFor="prog-q" className="sr-only">
           Search programmes
@@ -70,12 +90,22 @@ export default async function ProgrammesPage({ searchParams }: PageProps<"/progr
           className="h-11 w-full rounded-lg border border-line-strong bg-surface px-3 focus:border-brand-600 focus:outline-none sm:max-w-md"
         />
       </form>
-      <Chips items={(Object.keys(VIEWS) as View[]).map((v) => ({ href: `/programmes?view=${v}${q ? `&q=${encodeURIComponent(q)}` : ""}`, label: VIEWS[v], active: v === view }))} />
+        <DateJump value={day} />
+      </div>
+      <Chips items={(Object.keys(VIEWS) as View[]).map((v) => ({ href: `/programmes?view=${v}${q ? `&q=${encodeURIComponent(q)}` : ""}`, label: VIEWS[v], active: !day && v === view }))} />
+      {day && (
+        <p className="mb-4 text-sm">
+          Showing {formatLongDay(istDayRange(day).start)}.{" "}
+          <Link href={`/programmes?view=${view}`} className="font-semibold text-brand-700 hover:underline">
+            Show all
+          </Link>
+        </p>
+      )}
 
-      {programmes.length === 0 ? (
+      {listed.length === 0 ? (
         <EmptyState
           title="No programmes here"
-          description={view === "upcoming" ? "Nothing scheduled from today onwards." : undefined}
+          description={view === "conflicts" && !day ? `No travel conflicts in the next ${CHECK_DAYS} days.` : view === "upcoming" ? "Nothing scheduled from today onwards." : undefined}
           action={canManage(user) && <ButtonLink href="/programmes/new">New programme</ButtonLink>}
         />
       ) : (
@@ -99,6 +129,8 @@ export default async function ProgrammesPage({ searchParams }: PageProps<"/progr
                               {multiExec && ` · ${p.executive.name}`}
                             </p>
                           </div>
+                          {flags.get(p.id) === "critical" && <OctagonAlert className="size-5 shrink-0 text-brand-600" aria-label="Conflict" role="img" />}
+                          {flags.get(p.id) === "warning" && <AlertTriangle className="size-5 shrink-0 text-warning-600" aria-label="Warning" role="img" />}
                           <Badge tone={st.tone}>{st.label}</Badge>
                           <ChevronRight className="hidden size-5 text-muted sm:block" aria-hidden="true" />
                         </Link>

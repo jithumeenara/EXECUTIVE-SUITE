@@ -9,7 +9,7 @@ export const metadata: Metadata = { title: "Add task" };
 export default async function NewTaskPage({ searchParams }: PageProps<"/tasks/new">) {
   const user = await requireUser(MANAGERS);
   const sp = await searchParams;
-  const [people, programmes] = await Promise.all([peopleOptions(), programmeOptions()]);
+  const [people, programmes] = await Promise.all([peopleOptions(), programmeOptions(user)]);
   return (
     <div className="mx-auto max-w-2xl">
       <PageHeader title="Add task" back={{ href: "/tasks", label: "Tasks" }} />

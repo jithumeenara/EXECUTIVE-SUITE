@@ -18,7 +18,7 @@ export default async function EditExpensePage({ params }: PageProps<"/finance/ex
   const e = await prisma.expense.findUnique({ where: { id } }).catch(() => null);
   const visible = await visibleExecutiveIds(user);
   if (!e || (visible && !visible.includes(e.executiveId))) notFound();
-  const [executives, programmes] = await Promise.all([listVisibleExecutives(user, { includeInactive: true }), programmeOptions(e.executiveId)]);
+  const [executives, programmes] = await Promise.all([listVisibleExecutives(user, { includeInactive: true }), programmeOptions(user, e.executiveId)]);
   return (
     <div className="mx-auto max-w-2xl">
       <PageHeader title="Edit expense" back={{ href: "/finance", label: "Finance" }} />

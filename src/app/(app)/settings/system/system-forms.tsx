@@ -1,6 +1,6 @@
 "use client";
 
-import { ActionForm, SubmitButton, TextField } from "@/components/form";
+import { ActionForm, SelectField, SubmitButton, TextField } from "@/components/form";
 import type { SettingSection, SettingView } from "@/lib/system-settings-defs";
 import { saveSettingsSection, testTelegramBot } from "./actions";
 
@@ -11,6 +11,9 @@ export function SettingsSectionForm({ section, saved }: { section: SettingSectio
       <input type="hidden" name="section" value={section.id} />
       {section.fields.map((f) => {
         const s = saved[f.key];
+        if (f.kind === "choice") {
+          return <SelectField key={f.key} label={f.label} name={f.key} defaultValue={s?.value ?? f.options?.[0]?.value} options={f.options ?? []} hint={f.hint} />;
+        }
         if (f.kind === "text") {
           return <TextField key={f.key} label={f.label} name={f.key} defaultValue={s?.value ?? ""} maxLength={f.max} hint={f.hint} autoComplete="off" />;
         }

@@ -1,13 +1,14 @@
 import type { Metadata } from "next";
 import { Card, CardBody, PageHeader } from "@/components/ui";
-import { MANAGERS, requireUser } from "@/lib/authz";
+import { requireUser } from "@/lib/authz";
+import { USER_MANAGERS } from "@/lib/permissions";
 import { prisma } from "@/lib/db";
 import { ExecutiveForm } from "../executive-form";
 
 export const metadata: Metadata = { title: "Add executive" };
 
 export default async function NewExecutivePage() {
-  await requireUser(MANAGERS);
+  await requireUser(USER_MANAGERS);
   const accounts = await prisma.user.findMany({ where: { role: "executive", executiveProfile: null }, orderBy: { name: "asc" } });
   return (
     <div className="mx-auto max-w-2xl">

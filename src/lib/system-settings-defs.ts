@@ -1,10 +1,12 @@
 // What the Global Administrator can configure (Settings → System configuration).
 // Plain data, shared by the page, the form and the Server Action.
 //
-// The basic version only stores these values. Nothing here sends messages or calls a paid API:
-// Telegram notifications, travel-time estimates and train/flight status come in later phases.
+// General and Sign-in security take effect at once. The other sections only store values in the
+// basic version: nothing here sends messages or calls a paid API. Telegram notifications,
+// travel-time estimates and train/flight status come in later phases.
+import { TWO_FACTOR_POLICIES } from "./two-factor-policy";
 
-export type SettingKind = "text" | "secret";
+export type SettingKind = "text" | "secret" | "choice";
 
 export interface SettingField {
   key: string;
@@ -14,6 +16,8 @@ export interface SettingField {
   max?: number;
   /** Optional format check for the value (applied after trimming). */
   pattern?: { regex: string; message: string };
+  /** For kind "choice": allowed values. The first is the default (stored as no value). */
+  options?: { value: string; label: string }[];
 }
 
 export interface SettingSection {
@@ -32,6 +36,34 @@ export const SETTING_SECTIONS: SettingSection[] = [
     description: "Shown across the app.",
     status: "In use.",
     fields: [{ key: "org.name", label: "Organisation name", kind: "text", max: 80, hint: "Shown under “Executive Suite” in the menu. Leave empty for “Office Management”." }],
+  },
+  {
+    id: "security",
+    title: "Sign-in security",
+    description: "Two-step verification: a 6-digit code from an authenticator app (Google Authenticator, Microsoft Authenticator) after the password.",
+    status: "In use. People it covers must set it up at their next page view and cannot turn it off.",
+    fields: [
+      {
+        key: "security.require2fa",
+        label: "Require two-step verification for",
+        kind: "choice",
+        options: Object.entries(TWO_FACTOR_POLICIES).map(([value, p]) => ({ value, label: p.label })),
+        hint: "Recommended: Administrators and PAs. Before switching on, make sure you have set it up yourself.",
+      },
+    ],
+  },
+  {
+    id: "email",
+    title: "Email (SMTP)",
+    description: "Sends password-reset links and invitations, for example through your office mail server or Gmail with an app password.",
+    status: "In use when filled in. Without it, people ask an administrator to reset their password, and invitation links are shared by hand.",
+    fields: [
+      { key: "smtp.host", label: "SMTP server", kind: "text", max: 120, hint: "For example smtp.gmail.com", pattern: { regex: "^[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$", message: "Enter a server name such as smtp.example.com." } },
+      { key: "smtp.port", label: "Port", kind: "text", max: 5, hint: "587 (STARTTLS) or 465 (TLS). Mail is never sent unencrypted.", pattern: { regex: "^(25|465|587|2525)$", message: "Use 587, 465, 2525 or 25." } },
+      { key: "smtp.user", label: "Username", kind: "text", max: 200 },
+      { key: "smtp.password", label: "Password or app password", kind: "secret", max: 200, hint: "Stored encrypted." },
+      { key: "smtp.from", label: "From address", kind: "text", max: 200, hint: "For example Executive Suite <office@example.com>", pattern: { regex: "^[^\\r\\n<>]*<?[^\\s@<>]+@[^\\s@<>]+\\.[^\\s@<>]+>?$", message: "Enter an email address, optionally with a name." } },
+    ],
   },
   {
     id: "telegram",

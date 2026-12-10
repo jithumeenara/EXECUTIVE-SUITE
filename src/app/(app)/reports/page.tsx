@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ChevronLeft, ChevronRight, Download } from "lucide-react";
+import { CalendarDays, ChevronLeft, ChevronRight, Download } from "lucide-react";
 import { ButtonLink, Card, CardBody, CardHeader, EmptyState, PageHeader, buttonClass } from "@/components/ui";
 import { QuerySelect } from "@/components/pickers";
 import { MANAGERS, requireUser } from "@/lib/authz";
@@ -63,9 +63,14 @@ export default async function ReportsPage({ searchParams }: PageProps<"/reports"
         title="Reports"
         description="Monthly summary of programmes, travel and spending."
         actions={
-          <a href={`/api/reports/programmes?month=${monthKey}&exec=${executive.id}`} className={buttonClass("secondary")}>
-            <Download className="size-4" aria-hidden="true" /> Programmes CSV
-          </a>
+          <>
+            <ButtonLink href={`/reports/day?exec=${executive.id}`} variant="secondary">
+              <CalendarDays className="size-4" aria-hidden="true" /> Day report
+            </ButtonLink>
+            <a href={`/api/reports/programmes?month=${monthKey}&exec=${executive.id}`} className={buttonClass("secondary")}>
+              <Download className="size-4" aria-hidden="true" /> Programmes CSV
+            </a>
+          </>
         }
       />
       <div className="mb-4 flex flex-wrap items-center gap-2">

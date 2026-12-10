@@ -9,11 +9,15 @@ const PAGES: { path: string; role: "pa" | "superadmin" }[] = [
   ...[
     "/",
     "/calendar",
+    "/calendar?view=week",
+    "/calendar?view=day",
     "/programmes",
     "/travel",
+    "/travel/pickups?range=week",
     "/tasks",
     "/finance",
     "/reports",
+    "/reports/day",
     "/venues",
     "/settings",
     "/more",
@@ -60,7 +64,7 @@ for (const size of WIDTHS) {
           ).toEqual([]);
 
           const name =
-            path === "/" ? "dashboard" : path.slice(1).replace(/\//g, "-");
+            path === "/" ? "dashboard" : path.slice(1).replace(/[^a-z0-9]+/gi, "-");
           await page.screenshot({
             path: `test-results/screens/${size.name}/${name}.png`,
             fullPage: true,

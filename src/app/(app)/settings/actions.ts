@@ -5,10 +5,13 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { auth } from "@/lib/auth";
+import { clearLockout, recordFailedSignIn } from "@/server/security-events";
+import { emailConfigured, sendMail } from "@/server/mailer";
+import { INVITE_DAYS, newInviteToken } from "@/lib/invite-token";
 import { prisma } from "@/lib/db";
 import { audit } from "@/lib/audit";
-import { AuthorizationError, MANAGERS, authorize, type CurrentUser } from "@/lib/authz";
-import { enumOf, errorState, formObject, optionalText, phone, requiredText, zodErrors, type FormState } from "@/lib/forms";
+import { AuthorizationError, authorize, type CurrentUser } from "@/lib/authz";
+import { enumOf, errorState, formObject, optionalText, phone, requiredText, uuid, zodErrors, type FormState } from "@/lib/forms";
 import { ROLES, ROLE_LABELS, USER_MANAGERS, assignableRoles, canManageAccount } from "@/lib/permissions";
 
 const password = z.string().min(12, "Use at least 12 characters.").max(128, "Use at most 128 characters.");
@@ -97,6 +100,7 @@ export async function resetUserPassword(_: FormState, formData: FormData): Promi
     if (!parsed.success) return zodErrors(parsed.error);
     const target = await manageableTarget(actor, parsed.data.userId);
     await auth.api.setUserPassword({ body: { userId: target.id, newPassword: parsed.data.newPassword }, headers: await headers() });
+    await clearLockout(target.id);
     await auth.api.revokeUserSessions({ body: { userId: target.id }, headers: await headers() });
     await audit(prisma, { actorId: actor.id, action: "user.password.reset", entityType: "user", entityId: target.id, summary: `Password of ${target.name} reset; signed out everywhere` });
   } catch (err) {
@@ -113,6 +117,105 @@ export async function setUserBlocked(formData: FormData) {
   else await auth.api.unbanUser({ body: { userId: target.id }, headers: await headers() });
   await audit(prisma, { actorId: actor.id, action: blocked === "true" ? "user.block" : "user.unblock", entityType: "user", entityId: target.id, summary: `${target.name}: account ${blocked === "true" ? "blocked" : "unblocked"}` });
   revalidatePath("/settings/users");
+}
+
+// ── Invitations (Global Admin, Admin/Lead PA) ──────────────
+// A one-time link (3 days) lets the person choose their own password. The link is shown once
+// to the administrator and, when email is set up, also emailed. Only its hash is stored.
+const InviteSchema = z.object({
+  name: requiredText("Name", 120),
+  email: z.email("Enter a valid email address.").max(200),
+  role: enumOf(ROLES, "role"),
+});
+
+export async function createInvitation(_: FormState, formData: FormData): Promise<FormState> {
+  try {
+    const actor = await authorize(USER_MANAGERS);
+    const parsed = InviteSchema.safeParse(formObject(formData));
+    if (!parsed.success) return zodErrors(parsed.error);
+    const { name, role } = parsed.data;
+    const email = parsed.data.email.toLowerCase();
+    if (!assignableRoles(actor.role).includes(role)) return { error: "You cannot invite someone with this role.", fieldErrors: { role: "Not allowed for your role." } };
+    if (await prisma.user.findUnique({ where: { email }, select: { id: true } })) return { error: "A user with this email already exists.", fieldErrors: { email: "Already in use." } };
+    const base = process.env.BETTER_AUTH_URL;
+    if (!base) return { error: "BETTER_AUTH_URL is not set on the server, so a link cannot be made." };
+    const { token, tokenHash } = newInviteToken();
+    const expiresAt = new Date(Date.now() + INVITE_DAYS * 86_400_000);
+    await prisma.$transaction(async (tx) => {
+      // One open invitation per email: a new one replaces the old.
+      await tx.invitation.updateMany({ where: { email, acceptedAt: null, revokedAt: null }, data: { revokedAt: new Date() } });
+      const inv = await tx.invitation.create({ data: { email, name, role, tokenHash, expiresAt, createdById: actor.id } });
+      await audit(tx, { actorId: actor.id, action: "user.invite", entityType: "user", entityId: inv.id, summary: `Invited ${name} (${email}) as ${ROLE_LABELS[role]}` });
+    });
+    const link = new URL(`/invite/${token}`, base).toString();
+    let emailed = false;
+    if (await emailConfigured()) {
+      try {
+        await sendMail({
+          to: email,
+          subject: "Your Executive Suite account",
+          text: `Hello ${name},\n\n${actor.name} has invited you to Executive Suite as ${ROLE_LABELS[role]}. To choose your password and start, open this link within ${INVITE_DAYS} days:\n\n${link}\n\nThe link works once. If you were not expecting this, ignore this email.\n`,
+        });
+        emailed = true;
+      } catch (err) {
+        console.error("Invitation email failed:", err instanceof Error ? err.message : err);
+      }
+    }
+    revalidatePath("/settings/users");
+    return {
+      ok: true,
+      message: emailed ? `Invitation emailed to ${email}. You can also share the link below (shown only now).` : "Share this link with them privately (it is shown only now and works once, for 3 days).",
+      data: { link },
+    };
+  } catch (err) {
+    return errorState(err);
+  }
+}
+
+export async function revokeInvitation(formData: FormData) {
+  const actor = await authorize(USER_MANAGERS);
+  const { id } = z.object({ id: z.uuid() }).parse(formObject(formData));
+  const inv = await prisma.invitation.findUnique({ where: { id } });
+  if (!inv || !canManageAccount(actor.role, inv.role)) throw new AuthorizationError("Only a Global Administrator can cancel this invitation.");
+  await prisma.$transaction(async (tx) => {
+    await tx.invitation.updateMany({ where: { id, acceptedAt: null, revokedAt: null }, data: { revokedAt: new Date() } });
+    await audit(tx, { actorId: actor.id, action: "user.invite.revoke", entityType: "user", entityId: id, summary: `Cancelled invitation for ${inv.name} (${inv.email})` });
+  });
+  revalidatePath("/settings/users");
+}
+
+// For a lost phone: removes the authenticator secret and backup codes and signs the user out.
+// If the organisation requires two-step verification, they set it up again at next sign-in.
+// The administrator re-enters their own password first (a stolen session alone is not enough);
+// wrong passwords count towards the administrator's own sign-in lockout.
+export async function resetUserTwoFactor(_: FormState, formData: FormData): Promise<FormState> {
+  let targetId: string;
+  try {
+    const actor = await authorize(USER_MANAGERS);
+    const parsed = z.object({ userId, adminPassword: z.string().min(1, "Enter your password.").max(128) }).safeParse(formObject(formData));
+    if (!parsed.success) return zodErrors(parsed.error);
+    const target = await manageableTarget(actor, parsed.data.userId);
+    const h = await headers();
+    const confirmed = await auth.api.verifyPassword({ body: { password: parsed.data.adminPassword }, headers: h }).then(
+      () => true,
+      () => false,
+    );
+    if (!confirmed) {
+      await recordFailedSignIn(actor.email, h.get("x-real-ip") ?? h.get("x-forwarded-for")?.split(",")[0]?.trim() ?? null);
+      return { error: "Your password is incorrect.", fieldErrors: { adminPassword: "Your password is incorrect." } };
+    }
+    await prisma.$transaction(async (tx) => {
+      await tx.twoFactor.deleteMany({ where: { userId: target.id } });
+      await tx.user.update({ where: { id: target.id }, data: { twoFactorEnabled: false } });
+      await audit(tx, { actorId: actor.id, action: "user.2fa.reset", entityType: "user", entityId: target.id, summary: `Two-step verification of ${target.name} reset; signed out everywhere` });
+    });
+    await auth.api.revokeUserSessions({ body: { userId: target.id }, headers: h });
+    targetId = target.id;
+  } catch (err) {
+    return errorState(err);
+  }
+  revalidatePath(`/settings/users/${targetId}`);
+  return { ok: true, message: "Two-step verification was reset. They were signed out and set it up again at next sign-in." };
 }
 
 // ── Executives (administrators, PA) ──────────────────────────────────
@@ -134,7 +237,7 @@ const ExecutiveSchema = z.object({
 
 export async function saveExecutive(_: FormState, formData: FormData): Promise<FormState> {
   try {
-    const user = await authorize(MANAGERS);
+    const user = await authorize(USER_MANAGERS);
     const parsed = ExecutiveSchema.safeParse(formObject(formData));
     if (!parsed.success) return zodErrors(parsed.error);
     const { id, ...data } = parsed.data;
@@ -157,4 +260,50 @@ export async function saveExecutive(_: FormState, formData: FormData): Promise<F
   }
   revalidatePath("/", "layout");
   redirect("/settings/executives");
+}
+
+// ── PA assignment (administrators) ──────────────────────────────
+// A PA sees only the executives assigned to them. One primary PA, any number of backups.
+export async function saveExecutivePas(_: FormState, formData: FormData): Promise<FormState> {
+  let executiveId: string;
+  try {
+    const user = await authorize(USER_MANAGERS);
+    const parsed = z
+      .object({
+        executiveId: uuid,
+        primary: z.string().max(100).optional().transform((v) => v || null),
+        backups: z.array(z.string().min(1).max(100)).max(50),
+      })
+      .safeParse({ executiveId: formData.get("executiveId"), primary: formData.get("primary") ?? "", backups: formData.getAll("backups").map(String) });
+    if (!parsed.success) return zodErrors(parsed.error);
+    const { primary } = parsed.data;
+    executiveId = parsed.data.executiveId;
+    const backups = [...new Set(parsed.data.backups)].filter((b) => b !== primary);
+    const wanted = [...(primary ? [primary] : []), ...backups];
+
+    const exec = await prisma.executive.findUnique({ where: { id: executiveId }, select: { name: true } });
+    if (!exec) return { error: "This executive no longer exists." };
+    const pas = await prisma.user.findMany({ where: { id: { in: wanted } }, select: { id: true, name: true, role: true, banned: true } });
+    if (pas.length !== wanted.length || pas.some((p) => p.role !== "pa" || p.banned)) {
+      return { error: "Choose active PA accounts only.", fieldErrors: { primary: "Choose an active PA." } };
+    }
+    const name = (id: string) => pas.find((p) => p.id === id)?.name ?? "?";
+    await prisma.$transaction(async (tx) => {
+      await tx.executiveAssignment.deleteMany({ where: { executiveId } });
+      await tx.executiveAssignment.createMany({
+        data: [...(primary ? [{ executiveId, userId: primary, role: "PRIMARY" as const }] : []), ...backups.map((userId) => ({ executiveId, userId, role: "BACKUP" as const }))],
+      });
+      await audit(tx, {
+        actorId: user.id,
+        action: "executive.pas",
+        entityType: "executive",
+        entityId: executiveId,
+        summary: `PAs for ${exec.name}: primary ${primary ? name(primary) : "none"}; backup ${backups.length ? backups.map(name).join(", ") : "none"}`,
+      });
+    });
+  } catch (err) {
+    return errorState(err);
+  }
+  revalidatePath("/", "layout");
+  return { ok: true, message: "PAs saved. They see this executive's schedule from now on; others no longer do." };
 }

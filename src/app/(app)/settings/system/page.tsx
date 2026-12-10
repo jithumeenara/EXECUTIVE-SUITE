@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Bot, Building2, Map as MapIcon, Plane, TrainFront } from "lucide-react";
+import { Bot, Building2, Mail, Map as MapIcon, Plane, ShieldCheck, TrainFront } from "lucide-react";
 import { Alert, Badge, Card, CardBody, CardHeader, PageHeader } from "@/components/ui";
 import { SYSTEM_ADMINS, requireUser } from "@/lib/authz";
 import { settingsKey } from "@/lib/secret-box";
@@ -12,6 +12,8 @@ export const metadata: Metadata = { title: "System configuration" };
 
 const ICONS: Record<string, React.ReactNode> = {
   general: <Building2 />,
+  security: <ShieldCheck />,
+  email: <Mail />,
   telegram: <Bot />,
   maps: <MapIcon />,
   train: <TrainFront />,
@@ -46,9 +48,10 @@ export default async function SystemSettingsPage() {
       <div className="grid gap-5 lg:grid-cols-2">
         {SETTING_SECTIONS.map((section) => {
           const configured = section.fields.some((f) => views[f.key]?.set);
+          const badge = section.id === "security" ? (configured ? <Badge tone="success">Required</Badge> : <Badge>Optional</Badge>) : configured ? <Badge tone="success">Saved</Badge> : <Badge>Not set</Badge>;
           return (
             <Card key={section.id}>
-              <CardHeader title={section.title} description={section.description} icon={ICONS[section.id]} action={configured ? <Badge tone="success">Saved</Badge> : <Badge>Not set</Badge>} />
+              <CardHeader title={section.title} description={section.description} icon={ICONS[section.id]} action={badge} />
               <CardBody className="space-y-4">
                 <p className="rounded-lg bg-canvas px-3 py-2 text-sm text-ink-soft">{section.status}</p>
                 <SettingsSectionForm section={section} saved={saved} />

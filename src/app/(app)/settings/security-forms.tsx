@@ -60,13 +60,38 @@ export function ChangePasswordForm() {
   );
 }
 
-export function TwoFactorSettings({ enabled }: { enabled: boolean }) {
+/** Saves the backup codes as a text file, made in the browser (nothing is sent to the server). */
+function downloadBackupCodes(codes: string[]) {
+  const text = `Executive Suite backup codes\nCreated ${new Date().toLocaleString("en-IN")}\nEach code works once. Keep this file somewhere safe, not on your phone.\n\n${codes.join("\n")}\n`;
+  const url = URL.createObjectURL(new Blob([text], { type: "text/plain" }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "executive-suite-backup-codes.txt";
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+/**
+ * Turn two-step verification on (QR code for Google Authenticator, Microsoft Authenticator…) or off.
+ * `required`: the organisation requires it for this user, so it cannot be turned off here.
+ * `doneHref`: where to go after setup (default: reload this page).
+ */
+export function TwoFactorSettings({ enabled, required = false, doneHref }: { enabled: boolean; required?: boolean; doneHref?: string }) {
   const [step, setStep] = useState<"idle" | "scan" | "done">("idle");
   const [qr, setQr] = useState<string | null>(null);
   const [secret, setSecret] = useState<string | null>(null);
   const [backupCodes, setBackupCodes] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  const [copied, setCopied] = useState(false);
+
+  if (enabled && step !== "done" && required) {
+    return (
+      <Alert tone="success">
+        Two-step verification is on. Your organisation requires it, so it cannot be turned off. If you lose your phone, use a backup code or ask an administrator to reset it.
+      </Alert>
+    );
+  }
 
   if (enabled && step !== "done") {
     return (
@@ -108,9 +133,28 @@ export function TwoFactorSettings({ enabled }: { enabled: boolean }) {
             <li key={c}>{c}</li>
           ))}
         </ul>
-        <button type="button" className={buttonClass("secondary")} onClick={() => window.location.reload()}>
-          I have saved them
-        </button>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" className={buttonClass("secondary")} onClick={() => downloadBackupCodes(backupCodes)}>
+            Download as text file
+          </button>
+          <button
+            type="button"
+            className={buttonClass("secondary")}
+            onClick={async () => {
+              try {
+                await navigator.clipboard.writeText(backupCodes.join("\n"));
+                setCopied(true);
+              } catch {
+                setCopied(false);
+              }
+            }}
+          >
+            {copied ? "Copied" : "Copy"}
+          </button>
+          <button type="button" className={buttonClass("primary")} onClick={() => (doneHref ? window.location.assign(doneHref) : window.location.reload())}>
+            I have saved them
+          </button>
+        </div>
       </div>
     );
   }
@@ -169,7 +213,7 @@ export function TwoFactorSettings({ enabled }: { enabled: boolean }) {
         setStep("scan");
       }}
     >
-      <Alert tone="warning">Two-step verification is off. Administrators and PAs should turn it on.</Alert>
+      {!required && <Alert tone="warning">Two-step verification is off. Administrators and PAs should turn it on.</Alert>}
       {error && <Alert tone="danger">{error}</Alert>}
       <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
         <div className="flex-1">
@@ -180,5 +224,32 @@ export function TwoFactorSettings({ enabled }: { enabled: boolean }) {
         </button>
       </div>
     </form>
+  );
+}
+
+/** Signs this user out everywhere except this browser (Better Auth revokes the other sessions). */
+export function SignOutOtherDevices({ others }: { others: number }) {
+  const [state, setState] = useState<"idle" | "done" | "error">("idle");
+  const [pending, setPending] = useState(false);
+  if (others === 0) return <p className="text-sm text-muted">No other devices are signed in.</p>;
+  return (
+    <div className="space-y-2">
+      {state === "done" && <Alert tone="success">Other devices were signed out.</Alert>}
+      {state === "error" && <Alert tone="danger">That did not work. Sign out and sign in again, then retry.</Alert>}
+      <button
+        type="button"
+        disabled={pending || state === "done"}
+        className={buttonClass("secondary")}
+        onClick={async () => {
+          setPending(true);
+          const { error } = await authClient.revokeOtherSessions();
+          setPending(false);
+          setState(error ? "error" : "done");
+          if (!error) window.location.reload();
+        }}
+      >
+        Sign out all other devices
+      </button>
+    </div>
   );
 }

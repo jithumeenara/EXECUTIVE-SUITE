@@ -35,6 +35,14 @@ model User {
   statusEvents     ProgrammeStatusEvent[]
   auditLogs        AuditLog[]
   settingsUpdated  SystemSetting[]        @relation("SystemSettingUpdatedBy")
+  notifications    Notification[]
+  invitationsSent  Invitation[]           @relation("InvitationCreator")
+  knownDevices     KnownDevice[]
+  paAssignments    ExecutiveAssignment[]  @relation("AssignedPa")
+
+  // Account lockout: 5 wrong passwords in a row lock sign-in for 15 minutes (src/lib/auth.ts).
+  failedSignIns Int       @default(0)
+  lockedUntil   DateTime?
 
   @@unique([email])
   @@map("user")
@@ -136,8 +144,30 @@ model Executive {
   journeys   Journey[]
   advances   Advance[]
   expenses   Expense[]
+  pas        ExecutiveAssignment[]
 
   @@map("executives")
+}
+
+enum AssignmentRole {
+  PRIMARY
+  BACKUP
+}
+
+/// Which PAs look after which executive. A PA sees only the executives assigned to them;
+/// administrators see all. At most one primary PA per executive (enforced by a partial unique index).
+model ExecutiveAssignment {
+  id          String         @id @default(uuid(7)) @db.Uuid
+  executiveId String         @db.Uuid
+  executive   Executive      @relation(fields: [executiveId], references: [id], onDelete: Cascade)
+  userId      String
+  user        User           @relation("AssignedPa", fields: [userId], references: [id], onDelete: Cascade)
+  role        AssignmentRole
+  createdAt   DateTime       @default(now())
+
+  @@unique([executiveId, userId])
+  @@index([userId])
+  @@map("executive_assignments")
 }
 
 model Venue {
@@ -408,4 +438,56 @@ model SystemSetting {
   updatedAt   DateTime @updatedAt
 
   @@map("system_settings")
+}
+
+// In-app notifications (bell in the menu). Later phases also deliver them by Telegram and Web Push.
+model Notification {
+  id        String    @id @default(uuid(7)) @db.Uuid
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  kind      String // e.g. security.new_device
+  severity  String    @default("info") // info | warning | critical
+  title     String
+  body      String
+  href      String?
+  readAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId, readAt])
+  @@index([createdAt])
+  @@map("notifications")
+}
+
+// Browsers a user has signed in from, to warn about sign-ins from a new device.
+// Only a SHA-256 hash of the browser description is kept, with a readable label.
+model KnownDevice {
+  id         String   @id @default(uuid(7)) @db.Uuid
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  deviceHash String
+  label      String
+  lastIp     String?
+  firstSeen  DateTime @default(now())
+  lastSeen   DateTime @default(now())
+
+  @@unique([userId, deviceHash])
+  @@map("known_devices")
+}
+
+// One-time invitation links. Only a SHA-256 hash of the token is stored; the link is shown once.
+model Invitation {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  email       String
+  name        String
+  role        String
+  tokenHash   String    @unique
+  expiresAt   DateTime
+  acceptedAt  DateTime?
+  revokedAt   DateTime?
+  createdById String?
+  createdBy   User?     @relation("InvitationCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt   DateTime  @default(now())
+
+  @@index([email])
+  @@map("invitations")
 }

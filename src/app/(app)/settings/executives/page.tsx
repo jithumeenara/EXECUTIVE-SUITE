@@ -2,13 +2,14 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Plus } from "lucide-react";
 import { Badge, ButtonLink, Card, EmptyState, PageHeader } from "@/components/ui";
-import { MANAGERS, requireUser } from "@/lib/authz";
+import { requireUser } from "@/lib/authz";
+import { USER_MANAGERS } from "@/lib/permissions";
 import { prisma } from "@/lib/db";
 
 export const metadata: Metadata = { title: "Executives" };
 
 export default async function ExecutivesPage() {
-  await requireUser(MANAGERS);
+  await requireUser(USER_MANAGERS);
   const executives = await prisma.executive.findMany({ include: { user: { select: { email: true } } }, orderBy: { name: "asc" } });
   return (
     <>

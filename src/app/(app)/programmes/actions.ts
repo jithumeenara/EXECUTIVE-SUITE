@@ -36,6 +36,12 @@ export async function saveProgramme(_: FormState, formData: FormData): Promise<F
     if (!parsed.success) return zodErrors(parsed.error);
     const { id: existingId, version, status, ...data } = parsed.data;
     await assertExecutiveVisible(user, data.executiveId);
+    if (existingId) {
+      // The programme being edited must also belong to an executive this user may see.
+      const before = await prisma.programme.findUnique({ where: { id: existingId }, select: { executiveId: true } });
+      if (!before) return { error: "This programme no longer exists." };
+      await assertExecutiveVisible(user, before.executiveId);
+    }
     if (data.venueId && !(await prisma.venue.findUnique({ where: { id: data.venueId }, select: { id: true } }))) {
       return { error: "Choose a valid venue.", fieldErrors: { venueId: "Choose a valid venue." } };
     }
@@ -88,6 +94,33 @@ export async function changeProgrammeStatus(formData: FormData) {
   revalidatePath("/", "layout");
 }
 
+/**
+ * Dashboard follow-up: a programme whose time has passed was never marked ongoing.
+ * Records that it took place (→ Ongoing → Completed) in one step. Official times stay unchanged.
+ */
+export async function confirmProgrammeHeld(formData: FormData) {
+  const user = await authorize();
+  const id = uuid.parse(formData.get("id"));
+  const p = await prisma.programme.findUnique({ where: { id } });
+  if (!p) throw new AuthorizationError("This programme no longer exists.");
+  await assertExecutiveVisible(user, p.executiveId);
+  if (!["PLANNED", "CONFIRMED", "EN_ROUTE"].includes(p.status)) throw new AuthorizationError(`It is already marked ${PROGRAMME_STATUS[p.status].label}.`);
+  const end = p.expectedEnd && p.expectedEnd > p.officialEnd ? p.expectedEnd : p.officialEnd;
+  if (end > new Date()) throw new AuthorizationError("This programme has not ended yet.");
+  await prisma.$transaction(async (tx) => {
+    const res = await tx.programme.updateMany({ where: { id, status: p.status }, data: { status: "COMPLETED", updatedById: user.id, version: { increment: 1 } } });
+    if (res.count === 0) return; // someone changed it at the same moment: keep theirs
+    await tx.programmeStatusEvent.createMany({
+      data: [
+        { programmeId: id, fromStatus: p.status, toStatus: "ONGOING", actorId: user.id, note: "Confirmed afterwards from the dashboard" },
+        { programmeId: id, fromStatus: "ONGOING", toStatus: "COMPLETED", actorId: user.id, note: "Confirmed afterwards from the dashboard" },
+      ],
+    });
+    await audit(tx, { actorId: user.id, action: "programme.status", entityType: "programme", entityId: id, summary: `“${p.title}”: ${PROGRAMME_STATUS[p.status].label} → Completed (took place)` });
+  });
+  revalidatePath("/", "layout");
+}
+
 const ExtendSchema = z.object({ id: uuid, minutes: z.coerce.number().int().min(5).max(600) });
 
 /** Record that a programme will run over. Official times stay unchanged; expected end moves. */
@@ -113,6 +146,7 @@ export async function clearExtension(formData: FormData) {
   const id = uuid.parse(formData.get("id"));
   const p = await prisma.programme.findUnique({ where: { id } });
   if (!p) return;
+  await assertExecutiveVisible(user, p.executiveId);
   await prisma.$transaction(async (tx) => {
     await tx.programme.update({ where: { id }, data: { expectedEnd: null, updatedById: user.id, version: { increment: 1 } } });
     await audit(tx, { actorId: user.id, action: "programme.extend.clear", entityType: "programme", entityId: id, summary: `“${p.title}”: expected end reset to official end` });
@@ -123,6 +157,9 @@ export async function clearExtension(formData: FormData) {
 export async function deleteProgramme(formData: FormData) {
   const user = await authorize(MANAGERS);
   const id = uuid.parse(formData.get("id"));
+  const owner = await prisma.programme.findUnique({ where: { id }, select: { executiveId: true } });
+  if (!owner) throw new AuthorizationError("This programme no longer exists.");
+  await assertExecutiveVisible(user, owner.executiveId);
   await prisma.$transaction(async (tx) => {
     const p = await tx.programme.delete({ where: { id } });
     await audit(tx, { actorId: user.id, action: "programme.delete", entityType: "programme", entityId: id, summary: `Deleted “${p.title}” (${p.officialStart.toISOString()})` });

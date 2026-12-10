@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { Bell as BellIcon } from "lucide-react";
 import { usePathname } from "next/navigation";
 import { Logo } from "@/components/logo";
 import { cn } from "@/components/ui";
@@ -18,7 +19,26 @@ function initials(name: string) {
     .join("");
 }
 
-export function AppNav({ name, role, orgName }: { name: string; role: Role; orgName: string }) {
+function Bell({ unread, active }: { unread: number; active: boolean }) {
+  const label = unread ? `Notifications, ${unread} unread` : "Notifications";
+  return (
+    <Link
+      href="/notifications"
+      aria-label={label}
+      aria-current={active ? "page" : undefined}
+      className={cn("relative grid size-10 shrink-0 place-items-center rounded-full", active ? "bg-brand-50 text-brand-700" : "text-ink-soft hover:bg-canvas")}
+    >
+      <BellIcon className="size-5" aria-hidden="true" strokeWidth={1.9} />
+      {unread > 0 && (
+        <span className="absolute -right-0.5 -top-0.5 grid h-5 min-w-5 place-items-center rounded-full bg-brand-600 px-1 text-[11px] font-bold leading-none text-white">
+          {unread > 99 ? "99+" : unread}
+        </span>
+      )}
+    </Link>
+  );
+}
+
+export function AppNav({ name, role, orgName, unread = 0 }: { name: string; role: Role; orgName: string; unread?: number }) {
   const pathname = usePathname();
   const items = navFor(role);
   const primary = items.filter((i) => i.primary);
@@ -27,11 +47,12 @@ export function AppNav({ name, role, orgName }: { name: string; role: Role; orgN
   return (
     <>
       {/* Desktop and tablet-landscape sidebar (≥1024 px) */}
-      <aside className="fixed inset-y-0 left-0 z-40 hidden w-64 flex-col border-r border-line bg-surface lg:flex">
-        <div className="px-5 pb-6 pt-6">
-          <Link href="/" aria-label="Executive Suite home">
+      <aside className="print:hidden fixed inset-y-0 left-0 z-40 hidden w-64 flex-col border-r border-line bg-surface lg:flex">
+        <div className="flex items-start justify-between gap-2 px-5 pb-6 pt-6">
+          <Link href="/" aria-label="Executive Suite home" className="min-w-0">
             <Logo subtitle={orgName} />
           </Link>
+          <Bell unread={unread} active={isActive(pathname, "/notifications")} />
         </div>
         <nav aria-label="Main" className="flex-1 space-y-1 overflow-y-auto px-3">
           {items.map((item) => {
@@ -69,19 +90,22 @@ export function AppNav({ name, role, orgName }: { name: string; role: Role; orgN
       </aside>
 
       {/* Phone and tablet-portrait top bar */}
-      <header className="sticky top-0 z-30 flex h-14 items-center justify-between border-b border-line bg-surface/95 px-4 backdrop-blur pt-[env(safe-area-inset-top)] lg:hidden">
+      <header className="print:hidden sticky top-0 z-30 flex h-14 items-center justify-between border-b border-line bg-surface/95 px-4 backdrop-blur pt-[env(safe-area-inset-top)] lg:hidden">
         <Link href="/" aria-label="Executive Suite home">
           <Logo subtitle={orgName} />
         </Link>
-        <Link href="/settings" aria-label="Your account" className="grid size-10 place-items-center rounded-full bg-canvas text-sm font-bold text-ink-soft">
-          {initials(name)}
-        </Link>
+        <div className="flex items-center gap-1">
+          <Bell unread={unread} active={isActive(pathname, "/notifications")} />
+          <Link href="/settings" aria-label="Your account" className="grid size-10 place-items-center rounded-full bg-canvas text-sm font-bold text-ink-soft">
+            {initials(name)}
+          </Link>
+        </div>
       </header>
 
       {/* Phone and tablet-portrait bottom navigation */}
       <nav
         aria-label="Main"
-        className="fixed inset-x-0 bottom-0 z-40 border-t border-line bg-surface/95 pb-[env(safe-area-inset-bottom)] backdrop-blur lg:hidden"
+        className="print:hidden fixed inset-x-0 bottom-0 z-40 border-t border-line bg-surface/95 pb-[env(safe-area-inset-bottom)] backdrop-blur lg:hidden"
       >
         <ul className="mx-auto grid max-w-2xl grid-cols-5">
           {[...primary.map((i) => ({ key: i.key, href: i.href, label: i.key === "home" ? "Home" : i.label, active: isActive(pathname, i.href) })),

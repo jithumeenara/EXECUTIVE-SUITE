@@ -130,8 +130,11 @@ test.describe("Admin (Lead PA) limits", () => {
 
   test("can create only PA and Executive accounts", async ({ page }) => {
     await page.goto("/settings/users");
-    const options = await page.getByLabel("Role").locator("option").allTextContents();
-    expect(options).toEqual(["Personal Assistant", "Executive"]);
+    const create = page.locator("form").filter({ has: page.getByRole("button", { name: "Create account", exact: true }) });
+    const invite = page.locator("form").filter({ has: page.getByRole("button", { name: "Create invitation link" }) });
+    for (const form of [create, invite]) {
+      expect(await form.getByLabel("Role").locator("option").allTextContents()).toEqual(["Personal Assistant", "Executive"]);
+    }
   });
 
   test("cannot change the Global Administrator's account", async ({ page }) => {

@@ -26,17 +26,23 @@ Online copies on claude.ai (private to the owner until shared):
 
 ## What the basic version does
 
-- **Sign-in** with email and password, optional authenticator-app two-factor, 5 attempts a minute. Admins create accounts (no public sign-up).
+- **Sign-in security:**
+  - Email and password; no public sign-up. Administrators **invite** people with a one-time link (valid 3 days, stored only as a hash) or create an account with a temporary password.
+  - **Two-step verification** with any authenticator app (Google Authenticator, Microsoft Authenticator, 1Password…): QR code drawn in the browser, backup codes to download. The Global Administrator can **require** it for administrators, administrators and PAs, or everyone (*System configuration → Sign-in security*); covered users must set it up before using the app and cannot turn it off. A Global Administrator or Admin can reset it for someone who lost their phone.
+  - **Lockout:** 5 wrong passwords lock the account for 15 minutes; the user gets a notification. Rate limits: 5 sign-ins a minute per address, 3 reset emails per 10 minutes.
+  - **Forgot password:** reset link by email, valid 30 minutes, works once; same answer whether or not the account exists. Passwords found in known data breaches (Have I Been Pwned, k-anonymity check) are refused.
+  - **New-device alert** in the notification bell, and **Signed-in devices** in Settings with “Sign out all other devices”.
 - **Roles:**
   - **Global Administrator**: system configuration (Telegram bot, API keys, organisation name) and every account. Full access.
-  - **Admin (Lead PA)**: the main PA. Everything a PA does, plus PA and Executive accounts, executive profiles and the audit log. No system configuration.
-  - **PA**: schedule, travel, tasks, finance.
-  - **Executive**: read-only view of their own day; can mark a programme en route / ongoing / completed.
-- **Dashboard:** today at a glance, “Now / Next up”, conflicts, tasks, upcoming travel.
+  - **Admin (Lead PA)**: the main PA. Sees every executive. Everything a PA does, plus PA and Executive accounts, executive profiles, PA assignments and the audit log (search and CSV export). No system configuration.
+  - **PA**: schedule, travel, pickups, tasks, finance, but only for the executives they are assigned to (one primary PA and any number of backups per executive, set under Settings → Executives). A PA with no assignment sees no executive's data.
+  - **Executive**: read-only view of their own day and their PAs; can mark a programme en route / ongoing / completed, and gets a “Your car is here” notice when the driver arrives.
+- **Dashboard:** today at a glance, “Now / Next up” with a countdown, a “Needs attention” list (start, finish or extend a programme, confirm one that took place, next pickup step, call the driver), conflicts, tasks and travel. It refreshes itself every 20 seconds while open when something changes.
 - **Programmes:** create, edit, status changes, “running over” extensions (+15/+30/+45 min), postpone or cancel. Edits from two people at once are caught instead of overwritten.
-- **Calendar:** month view with a day plan.
+- **Calendar:** month, week and day views; the hour grid shows programmes side by side when they overlap, travel blocks and conflicts.
 - **Travel:** journeys between programmes with legs by own car, arranged car (driver, vehicle, pickup), train or flight, entered by hand. The day planner checks every gap and shows “Leave by” times and conflicts. It never moves official times.
-- **Venues** with Google Maps links (no API key needed), **Tasks**, **Finance** (advances and expenses in ₹, monthly statement, CSV export), **Reports** (CSV), **Settings** (profile, password, two-factor, users, executives, audit log) and **System configuration** for the Global Administrator (secrets stored encrypted with AES-256-GCM, never shown again).
+- **Pickup board:** today, tomorrow or this week, in columns Pending → Confirmed → Driver arrived → Picked up, with the driver card sent to the executive.
+- **Venues** with Google Maps links (no API key needed) and the programmes held there, **Tasks** (filters by person, priority and due date; change history), **Finance** (advances and expenses in ₹, monthly statement, CSV export), **Reports** (CSV, plus a printable day report with the schedule and an end-of-day summary), **Settings** (profile, password, two-factor, users, executives, audit log) and **System configuration** for the Global Administrator (secrets stored encrypted with AES-256-GCM, never shown again).
 
 Not in the basic version (later phases, see the roadmap): Telegram bot, background reminders and web push, live train/flight status APIs, Google Routes travel times, AI assistant, live location.
 
@@ -61,6 +67,8 @@ The demo logins (Global Admin, Admin/Lead PA, PA, Executive) are written to `.de
 
 **Try it on a phone or tablet** on the same Wi-Fi: run `npm run dev:lan` instead of `npm run dev` and open the address it prints (for example `http://192.168.1.20:3000`). Use this only on a trusted home or office network; if Windows asks, allow Node.js on private networks only.
 
+**Email:** without SMTP settings, development writes password-reset and invitation emails to `.dev/mail/` (never committed) instead of sending them. Production needs *System configuration → Email (SMTP)*; TLS is mandatory (STARTTLS on 587/25/2525, implicit TLS on 465).
+
 If PostgreSQL is not on the PATH, set `PG_BIN` to its `bin` folder (for example `C:\Program Files\PostgreSQL\18\bin`).
 
 ## Checks
@@ -75,4 +83,5 @@ npm run build
 ## Known items
 
 - `npm audit` reports high-severity findings in `effect`, a dependency of the Prisma **CLI** (development tool, not shipped in the app). The suggested fix downgrades Prisma to 6, so it is left until Prisma publishes a fix.
+- **Behind a proxy (production):** rate limits and lockout notices use the client address from `X-Real-IP`. Nginx must set it from the real connection (`proxy_set_header X-Real-IP $remote_addr;`) and the app must not be reachable except through Nginx; otherwise a client could fake its address.
 - Security is reviewed against docs/SECURITY_PLAN.md; no system can be declared free of vulnerabilities, so keep dependencies updated and re-run the checks.

@@ -7,6 +7,8 @@ export interface FormState {
   message?: string;
   error?: string;
   fieldErrors?: Record<string, string>;
+  /** Extra values for the form to show once (e.g. a one-time invitation link). */
+  data?: Record<string, string>;
 }
 
 export const initialFormState: FormState = {};

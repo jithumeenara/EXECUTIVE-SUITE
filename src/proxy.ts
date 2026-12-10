@@ -4,7 +4,7 @@ import { getSessionCookie } from "better-auth/cookies";
 // Optimistic check only: no session cookie → go to the login page.
 // It does NOT validate the session. Every page, Server Action and Route Handler
 // checks the real session again with requireUser()/authorize() (src/lib/authz.ts).
-const PUBLIC_PATHS = ["/login", "/api/auth", "/api/health"];
+const PUBLIC_PATHS = ["/login", "/invite", "/api/auth", "/api/health"];
 
 export function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;

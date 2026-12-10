@@ -74,7 +74,7 @@ async function main() {
   const execUserId = await createLogin("Executive", logins.executive.email, "executive", logins.executive.password);
 
   const executive = await prisma.executive.create({
-    data: { name: "Hon. Executive (demo)", designation: "Demo profile", userId: execUserId, defaultBufferMinutes: 15 },
+    data: { name: "Hon. Executive (demo)", designation: "Demo profile", userId: execUserId, defaultBufferMinutes: 15, pas: { create: { userId: paId, role: "PRIMARY" } } },
   });
 
   const [varkala, neendakara, vadakara, collectorate] = await Promise.all([

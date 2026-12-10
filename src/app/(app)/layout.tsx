@@ -2,13 +2,14 @@ import { Suspense } from "react";
 import { AppNav } from "@/components/shell/app-nav";
 import { Logo } from "@/components/logo";
 import { requireUser } from "@/lib/authz";
+import { prisma } from "@/lib/db";
 import { getOrganisationName } from "@/server/system-settings";
 
 // The shell (layout frame) is static and loads instantly; the navigation needs the
 // signed-in user, so it streams in behind its own Suspense boundary.
 export default function AppLayout({ children }: LayoutProps<"/">) {
   return (
-    <div className="min-h-dvh lg:pl-64">
+    <div className="min-h-dvh lg:pl-64 print:pl-0">
       <Suspense fallback={<NavFallback />}>
         <Navigation />
       </Suspense>
@@ -18,17 +19,18 @@ export default function AppLayout({ children }: LayoutProps<"/">) {
 }
 
 async function Navigation() {
-  const [user, orgName] = await Promise.all([requireUser(), getOrganisationName()]);
-  return <AppNav name={user.name} role={user.role} orgName={orgName} />;
+  const user = await requireUser();
+  const [orgName, unread] = await Promise.all([getOrganisationName(), prisma.notification.count({ where: { userId: user.id, readAt: null } })]);
+  return <AppNav name={user.name} role={user.role} orgName={orgName} unread={unread} />;
 }
 
 function NavFallback() {
   return (
     <>
-      <aside className="fixed inset-y-0 left-0 hidden w-64 border-r border-line bg-surface px-5 pt-6 lg:block">
+      <aside className="print:hidden fixed inset-y-0 left-0 hidden w-64 border-r border-line bg-surface px-5 pt-6 lg:block">
         <Logo />
       </aside>
-      <header className="sticky top-0 z-30 flex h-14 items-center border-b border-line bg-surface px-4 lg:hidden">
+      <header className="print:hidden sticky top-0 z-30 flex h-14 items-center border-b border-line bg-surface px-4 lg:hidden">
         <Logo />
       </header>
     </>

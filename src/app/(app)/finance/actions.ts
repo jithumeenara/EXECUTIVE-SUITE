@@ -41,6 +41,11 @@ export async function saveAdvance(_: FormState, formData: FormData): Promise<For
     if (!parsed.success) return zodErrors(parsed.error);
     const { id, ...data } = parsed.data;
     await assertExecutiveVisible(user, data.executiveId);
+    if (id) {
+      const before = await prisma.advance.findUnique({ where: { id }, select: { executiveId: true } });
+      if (!before) return { error: "This entry no longer exists." };
+      await assertExecutiveVisible(user, before.executiveId);
+    }
     month = monthOf(data.receivedOn);
     await prisma.$transaction(async (tx) => {
       if (id) {
@@ -67,6 +72,11 @@ export async function saveExpense(_: FormState, formData: FormData): Promise<For
     if (!parsed.success) return zodErrors(parsed.error);
     const { id, ...data } = parsed.data;
     await assertExecutiveVisible(user, data.executiveId);
+    if (id) {
+      const before = await prisma.expense.findUnique({ where: { id }, select: { executiveId: true } });
+      if (!before) return { error: "This entry no longer exists." };
+      await assertExecutiveVisible(user, before.executiveId);
+    }
     month = monthOf(data.spentOn);
     await prisma.$transaction(async (tx) => {
       if (id) {
@@ -88,6 +98,9 @@ export async function saveExpense(_: FormState, formData: FormData): Promise<For
 export async function deleteFinanceEntry(formData: FormData) {
   const user = await authorize(MANAGERS);
   const { id, kind } = z.object({ id: uuid, kind: z.enum(["advance", "expense"]) }).parse(formObject(formData));
+  const owner = kind === "advance" ? await prisma.advance.findUnique({ where: { id }, select: { executiveId: true } }) : await prisma.expense.findUnique({ where: { id }, select: { executiveId: true } });
+  if (!owner) throw new AuthorizationError("This entry no longer exists.");
+  await assertExecutiveVisible(user, owner.executiveId);
   await prisma.$transaction(async (tx) => {
     if (kind === "advance") {
       const a = await tx.advance.delete({ where: { id } });

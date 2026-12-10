@@ -16,7 +16,7 @@ export default async function EditJourneyPage({ params }: PageProps<"/travel/[id
   const j = await prisma.journey.findUnique({ where: { id } }).catch(() => null);
   const visible = await visibleExecutiveIds(user);
   if (!j || (visible && !visible.includes(j.executiveId))) notFound();
-  const [executives, programmes] = await Promise.all([listVisibleExecutives(user, { includeInactive: true }), programmeOptions(j.executiveId)]);
+  const [executives, programmes] = await Promise.all([listVisibleExecutives(user, { includeInactive: true }), programmeOptions(user, j.executiveId)]);
   return (
     <div className="mx-auto max-w-2xl">
       <PageHeader title="Edit journey" back={{ href: `/travel/${j.id}`, label: "Journey" }} />

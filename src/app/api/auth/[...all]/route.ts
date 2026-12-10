@@ -1,18 +1,34 @@
 import { toNextJsHandler } from "better-auth/next-js";
 import { auth } from "@/lib/auth";
-import { isAdminPluginPath } from "@/lib/auth-paths";
+import { isAdminPluginPath, isTwoFactorDisablePath } from "@/lib/auth-paths";
+import { ROLES, type Role } from "@/lib/permissions";
+import { isTwoFactorRequired } from "@/lib/two-factor-policy";
+import { getTwoFactorPolicy } from "@/server/system-settings";
 
 // Better Auth endpoints: sign-in, sign-out, session, two-factor, password change.
 // Rate limits and password rules are configured in src/lib/auth.ts.
-// The admin plugin's endpoints are closed here (see src/lib/auth-paths.ts).
+// Closed here: the admin plugin's endpoints (see src/lib/auth-paths.ts), and turning
+// two-step verification off when the Global Administrator requires it for the user's role.
 const handler = toNextJsHandler(auth);
-const blocked = (req: Request) => isAdminPluginPath(new URL(req.url).pathname);
-const notFound = () => new Response("Not Found", { status: 404 });
+const pathOf = (req: Request) => new URL(req.url).pathname;
+const refuse = (status: number, message: string) => Response.json({ message }, { status });
+
+async function twoFactorRequiredFor(req: Request) {
+  const session = await auth.api.getSession({ headers: req.headers });
+  const role = (session?.user as { role?: string } | undefined)?.role;
+  if (!role || !(ROLES as readonly string[]).includes(role)) return false;
+  return isTwoFactorRequired(await getTwoFactorPolicy(), role as Role);
+}
 
 export async function GET(req: Request) {
-  return blocked(req) ? notFound() : handler.GET(req);
+  return isAdminPluginPath(pathOf(req)) ? refuse(404, "Not Found") : handler.GET(req);
 }
 
 export async function POST(req: Request) {
-  return blocked(req) ? notFound() : handler.POST(req);
+  const path = pathOf(req);
+  if (isAdminPluginPath(path)) return refuse(404, "Not Found");
+  if (isTwoFactorDisablePath(path) && (await twoFactorRequiredFor(req))) {
+    return refuse(403, "Two-step verification is required for your role and cannot be turned off.");
+  }
+  return handler.POST(req);
 }

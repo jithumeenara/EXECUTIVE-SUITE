@@ -23,7 +23,7 @@ export default async function ProgrammePage({ params }: PageProps<"/programmes/[
       where: { id },
       include: {
         venue: true,
-        executive: true,
+        executive: { include: { pas: { include: { user: { select: { name: true } } }, orderBy: { role: "asc" } } } },
         statusEvents: { include: { actor: { select: { name: true } } }, orderBy: { createdAt: "desc" }, take: 30 },
         tasks: { orderBy: { dueAt: "asc" } },
         expenses: { orderBy: { spentOn: "desc" } },
@@ -189,6 +189,11 @@ export default async function ProgrammePage({ params }: PageProps<"/programmes/[
             <CardBody>
               <dl>
                 <Detail label="Executive">{p.executive.name}</Detail>
+                <Detail label="PAs">
+                  {p.executive.pas.length === 0
+                    ? "None assigned"
+                    : p.executive.pas.map((a) => `${a.user.name}${a.role === "PRIMARY" ? " (primary)" : ""}`).join(", ")}
+                </Detail>
                 <Detail label="Venue">
                   {p.venue ? (
                     <>

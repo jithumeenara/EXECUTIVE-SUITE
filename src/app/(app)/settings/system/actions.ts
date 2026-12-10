@@ -8,6 +8,7 @@ import { errorState, formObject, type FormState } from "@/lib/forms";
 import { sealSecret } from "@/lib/secret-box";
 import { SETTING_SECTIONS } from "@/lib/system-settings-defs";
 import { getSecret } from "@/server/system-settings";
+import { isTwoFactorRequired, parsePolicy } from "@/lib/two-factor-policy";
 
 // Global Administrator only. Saves one section of Settings → System configuration.
 // Secret fields: empty input keeps the saved value; "Remove" deletes it; anything else is
@@ -30,6 +31,15 @@ export async function saveSettingsSection(_: FormState, formData: FormData): Pro
         continue;
       }
       if (f.kind === "secret" && raw === "") continue; // keep what is saved
+      if (f.kind === "choice") {
+        const allowed = f.options?.map((o) => o.value) ?? [];
+        if (!allowed.includes(raw)) {
+          fieldErrors[f.key] = "Choose one of the options.";
+          continue;
+        }
+        changes.push({ key: f.key, secret: false, value: raw === allowed[0] ? null : raw });
+        continue;
+      }
       if (f.max && raw.length > f.max) {
         fieldErrors[f.key] = `Use at most ${f.max} characters.`;
         continue;
@@ -42,6 +52,13 @@ export async function saveSettingsSection(_: FormState, formData: FormData): Pro
       changes.push({ key: f.key, secret: f.kind === "secret", value: value || null });
     }
     if (Object.keys(fieldErrors).length) return { error: "Please correct the highlighted fields.", fieldErrors };
+
+    // Do not let the Global Administrator require two-step verification for themselves
+    // before they have set it up (they would be sent to the setup page at once).
+    const policy = changes.find((c) => c.key === "security.require2fa");
+    if (policy && isTwoFactorRequired(parsePolicy(policy.value), actor.role) && !actor.twoFactorEnabled) {
+      return { error: "Turn on two-step verification for your own account first (Settings → Two-step verification).", fieldErrors: { "security.require2fa": "Set it up for yourself first." } };
+    }
 
     const before = await prisma.systemSetting.findMany({ where: { key: { in: changes.map((c) => c.key) } } });
     const old = new Map(before.map((r) => [r.key, r]));

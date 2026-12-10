@@ -35,3 +35,24 @@ describe("role hierarchy", () => {
     expect(canManageAccount("pa", null)).toBe(false);
   });
 });
+
+describe("two-step verification policy", async () => {
+  const { isTwoFactorRequired, parsePolicy } = await import("@/lib/two-factor-policy");
+  const { isTwoFactorDisablePath } = await import("@/lib/auth-paths");
+  it("covers the right roles", () => {
+    expect(isTwoFactorRequired("off", "superadmin")).toBe(false);
+    expect(isTwoFactorRequired("admins", "admin")).toBe(true);
+    expect(isTwoFactorRequired("admins", "pa")).toBe(false);
+    expect(isTwoFactorRequired("staff", "pa")).toBe(true);
+    expect(isTwoFactorRequired("staff", "executive")).toBe(false);
+    expect(isTwoFactorRequired("all", "executive")).toBe(true);
+  });
+  it("treats unknown values as off", () => {
+    expect(parsePolicy(null)).toBe("off");
+    expect(parsePolicy("everyone")).toBe("off");
+    expect(parsePolicy("staff")).toBe("staff");
+  });
+  it.each(["/api/auth/two-factor/disable", "/api/auth//two-factor/disable/", "/api/auth/TWO-FACTOR/%64isable"])("recognises %s", (p) =>
+    expect(isTwoFactorDisablePath(p)).toBe(true),
+  );
+});

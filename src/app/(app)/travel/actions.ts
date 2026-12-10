@@ -4,6 +4,8 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
+import type { Prisma } from "@/generated/prisma/client";
+import { pickupCard, type PickupCardInput } from "@/lib/pickup-card";
 import { audit } from "@/lib/audit";
 import { AuthorizationError, MANAGERS, assertExecutiveVisible, authorize } from "@/lib/authz";
 import { enumOf, errorState, formObject, istDateTime, optionalText, optionalUuid, phone, requiredText, uuid, zodErrors, type FormState } from "@/lib/forms";
@@ -116,6 +118,9 @@ export async function saveJourney(_: FormState, formData: FormData): Promise<For
 export async function deleteJourney(formData: FormData) {
   const user = await authorize(MANAGERS);
   const id = uuid.parse(formData.get("id"));
+  const owner = await prisma.journey.findUnique({ where: { id: id }, select: { executiveId: true } });
+  if (!owner) throw new AuthorizationError("This journey no longer exists.");
+  await assertExecutiveVisible(user, owner.executiveId);
   await prisma.$transaction(async (tx) => {
     const j = await tx.journey.delete({ where: { id } });
     await audit(tx, { actorId: user.id, action: "journey.delete", entityType: "journey", entityId: id, summary: `Deleted journey ${j.origin} → ${j.destination}` });
@@ -127,6 +132,9 @@ export async function deleteJourney(formData: FormData) {
 export async function setJourneyStatus(formData: FormData) {
   const user = await authorize(MANAGERS);
   const { id, status } = z.object({ id: uuid, status: enumOf(JOURNEY_STATUSES, "status") }).parse(formObject(formData));
+  const owner = await prisma.journey.findUnique({ where: { id: id }, select: { executiveId: true } });
+  if (!owner) throw new AuthorizationError("This journey no longer exists.");
+  await assertExecutiveVisible(user, owner.executiveId);
   await prisma.$transaction(async (tx) => {
     const j = await tx.journey.update({ where: { id }, data: { status } });
     await audit(tx, { actorId: user.id, action: "journey.status", entityType: "journey", entityId: id, summary: `Journey ${j.origin} → ${j.destination}: ${status}` });
@@ -180,6 +188,9 @@ export async function saveSegment(_: FormState, formData: FormData): Promise<For
 export async function deleteSegment(formData: FormData) {
   const user = await authorize(MANAGERS);
   const { id, journeyId } = z.object({ id: uuid, journeyId: uuid }).parse(formObject(formData));
+  const owner = await prisma.journey.findUnique({ where: { id: journeyId }, select: { executiveId: true } });
+  if (!owner) throw new AuthorizationError("This journey no longer exists.");
+  await assertExecutiveVisible(user, owner.executiveId);
   await prisma.$transaction(async (tx) => {
     const res = await tx.journeySegment.deleteMany({ where: { id, journeyId } });
     if (res.count) await audit(tx, { actorId: user.id, action: "segment.delete", entityType: "journey", entityId: journeyId, summary: "Removed a leg" });
@@ -192,9 +203,36 @@ export async function deleteSegment(formData: FormData) {
 export async function setPickupStatus(formData: FormData) {
   const user = await authorize(MANAGERS);
   const { id, status } = z.object({ id: uuid, status: enumOf(PICKUP_STATUSES, "pickup status") }).parse(formObject(formData));
+  const seg = await prisma.journeySegment.findUnique({ where: { id }, select: { journey: { select: { executiveId: true, executive: { select: { userId: true } } } } } });
+  if (!seg) throw new AuthorizationError("This leg no longer exists.");
+  await assertExecutiveVisible(user, seg.journey.executiveId);
   await prisma.$transaction(async (tx) => {
     const s = await tx.journeySegment.update({ where: { id }, data: { pickupStatus: status } });
     await audit(tx, { actorId: user.id, action: "pickup.status", entityType: "journey", entityId: s.journeyId, summary: `Pickup at ${s.pickupPoint ?? s.fromPlace}: ${PICKUP_STATUS[status].label}` });
+    // Driver arrived: the executive gets the pickup card (name, phone, vehicle, pickup point).
+    if (status === "DRIVER_ARRIVED" && seg.journey.executive.userId) await sendPickupCard(tx, seg.journey.executive.userId, s, user.id, false);
   });
   revalidatePath("/", "layout");
+}
+
+/** Send the pickup card to the executive again (they missed it, or details changed). */
+export async function resendPickupCard(formData: FormData) {
+  const user = await authorize(MANAGERS);
+  const id = uuid.parse(formData.get("id"));
+  const s = await prisma.journeySegment.findUnique({ where: { id }, include: { journey: { select: { executiveId: true, executive: { select: { userId: true, name: true } } } } } });
+  if (!s) throw new AuthorizationError("This leg no longer exists.");
+  await assertExecutiveVisible(user, s.journey.executiveId);
+  if (!s.journey.executive.userId) throw new AuthorizationError(`${s.journey.executive.name} has no login linked, so the card cannot be sent.`);
+  if (s.pickupStatus === "NOT_NEEDED" || s.pickupStatus === "PICKED_UP") throw new AuthorizationError("This pickup is not active.");
+  const execUserId = s.journey.executive.userId;
+  await prisma.$transaction(async (tx) => {
+    await sendPickupCard(tx, execUserId, s, user.id, true);
+  });
+  revalidatePath("/", "layout");
+}
+
+async function sendPickupCard(tx: Prisma.TransactionClient, execUserId: string, s: PickupCardInput & { id: string; journeyId: string }, actorId: string, resend: boolean) {
+  const card = pickupCard(s);
+  await tx.notification.create({ data: { userId: execUserId, kind: "pickup.driver_arrived", severity: "warning", title: card.title, body: card.body, href: `/travel/${s.journeyId}` } });
+  await audit(tx, { actorId, action: resend ? "pickup.card.resend" : "pickup.card.send", entityType: "journey", entityId: s.journeyId, summary: `Pickup card ${resend ? "sent again" : "sent"} to the executive` });
 }

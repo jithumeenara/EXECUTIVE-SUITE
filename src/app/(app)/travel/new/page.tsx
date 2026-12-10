@@ -23,7 +23,7 @@ export default async function NewJourneyPage({ searchParams }: PageProps<"/trave
 
   const { executive, executives } = await resolveExecutive(user, from?.executiveId ?? to?.executiveId ?? sp.exec);
   if (!executive) return <EmptyState title="Add the executive's profile first" />;
-  const programmes = await programmeOptions(executive.id);
+  const programmes = await programmeOptions(user, executive.id);
 
   const date = str(sp.date) && parseDateKey(str(sp.date)!) ? str(sp.date) : null;
   const departure = from ? effectiveEnd(from) : null;

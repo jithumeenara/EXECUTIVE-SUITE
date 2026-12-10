@@ -7,7 +7,7 @@ import { prisma } from "@/lib/db";
 import { ROLE_LABELS, USER_MANAGERS, assignableRoles, canManageAccount, type Role } from "@/lib/permissions";
 import { formatDateTime } from "@/lib/time";
 import { setUserBlocked } from "../../actions";
-import { ResetPasswordForm, RoleForm } from "../user-forms";
+import { ResetPasswordForm, ResetTwoFactorForm, RoleForm } from "../user-forms";
 
 export const metadata: Metadata = { title: "User" };
 
@@ -54,6 +54,11 @@ export default async function UserPage({ params }: PageProps<"/settings/users/[i
             {!self && !editable && (
               <div className="mt-3">
                 <Alert tone="info">Only a Global Administrator can change this account.</Alert>
+              </div>
+            )}
+            {editable && u.twoFactorEnabled && (
+              <div className="mt-4 border-t border-line pt-4">
+                <ResetTwoFactorForm userId={u.id} />
               </div>
             )}
             {editable && (
