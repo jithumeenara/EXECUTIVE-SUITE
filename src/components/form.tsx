@@ -1,0 +1,161 @@
+"use client";
+
+import { createContext, startTransition, use, useActionState, useEffect, useId, useRef, type ComponentProps, type ReactNode } from "react";
+import { Alert, buttonClass, cn } from "@/components/ui";
+import type { FormState } from "@/lib/forms";
+
+type Action = (state: FormState, formData: FormData) => Promise<FormState>;
+
+const FormCtx = createContext<{ state: FormState; pending: boolean }>({ state: {}, pending: false });
+
+/**
+ * Form wired to a Server Action with useActionState.
+ * Submitting through startTransition keeps typed values when the server returns errors
+ * (a plain form action would reset the fields). Without JavaScript the native action still works.
+ */
+export function ActionForm({
+  action,
+  children,
+  className,
+  id,
+  resetOnSuccess,
+}: {
+  action: Action;
+  children: ReactNode;
+  className?: string;
+  id?: string;
+  /** Clear the fields after a successful save (used for secrets such as API keys). */
+  resetOnSuccess?: boolean;
+}) {
+  const [state, formAction, pending] = useActionState(action, {});
+  const formRef = useRef<HTMLFormElement>(null);
+  useEffect(() => {
+    if (resetOnSuccess && state.ok) formRef.current?.reset();
+  }, [resetOnSuccess, state]);
+  return (
+    <FormCtx value={{ state, pending }}>
+      <form
+        ref={formRef}
+        id={id}
+        action={formAction}
+        noValidate
+        onSubmit={(e) => {
+          e.preventDefault();
+          const fd = new FormData(e.currentTarget);
+          const submitter = (e.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null;
+          if (submitter?.name) fd.set(submitter.name, submitter.value);
+          startTransition(() => formAction(fd));
+        }}
+        className={cn("space-y-4", className)}
+      >
+        {state.error && <Alert tone="danger">{state.error}</Alert>}
+        {state.ok && state.message && <Alert tone="success">{state.message}</Alert>}
+        {children}
+      </form>
+    </FormCtx>
+  );
+}
+
+export function useFormCtx() {
+  return use(FormCtx);
+}
+
+export function SubmitButton({ children, variant = "primary", className, ...props }: ComponentProps<"button"> & { variant?: "primary" | "secondary" | "danger" }) {
+  const { pending } = useFormCtx();
+  return (
+    <button type="submit" disabled={pending} aria-busy={pending} className={buttonClass(variant, "md", className)} {...props}>
+      {pending ? "Saving…" : children}
+    </button>
+  );
+}
+
+const fieldInput =
+  "block w-full rounded-lg border border-line-strong bg-surface px-3 text-ink placeholder:text-muted/70 focus:border-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-100 aria-[invalid=true]:border-brand-600";
+
+function FieldShell({ label, name, hint, required, children, id, className }: { label: string; name: string; hint?: string; required?: boolean; children: ReactNode; id: string; className?: string }) {
+  const { state } = useFormCtx();
+  const error = state.fieldErrors?.[name];
+  return (
+    <div className={cn("space-y-1.5", className)}>
+      <label htmlFor={id} className="block text-sm font-semibold text-ink-soft">
+        {label}
+        {required && <span className="text-brand-600"> *</span>}
+      </label>
+      {children}
+      {error ? (
+        <p id={`${id}-error`} className="text-sm font-medium text-brand-700">
+          {error}
+        </p>
+      ) : (
+        hint && (
+          <p id={`${id}-hint`} className="text-xs text-muted">
+            {hint}
+          </p>
+        )
+      )}
+    </div>
+  );
+}
+
+type FieldProps = { label: string; name: string; hint?: string; className?: string };
+
+export function TextField({ label, name, hint, className, required, ...props }: FieldProps & ComponentProps<"input">) {
+  const id = useId();
+  const { state } = useFormCtx();
+  const invalid = Boolean(state.fieldErrors?.[name]);
+  return (
+    <FieldShell label={label} name={name} hint={hint} required={required} id={id} className={className}>
+      <input
+        id={id}
+        name={name}
+        required={required}
+        aria-invalid={invalid}
+        aria-describedby={invalid ? `${id}-error` : hint ? `${id}-hint` : undefined}
+        className={cn(fieldInput, "h-11")}
+        {...props}
+      />
+    </FieldShell>
+  );
+}
+
+export function TextAreaField({ label, name, hint, className, required, ...props }: FieldProps & ComponentProps<"textarea">) {
+  const id = useId();
+  const { state } = useFormCtx();
+  const invalid = Boolean(state.fieldErrors?.[name]);
+  return (
+    <FieldShell label={label} name={name} hint={hint} required={required} id={id} className={className}>
+      <textarea id={id} name={name} rows={3} aria-invalid={invalid} className={cn(fieldInput, "py-2.5")} {...props} />
+    </FieldShell>
+  );
+}
+
+export function SelectField({
+  label,
+  name,
+  hint,
+  className,
+  required,
+  options,
+  placeholder,
+  ...props
+}: FieldProps & ComponentProps<"select"> & { options: { value: string; label: string }[]; placeholder?: string }) {
+  const id = useId();
+  const { state } = useFormCtx();
+  const invalid = Boolean(state.fieldErrors?.[name]);
+  return (
+    <FieldShell label={label} name={name} hint={hint} required={required} id={id} className={className}>
+      <select id={id} name={name} aria-invalid={invalid} className={cn(fieldInput, "h-11 pr-8")} {...props}>
+        {placeholder !== undefined && <option value="">{placeholder}</option>}
+        {options.map((o) => (
+          <option key={o.value} value={o.value}>
+            {o.label}
+          </option>
+        ))}
+      </select>
+    </FieldShell>
+  );
+}
+
+export function FormActions({ children }: { children: ReactNode }) {
+  return <div className="flex flex-col-reverse gap-2 border-t border-line pt-4 sm:flex-row sm:justify-end">{children}</div>;
+}

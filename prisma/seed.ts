@@ -1,0 +1,198 @@
+// Development seed: demo logins and the Kerala example day (master plan §8).
+//
+//   npm run db:seed
+//
+// - Refuses to run when NODE_ENV=production.
+// - Creates four logins (Global Admin, Admin/Lead PA, PA, Executive) with random passwords and writes them ONLY to .dev/demo-logins.json
+//   (git-ignored). Nothing secret is printed in the repository.
+// - Safe to run twice: on an existing demo database it only adds what is missing (the Global Admin).
+import "dotenv/config";
+import { randomBytes, randomUUID } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { PrismaPg } from "@prisma/adapter-pg";
+import { hashPassword } from "better-auth/crypto";
+import { PrismaClient } from "../src/generated/prisma/client";
+import { parseISTDateTime, todayKey, addDaysKey } from "../src/lib/time";
+
+if (process.env.NODE_ENV === "production") {
+  console.error("Refusing to seed demo data in production.");
+  process.exit(1);
+}
+
+const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL! }) });
+
+const at = (day: string, hhmm: string) => parseISTDateTime(`${day}T${hhmm}`)!;
+const password = () => randomBytes(12).toString("base64url"); // 16 chars
+
+async function createLogin(name: string, email: string, role: "superadmin" | "admin" | "pa" | "executive", pw: string) {
+  const id = randomUUID();
+  await prisma.user.create({
+    data: {
+      id,
+      name,
+      email,
+      emailVerified: true,
+      role,
+      accounts: { create: { id: randomUUID(), accountId: id, providerId: "credential", password: await hashPassword(pw) } },
+    },
+  });
+  return id;
+}
+
+type Logins = Record<string, { email: string; password: string }>;
+const LOGINS_FILE = join(process.cwd(), ".dev", "demo-logins.json");
+
+function writeLogins(logins: Logins) {
+  mkdirSync(join(process.cwd(), ".dev"), { recursive: true });
+  writeFileSync(LOGINS_FILE, JSON.stringify(logins, null, 2));
+}
+
+async function main() {
+  if (await prisma.user.findUnique({ where: { email: "admin@demo.local" } })) {
+    if (await prisma.user.findUnique({ where: { email: "globaladmin@demo.local" } })) {
+      console.log("Demo data already present. Nothing to do.");
+      return;
+    }
+    const saved: Logins = existsSync(LOGINS_FILE) ? JSON.parse(readFileSync(LOGINS_FILE, "utf8")) : {};
+    const superadmin = { email: "globaladmin@demo.local", password: password() };
+    await createLogin("Global Admin", superadmin.email, "superadmin", superadmin.password);
+    writeLogins({ superadmin, ...saved });
+    console.log("Added the demo Global Admin. Logins are in .dev/demo-logins.json.");
+    return;
+  }
+
+  const logins: Logins = {
+    superadmin: { email: "globaladmin@demo.local", password: password() },
+    admin: { email: "admin@demo.local", password: password() },
+    pa: { email: "pa@demo.local", password: password() },
+    executive: { email: "executive@demo.local", password: password() },
+  };
+  await createLogin("Global Admin", logins.superadmin.email, "superadmin", logins.superadmin.password);
+  const adminId = await createLogin("Lead PA (Admin)", logins.admin.email, "admin", logins.admin.password);
+  const paId = await createLogin("Anu (PA)", logins.pa.email, "pa", logins.pa.password);
+  const execUserId = await createLogin("Executive", logins.executive.email, "executive", logins.executive.password);
+
+  const executive = await prisma.executive.create({
+    data: { name: "Hon. Executive (demo)", designation: "Demo profile", userId: execUserId, defaultBufferMinutes: 15 },
+  });
+
+  const [varkala, neendakara, vadakara, collectorate] = await Promise.all([
+    prisma.venue.create({ data: { name: "Varkala Municipal Hall", district: "Thiruvananthapuram", address: "Varkala", latitude: 8.7379, longitude: 76.7163 } }),
+    prisma.venue.create({ data: { name: "Neendakara Harbour", district: "Kollam", address: "Neendakara", latitude: 8.9381, longitude: 76.5406 } }),
+    prisma.venue.create({ data: { name: "Vadakara Town Hall", district: "Kozhikode", address: "Vadakara", latitude: 11.6085, longitude: 75.5917 } }),
+    prisma.venue.create({ data: { name: "District Collectorate", district: "Kollam", address: "Civil Station, Kollam" } }),
+  ]);
+
+  const today = todayKey();
+  const tomorrow = addDaysKey(today, 1);
+  const programme = (title: string, day: string, start: string, end: string, venueId: string | null, status: "PLANNED" | "CONFIRMED" | "DRAFT" = "CONFIRMED") =>
+    prisma.programme.create({
+      data: {
+        executiveId: executive.id,
+        title,
+        venueId,
+        officialStart: at(day, start),
+        officialEnd: at(day, end),
+        status,
+        createdById: paId,
+        statusEvents: { create: { toStatus: status, actorId: paId, note: "Created" } },
+      },
+    });
+
+  // Kerala example: 09:00 Varkala, 11:00 Neendakara, 13:00 Vadakara (impossible by road).
+  const p1 = await programme("Coastal safety review", today, "09:00", "10:00", varkala.id);
+  const p2 = await programme("Fisheries harbour visit", today, "11:00", "12:00", neendakara.id);
+  const p3 = await programme("Public meeting", today, "13:00", "14:00", vadakara.id, "PLANNED");
+  const p4 = await programme("District development meeting", tomorrow, "10:30", "12:00", collectorate.id);
+  await programme("Press interaction", tomorrow, "15:00", "15:30", null, "DRAFT");
+
+  await prisma.journey.create({
+    data: {
+      executiveId: executive.id,
+      fromProgrammeId: p1.id,
+      toProgrammeId: p2.id,
+      origin: "Varkala",
+      destination: "Neendakara",
+      plannedDeparture: at(today, "10:00"),
+      plannedArrival: at(today, "11:00"),
+      status: "CONFIRMED",
+      segments: {
+        create: {
+          position: 1,
+          mode: "ROAD_OWN_CAR",
+          fromPlace: "Varkala",
+          toPlace: "Neendakara",
+          departAt: at(today, "10:00"),
+          arriveAt: at(today, "11:00"),
+          distanceKm: 36,
+          driverName: "Suresh",
+          driverPhone: "+91 90000 00001",
+          vehicleNumber: "KL 01 AB 1234",
+        },
+      },
+    },
+  });
+  await prisma.journey.create({
+    data: {
+      executiveId: executive.id,
+      fromProgrammeId: p2.id,
+      toProgrammeId: p3.id,
+      origin: "Neendakara",
+      destination: "Vadakara",
+      plannedDeparture: at(today, "12:00"),
+      plannedArrival: at(today, "21:00"),
+      status: "PLANNED",
+      notes: "About 330 km by road. Cannot reach 13:00 programme: ask organisers to reschedule.",
+      segments: {
+        create: { position: 1, mode: "ROAD_OWN_CAR", fromPlace: "Neendakara", toPlace: "Vadakara", departAt: at(today, "12:00"), arriveAt: at(today, "21:00"), distanceKm: 330 },
+      },
+    },
+  });
+  await prisma.journey.create({
+    data: {
+      executiveId: executive.id,
+      toProgrammeId: p4.id,
+      origin: "Thiruvananthapuram",
+      destination: "Kollam",
+      plannedDeparture: at(tomorrow, "07:15"),
+      plannedArrival: at(tomorrow, "09:45"),
+      status: "BOOKED",
+      segments: {
+        create: [
+          { position: 1, mode: "TRAIN", fromPlace: "Thiruvananthapuram Central", toPlace: "Kollam Junction", departAt: at(tomorrow, "07:15"), arriveAt: at(tomorrow, "08:35"), reference: "16302", bookingRef: "4521 DEMO", seat: "C1-12" },
+          { position: 2, mode: "ROAD_ARRANGED_CAR", fromPlace: "Kollam Junction", toPlace: "District Collectorate", departAt: at(tomorrow, "08:50"), arriveAt: at(tomorrow, "09:45"), driverName: "Rahim", driverPhone: "+91 90000 00002", vehicleNumber: "KL 02 CD 5678", pickupPoint: "Kollam Junction, platform 1 exit", pickupStatus: "CONFIRMED" },
+        ],
+      },
+    },
+  });
+
+  await prisma.task.createMany({
+    data: [
+      { title: "Call Vadakara organisers about the 13:00 timing", priority: "HIGH", status: "OPEN", dueAt: at(today, "08:30"), assigneeId: paId, programmeId: p3.id, createdById: paId },
+      { title: "Confirm harbour security clearance", priority: "MEDIUM", status: "IN_PROGRESS", dueAt: at(today, "10:30"), assigneeId: paId, programmeId: p2.id, createdById: paId },
+      { title: "Prepare speech notes for development meeting", priority: "MEDIUM", status: "OPEN", dueAt: at(tomorrow, "08:00"), assigneeId: execUserId, programmeId: p4.id, createdById: paId },
+      { title: "Send venue confirmation to collectorate", priority: "LOW", status: "DONE", completedAt: new Date(), assigneeId: paId, createdById: adminId },
+    ],
+  });
+
+  const d = (key: string) => new Date(`${key}T00:00:00Z`);
+  await prisma.advance.create({ data: { executiveId: executive.id, amountPaise: 50_000_00, receivedOn: d(today.slice(0, 8) + "01"), source: "Office cash", createdById: paId } });
+  await prisma.expense.createMany({
+    data: [
+      { executiveId: executive.id, amountPaise: 1_250_00, spentOn: d(today), category: "TRAVEL", description: "Fuel", paidTo: "Petrol pump", createdById: paId },
+      { executiveId: executive.id, amountPaise: 2_100_00, spentOn: d(today), category: "FOOD", description: "Meeting refreshments", programmeId: p2.id, createdById: paId },
+      { executiveId: executive.id, amountPaise: 8_500_00, spentOn: d(today), category: "ACCOMMODATION", description: "Guest house advance", createdById: paId },
+    ],
+  });
+
+  writeLogins(logins);
+  console.log("Demo data created. Logins are in .dev/demo-logins.json (git-ignored, development only).");
+}
+
+main()
+  .catch((e) => {
+    console.error(e);
+    process.exit(1);
+  })
+  .finally(() => prisma.$disconnect());

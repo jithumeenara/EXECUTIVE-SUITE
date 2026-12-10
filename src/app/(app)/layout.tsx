@@ -1,0 +1,36 @@
+import { Suspense } from "react";
+import { AppNav } from "@/components/shell/app-nav";
+import { Logo } from "@/components/logo";
+import { requireUser } from "@/lib/authz";
+import { getOrganisationName } from "@/server/system-settings";
+
+// The shell (layout frame) is static and loads instantly; the navigation needs the
+// signed-in user, so it streams in behind its own Suspense boundary.
+export default function AppLayout({ children }: LayoutProps<"/">) {
+  return (
+    <div className="min-h-dvh lg:pl-64">
+      <Suspense fallback={<NavFallback />}>
+        <Navigation />
+      </Suspense>
+      <main className="pb-safe-nav mx-auto w-full max-w-7xl px-4 pt-5 sm:px-6 lg:px-8 lg:pt-8">{children}</main>
+    </div>
+  );
+}
+
+async function Navigation() {
+  const [user, orgName] = await Promise.all([requireUser(), getOrganisationName()]);
+  return <AppNav name={user.name} role={user.role} orgName={orgName} />;
+}
+
+function NavFallback() {
+  return (
+    <>
+      <aside className="fixed inset-y-0 left-0 hidden w-64 border-r border-line bg-surface px-5 pt-6 lg:block">
+        <Logo />
+      </aside>
+      <header className="sticky top-0 z-30 flex h-14 items-center border-b border-line bg-surface px-4 lg:hidden">
+        <Logo />
+      </header>
+    </>
+  );
+}

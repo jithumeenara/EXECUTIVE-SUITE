@@ -19,3 +19,20 @@ Thumbs.db
 
 # Local Claude Code settings
 .claude/settings.local.json
+
+# Next.js / TypeScript generated
+out/
+next-env.d.ts
+*.tsbuildinfo
+npm-debug.log*
+
+# Local development database cluster (PostgreSQL data folder)
+.dev/
+
+# Generated Prisma client
+src/generated/
+
+# Playwright output
+test-results/
+playwright-report/
+blob-report/

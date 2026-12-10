@@ -1,0 +1,411 @@
+// Executive Suite database schema (PostgreSQL 18, Prisma 7).
+// All timestamps are stored in UTC; the app shows them in Asia/Kolkata.
+// Money is stored as whole paise (Int) to avoid rounding errors.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model User {
+  id               String      @id
+  name             String
+  email            String
+  emailVerified    Boolean     @default(false)
+  image            String?
+  createdAt        DateTime    @default(now())
+  updatedAt        DateTime    @updatedAt
+  twoFactorEnabled Boolean?    @default(false)
+  role             String?
+  banned           Boolean?    @default(false)
+  banReason        String?
+  banExpires       DateTime?
+  sessions         Session[]
+  accounts         Account[]
+  twofactors       TwoFactor[]
+
+  // Executive Suite relations
+  executiveProfile Executive?             @relation("ExecutiveUser")
+  tasksAssigned    Task[]                 @relation("TaskAssignee")
+  tasksCreated     Task[]                 @relation("TaskCreator")
+  statusEvents     ProgrammeStatusEvent[]
+  auditLogs        AuditLog[]
+  settingsUpdated  SystemSetting[]        @relation("SystemSettingUpdatedBy")
+
+  @@unique([email])
+  @@map("user")
+}
+
+model Session {
+  id             String   @id
+  expiresAt      DateTime
+  token          String
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  ipAddress      String?
+  userAgent      String?
+  userId         String
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  impersonatedBy String?
+
+  @@unique([token])
+  @@index([userId])
+  @@map("session")
+}
+
+model Account {
+  id                    String    @id
+  accountId             String
+  providerId            String
+  userId                String
+  user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  accessToken           String?
+  refreshToken          String?
+  idToken               String?
+  accessTokenExpiresAt  DateTime?
+  refreshTokenExpiresAt DateTime?
+  scope                 String?
+  password              String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  @@index([userId])
+  @@map("account")
+}
+
+model Verification {
+  id         String   @id
+  identifier String
+  value      String
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([identifier])
+  @@map("verification")
+}
+
+model TwoFactor {
+  id                      String    @id
+  secret                  String
+  backupCodes             String
+  userId                  String
+  user                    User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  verified                Boolean?  @default(true)
+  failedVerificationCount Int?      @default(0)
+  lockedUntil             DateTime?
+
+  @@index([secret])
+  @@index([userId])
+  @@map("twoFactor")
+}
+
+model RateLimit {
+  id          String @id
+  key         String
+  count       Int
+  lastRequest BigInt
+
+  @@unique([key])
+  @@map("rateLimit")
+}
+
+// ─────────────────────────────────────────────────────────────
+// Executive Suite domain
+// ─────────────────────────────────────────────────────────────
+
+/// The person whose day is planned. May or may not have a login (userId).
+model Executive {
+  id                   String   @id @default(uuid(7)) @db.Uuid
+  name                 String
+  designation          String?
+  phone                String?
+  userId               String?  @unique
+  user                 User?    @relation("ExecutiveUser", fields: [userId], references: [id], onDelete: SetNull)
+  /// Minutes kept free before each programme (master plan §8, default 15).
+  defaultBufferMinutes Int      @default(15)
+  active               Boolean  @default(true)
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+
+  programmes Programme[]
+  journeys   Journey[]
+  advances   Advance[]
+  expenses   Expense[]
+
+  @@map("executives")
+}
+
+model Venue {
+  id           String   @id @default(uuid(7)) @db.Uuid
+  name         String
+  address      String?
+  district     String?
+  latitude     Float?
+  longitude    Float?
+  contactName  String?
+  contactPhone String?
+  notes        String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  programmes Programme[]
+
+  @@index([name])
+  @@map("venues")
+}
+
+enum ProgrammeStatus {
+  DRAFT
+  PLANNED
+  CONFIRMED
+  EN_ROUTE
+  ONGOING
+  COMPLETED
+  CANCELLED
+  POSTPONED
+}
+
+/// An official engagement. officialStart/officialEnd are never changed by the system;
+/// expectedEnd is the PA's live estimate when a programme runs over.
+model Programme {
+  id             String          @id @default(uuid(7)) @db.Uuid
+  executiveId    String          @db.Uuid
+  executive      Executive       @relation(fields: [executiveId], references: [id], onDelete: Restrict)
+  title          String
+  description    String?
+  venueId        String?         @db.Uuid
+  venue          Venue?          @relation(fields: [venueId], references: [id], onDelete: SetNull)
+  officialStart  DateTime
+  officialEnd    DateTime
+  expectedEnd    DateTime?
+  status         ProgrammeStatus @default(PLANNED)
+  organiserName  String?
+  organiserPhone String?
+  notes          String?
+  /// Optimistic locking: every update must send the version it read.
+  version        Int             @default(1)
+  createdById    String?
+  updatedById    String?
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+
+  statusEvents ProgrammeStatusEvent[]
+  journeysFrom Journey[]              @relation("JourneyFrom")
+  journeysTo   Journey[]              @relation("JourneyTo")
+  tasks        Task[]
+  expenses     Expense[]
+
+  @@index([executiveId, officialStart])
+  @@index([status])
+  @@map("programmes")
+}
+
+model ProgrammeStatusEvent {
+  id          String           @id @default(uuid(7)) @db.Uuid
+  programmeId String           @db.Uuid
+  programme   Programme        @relation(fields: [programmeId], references: [id], onDelete: Cascade)
+  fromStatus  ProgrammeStatus?
+  toStatus    ProgrammeStatus
+  note        String?
+  actorId     String?
+  actor       User?            @relation(fields: [actorId], references: [id], onDelete: SetNull)
+  createdAt   DateTime         @default(now())
+
+  @@index([programmeId, createdAt])
+  @@map("programme_status_events")
+}
+
+enum JourneyStatus {
+  PLANNED
+  BOOKED
+  CONFIRMED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+/// Travel between two places, usually from one programme to the next.
+model Journey {
+  id               String        @id @default(uuid(7)) @db.Uuid
+  executiveId      String        @db.Uuid
+  executive        Executive     @relation(fields: [executiveId], references: [id], onDelete: Restrict)
+  fromProgrammeId  String?       @db.Uuid
+  fromProgramme    Programme?    @relation("JourneyFrom", fields: [fromProgrammeId], references: [id], onDelete: SetNull)
+  toProgrammeId    String?       @db.Uuid
+  toProgramme      Programme?    @relation("JourneyTo", fields: [toProgrammeId], references: [id], onDelete: SetNull)
+  origin           String
+  destination      String
+  plannedDeparture DateTime
+  plannedArrival   DateTime
+  status           JourneyStatus @default(PLANNED)
+  notes            String?
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+
+  segments JourneySegment[]
+  expenses Expense[]
+
+  @@index([executiveId, plannedDeparture])
+  @@map("journeys")
+}
+
+enum TravelMode {
+  ROAD_OWN_CAR
+  ROAD_ARRANGED_CAR
+  TRAIN
+  FLIGHT
+  OTHER
+}
+
+enum PickupStatus {
+  NOT_NEEDED
+  PENDING
+  CONFIRMED
+  DRIVER_ARRIVED
+  PICKED_UP
+}
+
+/// One leg of a journey. Train and flight details are typed in by the PA (no live API in the basic version).
+model JourneySegment {
+  id            String       @id @default(uuid(7)) @db.Uuid
+  journeyId     String       @db.Uuid
+  journey       Journey      @relation(fields: [journeyId], references: [id], onDelete: Cascade)
+  position      Int
+  mode          TravelMode
+  fromPlace     String
+  toPlace       String
+  departAt      DateTime
+  arriveAt      DateTime
+  distanceKm    Float?
+  /// Train number / flight number / vehicle (manual entry).
+  reference     String?
+  bookingRef    String?
+  seat          String?
+  driverName    String?
+  driverPhone   String?
+  vehicleNumber String?
+  pickupPoint   String?
+  pickupStatus  PickupStatus @default(NOT_NEEDED)
+  notes         String?
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+
+  @@index([journeyId, position])
+  @@map("journey_segments")
+}
+
+enum TaskPriority {
+  LOW
+  MEDIUM
+  HIGH
+}
+
+enum TaskStatus {
+  OPEN
+  IN_PROGRESS
+  DONE
+}
+
+model Task {
+  id          String       @id @default(uuid(7)) @db.Uuid
+  title       String
+  description String?
+  priority    TaskPriority @default(MEDIUM)
+  status      TaskStatus   @default(OPEN)
+  dueAt       DateTime?
+  assigneeId  String?
+  assignee    User?        @relation("TaskAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
+  programmeId String?      @db.Uuid
+  programme   Programme?   @relation(fields: [programmeId], references: [id], onDelete: SetNull)
+  createdById String?
+  createdBy   User?        @relation("TaskCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  completedAt DateTime?
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+
+  @@index([status, dueAt])
+  @@map("tasks")
+}
+
+/// Money given to the executive's office to spend (cash advance).
+model Advance {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  executiveId String    @db.Uuid
+  executive   Executive @relation(fields: [executiveId], references: [id], onDelete: Restrict)
+  amountPaise Int
+  receivedOn  DateTime  @db.Date
+  source      String?
+  note        String?
+  createdById String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([executiveId, receivedOn])
+  @@map("advances")
+}
+
+enum ExpenseCategory {
+  TRAVEL
+  ACCOMMODATION
+  FOOD
+  PROGRAMME
+  OTHER
+}
+
+model Expense {
+  id          String          @id @default(uuid(7)) @db.Uuid
+  executiveId String          @db.Uuid
+  executive   Executive       @relation(fields: [executiveId], references: [id], onDelete: Restrict)
+  amountPaise Int
+  spentOn     DateTime        @db.Date
+  category    ExpenseCategory
+  description String
+  paidTo      String?
+  programmeId String?         @db.Uuid
+  programme   Programme?      @relation(fields: [programmeId], references: [id], onDelete: SetNull)
+  journeyId   String?         @db.Uuid
+  journey     Journey?        @relation(fields: [journeyId], references: [id], onDelete: SetNull)
+  createdById String?
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+
+  @@index([executiveId, spentOn])
+  @@map("expenses")
+}
+
+/// Append-only record of every change. The app role (es_app) cannot UPDATE or DELETE rows here.
+model AuditLog {
+  id         String   @id @default(uuid(7)) @db.Uuid
+  actorId    String?
+  actor      User?    @relation(fields: [actorId], references: [id], onDelete: SetNull)
+  action     String
+  entityType String
+  entityId   String?
+  summary    String
+  data       Json?
+  ipAddress  String?
+  createdAt  DateTime @default(now())
+
+  @@index([entityType, entityId])
+  @@index([createdAt])
+  @@map("audit_logs")
+}
+
+// System configuration set by the Global Administrator (Settings → System configuration).
+// Secret values (bot token, API keys) are encrypted with AES-256-GCM before they are stored;
+// the key is SETTINGS_ENCRYPTION_KEY in the environment, never in the database.
+model SystemSetting {
+  key         String   @id
+  value       String
+  secret      Boolean  @default(false)
+  updatedById String?
+  updatedBy   User?    @relation("SystemSettingUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+  updatedAt   DateTime @updatedAt
+
+  @@map("system_settings")
+}
