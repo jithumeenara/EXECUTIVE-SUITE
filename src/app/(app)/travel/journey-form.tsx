@@ -5,7 +5,7 @@ import { ActionForm, FormActions, SelectField, SubmitButton, TextAreaField, Text
 import { buttonClass } from "@/components/ui";
 import { JOURNEY_STATUSES, JOURNEY_STATUS, directionsUrl } from "@/lib/labels";
 import { saveJourney } from "./actions";
-import { SegmentFields, emptySegment } from "./segment-fields";
+import { SegmentFields, emptySegment, type FleetOptions } from "./segment-fields";
 
 export interface JourneyFormValues {
   id?: string;
@@ -26,12 +26,14 @@ export function JourneyForm({
   programmes,
   cancelHref,
   hint,
+  fleet,
 }: {
   values: JourneyFormValues;
   executives: { value: string; label: string }[];
   programmes: { value: string; label: string }[];
   cancelHref: string;
   hint?: string;
+  fleet?: FleetOptions;
 }) {
   const directions = values.origin && values.destination ? directionsUrl(values.origin, values.destination) : null;
   return (
@@ -63,7 +65,7 @@ export function JourneyForm({
         <TextField label="Arrival" name="plannedArrival" type="datetime-local" required defaultValue={values.plannedArrival} hint={hint ?? "Include realistic traffic time"} />
       </div>
       <SelectField label="Status" name="status" defaultValue={values.status} options={JOURNEY_STATUSES.map((s) => ({ value: s, label: JOURNEY_STATUS[s].label }))} />
-      {!values.id && <SegmentFields values={emptySegment} />}
+      {!values.id && <SegmentFields values={emptySegment} fleet={fleet} />}
       <TextAreaField label="Notes" name="notes" defaultValue={values.notes} />
       <FormActions>
         <Link href={cancelHref} className={buttonClass("secondary")}>

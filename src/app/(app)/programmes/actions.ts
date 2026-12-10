@@ -9,6 +9,11 @@ import { AuthorizationError, MANAGERS, assertExecutiveVisible, authorize } from 
 import { enumOf, errorState, formObject, istDateTime, optionalText, optionalUuid, phone, requiredText, uuid, zodErrors, type FormState } from "@/lib/forms";
 import { EXECUTIVE_TRANSITIONS, PROGRAMME_STATUS, PROGRAMME_STATUSES, PROGRAMME_TRANSITIONS } from "@/lib/labels";
 import { addMinutes, formatTime } from "@/lib/time";
+import { ATTACHMENTS_PER_PROGRAMME, formatBytes } from "@/lib/attachment-rules";
+import { UploadRejected, prepareUpload, removeStoredFile, storeFile } from "@/server/attachments";
+import { checkProgrammeSlot } from "@/server/day-plan";
+import { MAX_REASON, MIN_REASON, fromStored, isProtected, sameOfficial, toStored, type OfficialFields } from "@/lib/change-requests";
+import { approverIds, describeSlot, isScheduleApprover } from "@/server/change-requests";
 
 const ProgrammeSchema = z
   .object({
@@ -24,6 +29,7 @@ const ProgrammeSchema = z
     organiserPhone: phone,
     description: optionalText(4000),
     notes: optionalText(4000),
+    invitationId: optionalUuid,
   })
   .refine((v) => v.officialEnd > v.officialStart, { path: ["officialEnd"], message: "End must be after the start." })
   .refine((v) => v.officialEnd.getTime() - v.officialStart.getTime() <= 24 * 3600_000, { path: ["officialEnd"], message: "A programme can last at most 24 hours." });
@@ -34,33 +40,101 @@ export async function saveProgramme(_: FormState, formData: FormData): Promise<F
     const user = await authorize(MANAGERS);
     const parsed = ProgrammeSchema.safeParse(formObject(formData));
     if (!parsed.success) return zodErrors(parsed.error);
-    const { id: existingId, version, status, ...data } = parsed.data;
+    const { id: existingId, version, status, invitationId, ...data } = parsed.data;
     await assertExecutiveVisible(user, data.executiveId);
+    let timeOrPlaceChanged = true;
+    let approval: { reason: string; before: OfficialFields } | null = null;
     if (existingId) {
       // The programme being edited must also belong to an executive this user may see.
-      const before = await prisma.programme.findUnique({ where: { id: existingId }, select: { executiveId: true } });
+      const before = await prisma.programme.findUnique({ where: { id: existingId }, select: { executiveId: true, officialStart: true, officialEnd: true, venueId: true, status: true } });
       if (!before) return { error: "This programme no longer exists." };
       await assertExecutiveVisible(user, before.executiveId);
+      timeOrPlaceChanged =
+        before.executiveId !== data.executiveId ||
+        before.venueId !== data.venueId ||
+        before.officialStart.getTime() !== data.officialStart.getTime() ||
+        before.officialEnd.getTime() !== data.officialEnd.getTime();
+      // A confirmed programme's time and venue change only with approval (src/lib/change-requests.ts).
+      if (timeOrPlaceChanged && isProtected(before.status) && !(await isScheduleApprover(user, before.executiveId))) {
+        if (before.executiveId !== data.executiveId) {
+          return { error: "A confirmed programme stays with its executive. Ask the Primary PA or Lead PA to move it.", fieldErrors: { executiveId: "Ask the Primary PA or Lead PA to change this." } };
+        }
+        const reason = String(formData.get("changeReason") ?? "").trim().slice(0, MAX_REASON);
+        if (reason.length < MIN_REASON) {
+          return {
+            error: "This programme is confirmed, so a new time or venue needs approval. Say why it should change.",
+            fieldErrors: { changeReason: `Give a reason (at least ${MIN_REASON} characters).` },
+          };
+        }
+        approval = { reason, before: { officialStart: before.officialStart, officialEnd: before.officialEnd, venueId: before.venueId } };
+      }
     }
     if (data.venueId && !(await prisma.venue.findUnique({ where: { id: data.venueId }, select: { id: true } }))) {
       return { error: "Choose a valid venue.", fieldErrors: { venueId: "Choose a valid venue." } };
     }
 
+    // Clash check (same engine as the form preview). A serious clash is allowed only on purpose,
+    // with a reason that goes to the audit log. Times are never moved by the system.
+    let override: { reason: string; clashes: string[] } | null = null;
+    if (timeOrPlaceChanged && status !== "DRAFT") {
+      const executive = await prisma.executive.findUnique({ where: { id: data.executiveId }, select: { id: true, defaultBufferMinutes: true } });
+      if (!executive) return { error: "Choose a valid executive." };
+      const check = await checkProgrammeSlot(executive, { id: existingId ?? null, title: data.title, start: data.officialStart, end: data.officialEnd, venueId: data.venueId });
+      const clashes = check.issues.filter((i) => i.severity === "critical").map((i) => i.message);
+      if (clashes.length > 0) {
+        const reason = String(formData.get("conflictReason") ?? "").trim().slice(0, 300);
+        if (formData.get("conflictAck") !== "on" || reason.length < 5) {
+          return {
+            error: `This time clashes with the day's plan: ${clashes[0]} To save anyway, tick “Save anyway” and give a reason.`,
+            fieldErrors: { conflictReason: "Give a reason (at least 5 characters) to save anyway." },
+          };
+        }
+        override = { reason, clashes };
+      }
+    }
+
     id = await prisma.$transaction(async (tx) => {
       if (existingId) {
         // Optimistic locking: only update if nobody else changed it since the form was opened.
+        // With a pending approval the official fields stay as they are; everything else saves now.
+        const saved = approval ? { ...data, ...approval.before } : data;
         const res = await tx.programme.updateMany({
           where: { id: existingId, version: version ?? -1 },
-          data: { ...data, updatedById: user.id, version: { increment: 1 } },
+          data: { ...saved, updatedById: user.id, version: { increment: 1 } },
         });
         if (res.count === 0) throw new AuthorizationError("Someone else changed this programme while you were editing. Reload the page and try again.");
-        await audit(tx, { actorId: user.id, action: "programme.update", entityType: "programme", entityId: existingId, summary: `Updated “${data.title}”`, data: { officialStart: data.officialStart.toISOString(), officialEnd: data.officialEnd.toISOString(), venueId: data.venueId } });
+        if (approval) {
+          const proposed: OfficialFields = { officialStart: data.officialStart, officialEnd: data.officialEnd, venueId: data.venueId };
+          await tx.programmeChangeRequest.updateMany({
+            where: { programmeId: existingId, kind: "RESCHEDULE", status: "PENDING" },
+            data: { status: "WITHDRAWN", decidedById: user.id, decidedAt: new Date(), decisionNote: "Replaced by a newer request." },
+          });
+          const request = await tx.programmeChangeRequest.create({
+            data: { programmeId: existingId, kind: "RESCHEDULE", before: { ...toStored(approval.before) }, proposed: { ...toStored(proposed) }, reason: approval.reason, clashes: override ? override.clashes : undefined, requestedById: user.id },
+          });
+          const change = await describeChange(approval.before, proposed);
+          const to = await approverIds(data.executiveId, tx, user.id);
+          await tx.notification.createMany({
+            data: to.map((userId) => ({ userId, kind: "programme.change_request", severity: "warning", title: `Change to approve: ${data.title}`, body: `${user.name} asks to move it ${change}. Reason: ${approval!.reason}`, href: `/programmes/${existingId}` })),
+          });
+          await audit(tx, { actorId: user.id, action: "programme.change.request", entityType: "programme", entityId: existingId, summary: `Asked to move “${data.title}” ${change}. Reason: ${approval.reason}`, data: { requestId: request.id } });
+        }
+        await audit(tx, { actorId: user.id, action: "programme.update", entityType: "programme", entityId: existingId, summary: `Updated “${data.title}”${approval ? " (new time or venue sent for approval)" : ""}${override && !approval ? ` despite a clash: ${override.reason}` : ""}`, data: { officialStart: saved.officialStart.toISOString(), officialEnd: saved.officialEnd.toISOString(), venueId: saved.venueId, ...(override ? { clashOverride: override } : {}) } });
         return existingId;
       }
       const initial = status ?? "PLANNED";
       const p = await tx.programme.create({ data: { ...data, status: initial, createdById: user.id, updatedById: user.id } });
       await tx.programmeStatusEvent.create({ data: { programmeId: p.id, fromStatus: null, toStatus: initial, actorId: user.id, note: "Created" } });
-      await audit(tx, { actorId: user.id, action: "programme.create", entityType: "programme", entityId: p.id, summary: `Created “${data.title}”` });
+      if (invitationId) {
+        // Made from an accepted invitation of the same executive that has no programme yet.
+        const linked = await tx.eventInvitation.updateMany({
+          where: { id: invitationId, executiveId: data.executiveId, status: "ACCEPTED", programmeId: null },
+          data: { programmeId: p.id, version: { increment: 1 } },
+        });
+        if (linked.count === 0) throw new AuthorizationError("This invitation is not accepted, belongs to another executive or is already on the schedule.");
+        await audit(tx, { actorId: user.id, action: "invitation.programme", entityType: "invitation", entityId: invitationId, summary: `Added to the schedule as “${data.title}”` });
+      }
+      await audit(tx, { actorId: user.id, action: "programme.create", entityType: "programme", entityId: p.id, summary: `Created “${data.title}”${override ? ` despite a clash: ${override.reason}` : ""}`, ...(override ? { data: { clashOverride: override } } : {}) });
       return p.id;
     });
   } catch (err) {
@@ -84,6 +158,10 @@ export async function changeProgrammeStatus(formData: FormData) {
   await assertExecutiveVisible(user, p.executiveId);
   if (!PROGRAMME_TRANSITIONS[p.status].includes(to)) throw new AuthorizationError(`Cannot change from ${PROGRAMME_STATUS[p.status].label} to ${PROGRAMME_STATUS[to].label}.`);
   if (user.role === "executive" && !EXECUTIVE_TRANSITIONS.includes(to)) throw new AuthorizationError();
+  if (to === "CANCELLED") throw new AuthorizationError("Give a reason to cancel: use “Cancel programme” on the programme page.");
+  if (isProtected(p.status) && !isProtected(to) && !(await isScheduleApprover(user, p.executiveId))) {
+    throw new AuthorizationError("Only the Primary PA or Lead PA can take a confirmed programme back to planning.");
+  }
 
   await prisma.$transaction(async (tx) => {
     const res = await tx.programme.updateMany({ where: { id, status: p.status }, data: { status: to, updatedById: user.id, version: { increment: 1 } } });
@@ -117,6 +195,162 @@ export async function confirmProgrammeHeld(formData: FormData) {
       ],
     });
     await audit(tx, { actorId: user.id, action: "programme.status", entityType: "programme", entityId: id, summary: `“${p.title}”: ${PROGRAMME_STATUS[p.status].label} → Completed (took place)` });
+  });
+  revalidatePath("/", "layout");
+}
+
+/** "from Fri 11 Dec, 09:00–10:00 (1 h) to Fri 11 Dec, 11:30–12:30 (1 h), venue A → B". */
+async function describeChange(before: OfficialFields, after: OfficialFields): Promise<string> {
+  const timeText = before.officialStart.getTime() === after.officialStart.getTime() && before.officialEnd.getTime() === after.officialEnd.getTime() ? "" : `from ${describeSlot(before)} to ${describeSlot(after)}`;
+  if (before.venueId === after.venueId) return timeText;
+  const ids = [before.venueId, after.venueId].filter((v): v is string => Boolean(v));
+  const venues = await prisma.venue.findMany({ where: { id: { in: ids } }, select: { id: true, name: true } });
+  const name = (id: string | null) => (id ? (venues.find((v) => v.id === id)?.name ?? "a removed venue") : "no venue");
+  return `${timeText}${timeText ? ", " : ""}venue ${name(before.venueId)} → ${name(after.venueId)}`;
+}
+
+const CancelSchema = z.object({
+  id: uuid,
+  reason: z.string().trim().min(MIN_REASON, `Give a reason (at least ${MIN_REASON} characters).`).max(MAX_REASON, `Use at most ${MAX_REASON} characters.`),
+});
+
+/**
+ * Cancels a programme. A reason is always required. For a confirmed programme, a PA who is not the
+ * Primary PA sends the cancellation for approval instead; nothing changes until it is approved.
+ */
+export async function cancelProgramme(_: FormState, formData: FormData): Promise<FormState> {
+  try {
+    const user = await authorize(MANAGERS);
+    const parsed = CancelSchema.safeParse(formObject(formData));
+    if (!parsed.success) return zodErrors(parsed.error);
+    const { id, reason } = parsed.data;
+    const p = await prisma.programme.findUnique({ where: { id } });
+    if (!p) return { error: "This programme no longer exists." };
+    await assertExecutiveVisible(user, p.executiveId);
+    if (!PROGRAMME_TRANSITIONS[p.status].includes("CANCELLED")) return { error: `A ${PROGRAMME_STATUS[p.status].label.toLowerCase()} programme cannot be cancelled.` };
+
+    if (isProtected(p.status) && !(await isScheduleApprover(user, p.executiveId))) {
+      await prisma.$transaction(async (tx) => {
+        await tx.programmeChangeRequest.updateMany({
+          where: { programmeId: id, kind: "CANCEL", status: "PENDING" },
+          data: { status: "WITHDRAWN", decidedById: user.id, decidedAt: new Date(), decisionNote: "Replaced by a newer request." },
+        });
+        const request = await tx.programmeChangeRequest.create({ data: { programmeId: id, kind: "CANCEL", before: { ...toStored(p) }, reason, requestedById: user.id } });
+        const to = await approverIds(p.executiveId, tx, user.id);
+        await tx.notification.createMany({
+          data: to.map((userId) => ({ userId, kind: "programme.change_request", severity: "warning", title: `Cancellation to approve: ${p.title}`, body: `${user.name} asks to cancel it (${describeSlot(p)}). Reason: ${reason}`, href: `/programmes/${id}` })),
+        });
+        await audit(tx, { actorId: user.id, action: "programme.change.request", entityType: "programme", entityId: id, summary: `Asked to cancel “${p.title}”. Reason: ${reason}`, data: { requestId: request.id } });
+      });
+      revalidatePath("/", "layout");
+      return { ok: true, message: "Sent for approval. The programme stays as it is until the Primary PA or Lead PA approves." };
+    }
+
+    await prisma.$transaction(async (tx) => {
+      const res = await tx.programme.updateMany({ where: { id, status: p.status }, data: { status: "CANCELLED", updatedById: user.id, version: { increment: 1 } } });
+      if (res.count === 0) throw new AuthorizationError("Someone changed this programme at the same moment. Reload the page and try again.");
+      await tx.programmeStatusEvent.create({ data: { programmeId: id, fromStatus: p.status, toStatus: "CANCELLED", note: reason, actorId: user.id } });
+      await tx.programmeChangeRequest.updateMany({ where: { programmeId: id, status: "PENDING" }, data: { status: "WITHDRAWN", decidedById: user.id, decidedAt: new Date(), decisionNote: "The programme was cancelled." } });
+      await audit(tx, { actorId: user.id, action: "programme.status", entityType: "programme", entityId: id, summary: `“${p.title}”: ${PROGRAMME_STATUS[p.status].label} → Cancelled. Reason: ${reason}` });
+    });
+    revalidatePath("/", "layout");
+    return { ok: true, message: "Programme cancelled." };
+  } catch (err) {
+    return errorState(err);
+  }
+}
+
+const DecisionSchema = z.object({ id: uuid, decision: z.enum(["approve", "reject"]), note: optionalText(MAX_REASON) });
+
+/** The Primary PA, Lead PA or Global Admin approves or rejects a pending change. Approving applies it. */
+export async function decideChangeRequest(_: FormState, formData: FormData): Promise<FormState> {
+  let message: string;
+  try {
+    const user = await authorize(MANAGERS);
+    const parsed = DecisionSchema.safeParse(formObject(formData));
+    if (!parsed.success) return zodErrors(parsed.error);
+    const { id, decision, note } = parsed.data;
+    const r = await prisma.programmeChangeRequest.findUnique({ where: { id }, include: { programme: true } });
+    if (!r) return { error: "This request no longer exists." };
+    const p = r.programme;
+    await assertExecutiveVisible(user, p.executiveId);
+    if (!(await isScheduleApprover(user, p.executiveId))) throw new AuthorizationError("Only the Primary PA, the Lead PA or the Global Admin can decide this.");
+    if (r.status !== "PENDING") return { error: "This request has already been decided." };
+    if (r.requestedById === user.id) return { error: "Someone else must decide your own request." };
+    if (decision === "reject" && (!note || note.length < 3)) return { error: "Say why you reject it.", fieldErrors: { note: "Say why you reject it." } };
+
+    const before = fromStored(r.before);
+    const proposed = r.kind === "RESCHEDULE" ? fromStored(r.proposed) : null;
+    if (decision === "approve") {
+      if (!before || !sameOfficial(before, p)) return { error: "The programme has changed since this was asked. Reject it and ask for a new change." };
+      if (r.kind === "RESCHEDULE" && !proposed) return { error: "This request is incomplete. Reject it and ask for a new change." };
+      if (proposed?.venueId && !(await prisma.venue.findUnique({ where: { id: proposed.venueId }, select: { id: true } }))) return { error: "The proposed venue no longer exists. Reject it and ask for a new change." };
+      if (r.kind === "CANCEL" && !PROGRAMME_TRANSITIONS[p.status].includes("CANCELLED")) return { error: `A ${PROGRAMME_STATUS[p.status].label.toLowerCase()} programme cannot be cancelled.` };
+    }
+    const change = r.kind === "RESCHEDULE" && before && proposed ? await describeChange(before, proposed) : "";
+    const what = r.kind === "CANCEL" ? "cancellation" : "change";
+
+    await prisma.$transaction(async (tx) => {
+      const claimed = await tx.programmeChangeRequest.updateMany({
+        where: { id, status: "PENDING" },
+        data: { status: decision === "approve" ? "APPROVED" : "REJECTED", decidedById: user.id, decidedAt: new Date(), decisionNote: note },
+      });
+      if (claimed.count === 0) throw new AuthorizationError("This request has already been decided.");
+      const notices: { userId: string; title: string; body: string; severity: string }[] = [];
+      if (decision === "approve") {
+        if (r.kind === "RESCHEDULE") {
+          const res = await tx.programme.updateMany({ where: { id: p.id, version: p.version }, data: { ...proposed!, updatedById: user.id, version: { increment: 1 } } });
+          if (res.count === 0) throw new AuthorizationError("Someone changed this programme at the same moment. Reload the page and try again.");
+        } else {
+          const res = await tx.programme.updateMany({ where: { id: p.id, version: p.version }, data: { status: "CANCELLED", updatedById: user.id, version: { increment: 1 } } });
+          if (res.count === 0) throw new AuthorizationError("Someone changed this programme at the same moment. Reload the page and try again.");
+          await tx.programmeStatusEvent.create({ data: { programmeId: p.id, fromStatus: p.status, toStatus: "CANCELLED", note: r.reason, actorId: user.id } });
+          await tx.programmeChangeRequest.updateMany({ where: { programmeId: p.id, status: "PENDING" }, data: { status: "WITHDRAWN", decidedById: user.id, decidedAt: new Date(), decisionNote: "The programme was cancelled." } });
+        }
+        // The executive hears about every approved change to a confirmed programme.
+        const executiveUser = (await tx.executive.findUnique({ where: { id: p.executiveId }, select: { userId: true } }))?.userId;
+        if (executiveUser && executiveUser !== user.id) {
+          notices.push(
+            r.kind === "CANCEL"
+              ? { userId: executiveUser, severity: "warning", title: `Cancelled: ${p.title}`, body: `${describeSlot(p)}. Reason: ${r.reason}` }
+              : { userId: executiveUser, severity: "warning", title: `Schedule changed: ${p.title}`, body: `Moved ${change}.` },
+          );
+        }
+      }
+      notices.push({
+        userId: r.requestedById,
+        severity: decision === "approve" ? "info" : "warning",
+        title: `${decision === "approve" ? "Approved" : "Not approved"}: ${what} of ${p.title}`,
+        body: `${user.name} ${decision === "approve" ? "approved" : "rejected"} it.${note ? ` Note: ${note}` : ""}`,
+      });
+      await tx.notification.createMany({ data: notices.map((n) => ({ ...n, kind: "programme.change_decision", href: `/programmes/${p.id}` })) });
+      await audit(tx, {
+        actorId: user.id,
+        action: decision === "approve" ? "programme.change.approve" : "programme.change.reject",
+        entityType: "programme",
+        entityId: p.id,
+        summary: `${decision === "approve" ? "Approved" : "Rejected"} the ${what} of “${p.title}”${change ? ` (${change})` : ""}${note ? `. Note: ${note}` : ""}`,
+        data: { requestId: r.id, requestedById: r.requestedById },
+      });
+    });
+    message = decision === "approve" ? (r.kind === "CANCEL" ? "Approved: the programme is cancelled." : "Approved: the new time is now official.") : "Rejected. The person who asked has been told.";
+  } catch (err) {
+    return errorState(err);
+  }
+  revalidatePath("/", "layout");
+  return { ok: true, message };
+}
+
+/** The person who asked takes a pending request back. */
+export async function withdrawChangeRequest(formData: FormData) {
+  const user = await authorize(MANAGERS);
+  const id = uuid.parse(formData.get("id"));
+  const r = await prisma.programmeChangeRequest.findUnique({ where: { id }, include: { programme: { select: { title: true, executiveId: true } } } });
+  if (!r || r.requestedById !== user.id) throw new AuthorizationError("Only the person who asked can withdraw this request.");
+  await assertExecutiveVisible(user, r.programme.executiveId);
+  await prisma.$transaction(async (tx) => {
+    const res = await tx.programmeChangeRequest.updateMany({ where: { id, status: "PENDING" }, data: { status: "WITHDRAWN", decidedById: user.id, decidedAt: new Date() } });
+    if (res.count > 0) await audit(tx, { actorId: user.id, action: "programme.change.withdraw", entityType: "programme", entityId: r.programmeId, summary: `Withdrew the request to ${r.kind === "CANCEL" ? "cancel" : "move"} “${r.programme.title}”` });
   });
   revalidatePath("/", "layout");
 }
@@ -160,10 +394,68 @@ export async function deleteProgramme(formData: FormData) {
   const owner = await prisma.programme.findUnique({ where: { id }, select: { executiveId: true } });
   if (!owner) throw new AuthorizationError("This programme no longer exists.");
   await assertExecutiveVisible(user, owner.executiveId);
-  await prisma.$transaction(async (tx) => {
+  const files = await prisma.$transaction(async (tx) => {
+    const attached = await tx.programmeAttachment.findMany({ where: { programmeId: id }, select: { storageKey: true } });
     const p = await tx.programme.delete({ where: { id } });
-    await audit(tx, { actorId: user.id, action: "programme.delete", entityType: "programme", entityId: id, summary: `Deleted “${p.title}” (${p.officialStart.toISOString()})` });
+    await audit(tx, { actorId: user.id, action: "programme.delete", entityType: "programme", entityId: id, summary: `Deleted “${p.title}” (${p.officialStart.toISOString()})${attached.length ? ` with ${attached.length} attachment(s)` : ""}` });
+    return attached;
   });
+  // Files go only after the rows are gone, so a failed delete never leaves rows pointing at nothing.
+  await Promise.all(files.map((f) => removeStoredFile(f.storageKey)));
   revalidatePath("/", "layout");
   redirect("/programmes");
+}
+
+/** Attach a notice, letter, photo or PDF (max 5 MB) to a programme. */
+export async function uploadProgrammeAttachment(_: FormState, formData: FormData): Promise<FormState> {
+  let storedKey: string | null = null;
+  try {
+    const user = await authorize(MANAGERS);
+    const programmeId = uuid.parse(formData.get("programmeId"));
+    const file = formData.get("file");
+    if (!(file instanceof File) || file.size === 0) return { error: "Choose a file to attach.", fieldErrors: { file: "Choose a file to attach." } };
+    const p = await prisma.programme.findUnique({ where: { id: programmeId }, select: { executiveId: true, title: true, _count: { select: { attachments: true } } } });
+    if (!p) return { error: "This programme no longer exists." };
+    await assertExecutiveVisible(user, p.executiveId);
+    if (p._count.attachments >= ATTACHMENTS_PER_PROGRAMME) return { error: `A programme can have at most ${ATTACHMENTS_PER_PROGRAMME} attachments. Remove one first.` };
+
+    const prepared = await prepareUpload(file);
+    storedKey = await storeFile(prepared);
+    const key = storedKey;
+    await prisma.$transaction(async (tx) => {
+      const a = await tx.programmeAttachment.create({
+        data: { programmeId, fileName: prepared.fileName, contentType: prepared.contentType, sizeBytes: prepared.bytes.length, sha256: prepared.sha256, storageKey: key, uploadedById: user.id },
+      });
+      await audit(tx, {
+        actorId: user.id,
+        action: "attachment.upload",
+        entityType: "programme",
+        entityId: programmeId,
+        summary: `Attached “${prepared.fileName}” (${formatBytes(prepared.bytes.length)}) to “${p.title}”`,
+        data: { attachmentId: a.id, sha256: prepared.sha256, contentType: prepared.contentType },
+      });
+    });
+    storedKey = null;
+    revalidatePath("/", "layout");
+    return { ok: true, message: `Attached “${prepared.fileName}”.` };
+  } catch (err) {
+    if (storedKey) await removeStoredFile(storedKey);
+    if (err instanceof UploadRejected) return { error: err.message, fieldErrors: { file: err.message } };
+    return errorState(err);
+  }
+}
+
+export async function deleteProgrammeAttachment(formData: FormData) {
+  const user = await authorize(MANAGERS);
+  const id = uuid.parse(formData.get("id"));
+  const a = await prisma.programmeAttachment.findUnique({ where: { id }, include: { programme: { select: { id: true, title: true, executiveId: true } } } });
+  if (!a) throw new AuthorizationError("This attachment no longer exists.");
+  await assertExecutiveVisible(user, a.programme.executiveId);
+  await prisma.$transaction(async (tx) => {
+    await tx.programmeAttachment.delete({ where: { id } });
+    await audit(tx, { actorId: user.id, action: "attachment.delete", entityType: "programme", entityId: a.programme.id, summary: `Removed “${a.fileName}” from “${a.programme.title}”`, data: { attachmentId: id, sha256: a.sha256 } });
+  });
+  await removeStoredFile(a.storageKey);
+  revalidatePath("/", "layout");
+  redirect(`/programmes/${a.programme.id}`);
 }

@@ -4,6 +4,7 @@ import { Card, CardBody, PageHeader } from "@/components/ui";
 import { MANAGERS, requireUser, visibleExecutiveIds } from "@/lib/authz";
 import { prisma } from "@/lib/db";
 import { toInputDateTime } from "@/lib/time";
+import { fleetOptions } from "@/server/options";
 import { SegmentForm } from "../../../segment-form";
 import { emptySegment } from "../../../segment-fields";
 
@@ -22,6 +23,7 @@ export default async function NewSegmentPage({ params }: PageProps<"/travel/[id]
       <Card>
         <CardBody className="pt-4 sm:pt-5">
           <SegmentForm
+            fleet={await fleetOptions()}
             values={{
               ...emptySegment,
               journeyId: j.id,

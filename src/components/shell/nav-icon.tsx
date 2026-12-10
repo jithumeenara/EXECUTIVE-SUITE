@@ -1,10 +1,11 @@
-import { Building2, CalendarDays, CheckSquare, ChartColumn, House, Layers, MapPinned, Settings, Wallet, Ellipsis } from "lucide-react";
+import { Building2, CalendarDays, CheckSquare, ChartColumn, House, Layers, Mail, MapPinned, Settings, Wallet, Ellipsis } from "lucide-react";
 import type { NavKey } from "./nav-items";
 
 const ICONS = {
   home: House,
   calendar: CalendarDays,
   programmes: Layers,
+  invitations: Mail,
   travel: MapPinned,
   tasks: CheckSquare,
   venues: Building2,

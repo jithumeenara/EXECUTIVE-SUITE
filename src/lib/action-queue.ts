@@ -31,6 +31,10 @@ export type QueueItem =
   | { kind: "start"; at: Date; programme: QueueProgramme; late: boolean }
   /** Pickup that needs the next step: confirm driver, driver arrived, picked up. */
   | { kind: "pickup"; at: Date; pickup: QueuePickup; next: "CONFIRMED" | "DRIVER_ARRIVED" | "PICKED_UP"; overdue: boolean }
+  /** Schedule changes waiting for this user's approval. */
+  | { kind: "approvals"; count: number }
+  /** Invitations whose reply to the organisers is due within a few days, or overdue. */
+  | { kind: "invitations"; count: number; overdue: number }
   | { kind: "conflicts"; count: number }
   | { kind: "overdueTasks"; count: number };
 
@@ -49,6 +53,10 @@ export function buildActionQueue(input: {
   pickups: QueuePickup[];
   criticalConflicts: number;
   overdueTasks: number;
+  /** Pending change requests this user may decide. */
+  pendingApprovals?: number;
+  /** Invitations whose reply is due soon (and how many are overdue). */
+  invitationReplies?: { due: number; overdue: number };
   now: Date;
   /** Pickups and conflicts are for PAs and administrators; executives see their own programme questions. */
   canManage: boolean;
@@ -75,6 +83,8 @@ export function buildActionQueue(input: {
   }
 
   const items: QueueItem[] = timed.sort((a, b) => a.at.getTime() - b.at.getTime());
+  if (input.canManage && (input.pendingApprovals ?? 0) > 0) items.push({ kind: "approvals", count: input.pendingApprovals! });
+  if (input.canManage && (input.invitationReplies?.due ?? 0) > 0) items.push({ kind: "invitations", count: input.invitationReplies!.due, overdue: input.invitationReplies!.overdue });
   if (input.canManage && input.criticalConflicts > 0) items.push({ kind: "conflicts", count: input.criticalConflicts });
   if (input.overdueTasks > 0) items.push({ kind: "overdueTasks", count: input.overdueTasks });
   return items;

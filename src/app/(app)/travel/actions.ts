@@ -10,6 +10,11 @@ import { audit } from "@/lib/audit";
 import { AuthorizationError, MANAGERS, assertExecutiveVisible, authorize } from "@/lib/authz";
 import { enumOf, errorState, formObject, istDateTime, optionalText, optionalUuid, phone, requiredText, uuid, zodErrors, type FormState } from "@/lib/forms";
 import { JOURNEY_STATUSES, PICKUP_STATUSES, PICKUP_STATUS, TRAVEL_MODES } from "@/lib/labels";
+import { averageSpeedKmh } from "@/lib/travel-estimate";
+import { FIELD, openField, sealField, segmentPhone } from "@/lib/field-crypto";
+import { formatDuration, formatTime, minutesBetween } from "@/lib/time";
+import { getSpeedAlertKmh } from "@/server/system-settings";
+import { isRoadOnly, journeyDistance, safetyAlertRecipients } from "@/server/trip";
 
 const optionalNumber = (label: string, max: number) =>
   z
@@ -36,7 +41,34 @@ const segmentFields = {
   pickupPoint: optionalText(200),
   pickupStatus: enumOf(PICKUP_STATUSES, "pickup status"),
   distanceKm: optionalNumber("Distance", 5000),
+  driverId: optionalUuid,
+  vehicleId: optionalUuid,
 };
+
+/**
+ * Fills a leg's driver and vehicle from the Drivers / Vehicles lists when one is chosen (the list wins
+ * over typed values), and encrypts the phone. A vehicle's default driver is used if no driver is chosen.
+ */
+async function withPeople<T extends { driverId?: string | null; vehicleId?: string | null; driverName?: string | null; driverPhone?: string | null; vehicleNumber?: string | null }>(leg: T) {
+  const { driverPhone, ...rest } = leg;
+  let driverId = leg.driverId ?? null;
+  let driverName = leg.driverName ?? null;
+  let phoneNumber = driverPhone ?? null;
+  let vehicleNumber = leg.vehicleNumber ?? null;
+  if (leg.vehicleId) {
+    const v = await prisma.vehicle.findFirst({ where: { id: leg.vehicleId, active: true } });
+    if (!v) throw new AuthorizationError("Choose a vehicle from the list.");
+    vehicleNumber = v.registration;
+    driverId = driverId ?? v.defaultDriverId;
+  }
+  if (driverId) {
+    const d = await prisma.driver.findFirst({ where: { id: driverId, active: true } });
+    if (!d) throw new AuthorizationError("Choose a driver from the list.");
+    driverName = d.name;
+    phoneNumber = openField(d.phoneSealed, FIELD.driverPhone);
+  }
+  return { ...rest, driverId, vehicleId: leg.vehicleId ?? null, driverName, vehicleNumber, driverPhoneSealed: sealField(phoneNumber, FIELD.segmentDriverPhone) };
+}
 
 const JourneySchema = z
   .object({
@@ -79,6 +111,9 @@ export async function saveJourney(_: FormState, formData: FormData): Promise<For
       if (!seg.success) return zodErrors(seg.error);
       firstSegment = seg.data;
     }
+    const firstLeg = firstSegment?.mode ? await withPeople(firstSegment) : null;
+    {
+    }
 
     id = await prisma.$transaction(async (tx) => {
       if (existingId) {
@@ -90,10 +125,10 @@ export async function saveJourney(_: FormState, formData: FormData): Promise<For
         return existingId;
       }
       const j = await tx.journey.create({ data });
-      if (firstSegment?.mode) {
+      if (firstSegment?.mode && firstLeg) {
         await tx.journeySegment.create({
           data: {
-            ...firstSegment,
+            ...firstLeg,
             mode: firstSegment.mode,
             pickupStatus: firstSegment.pickupStatus ?? (firstSegment.mode === "ROAD_ARRANGED_CAR" ? "PENDING" : "NOT_NEEDED"),
             journeyId: j.id,
@@ -161,8 +196,9 @@ export async function saveSegment(_: FormState, formData: FormData): Promise<For
     const user = await authorize(MANAGERS);
     const parsed = SegmentSchema.safeParse(formObject(formData));
     if (!parsed.success) return zodErrors(parsed.error);
-    const { id, ...data } = parsed.data;
-    journeyId = data.journeyId;
+    const { id, ...form } = parsed.data;
+    journeyId = form.journeyId;
+    const data = await withPeople(form);
     const journey = await prisma.journey.findUnique({ where: { id: journeyId }, include: { segments: { select: { position: true } } } });
     if (!journey) return { error: "This journey no longer exists." };
     await assertExecutiveVisible(user, journey.executiveId);
@@ -210,7 +246,7 @@ export async function setPickupStatus(formData: FormData) {
     const s = await tx.journeySegment.update({ where: { id }, data: { pickupStatus: status } });
     await audit(tx, { actorId: user.id, action: "pickup.status", entityType: "journey", entityId: s.journeyId, summary: `Pickup at ${s.pickupPoint ?? s.fromPlace}: ${PICKUP_STATUS[status].label}` });
     // Driver arrived: the executive gets the pickup card (name, phone, vehicle, pickup point).
-    if (status === "DRIVER_ARRIVED" && seg.journey.executive.userId) await sendPickupCard(tx, seg.journey.executive.userId, s, user.id, false);
+    if (status === "DRIVER_ARRIVED" && seg.journey.executive.userId) await sendPickupCard(tx, seg.journey.executive.userId, { ...s, driverPhone: segmentPhone(s) }, user.id, false);
   });
   revalidatePath("/", "layout");
 }
@@ -226,7 +262,7 @@ export async function resendPickupCard(formData: FormData) {
   if (s.pickupStatus === "NOT_NEEDED" || s.pickupStatus === "PICKED_UP") throw new AuthorizationError("This pickup is not active.");
   const execUserId = s.journey.executive.userId;
   await prisma.$transaction(async (tx) => {
-    await sendPickupCard(tx, execUserId, s, user.id, true);
+    await sendPickupCard(tx, execUserId, { ...s, driverPhone: segmentPhone(s) }, user.id, true);
   });
   revalidatePath("/", "layout");
 }
@@ -235,4 +271,106 @@ async function sendPickupCard(tx: Prisma.TransactionClient, execUserId: string, 
   const card = pickupCard(s);
   await tx.notification.create({ data: { userId: execUserId, kind: "pickup.driver_arrived", severity: "warning", title: card.title, body: card.body, href: `/travel/${s.journeyId}` } });
   await audit(tx, { actorId, action: resend ? "pickup.card.resend" : "pickup.card.send", entityType: "journey", entityId: s.journeyId, summary: `Pickup card ${resend ? "sent again" : "sent"} to the executive` });
+}
+
+// ── Trip taps: departed / arrived ─────────────────────────────
+// Anyone who may see the journey (PA, admins, the executive) can record when the car left and arrived.
+// On arrival the app works out the average speed of a road journey and alerts the office if it is
+// above the limit in System configuration. Times can be corrected (a missed tap); nothing else changes.
+
+const TripSchema = z.object({
+  id: uuid,
+  kind: z.enum(["departed", "arrived"]),
+  at: z
+    .string()
+    .optional()
+    .transform((v) => (v ?? "").trim()),
+});
+
+export async function recordTrip(_: FormState, formData: FormData): Promise<FormState> {
+  try {
+    const message = await saveTrip(formData);
+    revalidatePath("/", "layout");
+    return { ok: true, message };
+  } catch (err) {
+    return errorState(err);
+  }
+}
+
+async function saveTrip(formData: FormData): Promise<string> {
+  const user = await authorize();
+  const { id, kind, at } = TripSchema.parse(formObject(formData));
+  const now = new Date();
+  let when = now;
+  if (at) {
+    const parsed = istDateTime("Time").safeParse(at);
+    if (!parsed.success) throw new AuthorizationError("Enter a valid date and time.");
+    when = parsed.data;
+  }
+  if (when.getTime() > now.getTime() + 2 * 60_000) throw new AuthorizationError("That time is in the future.");
+
+  const j = await prisma.journey.findUnique({
+    where: { id },
+    include: {
+      segments: { select: { mode: true, distanceKm: true } },
+      fromProgramme: { select: { venue: { select: { latitude: true, longitude: true } } } },
+      toProgramme: { select: { venue: { select: { latitude: true, longitude: true } } } },
+      executive: { select: { id: true, name: true } },
+    },
+  });
+  if (!j) throw new AuthorizationError("This journey no longer exists.");
+  await assertExecutiveVisible(user, j.executiveId);
+  if (j.status === "CANCELLED") throw new AuthorizationError("This journey is cancelled.");
+  if (when.getTime() < j.plannedDeparture.getTime() - 12 * 3600_000) throw new AuthorizationError("That time is long before the planned departure.");
+
+  const departed = kind === "departed" ? when : j.actualDeparture;
+  const arrived = kind === "arrived" ? when : j.actualArrival;
+  if (kind === "arrived" && !departed) throw new AuthorizationError("Record the departure first.");
+  if (departed && arrived && arrived <= departed) throw new AuthorizationError("Arrival must be after the departure.");
+
+  const distance = isRoadOnly(j) ? journeyDistance(j) : null;
+  const speed = arrived ? averageSpeedKmh(distance?.km, departed, arrived) : null;
+  const limit = await getSpeedAlertKmh();
+  const newlyFast = speed !== null && speed > limit && !(j.averageSpeedKmh !== null && j.averageSpeedKmh > limit);
+
+  await prisma.$transaction(async (tx) => {
+    await tx.journey.update({
+      where: { id },
+      data: {
+        actualDeparture: departed,
+        actualArrival: arrived,
+        averageSpeedKmh: speed,
+        status: arrived ? "COMPLETED" : "IN_PROGRESS",
+      },
+    });
+    const trip = `${j.origin} → ${j.destination}`;
+    await audit(tx, {
+      actorId: user.id,
+      action: kind === "departed" ? "journey.departed" : "journey.arrived",
+      entityType: "journey",
+      entityId: id,
+      summary:
+        kind === "departed"
+          ? `Departed ${trip} at ${formatTime(when)}`
+          : `Arrived ${trip} at ${formatTime(when)}${speed !== null ? ` · average ${speed} km/h over ${distance!.km} km` : ""}`,
+      data: { at: when.toISOString(), ...(speed !== null ? { averageSpeedKmh: speed, distanceKm: distance!.km, distanceSource: distance!.source, limitKmh: limit } : {}) },
+    });
+    if (newlyFast && departed && arrived) {
+      // Kept short: no addresses or route in the text (it may later be forwarded to Telegram).
+      const recipients = await safetyAlertRecipients(j.executiveId);
+      await tx.notification.createMany({
+        data: recipients.map((userId) => ({
+          userId,
+          kind: "journey.speed",
+          severity: "critical" as const,
+          title: `Fast trip: ${speed} km/h average`,
+          body: `${j.executive.name}: ${distance!.km} km in ${formatDuration(minutesBetween(departed, arrived))} (limit ${limit} km/h). Please check with the driver.`,
+          href: `/travel/${id}`,
+        })),
+      });
+    }
+  });
+  if (kind === "departed") return `Departure recorded at ${formatTime(when)}.`;
+  if (speed === null) return `Arrival recorded at ${formatTime(when)}.`;
+  return `Arrival recorded at ${formatTime(when)}. Average speed ${speed} km/h${newlyFast ? `, above the ${limit} km/h limit: the office has been alerted` : ""}.`;
 }

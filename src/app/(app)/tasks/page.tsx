@@ -9,6 +9,7 @@ import { addDaysKey, formatDateTime, istDayRange, todayKey } from "@/lib/time";
 import { QuerySelect } from "@/components/pickers";
 import { peopleOptions } from "@/server/options";
 import { TaskToggle } from "./task-toggle";
+import { SwipeRow } from "./swipe-row";
 
 export const metadata: Metadata = { title: "Tasks" };
 
@@ -96,7 +97,7 @@ export default async function TasksPage({ searchParams }: PageProps<"/tasks">) {
               const overdue = t.status !== "DONE" && t.dueAt && t.dueAt < now;
               const canTick = manage || t.assigneeId === user.id;
               return (
-                <li key={t.id} className="flex items-start gap-3 px-4 py-3 sm:px-5">
+                <SwipeRow key={t.id} id={t.id} done={t.status === "DONE"} enabled={canTick} className="flex items-start gap-3 px-4 py-3 sm:px-5">
                   <div className="pt-0.5">{canTick ? <TaskToggle id={t.id} done={t.status === "DONE"} title={t.title} /> : <span className="block size-7" />}</div>
                   <div className="min-w-0 flex-1">
                     {manage ? (
@@ -120,7 +121,7 @@ export default async function TasksPage({ searchParams }: PageProps<"/tasks">) {
                     <Badge tone={TASK_PRIORITY[t.priority].tone}>{TASK_PRIORITY[t.priority].label}</Badge>
                     <Badge tone={TASK_STATUS[t.status].tone}>{TASK_STATUS[t.status].label}</Badge>
                   </div>
-                </li>
+                </SwipeRow>
               );
             })}
           </ul>

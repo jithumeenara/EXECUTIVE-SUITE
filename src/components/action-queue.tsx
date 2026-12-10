@@ -1,7 +1,7 @@
 // Dashboard "Needs attention" card. Each button posts to an existing, authorised Server Action;
 // nothing changes official programme times.
 import Link from "next/link";
-import { BellRing, CarFront, CheckSquare, CircleCheck, Clock, OctagonAlert, PlayCircle } from "lucide-react";
+import { BellRing, CarFront, CheckSquare, CircleCheck, Clock, Mail, OctagonAlert, PlayCircle } from "lucide-react";
 import { Card, CardBody, CardHeader, buttonClass } from "@/components/ui";
 import type { QueueItem } from "@/lib/action-queue";
 import { formatTime } from "@/lib/time";
@@ -136,6 +136,20 @@ function Item({ item }: { item: QueueItem }) {
         </Row>
       );
     }
+    case "approvals":
+      return (
+        <Row icon={<BellRing />} tone="warning" actions={<Link href="/programmes/requests" className={buttonClass("secondary")}>Review</Link>}>
+          <p className="font-semibold">{item.count === 1 ? "1 schedule change waits for your approval" : `${item.count} schedule changes wait for your approval`}</p>
+          <p className="text-muted">Nothing changes on the programme until you approve.</p>
+        </Row>
+      );
+    case "invitations":
+      return (
+        <Row icon={<Mail />} tone={item.overdue > 0 ? "danger" : "warning"} actions={<Link href="/invitations?view=open" className={buttonClass("secondary")}>Open register</Link>}>
+          <p className="font-semibold">{item.count === 1 ? "1 invitation needs a reply soon" : `${item.count} invitations need a reply soon`}</p>
+          <p className="text-muted">{item.overdue > 0 ? `${item.overdue} past the reply-by date.` : "Decide and send the acceptance or regret."}</p>
+        </Row>
+      );
     case "conflicts":
       return (
         <Row icon={<OctagonAlert />} tone="danger" actions={<Link href="/travel" className={buttonClass("secondary")}>Review</Link>}>

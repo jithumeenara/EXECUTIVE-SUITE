@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
-import { CalendarDays, ClipboardCheck } from "lucide-react";
+import { ChangeList } from "@/components/change-list";
+import { CalendarDays, ClipboardCheck, History } from "lucide-react";
 import { Badge, ButtonLink, Card, CardBody, CardHeader, EmptyState, PageHeader, cn } from "@/components/ui";
 import { IssueList } from "@/components/day-timeline";
 import { DateJump, QuerySelect } from "@/components/pickers";
@@ -11,6 +12,9 @@ import { PICKUP_STATUS, PROGRAMME_STATUS, TRAVEL_MODE } from "@/lib/labels";
 import { formatDuration, formatLongDay, formatTime, istDayRange, parseDateKey, todayKey } from "@/lib/time";
 import { resolveExecutive } from "@/server/executives";
 import { getDayPlan } from "@/server/day-plan";
+import { segmentPhone } from "@/lib/field-crypto";
+import { RestrictedMark } from "@/components/restricted-mark";
+import { changeLog } from "@/server/change-log";
 
 export const metadata: Metadata = { title: "Day report" };
 
@@ -36,6 +40,8 @@ export default async function DayReportPage({ searchParams }: PageProps<"/report
     select: { programmeId: true, toStatus: true, createdAt: true },
     orderBy: { createdAt: "asc" },
   });
+  const changes = await changeLog({ programmeIds: plan.programmes.map((p) => p.id), journeyIds: plan.journeys.map((j) => j.id) });
+  const now = new Date();
   const summary = summariseDay(
     plan.programmes.map((p) => ({
       id: p.id,
@@ -46,7 +52,7 @@ export default async function DayReportPage({ searchParams }: PageProps<"/report
       status: p.status,
       events: events.filter((e) => e.programmeId === p.id),
     })),
-    new Date(),
+    now,
   );
 
   // One time-ordered list: programmes and the travel legs between them.
@@ -70,6 +76,7 @@ export default async function DayReportPage({ searchParams }: PageProps<"/report
         }
       />
 
+      <RestrictedMark name={user.name} at={now} />
       <div className="space-y-5">
         <Card>
           <CardHeader title="Daily schedule" icon={<CalendarDays />} description="Official times. Print or save as PDF to share." />
@@ -117,7 +124,7 @@ export default async function DayReportPage({ searchParams }: PageProps<"/report
                           </p>
                           {(it.s.driverName || it.s.vehicleNumber || it.s.pickupPoint) && (
                             <p className="text-muted">
-                              {[it.s.driverName && `Driver ${it.s.driverName}${it.s.driverPhone ? ` (${it.s.driverPhone})` : ""}`, it.s.vehicleNumber, it.s.pickupPoint && `pickup: ${it.s.pickupPoint}`]
+                              {[it.s.driverName && `Driver ${it.s.driverName}${segmentPhone(it.s) ? ` (${segmentPhone(it.s)})` : ""}`, it.s.vehicleNumber, it.s.pickupPoint && `pickup: ${it.s.pickupPoint}`]
                                 .filter(Boolean)
                                 .join(" · ")}
                               {it.s.pickupStatus !== "NOT_NEEDED" && ` · ${PICKUP_STATUS[it.s.pickupStatus].label}`}
@@ -169,6 +176,13 @@ export default async function DayReportPage({ searchParams }: PageProps<"/report
               </ul>
             )}
             <p className="text-xs text-muted">“Not marked”: its time has passed but nobody recorded that it took place. Use the dashboard to confirm it.</p>
+          </CardBody>
+        </Card>
+
+        <Card className="print:break-inside-avoid">
+          <CardHeader title="Changes to this day" icon={<History />} description="Every change to these programmes and their travel, newest first. Compare with the time on a printed copy to see what changed since." />
+          <CardBody>
+            <ChangeList entries={changes} />
           </CardBody>
         </Card>
       </div>

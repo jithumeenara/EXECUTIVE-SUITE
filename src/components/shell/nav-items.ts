@@ -1,6 +1,6 @@
 import type { Role } from "@/lib/permissions";
 
-export type NavKey = "home" | "calendar" | "programmes" | "travel" | "tasks" | "venues" | "finance" | "reports" | "settings";
+export type NavKey = "home" | "calendar" | "programmes" | "invitations" | "travel" | "tasks" | "venues" | "finance" | "reports" | "settings";
 
 export interface NavItem {
   key: NavKey;
@@ -20,6 +20,7 @@ export const NAV_ITEMS: NavItem[] = [
   { key: "programmes", href: "/programmes", label: "Programmes", roles: ALL, primary: true },
   { key: "travel", href: "/travel", label: "Travel", roles: ALL, primary: true },
   { key: "tasks", href: "/tasks", label: "Tasks", roles: ALL },
+  { key: "invitations", href: "/invitations", label: "Invitations", roles: ALL },
   { key: "venues", href: "/venues", label: "Venues", roles: MANAGERS },
   { key: "finance", href: "/finance", label: "Finance", roles: MANAGERS },
   { key: "reports", href: "/reports", label: "Reports", roles: MANAGERS },

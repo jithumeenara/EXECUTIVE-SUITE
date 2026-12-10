@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { Avatar } from "@/components/avatar";
+import { staffContacts } from "@/server/staff";
 import { ChevronRight } from "lucide-react";
 import { Badge, Card, CardBody, CardHeader, PageHeader } from "@/components/ui";
 import { requireUser } from "@/lib/authz";
@@ -20,6 +22,7 @@ export default async function UsersPage() {
     prisma.invitation.findMany({ where: { acceptedAt: null, revokedAt: null, expiresAt: { gt: new Date() } }, orderBy: { createdAt: "desc" }, include: { createdBy: { select: { name: true } } } }),
   ]);
   const users = allUsers.sort((a, b) => rank(a.role) - rank(b.role));
+  const contacts = await staffContacts(users.map((u) => u.id));
   return (
     <>
       <PageHeader title="Users and roles" description={me.role === "superadmin" ? "Create and manage every account. There is no public sign-up." : "You can create and manage PA and Executive accounts. There is no public sign-up."} back={{ href: "/settings", label: "Settings" }} />
@@ -31,6 +34,7 @@ export default async function UsersPage() {
               {users.map((u) => (
                 <li key={u.id}>
                   <Link href={`/settings/users/${u.id}`} className="flex items-center gap-3 py-3 hover:bg-canvas">
+                    <Avatar userId={u.id} name={u.name} photoVersion={contacts.get(u.id)?.photoVersion} />
                     <div className="min-w-0 flex-1">
                       <p className="truncate font-semibold">{u.name}</p>
                       <p className="truncate text-sm text-muted">{u.email}</p>

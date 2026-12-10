@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { Car, Pencil, Phone, Plane, Plus, TrainFront } from "lucide-react";
+import { Car, Gauge, Pencil, Phone, Plane, Plus, TrainFront } from "lucide-react";
 import { Badge, ButtonLink, Card, CardBody, CardHeader, Detail, PageHeader, buttonClass } from "@/components/ui";
 import { ConfirmSubmit } from "@/components/confirm-submit";
 import { canManage, requireUser, visibleExecutiveIds } from "@/lib/authz";
@@ -9,7 +9,11 @@ import { prisma } from "@/lib/db";
 import { journeyTravelMinutes } from "@/lib/conflicts";
 import { JOURNEY_STATUSES, JOURNEY_STATUS, PICKUP_STATUS, TRAVEL_MODE, directionsUrl } from "@/lib/labels";
 import { formatDateTime, formatDuration, formatLongDay, formatTime } from "@/lib/time";
+import { getSpeedAlertKmh } from "@/server/system-settings";
+import { DISTANCE_SOURCE_LABEL, isRoadOnly, journeyDistance } from "@/server/trip";
 import { deleteJourney, deleteSegment, setJourneyStatus, setPickupStatus } from "../actions";
+import { TripForm } from "./trip-form";
+import { segmentPhone } from "@/lib/field-crypto";
 
 export const metadata: Metadata = { title: "Journey" };
 
@@ -36,8 +40,8 @@ export default async function JourneyPage({ params }: PageProps<"/travel/[id]">)
       include: {
         segments: { orderBy: { position: "asc" } },
         executive: true,
-        fromProgramme: { select: { id: true, title: true, officialEnd: true, expectedEnd: true } },
-        toProgramme: { select: { id: true, title: true, officialStart: true } },
+        fromProgramme: { select: { id: true, title: true, officialEnd: true, expectedEnd: true, venue: { select: { latitude: true, longitude: true } } } },
+        toProgramme: { select: { id: true, title: true, officialStart: true, venue: { select: { latitude: true, longitude: true } } } },
       },
     })
     .catch(() => null);
@@ -48,6 +52,10 @@ export default async function JourneyPage({ params }: PageProps<"/travel/[id]">)
   const mustArriveBy = j.toProgramme ? new Date(j.toProgramme.officialStart.getTime() - j.executive.defaultBufferMinutes * 60_000) : null;
   const lastArrival = j.segments.at(-1)?.arriveAt ?? j.plannedArrival;
   const late = mustArriveBy && lastArrival > mustArriveBy;
+  const road = isRoadOnly(j);
+  const distance = road ? journeyDistance(j) : null;
+  const speedLimit = await getSpeedAlertKmh();
+  const nextTap = j.status === "CANCELLED" ? null : !j.actualDeparture ? "departed" : !j.actualArrival ? "arrived" : null;
 
   return (
     <>
@@ -73,6 +81,37 @@ export default async function JourneyPage({ params }: PageProps<"/travel/[id]">)
                 Planned arrival {formatTime(lastArrival)} is after {formatTime(mustArriveBy)} ({j.toProgramme?.title} starts {formatTime(j.toProgramme!.officialStart)}, buffer {j.executive.defaultBufferMinutes} min).
               </p>
             </div>
+          )}
+
+          {j.status !== "CANCELLED" && (
+            <Card>
+              <CardHeader title="Trip" icon={<Gauge />} description="Tap when the car leaves and when it arrives" />
+              <CardBody className="space-y-4">
+                <dl className="grid gap-x-6 sm:grid-cols-2">
+                  <Detail label="Departed">{j.actualDeparture ? formatDateTime(j.actualDeparture) : <span className="font-normal text-muted">Not yet</span>}</Detail>
+                  <Detail label="Arrived">{j.actualArrival ? formatDateTime(j.actualArrival) : <span className="font-normal text-muted">Not yet</span>}</Detail>
+                  {road && (
+                    <Detail label="Distance">
+                      {distance ? (
+                        <>
+                          {distance.km} km <span className="text-sm font-normal text-muted">({DISTANCE_SOURCE_LABEL[distance.source]})</span>
+                        </>
+                      ) : (
+                        <span className="font-normal text-muted">Unknown: add the km to the legs</span>
+                      )}
+                    </Detail>
+                  )}
+                  {j.averageSpeedKmh !== null && (
+                    <Detail label="Average speed">
+                      {j.averageSpeedKmh} km/h{" "}
+                      {j.averageSpeedKmh > speedLimit ? <Badge tone="danger">Above {speedLimit} km/h</Badge> : <Badge tone="success">Within limit</Badge>}
+                    </Detail>
+                  )}
+                </dl>
+                {!road && <p className="text-sm text-muted">This journey includes a train or flight, so no average speed is worked out.</p>}
+                <TripForm journeyId={j.id} next={nextTap} />
+              </CardBody>
+            </Card>
           )}
 
           <Card>
@@ -121,8 +160,8 @@ export default async function JourneyPage({ params }: PageProps<"/travel/[id]">)
                             </div>
                             {s.notes && <p className="mt-1 text-sm text-muted">{s.notes}</p>}
                             <div className="mt-2 flex flex-wrap items-center gap-2">
-                              {s.driverPhone && (
-                                <a href={`tel:${s.driverPhone.replace(/\s/g, "")}`} className={buttonClass("secondary", "sm")}>
+                              {segmentPhone(s) && (
+                                <a href={`tel:${segmentPhone(s)!.replace(/\s/g, "")}`} className={buttonClass("secondary", "sm")}>
                                   <Phone className="size-4" aria-hidden="true" /> Call driver
                                 </a>
                               )}

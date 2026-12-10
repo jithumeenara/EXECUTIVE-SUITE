@@ -1,9 +1,11 @@
 import { Suspense } from "react";
 import { AppNav } from "@/components/shell/app-nav";
 import { Logo } from "@/components/logo";
+import { OfflineBanner } from "@/components/offline-day";
 import { requireUser } from "@/lib/authz";
 import { prisma } from "@/lib/db";
 import { getOrganisationName } from "@/server/system-settings";
+import { staffContacts } from "@/server/staff";
 
 // The shell (layout frame) is static and loads instantly; the navigation needs the
 // signed-in user, so it streams in behind its own Suspense boundary.
@@ -13,6 +15,7 @@ export default function AppLayout({ children }: LayoutProps<"/">) {
       <Suspense fallback={<NavFallback />}>
         <Navigation />
       </Suspense>
+      <OfflineBanner />
       <main className="pb-safe-nav mx-auto w-full max-w-7xl px-4 pt-5 sm:px-6 lg:px-8 lg:pt-8">{children}</main>
     </div>
   );
@@ -20,8 +23,8 @@ export default function AppLayout({ children }: LayoutProps<"/">) {
 
 async function Navigation() {
   const user = await requireUser();
-  const [orgName, unread] = await Promise.all([getOrganisationName(), prisma.notification.count({ where: { userId: user.id, readAt: null } })]);
-  return <AppNav name={user.name} role={user.role} orgName={orgName} unread={unread} />;
+  const [orgName, unread, contacts] = await Promise.all([getOrganisationName(), prisma.notification.count({ where: { userId: user.id, readAt: null } }), staffContacts([user.id])]);
+  return <AppNav userId={user.id} name={user.name} role={user.role} orgName={orgName} unread={unread} photoVersion={contacts.get(user.id)?.photoVersion ?? null} />;
 }
 
 function NavFallback() {

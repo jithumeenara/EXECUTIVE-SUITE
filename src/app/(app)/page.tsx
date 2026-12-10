@@ -1,11 +1,12 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { CalendarClock, CheckSquare, Layers, MapPinned, OctagonAlert, Plus, UserRound } from "lucide-react";
-import { Alert, Badge, ButtonLink, Card, CardBody, CardHeader, EmptyState, StatCard } from "@/components/ui";
+import { Alert, Badge, ButtonLink, Card, CardBody, CardHeader, EmptyState, StatCard, buttonClass } from "@/components/ui";
 import { DayTimeline, IssueList } from "@/components/day-timeline";
 import { QuerySelect } from "@/components/pickers";
 import { TaskToggle } from "@/app/(app)/tasks/task-toggle";
-import { canManage, requireUser, taskScope } from "@/lib/authz";
+import { SwipeRow } from "@/app/(app)/tasks/swipe-row";
+import { canManage, executiveFilter, requireUser, taskScope } from "@/lib/authz";
 import { prisma } from "@/lib/db";
 import { effectiveEnd } from "@/lib/conflicts";
 import { JOURNEY_STATUS, PROGRAMME_STATUS, PROGRAMME_STATUSES, TASK_PRIORITY } from "@/lib/labels";
@@ -16,6 +17,15 @@ import { buildActionQueue } from "@/lib/action-queue";
 import { ActionQueue } from "@/components/action-queue";
 import { Countdown } from "@/components/countdown";
 import { LiveRefresh } from "@/components/live-refresh";
+import { segmentPhone } from "@/lib/field-crypto";
+import { expiringDocuments } from "@/lib/fleet";
+import { approvableExecutiveIds } from "@/server/change-requests";
+import { staffContacts } from "@/server/staff";
+import { Avatar } from "@/components/avatar";
+import { SaveOfflineDay } from "@/components/offline-day";
+import type { OfflineDay } from "@/lib/offline-day";
+import { addDaysKey, formatDate, parseDateKey } from "@/lib/time";
+import { REPLY_SOON_DAYS } from "@/lib/invitations";
 
 export const metadata: Metadata = { title: "Dashboard" };
 
@@ -58,8 +68,17 @@ export default async function DashboardPage({ searchParams }: PageProps<"/">) {
 
   const myPas =
     user.role === "executive"
-      ? await prisma.executiveAssignment.findMany({ where: { executiveId: executive.id }, include: { user: { select: { name: true, email: true } } }, orderBy: { role: "asc" } })
+      ? await prisma.executiveAssignment.findMany({ where: { executiveId: executive.id }, include: { user: { select: { id: true, name: true, email: true } } }, orderBy: { role: "asc" } })
       : [];
+  const myPaContacts = await staffContacts(myPas.map((a) => a.user.id));
+  // Driver and vehicle documents to renew (office staff only).
+  const documents = manage
+    ? expiringDocuments(
+        await prisma.driver.findMany({ where: { active: true }, select: { id: true, name: true, active: true, licenceExpiry: true } }),
+        await prisma.vehicle.findMany({ where: { active: true }, select: { id: true, registration: true, active: true, insuranceExpiry: true, fitnessExpiry: true, pucExpiry: true, permitExpiry: true } }),
+        today,
+      )
+    : [];
   const [openTasks, openTaskCount, overdueTaskCount, upcomingJourneys, upcomingJourneyCount, monthStatus] = await Promise.all([
     prisma.task.findMany({
       where: { ...taskWhere, status: { not: "DONE" } },
@@ -89,15 +108,53 @@ export default async function DashboardPage({ searchParams }: PageProps<"/">) {
   const next = active.find((p) => p.start > now);
   const nextGap = next ? plan.analysis.gaps.find((g) => g.toId === next.id) : undefined;
   const monthTotal = monthStatus.reduce((s, r) => s + r._count, 0);
+  // Schedule changes this user may approve (not their own requests).
+  const approvable = manage ? await approvableExecutiveIds(user) : [];
+  const pendingApprovals =
+    approvable === null || approvable.length > 0
+      ? await prisma.programmeChangeRequest.count({ where: { status: "PENDING", requestedById: { not: user.id }, ...(approvable === null ? {} : { programme: { executiveId: { in: approvable } } }) } })
+      : 0;
+  // Invitations whose reply is due within REPLY_SOON_DAYS (src/lib/invitations.ts).
+  const replyScope = { ...(await executiveFilter(user)), repliedAt: null, replyBy: { not: null } };
+  const [repliesDue, repliesOverdue] = manage
+    ? await Promise.all([
+        prisma.eventInvitation.count({ where: { ...replyScope, replyBy: { lte: parseDateKey(addDaysKey(today, REPLY_SOON_DAYS - 1))! } } }),
+        prisma.eventInvitation.count({ where: { ...replyScope, replyBy: { lt: parseDateKey(today)! } } }),
+      ])
+    : [0, 0];
+  // Read-only copy of today for the offline view (src/lib/offline-day.ts): no phones, notes or finance.
+  const offlineDay: OfflineDay = {
+    v: 1,
+    userId: user.id,
+    dateKey: today,
+    savedAt: now.toISOString(),
+    executive: executive.name,
+    items: plan.programmes.map((p) => {
+      const f = plan.analysis.forecast[p.id];
+      const gap = plan.analysis.gaps.find((g) => g.fromId === p.id);
+      return {
+        title: p.title,
+        start: formatTime(p.officialStart),
+        end: formatTime(effectiveEnd(p)),
+        venue: p.venue?.name ?? null,
+        status: PROGRAMME_STATUS[p.status].label,
+        cancelled: p.status === "CANCELLED" || p.status === "POSTPONED",
+        lateMinutes: f?.lateMinutes ?? 0,
+        leaveBy: gap?.latestDeparture && gap.travelMinutes ? formatTime(gap.latestDeparture) : null,
+      };
+    }),
+  };
   const queue = buildActionQueue({
     programmes: active,
     pickups: plan.journeys.flatMap((j) =>
       j.segments
         .filter((s) => s.pickupStatus !== "NOT_NEEDED")
-        .map((s) => ({ segmentId: s.id, journeyId: j.id, place: s.pickupPoint ?? s.fromPlace, departAt: s.departAt, status: s.pickupStatus, driverName: s.driverName, driverPhone: s.driverPhone })),
+        .map((s) => ({ segmentId: s.id, journeyId: j.id, place: s.pickupPoint ?? s.fromPlace, departAt: s.departAt, status: s.pickupStatus, driverName: s.driverName, driverPhone: segmentPhone(s) })),
     ),
     criticalConflicts: plan.analysis.criticalCount,
     overdueTasks: overdueTaskCount,
+    pendingApprovals,
+    invitationReplies: { due: repliesDue, overdue: repliesOverdue },
     now,
     canManage: manage,
   });
@@ -137,7 +194,32 @@ export default async function DashboardPage({ searchParams }: PageProps<"/">) {
 
       <div className="grid gap-5 lg:grid-cols-3">
         <div className="min-w-0 space-y-5 lg:col-span-2">
+          <SaveOfflineDay day={offlineDay} />
           <ActionQueue items={queue} />
+          {documents.length > 0 && (
+            <Card>
+              <CardHeader title="Documents to renew" icon={<OctagonAlert />} description="Drivers' licences and vehicle papers ending within 30 days" />
+              <CardBody>
+                <ul className="divide-y divide-line">
+                  {documents.slice(0, 6).map((d) => (
+                    <li key={`${d.href}-${d.document}`} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
+                      <Link href={d.href} className="font-semibold hover:underline">
+                        {d.owner}: {d.document}
+                      </Link>
+                      <Badge tone={d.state === "expired" ? "danger" : "warning"}>
+                        {d.state === "expired" ? `Expired ${formatDate(d.date)}` : d.days === 0 ? "Ends today" : `Ends in ${d.days} day${d.days === 1 ? "" : "s"}`}
+                      </Badge>
+                    </li>
+                  ))}
+                </ul>
+                {documents.length > 6 && (
+                  <Link href="/travel/fleet" className="mt-2 inline-block text-sm font-semibold text-brand-700 hover:underline">
+                    All {documents.length} documents
+                  </Link>
+                )}
+              </CardBody>
+            </Card>
+          )}
           {(current || next) && (
             <Card className="border-brand-100">
               <CardBody className="pt-4 sm:pt-5">
@@ -158,6 +240,11 @@ export default async function DashboardPage({ searchParams }: PageProps<"/">) {
                     ? <>Until {formatTime(effectiveEnd(current))} (ends <Countdown to={effectiveEnd(current).toISOString()} initial={`in ${formatDuration(minutesBetween(now, effectiveEnd(current)))}`} />){current.venueName ? ` · ${current.venueName}` : ""}</>
                     : next && <>Starts {formatTime(next.start)} (<Countdown to={next.start.toISOString()} initial={`in ${formatDuration(minutesBetween(now, next.start))}`} />){next.venueName ? ` · ${next.venueName}` : ""}</>}
                 </p>
+                {next && !current && (plan.analysis.forecast[next.id]?.lateMinutes ?? 0) > 0 && (
+                  <p className="mt-2 text-sm font-semibold text-brand-700">
+                    Running late: expected to start about {formatTime(plan.analysis.forecast[next.id].start)} ({formatDuration(plan.analysis.forecast[next.id].lateMinutes)} late)
+                  </p>
+                )}
                 {nextGap?.latestDeparture && nextGap.travelMinutes !== 0 && (
                   <p className="mt-2 text-sm font-semibold">
                     Leave by {formatTime(nextGap.latestDeparture)} for {active.find((p) => p.id === nextGap.toId)?.title}
@@ -198,11 +285,17 @@ export default async function DashboardPage({ searchParams }: PageProps<"/">) {
                 ) : (
                   <ul className="space-y-2">
                     {myPas.map((a) => (
-                      <li key={a.id} className="flex items-center justify-between gap-3 text-sm">
-                        <span className="min-w-0">
+                      <li key={a.id} className="flex items-center gap-3 text-sm">
+                        <Avatar userId={a.user.id} name={a.user.name} photoVersion={myPaContacts.get(a.user.id)?.photoVersion} />
+                        <span className="min-w-0 flex-1">
                           <span className="block font-semibold">{a.user.name}</span>
                           <span className="block text-xs text-muted">{a.role === "PRIMARY" ? "Primary PA" : "Backup PA"}</span>
                         </span>
+                        {myPaContacts.get(a.user.id)?.phone && (
+                          <a href={`tel:${myPaContacts.get(a.user.id)!.phone!.replace(/\s/g, "")}`} className={buttonClass("secondary", "sm")} aria-label={`Call ${a.user.name}`}>
+                            Call
+                          </a>
+                        )}
                         <a href={`mailto:${a.user.email}`} className="shrink-0 font-semibold text-brand-700 hover:underline">
                           Email
                         </a>
@@ -240,7 +333,7 @@ export default async function DashboardPage({ searchParams }: PageProps<"/">) {
               ) : (
                 <ul className="divide-y divide-line">
                   {openTasks.map((t) => (
-                    <li key={t.id} className="flex items-center gap-3 py-2">
+                    <SwipeRow key={t.id} id={t.id} done={false} className="flex items-center gap-3 py-2">
                       <TaskToggle id={t.id} done={false} title={t.title} />
                       <div className="min-w-0 flex-1">
                         <Link href={`/tasks/${t.id}/edit`} className="block truncate text-sm font-medium hover:underline">
@@ -249,7 +342,7 @@ export default async function DashboardPage({ searchParams }: PageProps<"/">) {
                         {t.dueAt && <p className={`text-xs ${t.dueAt < now ? "font-semibold text-brand-700" : "text-muted"}`}>Due {formatDateTime(t.dueAt)}</p>}
                       </div>
                       {t.priority === "HIGH" && <Badge tone={TASK_PRIORITY.HIGH.tone}>High</Badge>}
-                    </li>
+                    </SwipeRow>
                   ))}
                 </ul>
               )}

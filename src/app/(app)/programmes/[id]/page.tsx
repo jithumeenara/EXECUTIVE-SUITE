@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { Clock, History, MapPin, MapPinned, Pencil, Phone } from "lucide-react";
-import { Badge, ButtonLink, Card, CardBody, CardHeader, Detail, PageHeader, buttonClass } from "@/components/ui";
+import { Clock, FileText, History, Image as ImageIcon, MapPin, MapPinned, Paperclip, Pencil, Phone } from "lucide-react";
+import { Alert, Badge, ButtonLink, Card, CardBody, CardHeader, Detail, PageHeader, buttonClass } from "@/components/ui";
 import { ConfirmSubmit } from "@/components/confirm-submit";
 import { IssueList } from "@/components/day-timeline";
 import { canManage, requireUser, visibleExecutiveIds } from "@/lib/authz";
@@ -10,7 +10,15 @@ import { prisma } from "@/lib/db";
 import { EXECUTIVE_TRANSITIONS, JOURNEY_STATUS, PROGRAMME_STATUS, PROGRAMME_TRANSITIONS, TASK_STATUS, formatPaise, mapsUrl } from "@/lib/labels";
 import { formatDateTime, formatDuration, formatLongDay, formatTime, istDateKey, minutesBetween } from "@/lib/time";
 import { getDayPlan } from "@/server/day-plan";
-import { changeProgrammeStatus, clearExtension, deleteProgramme, extendProgramme } from "../actions";
+import { formatBytes } from "@/lib/attachment-rules";
+import { changeProgrammeStatus, clearExtension, deleteProgramme, deleteProgrammeAttachment, extendProgramme, withdrawChangeRequest } from "../actions";
+import { CancelProgrammeForm, DecideRequestForm } from "./change-request-forms";
+import { fromStored, isProtected } from "@/lib/change-requests";
+import { describeSlot, isScheduleApprover } from "@/server/change-requests";
+import { checkProgrammeSlot } from "@/server/day-plan";
+import { AttachmentForm } from "./attachment-form";
+import { Avatar } from "@/components/avatar";
+import { NO_CONTACT, staffContacts } from "@/server/staff";
 
 export const metadata: Metadata = { title: "Programme" };
 
@@ -23,16 +31,32 @@ export default async function ProgrammePage({ params }: PageProps<"/programmes/[
       where: { id },
       include: {
         venue: true,
-        executive: { include: { pas: { include: { user: { select: { name: true } } }, orderBy: { role: "asc" } } } },
+        executive: { include: { pas: { include: { user: { select: { id: true, name: true } } }, orderBy: { role: "asc" } } } },
         statusEvents: { include: { actor: { select: { name: true } } }, orderBy: { createdAt: "desc" }, take: 30 },
         tasks: { orderBy: { dueAt: "asc" } },
         expenses: { orderBy: { spentOn: "desc" } },
+        attachments: { orderBy: { createdAt: "asc" }, select: { id: true, fileName: true, contentType: true, sizeBytes: true, createdAt: true } },
       },
     })
     .catch(() => null);
   const visible = await visibleExecutiveIds(user);
   if (!p || (visible && !visible.includes(p.executiveId))) notFound();
 
+  // PAs of this executive: anyone who may see the programme may see them (src/server/staff.ts).
+  const paContacts = await staffContacts(p.executive.pas.map((a) => a.user.id));
+  // Changes waiting for approval (src/lib/change-requests.ts).
+  const approver = manage && (await isScheduleApprover(user, p.executiveId));
+  const pending = await prisma.programmeChangeRequest.findMany({ where: { programmeId: p.id, status: "PENDING" }, include: { requestedBy: { select: { name: true } } }, orderBy: { createdAt: "asc" } });
+  const pendingViews = await Promise.all(
+    pending.map(async (r) => {
+      const before = fromStored(r.before);
+      const proposed = r.kind === "RESCHEDULE" ? fromStored(r.proposed) : null;
+      const proposedVenue = proposed?.venueId ? ((await prisma.venue.findUnique({ where: { id: proposed.venueId }, select: { name: true } }))?.name ?? "A removed venue") : null;
+      const issues = approver && proposed ? (await checkProgrammeSlot(p.executive, { id: p.id, title: p.title, start: proposed.officialStart, end: proposed.officialEnd, venueId: proposed.venueId })).issues : [];
+      const clashes = Array.isArray(r.clashes) ? r.clashes.filter((c): c is string => typeof c === "string") : [];
+      return { r, before, proposed, proposedVenue, issues, clashes };
+    }),
+  );
   const plan = await getDayPlan(p.executive, istDateKey(p.officialStart));
   const issues = plan.analysis.issues.filter((i) => i.programmeIds.includes(p.id));
   const journeysIn = plan.journeys.filter((j) => j.toProgrammeId === p.id);
@@ -40,8 +64,15 @@ export default async function ProgrammePage({ params }: PageProps<"/programmes/[
   const gapIn = plan.analysis.gaps.find((g) => g.toId === p.id);
   const gapOut = plan.analysis.gaps.find((g) => g.fromId === p.id);
 
+  const forecast = plan.analysis.forecast[p.id];
+  const lateBy = forecast && forecast.lateMinutes > 0 && ["DRAFT", "PLANNED", "CONFIRMED", "EN_ROUTE"].includes(p.status) ? forecast : null;
+  const lateCause = lateBy?.causeId ? plan.analysis.programmes.find((x) => x.id === lateBy.causeId) : undefined;
   const st = PROGRAMME_STATUS[p.status];
-  const allowed = PROGRAMME_TRANSITIONS[p.status].filter((s) => manage || EXECUTIVE_TRANSITIONS.includes(s));
+  // Cancelling has its own form (a reason is required). Only an approver takes a confirmed programme back to planning.
+  const allowed = PROGRAMME_TRANSITIONS[p.status].filter(
+    (s) => s !== "CANCELLED" && (manage || EXECUTIVE_TRANSITIONS.includes(s)) && (approver || !manage || !isProtected(p.status) || isProtected(s)),
+  );
+  const canCancel = manage && PROGRAMME_TRANSITIONS[p.status].includes("CANCELLED");
   const extended = p.expectedEnd && p.expectedEnd > p.officialEnd;
   const canExtend = p.status !== "COMPLETED" && p.status !== "CANCELLED" && p.status !== "POSTPONED";
   const map = p.venue ? mapsUrl(p.venue) : null;
@@ -53,22 +84,77 @@ export default async function ProgrammePage({ params }: PageProps<"/programmes/[
         description={`${formatLongDay(p.officialStart)} · ${formatTime(p.officialStart)}–${formatTime(p.officialEnd)}`}
         back={{ href: "/programmes", label: "Programmes" }}
         actions={
-          manage && (
-            <ButtonLink href={`/programmes/${p.id}/edit`} variant="secondary">
-              <Pencil className="size-4" aria-hidden="true" /> Edit
+          <div className="flex flex-wrap gap-2">
+            <ButtonLink href={`/programmes/${p.id}/brief`} variant="secondary">
+              <FileText className="size-4" aria-hidden="true" /> Brief
             </ButtonLink>
-          )
+            {manage && (
+              <ButtonLink href={`/programmes/${p.id}/edit`} variant="secondary">
+                <Pencil className="size-4" aria-hidden="true" /> Edit
+              </ButtonLink>
+            )}
+          </div>
         }
       />
 
       <div className="grid gap-5 lg:grid-cols-3">
         <div className="min-w-0 space-y-5 lg:col-span-2">
           {issues.length > 0 && <IssueList issues={issues} />}
+          {lateBy && (
+            <Alert tone="warning">
+              Expected to start about {formatTime(lateBy.start)}, {formatDuration(lateBy.lateMinutes)} late
+              {lateCause ? <> because of the delay from “{lateCause.title}”</> : null}. The official time stays {formatTime(p.officialStart)}; tell the organisers if needed.
+            </Alert>
+          )}
+
+          {pendingViews.map(({ r, before, proposed, proposedVenue, issues, clashes }) => (
+            <Card key={r.id}>
+              <CardHeader
+                title={r.kind === "CANCEL" ? "Cancellation waiting for approval" : "New time waiting for approval"}
+                icon={<History />}
+                action={<Badge tone="warning">Pending</Badge>}
+              />
+              <CardBody className="space-y-4">
+                <dl>
+                  {before && <Detail label="Now">{describeSlot(before)}{p.venue ? ` · ${p.venue.name}` : ""}</Detail>}
+                  {proposed && (
+                    <Detail label="Proposed">
+                      {describeSlot(proposed)}
+                      {proposed.venueId !== before?.venueId ? ` · ${proposedVenue ?? "No venue"}` : p.venue ? ` · ${p.venue.name}` : ""}
+                    </Detail>
+                  )}
+                  <Detail label="Reason">{r.reason}</Detail>
+                  <Detail label="Asked by">
+                    {r.requestedBy.name}, {formatDateTime(r.createdAt)}
+                  </Detail>
+                  {clashes.length > 0 && <Detail label="Clashes accepted">{clashes.join(" ")}</Detail>}
+                </dl>
+                {approver && r.requestedById !== user.id ? (
+                  <>
+                    {issues.length > 0 && <IssueList issues={issues} />}
+                    <DecideRequestForm requestId={r.id} />
+                  </>
+                ) : (
+                  <div className="flex flex-wrap items-center gap-3">
+                    <p className="text-sm text-muted">Waiting for the Primary PA or Lead PA. Nothing changes until they approve.</p>
+                    {r.requestedById === user.id && (
+                      <form action={withdrawChangeRequest}>
+                        <input type="hidden" name="id" value={r.id} />
+                        <button type="submit" className={buttonClass("secondary", "sm")}>
+                          Withdraw request
+                        </button>
+                      </form>
+                    )}
+                  </div>
+                )}
+              </CardBody>
+            </Card>
+          ))}
 
           <Card>
             <CardHeader title="Status" icon={<Clock />} action={<Badge tone={st.tone}>{st.label}</Badge>} />
             <CardBody className="space-y-4">
-              {allowed.length > 0 && (
+              {(allowed.length > 0 || canCancel) && (
                 <div>
                   <p className="mb-2 text-sm font-medium text-muted">Change status</p>
                   <div className="flex flex-wrap gap-2">
@@ -77,11 +163,12 @@ export default async function ProgrammePage({ params }: PageProps<"/programmes/[
                         <input type="hidden" name="id" value={p.id} />
                         <input type="hidden" name="to" value={to} />
                         <input type="hidden" name="note" value="" />
-                        <button type="submit" className={buttonClass(to === "CANCELLED" ? "danger" : to === "COMPLETED" || to === "ONGOING" ? "primary" : "secondary", "sm")}>
-                          {to === "CANCELLED" ? "Cancel programme" : `Mark ${PROGRAMME_STATUS[to].label.toLowerCase()}`}
+                        <button type="submit" className={buttonClass(to === "COMPLETED" || to === "ONGOING" ? "primary" : "secondary", "sm")}>
+                          {`Mark ${PROGRAMME_STATUS[to].label.toLowerCase()}`}
                         </button>
                       </form>
                     ))}
+                    {canCancel && <CancelProgrammeForm programmeId={p.id} needsApproval={isProtected(p.status) && !approver} />}
                   </div>
                 </div>
               )}
@@ -137,6 +224,40 @@ export default async function ProgrammePage({ params }: PageProps<"/programmes/[
             </CardBody>
           </Card>
 
+          {(p.attachments.length > 0 || manage) && (
+            <Card>
+              <CardHeader title="Attachments" icon={<Paperclip />} description="Notices, letters, photos and PDFs for this programme" />
+              <CardBody className="space-y-4">
+                {p.attachments.length === 0 ? (
+                  <p className="text-sm text-muted">Nothing attached yet.</p>
+                ) : (
+                  <ul className="divide-y divide-line">
+                    {p.attachments.map((a) => (
+                      <li key={a.id} className="flex items-center gap-3 py-2">
+                        {a.contentType.startsWith("image/") ? <ImageIcon className="size-5 shrink-0 text-muted" aria-hidden="true" /> : <FileText className="size-5 shrink-0 text-muted" aria-hidden="true" />}
+                        <a href={`/api/attachments/${a.id}`} target="_blank" rel="noopener" className="min-w-0 flex-1 break-words text-sm font-semibold text-brand-700 hover:underline">
+                          {a.fileName}
+                          <span className="block text-xs font-normal text-muted">
+                            {a.contentType === "application/pdf" ? "PDF" : "Photo"} · {formatBytes(a.sizeBytes)} · {formatDateTime(a.createdAt)}
+                          </span>
+                        </a>
+                        {manage && (
+                          <form action={deleteProgrammeAttachment}>
+                            <input type="hidden" name="id" value={a.id} />
+                            <ConfirmSubmit message={`Remove “${a.fileName}”?`} variant="secondary">
+                              Remove
+                            </ConfirmSubmit>
+                          </form>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {manage && <AttachmentForm programmeId={p.id} />}
+              </CardBody>
+            </Card>
+          )}
+
           {(p.tasks.length > 0 || manage) && (
             <Card>
               <CardHeader
@@ -190,9 +311,29 @@ export default async function ProgrammePage({ params }: PageProps<"/programmes/[
               <dl>
                 <Detail label="Executive">{p.executive.name}</Detail>
                 <Detail label="PAs">
-                  {p.executive.pas.length === 0
-                    ? "None assigned"
-                    : p.executive.pas.map((a) => `${a.user.name}${a.role === "PRIMARY" ? " (primary)" : ""}`).join(", ")}
+                  {p.executive.pas.length === 0 ? (
+                    "None assigned"
+                  ) : (
+                    <ul className="space-y-2">
+                      {p.executive.pas.map((a) => {
+                        const c = paContacts.get(a.user.id) ?? NO_CONTACT;
+                        return (
+                          <li key={a.id} className="flex items-center gap-3">
+                            <Avatar userId={a.user.id} name={a.user.name} photoVersion={c.photoVersion} size="sm" />
+                            <span className="min-w-0 flex-1 truncate">
+                              {a.user.name}
+                              {a.role === "PRIMARY" && <span className="font-normal text-muted"> (primary)</span>}
+                            </span>
+                            {c.phone && (
+                              <a href={`tel:${c.phone.replace(/\s/g, "")}`} className={buttonClass("secondary", "sm")} aria-label={`Call ${a.user.name}`}>
+                                <Phone className="size-4" aria-hidden="true" /> Call
+                              </a>
+                            )}
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
                 </Detail>
                 <Detail label="Venue">
                   {p.venue ? (

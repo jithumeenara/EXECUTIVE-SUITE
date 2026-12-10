@@ -1,7 +1,8 @@
 import "server-only";
 import { prisma } from "@/lib/db";
-import { analyseDay, journeyTravelMinutes, type PlanJourney, type PlanProgramme } from "@/lib/conflicts";
-import { istDayRange } from "@/lib/time";
+import { analyseDay, gapKey, journeyTravelMinutes, type PlanJourney, type PlanProgramme } from "@/lib/conflicts";
+import { estimateGaps } from "@/server/travel-estimates";
+import { istDateKey, istDayRange } from "@/lib/time";
 
 /** Everything needed to show one executive's day: programmes, journeys and the conflict analysis. */
 export async function getDayPlan(executive: { id: string; defaultBufferMinutes: number }, dateKey: string) {
@@ -48,8 +49,65 @@ export async function getDayPlan(executive: { id: string; defaultBufferMinutes: 
     };
   });
 
-  const analysis = analyseDay(planProgrammes, planJourneys, executive.defaultBufferMinutes);
+  const planned = new Set(planJourneys.filter((j) => j.fromProgrammeId && j.toProgrammeId).map((j) => gapKey(j.fromProgrammeId!, j.toProgrammeId!)));
+  const estimates = await estimateGaps(
+    programmes.map((p) => ({ id: p.id, start: p.officialStart, status: p.status, venueId: p.venueId, venue: p.venue })),
+    planned,
+  );
+  const analysis = analyseDay(planProgrammes, planJourneys, executive.defaultBufferMinutes, estimates);
   return { programmes, journeys, analysis, planJourneys };
 }
 
 export type DayPlan = Awaited<ReturnType<typeof getDayPlan>>;
+
+export const NEW_PROGRAMME_ID = "new-programme";
+
+/**
+ * Checks a programme time before it is saved: the other programmes that day and the issues the new or
+ * changed programme would cause. Used by the form preview and enforced again by saveProgramme.
+ */
+export async function checkProgrammeSlot(
+  executive: { id: string; defaultBufferMinutes: number },
+  slot: { id?: string | null; title: string; start: Date; end: Date; venueId: string | null },
+) {
+  const dateKey = istDateKey(slot.start);
+  const { start, end } = istDayRange(dateKey);
+  const candidateId = slot.id ?? NEW_PROGRAMME_ID;
+
+  const [others, venue] = await Promise.all([
+    prisma.programme.findMany({
+      where: { executiveId: executive.id, officialStart: { gte: start, lt: end }, ...(slot.id ? { id: { not: slot.id } } : {}) },
+      include: { venue: true },
+      orderBy: { officialStart: "asc" },
+    }),
+    slot.venueId ? prisma.venue.findUnique({ where: { id: slot.venueId } }) : null,
+  ]);
+  const ids = [...others.map((p) => p.id), ...(slot.id ? [slot.id] : [])];
+  const journeys = await prisma.journey.findMany({
+    where: { executiveId: executive.id, status: { not: "CANCELLED" }, OR: [{ fromProgrammeId: { in: ids } }, { toProgrammeId: { in: ids } }] },
+    include: { segments: true },
+  });
+
+  const all = [
+    ...others.map((p) => ({ id: p.id, title: p.title, start: p.officialStart, officialEnd: p.officialEnd, expectedEnd: p.expectedEnd, venueId: p.venueId, venueName: p.venue?.name ?? null, status: p.status, venue: p.venue })),
+    { id: candidateId, title: slot.title || "This programme", start: slot.start, officialEnd: slot.end, expectedEnd: null, venueId: slot.venueId, venueName: venue?.name ?? null, status: "PLANNED" as const, venue },
+  ];
+  const planJourneys: PlanJourney[] = journeys.map((j) => ({
+    id: j.id,
+    fromProgrammeId: j.fromProgrammeId,
+    toProgrammeId: j.toProgrammeId,
+    departAt: j.segments[0]?.departAt ?? j.plannedDeparture,
+    arriveAt: j.segments[j.segments.length - 1]?.arriveAt ?? j.plannedArrival,
+    travelMinutes: journeyTravelMinutes(j),
+  }));
+  const planned = new Set(planJourneys.filter((j) => j.fromProgrammeId && j.toProgrammeId).map((j) => gapKey(j.fromProgrammeId!, j.toProgrammeId!)));
+  const estimates = await estimateGaps(all, planned);
+  const analysis = analyseDay(all, planJourneys, executive.defaultBufferMinutes, estimates);
+
+  return {
+    dateKey,
+    others: others.map((p) => ({ id: p.id, title: p.title, start: p.officialStart, end: p.expectedEnd && p.expectedEnd > p.officialEnd ? p.expectedEnd : p.officialEnd, venueName: p.venue?.name ?? null, status: p.status })),
+    issues: analysis.issues.filter((i) => i.programmeIds.includes(candidateId)),
+    gaps: analysis.gaps.filter((g) => g.fromId === candidateId || g.toId === candidateId),
+  };
+}

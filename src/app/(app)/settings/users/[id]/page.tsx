@@ -7,7 +7,10 @@ import { prisma } from "@/lib/db";
 import { ROLE_LABELS, USER_MANAGERS, assignableRoles, canManageAccount, type Role } from "@/lib/permissions";
 import { formatDateTime } from "@/lib/time";
 import { setUserBlocked } from "../../actions";
-import { ResetPasswordForm, ResetTwoFactorForm, RoleForm } from "../user-forms";
+import { ResetPasswordForm, ResetTwoFactorForm, RoleForm, StaffPhoneForm } from "../user-forms";
+import { StaffPhotoForm } from "../../staff-photo-form";
+import { Avatar } from "@/components/avatar";
+import { NO_CONTACT, staffContacts } from "@/server/staff";
 
 export const metadata: Metadata = { title: "User" };
 
@@ -21,6 +24,7 @@ export default async function UserPage({ params }: PageProps<"/settings/users/[i
   if (!u) notFound();
   const self = u.id === me.id;
   const editable = !self && canManageAccount(me.role, u.role);
+  const contact = (await staffContacts([u.id])).get(u.id) ?? NO_CONTACT;
   return (
     <div className="mx-auto max-w-3xl">
       <PageHeader title={u.name} description={u.email} back={{ href: "/settings/users", label: "Users" }} />
@@ -29,7 +33,13 @@ export default async function UserPage({ params }: PageProps<"/settings/users/[i
           <CardHeader title="Account" action={u.banned ? <Badge tone="danger">Blocked</Badge> : <Badge tone="success">Active</Badge>} />
           <CardBody>
             <dl>
+              {!editable && (
+                <div className="mb-3 flex items-center gap-3">
+                  <Avatar userId={u.id} name={u.name} photoVersion={contact.photoVersion} size="lg" />
+                </div>
+              )}
               <Detail label="Role">{ROLE_LABELS[(u.role ?? "pa") as Role] ?? u.role}</Detail>
+              <Detail label="Phone">{contact.phone ? <a href={`tel:${contact.phone.replace(/\s/g, "")}`} className="hover:underline">{contact.phone}</a> : "Not given"}</Detail>
               <Detail label="Two-step verification">{u.twoFactorEnabled ? "On" : "Off"}</Detail>
               {u.executiveProfile && <Detail label="Linked executive profile">{u.executiveProfile.name}</Detail>}
               <Detail label="Recent sign-ins">
@@ -74,6 +84,15 @@ export default async function UserPage({ params }: PageProps<"/settings/users/[i
         </Card>
         {editable && (
         <div className="space-y-5">
+          <Card>
+            <CardHeader title="Photo and phone" />
+            <CardBody>
+              <div className="space-y-5">
+                <StaffPhotoForm userId={u.id} name={u.name} photoVersion={contact.photoVersion} own={false} />
+                <StaffPhoneForm userId={u.id} phone={contact.phone ?? ""} />
+              </div>
+            </CardBody>
+          </Card>
           <Card>
             <CardHeader title="Role" />
             <CardBody>

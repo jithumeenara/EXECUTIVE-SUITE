@@ -1,12 +1,18 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ChevronRight, KeyRound, MonitorSmartphone, ScrollText, ShieldCheck, SlidersHorizontal, UserRound, Users, UserSquare2 } from "lucide-react";
+import { ChevronRight, KeyRound, MessageCircle, MonitorSmartphone, ScrollText, ShieldCheck, SlidersHorizontal, UserRound, Users, UserSquare2 } from "lucide-react";
 import { Badge, Card, CardBody, CardHeader, PageHeader } from "@/components/ui";
 import { SYSTEM_ADMINS, requireUser } from "@/lib/authz";
 import { ROLE_LABELS, USER_MANAGERS } from "@/lib/permissions";
 import { isTwoFactorRequired } from "@/lib/two-factor-policy";
 import { getTwoFactorPolicy } from "@/server/system-settings";
 import { ProfileForm } from "./profile-form";
+import { StaffPhotoForm } from "./staff-photo-form";
+import { TelegramLinkForm } from "./telegram-form";
+import { unlinkTelegram } from "./actions";
+import { getSetting, getSecret } from "@/server/system-settings";
+import { ConfirmSubmit } from "@/components/confirm-submit";
+import { NO_CONTACT, staffContacts } from "@/server/staff";
 import { ChangePasswordForm, SignOutOtherDevices, TwoFactorSettings } from "./security-forms";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
@@ -21,6 +27,9 @@ export default async function SettingsPage() {
   const twoFactorRequired = isTwoFactorRequired(await getTwoFactorPolicy(), user.role);
   const current = await auth.api.getSession({ headers: await headers() });
   const sessions = await prisma.session.findMany({ where: { userId: user.id, expiresAt: { gt: new Date() } }, orderBy: { updatedAt: "desc" }, take: 20 });
+  const contact = (await staffContacts([user.id])).get(user.id) ?? NO_CONTACT;
+  const [botUsername, botToken, telegramLink] = await Promise.all([getSetting("telegram.botUsername"), getSecret("telegram.botToken"), prisma.telegramLink.findUnique({ where: { userId: user.id } })]);
+  const telegramReady = Boolean(botUsername && botToken);
   const userAdmin = USER_MANAGERS.includes(user.role);
   const systemAdmin = SYSTEM_ADMINS.includes(user.role);
   const links = [
@@ -38,7 +47,35 @@ export default async function SettingsPage() {
           <Card>
             <CardHeader title="Profile" icon={<UserRound />} />
             <CardBody>
-              <ProfileForm name={user.name} email={user.email} />
+              <div className="space-y-5">
+                <StaffPhotoForm userId={user.id} name={user.name} photoVersion={contact.photoVersion} own />
+                <ProfileForm name={user.name} email={user.email} phone={contact.phone ?? ""} />
+              </div>
+            </CardBody>
+          </Card>
+          <Card>
+            <CardHeader title="Telegram" icon={<MessageCircle />} description="Your schedule and alerts in Telegram" />
+            <CardBody className="space-y-3 text-sm">
+              {!telegramReady ? (
+                <p className="text-muted">Telegram is not set up yet. The Global Administrator adds the bot in System configuration.</p>
+              ) : telegramLink ? (
+                <>
+                  <p>
+                    Linked{telegramLink.username ? <> to <span className="font-semibold">@{telegramLink.username}</span></> : null} since {formatDateTime(telegramLink.linkedAt)}. In the chat with
+                    the bot, type <span className="font-semibold">schedule</span>, <span className="font-semibold">today</span> or <span className="font-semibold">tomorrow</span>. Alerts from the bell are forwarded there (title and a link only).
+                  </p>
+                  <form action={unlinkTelegram}>
+                    <ConfirmSubmit message="Unlink Telegram? The bot stops sending you messages." variant="secondary">
+                      Unlink Telegram
+                    </ConfirmSubmit>
+                  </form>
+                </>
+              ) : (
+                <>
+                  <p className="text-muted">Link once, then ask the bot for any day&apos;s schedule and get your alerts there. Only you can use your link.</p>
+                  <TelegramLinkForm />
+                </>
+              )}
             </CardBody>
           </Card>
           {links.length > 0 && (

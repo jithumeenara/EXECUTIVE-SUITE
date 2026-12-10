@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>Offline · Executive Suite</title>
+    <style>
+      body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: #1f2328; background: #f6f7f9; }
+      header { background: #fff; border-bottom: 1px solid #e3e6ea; padding: 14px 16px; }
+      main { max-width: 720px; margin: 0 auto; padding: 16px; }
+      h1 { font-size: 18px; margin: 0; }
+      .note { background: #fff4e0; color: #8f5400; border-radius: 10px; padding: 10px 12px; font-size: 14px; margin-bottom: 12px; }
+      ol { list-style: none; margin: 0; padding: 0; background: #fff; border: 1px solid #e3e6ea; border-radius: 12px; }
+      li { display: flex; gap: 12px; padding: 12px; border-top: 1px solid #e3e6ea; }
+      li:first-child { border-top: 0; }
+      .time { width: 96px; flex: none; font-weight: 700; font-variant-numeric: tabular-nums; }
+      .title { font-weight: 600; }
+      .muted { color: #5b6470; font-size: 14px; }
+      .late { color: #8f5400; font-weight: 600; font-size: 14px; }
+      .cancelled .title { text-decoration: line-through; }
+      .cancelled { opacity: 0.6; }
+      button { font: inherit; font-weight: 600; border: 1px solid #c9ced6; background: #fff; border-radius: 8px; padding: 8px 14px; }
+    </style>
+  </head>
+  <body>
+    <header><h1>Executive Suite · Offline</h1></header>
+    <main>
+      <p class="note" id="status">You are offline. Showing today’s schedule saved on this device.</p>
+      <p class="muted" id="meta"></p>
+      <ol id="list"></ol>
+      <p><button type="button" id="retry">Try again</button></p>
+    </main>
+    <script>
+      // Reads the copy saved by the dashboard (same rules as src/lib/offline-day.ts). Text only: no HTML is inserted.
+      (function () {
+        var KEY = "es.offlineDay.v1";
+        var today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+        var time = new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit", hour12: false });
+        var day = null;
+        try { day = JSON.parse(localStorage.getItem(KEY) || "null"); } catch (e) { day = null; }
+        var list = document.getElementById("list");
+        function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; }
+        if (!day || day.v !== 1 || day.dateKey !== today || !Array.isArray(day.items)) {
+          document.getElementById("status").textContent = "You are offline and no schedule for today is saved on this device. Open the app once with a connection.";
+          list.remove();
+        } else {
+          document.getElementById("meta").textContent = String(day.executive) + " · read only · saved at " + time.format(new Date(day.savedAt)) + ". Changes made since then are not shown.";
+          if (day.items.length === 0) list.appendChild(el("li", "", "No programmes today."));
+          day.items.forEach(function (i) {
+            var li = el("li", i.cancelled ? "cancelled" : "");
+            li.appendChild(el("span", "time", String(i.start) + "–" + String(i.end)));
+            var body = el("span");
+            body.appendChild(el("span", "title", String(i.title)));
+            if (i.venue) { body.appendChild(document.createElement("br")); body.appendChild(el("span", "muted", String(i.venue))); }
+            if (i.leaveBy) { body.appendChild(document.createElement("br")); body.appendChild(el("span", "muted", "Leave by " + String(i.leaveBy) + " for the next programme")); }
+            if (i.lateMinutes > 0) { body.appendChild(document.createElement("br")); body.appendChild(el("span", "late", "Late by " + Number(i.lateMinutes) + " min")); }
+            body.appendChild(document.createElement("br"));
+            body.appendChild(el("span", "muted", String(i.status)));
+            li.appendChild(body);
+            list.appendChild(li);
+          });
+        }
+        document.getElementById("retry").addEventListener("click", function () { location.reload(); });
+        window.addEventListener("online", function () { location.reload(); });
+      })();
+    </script>
+  </body>
+</html>

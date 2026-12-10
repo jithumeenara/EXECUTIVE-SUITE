@@ -77,4 +77,18 @@ describe("buildActionQueue", () => {
     });
     expect(q.map((i) => i.kind)).toEqual(["finish", "overdueTasks"]);
   });
+
+  it("lists changes waiting for approval before conflicts, for office staff only", () => {
+    const office = buildActionQueue({ ...base, now: at("12:00"), programmes: [], pendingApprovals: 2, criticalConflicts: 1 });
+    expect(office).toEqual([{ kind: "approvals", count: 2 }, { kind: "conflicts", count: 1 }]);
+    const executive = buildActionQueue({ ...base, canManage: false, now: at("12:00"), programmes: [], pendingApprovals: 2 });
+    expect(executive).toEqual([]);
+  });
+
+  it("asks office staff about invitation replies that are due", () => {
+    const office = buildActionQueue({ ...base, now: at("12:00"), programmes: [], invitationReplies: { due: 3, overdue: 1 } });
+    expect(office).toEqual([{ kind: "invitations", count: 3, overdue: 1 }]);
+    expect(buildActionQueue({ ...base, now: at("12:00"), programmes: [], invitationReplies: { due: 0, overdue: 0 } })).toEqual([]);
+    expect(buildActionQueue({ ...base, canManage: false, now: at("12:00"), programmes: [], invitationReplies: { due: 3, overdue: 1 } })).toEqual([]);
+  });
 });

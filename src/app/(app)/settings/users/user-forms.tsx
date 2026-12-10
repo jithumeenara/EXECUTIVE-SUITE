@@ -4,7 +4,7 @@ import { useState } from "react";
 import { ActionForm, SelectField, SubmitButton, TextField, useFormCtx } from "@/components/form";
 import { buttonClass } from "@/components/ui";
 import { ROLE_HINTS, ROLE_LABELS, type Role } from "@/lib/permissions";
-import { createInvitation, createUser, resetUserPassword, resetUserTwoFactor, updateUserRole } from "../actions";
+import { createInvitation, createUser, resetUserPassword, resetUserTwoFactor, saveStaffPhone, updateUserRole } from "../actions";
 
 const options = (roles: Role[]) => roles.map((r) => ({ value: r, label: ROLE_LABELS[r] }));
 const hint = (roles: Role[]) => roles.map((r) => `${ROLE_LABELS[r]}: ${ROLE_HINTS[r]}`).join(" ");
@@ -91,6 +91,16 @@ export function ResetTwoFactorForm({ userId }: { userId: string }) {
       <p className="text-sm text-muted">Use this only if they lost their phone and backup codes. They are signed out and must set it up again.</p>
       <TextField label="Your password (to confirm)" name="adminPassword" type="password" required autoComplete="current-password" />
       <SubmitButton variant="secondary">Reset two-step verification</SubmitButton>
+    </ActionForm>
+  );
+}
+
+export function StaffPhoneForm({ userId, phone }: { userId: string; phone: string }) {
+  return (
+    <ActionForm action={saveStaffPhone}>
+      <input type="hidden" name="userId" value={userId} />
+      <TextField label="Phone" name="phone" type="tel" defaultValue={phone} autoComplete="off" hint="Stored encrypted. Leave empty to remove." />
+      <SubmitButton variant="secondary">Save phone</SubmitButton>
     </ActionForm>
   );
 }

@@ -8,6 +8,7 @@ import { PICKUP_STATUS } from "@/lib/labels";
 import { pickupCard } from "@/lib/pickup-card";
 import { addDaysKey, formatDay, formatTime, istDayRange, todayKey } from "@/lib/time";
 import { resendPickupCard, setPickupStatus } from "../actions";
+import { segmentPhone } from "@/lib/field-crypto";
 
 export const metadata: Metadata = { title: "Pickup board" };
 
@@ -59,7 +60,8 @@ export default async function PickupBoardPage({ searchParams }: PageProps<"/trav
                     {items.map((l) => {
                       const late = col !== "PICKED_UP" && l.departAt < now;
                       const next = NEXT[col];
-                      const card = pickupCard(l);
+                      const phone = segmentPhone(l);
+                      const card = pickupCard({ ...l, driverPhone: phone });
                       return (
                         <li key={l.id} className={cn("rounded-lg border p-3", late ? "border-brand-200 bg-brand-50/40" : "border-line")}>
                           <div className="flex items-start justify-between gap-2">
@@ -83,8 +85,8 @@ export default async function PickupBoardPage({ searchParams }: PageProps<"/trav
                             </span>
                           </p>
                           <div className="mt-3 flex flex-wrap gap-2">
-                            {l.driverPhone && (
-                              <a href={`tel:${l.driverPhone.replace(/[^\d+]/g, "")}`} className={buttonClass("secondary")} aria-label={`Call ${l.driverName ?? "driver"}`}>
+                            {phone && (
+                              <a href={`tel:${phone.replace(/[^\d+]/g, "")}`} className={buttonClass("secondary")} aria-label={`Call ${l.driverName ?? "driver"}`}>
                                 <Phone className="size-4" aria-hidden="true" /> Call
                               </a>
                             )}

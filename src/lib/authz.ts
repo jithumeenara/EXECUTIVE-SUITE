@@ -4,7 +4,8 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
-import { ROLES, USER_MANAGERS, type Role } from "@/lib/permissions";
+import { ROLES, type Role } from "@/lib/permissions";
+import { executiveIdsFor } from "@/server/visibility";
 import { isTwoFactorRequired } from "@/lib/two-factor-policy";
 import { getTwoFactorPolicy } from "@/server/system-settings";
 
@@ -83,15 +84,7 @@ export const canManage = (user: CurrentUser) => MANAGERS.includes(user.role);
  * - PA: only executives they are assigned to (primary or backup PA, Settings → Executives).
  * - Executive: only their own profile.
  */
-export const visibleExecutiveIds = cache(async (user: CurrentUser): Promise<string[] | null> => {
-  if (USER_MANAGERS.includes(user.role)) return null;
-  if (user.role === "pa") {
-    const rows = await prisma.executiveAssignment.findMany({ where: { userId: user.id }, select: { executiveId: true } });
-    return rows.map((r) => r.executiveId);
-  }
-  const own = await prisma.executive.findMany({ where: { userId: user.id }, select: { id: true } });
-  return own.map((e) => e.id);
-});
+export const visibleExecutiveIds = cache(async (user: CurrentUser): Promise<string[] | null> => executiveIdsFor(user));
 
 /**
  * Tasks this user may see. Tasks are office-wide, but a task linked to a programme is visible only

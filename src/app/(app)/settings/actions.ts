@@ -13,6 +13,11 @@ import { audit } from "@/lib/audit";
 import { AuthorizationError, authorize, type CurrentUser } from "@/lib/authz";
 import { enumOf, errorState, formObject, optionalText, phone, requiredText, uuid, zodErrors, type FormState } from "@/lib/forms";
 import { ROLES, ROLE_LABELS, USER_MANAGERS, assignableRoles, canManageAccount } from "@/lib/permissions";
+import { FIELD, openField, sealField } from "@/lib/field-crypto";
+import { UploadRejected, removeStoredFile, storeFile } from "@/server/attachments";
+import { prepareStaffPhoto } from "@/server/staff";
+import { LINK_CODE_MINUTES, newLinkCode } from "@/server/telegram/bot";
+import { getSetting, getSecret } from "@/server/system-settings";
 
 const password = z.string().min(12, "Use at least 12 characters.").max(128, "Use at most 128 characters.");
 
@@ -20,15 +25,117 @@ const password = z.string().min(12, "Use at least 12 characters.").max(128, "Use
 export async function updateProfile(_: FormState, formData: FormData): Promise<FormState> {
   try {
     const user = await authorize();
-    const parsed = z.object({ name: requiredText("Name", 120) }).safeParse(formObject(formData));
+    const parsed = z.object({ name: requiredText("Name", 120), phone }).safeParse(formObject(formData));
     if (!parsed.success) return zodErrors(parsed.error);
-    await auth.api.updateUser({ body: { name: parsed.data.name }, headers: await headers() });
-    await audit(prisma, { actorId: user.id, action: "user.profile", entityType: "user", entityId: user.id, summary: "Updated own profile name" });
+    if (parsed.data.name !== user.name) await auth.api.updateUser({ body: { name: parsed.data.name }, headers: await headers() });
+    await prisma.$transaction(async (tx) => {
+      const phoneChanged = await writeStaffPhone(tx, user.id, parsed.data.phone);
+      // The audit log never holds the number itself.
+      await audit(tx, { actorId: user.id, action: "user.profile", entityType: "user", entityId: user.id, summary: phoneChanged ? "Updated own profile (name, phone)" : "Updated own profile name", data: { phoneChanged } });
+    });
   } catch (err) {
     return errorState(err);
   }
   revalidatePath("/", "layout");
   return { ok: true, message: "Profile saved." };
+}
+
+type Tx = Parameters<Parameters<typeof prisma.$transaction>[0]>[0];
+
+/** Seals and stores a staff phone number. Returns whether it changed. */
+async function writeStaffPhone(tx: Tx, userId: string, value: string | null): Promise<boolean> {
+  const before = await tx.staffProfile.findUnique({ where: { userId }, select: { phoneSealed: true } });
+  if (openField(before?.phoneSealed, FIELD.userPhone) === value) return false;
+  const phoneSealed = sealField(value, FIELD.userPhone);
+  await tx.staffProfile.upsert({ where: { userId }, create: { userId, phoneSealed }, update: { phoneSealed } });
+  return true;
+}
+
+/** Whose photo a form changes: your own, or (Global Admin / Admin) an account you may manage. */
+async function photoTarget(actor: CurrentUser, raw: FormDataEntryValue | null): Promise<{ id: string; name: string }> {
+  const id = typeof raw === "string" && raw !== "" ? userId.parse(raw) : actor.id;
+  if (id === actor.id) return { id: actor.id, name: actor.name };
+  if (!USER_MANAGERS.includes(actor.role)) throw new AuthorizationError();
+  return manageableTarget(actor, id);
+}
+
+// ── Staff photo (own, or an account you manage) ─────────────
+export async function uploadStaffPhoto(_: FormState, formData: FormData): Promise<FormState> {
+  let storedKey: string | null = null;
+  try {
+    const actor = await authorize();
+    const target = await photoTarget(actor, formData.get("userId"));
+    const file = formData.get("photo");
+    if (!(file instanceof File) || file.size === 0) return { error: "Choose a photo.", fieldErrors: { photo: "Choose a photo." } };
+    const prepared = await prepareStaffPhoto(file);
+    storedKey = await storeFile(prepared);
+    const key = storedKey;
+    const previous = await prisma.$transaction(async (tx) => {
+      const before = await tx.staffProfile.findUnique({ where: { userId: target.id }, select: { photoKey: true } });
+      const now = new Date();
+      await tx.staffProfile.upsert({ where: { userId: target.id }, create: { userId: target.id, photoKey: key, photoUpdatedAt: now }, update: { photoKey: key, photoUpdatedAt: now } });
+      await audit(tx, {
+        actorId: actor.id,
+        action: "user.photo",
+        entityType: "user",
+        entityId: target.id,
+        summary: target.id === actor.id ? "Changed own profile photo" : `Changed the profile photo of ${target.name}`,
+        data: { sha256: prepared.sha256 },
+      });
+      return before?.photoKey ?? null;
+    });
+    storedKey = null;
+    if (previous) await removeStoredFile(previous);
+  } catch (err) {
+    if (storedKey) await removeStoredFile(storedKey);
+    if (err instanceof UploadRejected) return { error: err.message, fieldErrors: { photo: err.message } };
+    return errorState(err);
+  }
+  revalidatePath("/", "layout");
+  return { ok: true, message: "Photo saved." };
+}
+
+export async function removeStaffPhoto(formData: FormData) {
+  const actor = await authorize();
+  const target = await photoTarget(actor, formData.get("userId"));
+  const previous = await prisma.$transaction(async (tx) => {
+    const before = await tx.staffProfile.findUnique({ where: { userId: target.id }, select: { photoKey: true } });
+    if (!before?.photoKey) return null;
+    await tx.staffProfile.update({ where: { userId: target.id }, data: { photoKey: null, photoUpdatedAt: null } });
+    await audit(tx, { actorId: actor.id, action: "user.photo.remove", entityType: "user", entityId: target.id, summary: target.id === actor.id ? "Removed own profile photo" : `Removed the profile photo of ${target.name}` });
+    return before.photoKey;
+  });
+  if (previous) await removeStoredFile(previous);
+  revalidatePath("/", "layout");
+}
+
+// ── Telegram (own account) ──────────────────────────────────
+/** A one-time t.me link that links the person's own Telegram chat. The code is shown once. */
+export async function createTelegramLink(_: FormState, formData: FormData): Promise<FormState> {
+  void formData;
+  try {
+    const user = await authorize();
+    const [username, token] = await Promise.all([getSetting("telegram.botUsername"), getSecret("telegram.botToken")]);
+    if (!username || !token) return { error: "Telegram is not set up yet. Ask the Global Administrator to add the bot in System configuration." };
+    const { code } = await newLinkCode(user.id);
+    await audit(prisma, { actorId: user.id, action: "telegram.link_code", entityType: "user", entityId: user.id, summary: "Created a Telegram link code" });
+    return {
+      ok: true,
+      message: `Open the link on the phone that has Telegram and tap Start. It works once, for ${LINK_CODE_MINUTES} minutes.`,
+      data: { link: `https://t.me/${username.replace(/^@/, "")}?start=${code}` },
+    };
+  } catch (err) {
+    return errorState(err);
+  }
+}
+
+export async function unlinkTelegram() {
+  const user = await authorize();
+  await prisma.$transaction(async (tx) => {
+    const res = await tx.telegramLink.deleteMany({ where: { userId: user.id } });
+    if (res.count > 0) await audit(tx, { actorId: user.id, action: "telegram.unlink", entityType: "user", entityId: user.id, summary: "Unlinked Telegram" });
+  });
+  revalidatePath("/", "layout");
 }
 
 // ── Users (Global Admin, Admin/Lead PA) ─────────────────────
@@ -50,6 +157,24 @@ async function manageableTarget(actor: CurrentUser, id: string) {
   if (!target) throw new AuthorizationError("Unknown user.");
   if (!canManageAccount(actor.role, target.role)) throw new AuthorizationError("Only a Global Administrator can change this account.");
   return target;
+}
+
+export async function saveStaffPhone(_: FormState, formData: FormData): Promise<FormState> {
+  try {
+    const actor = await authorize(USER_MANAGERS);
+    const parsed = z.object({ userId, phone }).safeParse(formObject(formData));
+    if (!parsed.success) return zodErrors(parsed.error);
+    const target = await manageableTarget(actor, parsed.data.userId);
+    const changed = await prisma.$transaction(async (tx) => {
+      const changed = await writeStaffPhone(tx, target.id, parsed.data.phone);
+      if (changed) await audit(tx, { actorId: actor.id, action: "user.phone", entityType: "user", entityId: target.id, summary: `${parsed.data.phone ? "Updated" : "Removed"} the phone number of ${target.name}` });
+      return changed;
+    });
+    revalidatePath("/", "layout");
+    return { ok: true, message: changed ? "Phone saved." : "No change." };
+  } catch (err) {
+    return errorState(err);
+  }
 }
 
 export async function createUser(_: FormState, formData: FormData): Promise<FormState> {

@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { CarFront, ChevronLeft, ChevronRight, MapPinned, Plus, Route } from "lucide-react";
+import { CarFront, UsersRound, ChevronLeft, ChevronRight, MapPinned, Plus, Route } from "lucide-react";
 import { Badge, ButtonLink, Card, CardBody, CardHeader, EmptyState, PageHeader, buttonClass } from "@/components/ui";
 import { DayTimeline, IssueList } from "@/components/day-timeline";
 import { DateJump, QuerySelect } from "@/components/pickers";
@@ -42,6 +42,9 @@ export default async function TravelPage({ searchParams }: PageProps<"/travel">)
             <>
               <ButtonLink href="/travel/pickups" variant="secondary">
                 <CarFront className="size-4" aria-hidden="true" /> Pickup board
+              </ButtonLink>
+              <ButtonLink href="/travel/fleet" variant="secondary">
+                <UsersRound className="size-4" aria-hidden="true" /> Drivers & vehicles
               </ButtonLink>
               <ButtonLink href={`/travel/new?date=${date}&exec=${executive.id}`}>
                 <Plus className="size-4" aria-hidden="true" /> Add journey

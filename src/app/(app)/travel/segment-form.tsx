@@ -4,7 +4,7 @@ import Link from "next/link";
 import { ActionForm, FormActions, SubmitButton, TextAreaField, TextField } from "@/components/form";
 import { buttonClass } from "@/components/ui";
 import { saveSegment } from "./actions";
-import { SegmentFields, type SegmentValues } from "./segment-fields";
+import { SegmentFields, type FleetOptions, type SegmentValues } from "./segment-fields";
 
 export interface SegmentFormValues extends SegmentValues {
   id?: string;
@@ -16,7 +16,7 @@ export interface SegmentFormValues extends SegmentValues {
   notes: string;
 }
 
-export function SegmentForm({ values }: { values: SegmentFormValues }) {
+export function SegmentForm({ values, fleet }: { values: SegmentFormValues; fleet?: FleetOptions }) {
   return (
     <ActionForm action={saveSegment}>
       {values.id && <input type="hidden" name="id" value={values.id} />}
@@ -27,7 +27,7 @@ export function SegmentForm({ values }: { values: SegmentFormValues }) {
         <TextField label="Departure" name="departAt" type="datetime-local" required defaultValue={values.departAt} hint="India time (IST)" />
         <TextField label="Arrival" name="arriveAt" type="datetime-local" required defaultValue={values.arriveAt} />
       </div>
-      <SegmentFields values={values} />
+      <SegmentFields values={values} fleet={fleet} />
       <TextAreaField label="Notes" name="notes" defaultValue={values.notes} />
       <FormActions>
         <Link href={`/travel/${values.journeyId}`} className={buttonClass("secondary")}>

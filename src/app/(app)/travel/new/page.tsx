@@ -5,7 +5,7 @@ import { prisma } from "@/lib/db";
 import { effectiveEnd } from "@/lib/conflicts";
 import { addMinutes, formatTime, parseDateKey, toInputDateTime } from "@/lib/time";
 import { resolveExecutive } from "@/server/executives";
-import { programmeOptions } from "@/server/options";
+import { fleetOptions, programmeOptions } from "@/server/options";
 import { JourneyForm } from "../journey-form";
 
 export const metadata: Metadata = { title: "Plan journey" };
@@ -23,7 +23,7 @@ export default async function NewJourneyPage({ searchParams }: PageProps<"/trave
 
   const { executive, executives } = await resolveExecutive(user, from?.executiveId ?? to?.executiveId ?? sp.exec);
   if (!executive) return <EmptyState title="Add the executive's profile first" />;
-  const programmes = await programmeOptions(user, executive.id);
+  const [programmes, fleet] = await Promise.all([programmeOptions(user, executive.id), fleetOptions()]);
 
   const date = str(sp.date) && parseDateKey(str(sp.date)!) ? str(sp.date) : null;
   const departure = from ? effectiveEnd(from) : null;
@@ -35,6 +35,7 @@ export default async function NewJourneyPage({ searchParams }: PageProps<"/trave
       <Card>
         <CardBody className="pt-4 sm:pt-5">
           <JourneyForm
+            fleet={fleet}
             cancelHref="/travel"
             executives={executives.map((e) => ({ value: e.id, label: e.name }))}
             programmes={programmes}

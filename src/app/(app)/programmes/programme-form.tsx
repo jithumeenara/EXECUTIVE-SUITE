@@ -5,6 +5,7 @@ import { ActionForm, FormActions, SelectField, SubmitButton, TextAreaField, Text
 import { buttonClass } from "@/components/ui";
 import { PROGRAMME_STATUS } from "@/lib/labels";
 import { saveProgramme } from "./actions";
+import { SlotCheck } from "./slot-check";
 
 export interface ProgrammeFormValues {
   id?: string;
@@ -34,8 +35,14 @@ export function ProgrammeForm({
   executives,
   venues,
   cancelHref,
+  approvalNeeded = false,
+  invitationId,
 }: {
   values: ProgrammeFormValues;
+  /** Confirmed programme, edited by someone who is not an approver: a new time or venue goes for approval. */
+  approvalNeeded?: boolean;
+  /** New programme made from an accepted invitation: links the two when saved. */
+  invitationId?: string;
   executives: { value: string; label: string }[];
   venues: { value: string; label: string }[];
   cancelHref: string;
@@ -44,6 +51,7 @@ export function ProgrammeForm({
     <ActionForm action={saveProgramme}>
       {values.id && <input type="hidden" name="id" value={values.id} />}
       {values.version !== undefined && <input type="hidden" name="version" value={values.version} />}
+      {invitationId && <input type="hidden" name="invitationId" value={invitationId} />}
       {executives.length > 1 ? (
         <SelectField label="Executive" name="executiveId" defaultValue={values.executiveId} options={executives} required />
       ) : (
@@ -71,6 +79,15 @@ export function ProgrammeForm({
         />
         <TextField label="Official end" name="officialEnd" type="datetime-local" required defaultValue={values.officialEnd} hint="Defaults to 1 hour after the start" />
       </div>
+      <SlotCheck />
+      {approvalNeeded && (
+        <div className="space-y-3 rounded-lg border border-line bg-canvas p-4">
+          <p className="text-sm">
+            <span className="font-semibold">This programme is confirmed.</span> A new time or venue is sent to the Primary PA or Lead PA for approval; other details save straight away.
+          </p>
+          <TextAreaField label="Reason for a new time or venue" name="changeReason" rows={2} maxLength={500} hint="Needed only if you change the time or venue." />
+        </div>
+      )}
       {!values.id && (
         <SelectField
           label="Status"

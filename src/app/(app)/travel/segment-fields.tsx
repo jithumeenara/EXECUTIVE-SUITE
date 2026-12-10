@@ -15,6 +15,14 @@ export interface SegmentValues {
   pickupPoint: string;
   pickupStatus: string;
   distanceKm: string;
+  driverId?: string;
+  vehicleId?: string;
+}
+
+/** Drivers and vehicles from the office lists (Travel → Drivers & vehicles). */
+export interface FleetOptions {
+  drivers: { value: string; label: string }[];
+  vehicles: { value: string; label: string }[];
 }
 
 export const emptySegment: SegmentValues = {
@@ -31,8 +39,10 @@ export const emptySegment: SegmentValues = {
 };
 
 /** Mode-specific fields: car → driver and vehicle; train/flight → number, PNR, seat. */
-export function SegmentFields({ values }: { values: SegmentValues }) {
+export function SegmentFields({ values, fleet }: { values: SegmentValues; fleet?: FleetOptions }) {
   const [mode, setMode] = useState(values.mode);
+  const [driverId, setDriverId] = useState(values.driverId ?? "");
+  const [vehicleId, setVehicleId] = useState(values.vehicleId ?? "");
   const road = mode === "ROAD_OWN_CAR" || mode === "ROAD_ARRANGED_CAR";
   const scheduled = mode === "TRAIN" || mode === "FLIGHT";
   return (
@@ -51,11 +61,39 @@ export function SegmentFields({ values }: { values: SegmentValues }) {
       )}
       {(road || mode === "OTHER") && (
         <>
-          <div className="grid gap-4 sm:grid-cols-3">
-            <TextField label="Driver name" name="driverName" defaultValue={values.driverName} />
-            <TextField label="Driver phone" name="driverPhone" type="tel" defaultValue={values.driverPhone} />
-            <TextField label="Vehicle number" name="vehicleNumber" defaultValue={values.vehicleNumber} placeholder="e.g. KL 01 AB 1234" />
-          </div>
+          {fleet && (fleet.drivers.length > 0 || fleet.vehicles.length > 0) && (
+            <div className="grid gap-4 sm:grid-cols-2">
+              <SelectField
+                label="Driver"
+                name="driverId"
+                value={driverId}
+                onChange={(e) => setDriverId(e.target.value)}
+                placeholder="Other driver (type below)"
+                options={fleet.drivers}
+                hint="Name and phone come from the Drivers list."
+              />
+              <SelectField
+                label="Vehicle"
+                name="vehicleId"
+                value={vehicleId}
+                onChange={(e) => setVehicleId(e.target.value)}
+                placeholder="Other vehicle (type below)"
+                options={fleet.vehicles}
+                hint="Its usual driver is used if no driver is chosen."
+              />
+            </div>
+          )}
+          {(!driverId || !vehicleId) && (
+            <div className="grid gap-4 sm:grid-cols-3">
+              {!driverId && (
+                <>
+                  <TextField label="Driver name" name="driverName" defaultValue={values.driverName} />
+                  <TextField label="Driver phone" name="driverPhone" type="tel" defaultValue={values.driverPhone} hint="Stored encrypted." />
+                </>
+              )}
+              {!vehicleId && <TextField label="Vehicle number" name="vehicleNumber" defaultValue={values.vehicleNumber} placeholder="e.g. KL 01 AB 1234" />}
+            </div>
+          )}
           {!scheduled && <input type="hidden" name="reference" value={values.reference} />}
         </>
       )}

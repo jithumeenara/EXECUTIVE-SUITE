@@ -33,7 +33,7 @@ export function zodErrors(error: z.ZodError): FormState {
 
 /** Turns a thrown error into a safe message (no stack traces or SQL reach the browser). */
 export function errorState(err: unknown): FormState {
-  if (err && typeof err === "object" && "name" in err && ["AuthorizationError", "SecretKeyError"].includes((err as Error).name)) {
+  if (err && typeof err === "object" && "name" in err && ["AuthorizationError", "SecretKeyError", "UploadRejected"].includes((err as Error).name)) {
     return { error: (err as Error).message };
   }
   if (err && typeof err === "object" && "digest" in err) throw err; // let redirect()/notFound() through
@@ -101,6 +101,22 @@ export const dateOnly = (label: string) =>
     }
     return d;
   });
+
+/** Optional calendar date "YYYY-MM-DD": missing or "" → null. */
+export const optionalDate = (label: string) =>
+  z
+    .string()
+    .optional()
+    .transform((v, ctx) => {
+      const t = (v ?? "").trim();
+      if (t === "") return null;
+      const d = parseDateKey(t);
+      if (!d) {
+        ctx.addIssue({ code: "custom", message: `${label}: enter a valid date.` });
+        return z.NEVER;
+      }
+      return d;
+    });
 
 /** "1,250.50" rupees → 125050 paise */
 export const rupees = (label: string) =>

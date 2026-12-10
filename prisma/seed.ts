@@ -5,7 +5,8 @@
 // - Refuses to run when NODE_ENV=production.
 // - Creates four logins (Global Admin, Admin/Lead PA, PA, Executive) with random passwords and writes them ONLY to .dev/demo-logins.json
 //   (git-ignored). Nothing secret is printed in the repository.
-// - Safe to run twice: on an existing demo database it only adds what is missing (the Global Admin).
+// - Safe to run twice: on an existing demo database it only adds what is missing (the Global Admin)
+//   and moves the demo day to today, so the Kerala example is always "today" (development only).
 import "dotenv/config";
 import { randomBytes, randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -14,6 +15,7 @@ import { PrismaPg } from "@prisma/adapter-pg";
 import { hashPassword } from "better-auth/crypto";
 import { PrismaClient } from "../src/generated/prisma/client";
 import { parseISTDateTime, todayKey, addDaysKey } from "../src/lib/time";
+import { FIELD, sealField } from "../src/lib/field-crypto";
 
 if (process.env.NODE_ENV === "production") {
   console.error("Refusing to seed demo data in production.");
@@ -48,10 +50,43 @@ function writeLogins(logins: Logins) {
   writeFileSync(LOGINS_FILE, JSON.stringify(logins, null, 2));
 }
 
+const DEMO_EXECUTIVE = "Hon. Executive (demo)";
+const DEMO_TITLES = ["Coastal safety review", "Fisheries harbour visit", "Public meeting", "District development meeting", "Press interaction"];
+
+/** Shifts the seeded demo programmes, their journeys and tasks by whole days so the Kerala day is today. */
+async function moveDemoDayToToday() {
+  const executive = await prisma.executive.findFirst({ where: { name: DEMO_EXECUTIVE }, select: { id: true } });
+  if (!executive) return;
+  const anchor = await prisma.programme.findFirst({ where: { executiveId: executive.id, title: DEMO_TITLES[0] }, orderBy: { createdAt: "asc" } });
+  if (!anchor) return;
+  const seededDay = new Date(anchor.officialStart.getTime() + 330 * 60_000).toISOString().slice(0, 10);
+  const days = Math.round((Date.parse(todayKey()) - Date.parse(seededDay)) / 86_400_000);
+  if (days === 0) return;
+  const shift = (d: Date | null) => (d ? new Date(d.getTime() + days * 86_400_000) : d);
+
+  const programmes = await prisma.programme.findMany({ where: { executiveId: executive.id, title: { in: DEMO_TITLES }, createdAt: { lte: new Date(anchor.createdAt.getTime() + 60_000) } } });
+  const ids = programmes.map((p) => p.id);
+  const journeys = await prisma.journey.findMany({ where: { OR: [{ fromProgrammeId: { in: ids } }, { toProgrammeId: { in: ids } }] }, include: { segments: true } });
+  const tasks = await prisma.task.findMany({ where: { programmeId: { in: ids } } });
+  await prisma.$transaction([
+    ...programmes.map((p) => prisma.programme.update({ where: { id: p.id }, data: { officialStart: shift(p.officialStart)!, officialEnd: shift(p.officialEnd)!, expectedEnd: shift(p.expectedEnd) } })),
+    ...journeys.map((j) =>
+      prisma.journey.update({
+        where: { id: j.id },
+        data: { plannedDeparture: shift(j.plannedDeparture)!, plannedArrival: shift(j.plannedArrival)!, actualDeparture: shift(j.actualDeparture), actualArrival: shift(j.actualArrival) },
+      }),
+    ),
+    ...journeys.flatMap((j) => j.segments.map((s) => prisma.journeySegment.update({ where: { id: s.id }, data: { departAt: shift(s.departAt)!, arriveAt: shift(s.arriveAt)! } }))),
+    ...tasks.map((t) => prisma.task.update({ where: { id: t.id }, data: { dueAt: shift(t.dueAt) } })),
+  ]);
+  console.log(`Moved the demo day ${days > 0 ? "forward" : "back"} ${Math.abs(days)} day(s) to ${todayKey()}.`);
+}
+
 async function main() {
   if (await prisma.user.findUnique({ where: { email: "admin@demo.local" } })) {
+    await moveDemoDayToToday();
     if (await prisma.user.findUnique({ where: { email: "globaladmin@demo.local" } })) {
-      console.log("Demo data already present. Nothing to do.");
+      console.log("Demo data already present.");
       return;
     }
     const saved: Logins = existsSync(LOGINS_FILE) ? JSON.parse(readFileSync(LOGINS_FILE, "utf8")) : {};
@@ -127,7 +162,7 @@ async function main() {
           arriveAt: at(today, "11:00"),
           distanceKm: 36,
           driverName: "Suresh",
-          driverPhone: "+91 90000 00001",
+          driverPhoneSealed: sealField("+91 90000 00001", FIELD.segmentDriverPhone),
           vehicleNumber: "KL 01 AB 1234",
         },
       },
@@ -161,7 +196,7 @@ async function main() {
       segments: {
         create: [
           { position: 1, mode: "TRAIN", fromPlace: "Thiruvananthapuram Central", toPlace: "Kollam Junction", departAt: at(tomorrow, "07:15"), arriveAt: at(tomorrow, "08:35"), reference: "16302", bookingRef: "4521 DEMO", seat: "C1-12" },
-          { position: 2, mode: "ROAD_ARRANGED_CAR", fromPlace: "Kollam Junction", toPlace: "District Collectorate", departAt: at(tomorrow, "08:50"), arriveAt: at(tomorrow, "09:45"), driverName: "Rahim", driverPhone: "+91 90000 00002", vehicleNumber: "KL 02 CD 5678", pickupPoint: "Kollam Junction, platform 1 exit", pickupStatus: "CONFIRMED" },
+          { position: 2, mode: "ROAD_ARRANGED_CAR", fromPlace: "Kollam Junction", toPlace: "District Collectorate", departAt: at(tomorrow, "08:50"), arriveAt: at(tomorrow, "09:45"), driverName: "Rahim", driverPhoneSealed: sealField("+91 90000 00002", FIELD.segmentDriverPhone), vehicleNumber: "KL 02 CD 5678", pickupPoint: "Kollam Junction, platform 1 exit", pickupStatus: "CONFIRMED" },
         ],
       },
     },

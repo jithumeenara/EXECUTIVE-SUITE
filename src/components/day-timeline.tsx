@@ -14,6 +14,8 @@ const gapStyle: Record<Gap["status"], { cls: string; icon: React.ReactNode; labe
   unknown: { cls: "border-line bg-canvas text-ink-soft", icon: <CircleHelp className="size-4" />, label: "Travel not planned" },
 };
 
+const NOT_STARTED = ["DRAFT", "PLANNED", "CONFIRMED", "EN_ROUTE"];
+
 export function DayTimeline({ plan, canManage, now = new Date() }: { plan: DayPlan; canManage: boolean; now?: Date }) {
   const { programmes, analysis } = plan;
   if (programmes.length === 0) return null;
@@ -29,6 +31,9 @@ export function DayTimeline({ plan, canManage, now = new Date() }: { plan: DayPl
         const next = gap ? programmes.find((x) => x.id === gap.toId) : undefined;
         const st = PROGRAMME_STATUS[p.status];
         const map = p.venue ? mapsUrl(p.venue) : null;
+        // Delay carried forward from earlier stops (official times unchanged).
+        const forecast = analysis.forecast[p.id];
+        const late = forecast && forecast.lateMinutes > 0 && NOT_STARTED.includes(p.status) ? forecast : null;
         return (
           <li key={p.id}>
             <div
@@ -50,7 +55,10 @@ export function DayTimeline({ plan, canManage, now = new Date() }: { plan: DayPl
                   <Link href={`/programmes/${p.id}`} className={cn("font-semibold hover:underline", inactive && "line-through")}>
                     {p.title}
                   </Link>
-                  <Badge tone={st.tone}>{st.label}</Badge>
+                  <span className="flex flex-wrap gap-1">
+                    {late && <Badge tone="warning">Late by {formatDuration(late.lateMinutes)}</Badge>}
+                    <Badge tone={st.tone}>{st.label}</Badge>
+                  </span>
                 </div>
                 <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted">
                   {p.venue ? (
@@ -68,6 +76,11 @@ export function DayTimeline({ plan, canManage, now = new Date() }: { plan: DayPl
                     <span className="font-medium text-warning-600">No venue</span>
                   )}
                   {extended && <span className="font-medium text-brand-700">Running over (official end {formatTime(p.officialEnd)})</span>}
+                  {late && (
+                    <span className="font-medium text-warning-600">
+                      Expected about {formatTime(late.start)}–{formatTime(late.end)}
+                    </span>
+                  )}
                 </div>
               </div>
             </div>

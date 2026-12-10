@@ -84,7 +84,7 @@ export function PageHeader({ title, description, actions, back }: { title: strin
     <header className="mb-5 flex flex-col gap-3 sm:mb-6 sm:flex-row sm:items-end sm:justify-between">
       <div className="min-w-0">
         {back && (
-          <Link href={back.href} className="mb-1 inline-flex items-center gap-1 text-sm font-medium text-muted hover:text-ink">
+          <Link href={back.href} className="mb-1 inline-flex items-center gap-1 text-sm font-medium text-muted hover:text-ink print:hidden">
             ← {back.label}
           </Link>
         )}

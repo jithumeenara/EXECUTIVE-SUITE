@@ -39,12 +39,26 @@ Online copies on claude.ai (private to the owner until shared):
   - **Executive**: read-only view of their own day and their PAs; can mark a programme en route / ongoing / completed, and gets a “Your car is here” notice when the driver arrives.
 - **Dashboard:** today at a glance, “Now / Next up” with a countdown, a “Needs attention” list (start, finish or extend a programme, confirm one that took place, next pickup step, call the driver), conflicts, tasks and travel. It refreshes itself every 20 seconds while open when something changes.
 - **Programmes:** create, edit, status changes, “running over” extensions (+15/+30/+45 min), postpone or cancel. Edits from two people at once are caught instead of overwritten.
+  - **Clash check while typing:** the form shows the day's other programmes, the travel time from the previous one and to the next, and “Leave … by HH:MM”. Saving a time that clashes needs “Save anyway” and a reason, which goes to the audit log.
+  - **Change approval:** once a programme is confirmed, a PA who is not the executive's primary PA cannot move its official time or venue, or cancel it, directly. Their change becomes a request with a reason, and the primary PA or an administrator approves or rejects it (*Programmes → Requests*, and the “Needs attention” list). Cancelling always needs a reason.
+  - **Delays carry forward:** when a programme runs over, the later programmes of the day show “Expected about HH:MM, N min late” (dashboard, timeline, programme page). The official time is never changed by the app.
+  - **Attachments:** notices, letters, photos and PDFs, up to 5 MB each. The file type is read from the file itself; photos are re-encoded (location data removed); PDFs with scripts or embedded files are refused; files are stored outside the web folder under random names and opened only through an access check (every open is audited). Optional ClamAV scan (`CLAMAV_HOST`).
 - **Calendar:** month, week and day views; the hour grid shows programmes side by side when they overlap, travel blocks and conflicts.
 - **Travel:** journeys between programmes with legs by own car, arranged car (driver, vehicle, pickup), train or flight, entered by hand. The day planner checks every gap and shows “Leave by” times and conflicts. It never moves official times.
+  - **Free travel-time estimate** where no journey is planned yet: the median of earlier real trips between the same two venues, else an earlier plan, else the straight-line distance × 1.4 at 40 km/h (rounded up to 5 minutes). Shown as an estimate, never as a fact.
+  - **Departed / Arrived** buttons (also for the executive) record the real times and the **average speed**. Above the limit in *System configuration → Travel safety* (default 70 km/h) the office is alerted in the app.
+  - **Drivers & vehicles** lists: pick them when planning a car leg (a vehicle brings its usual driver). Driver phone and licence numbers are stored encrypted; the dashboard lists licences, insurance, fitness, PUC and permits ending within 30 days.
 - **Pickup board:** today, tomorrow or this week, in columns Pending → Confirmed → Driver arrived → Picked up, with the driver card sent to the executive.
-- **Venues** with Google Maps links (no API key needed) and the programmes held there, **Tasks** (filters by person, priority and due date; change history), **Finance** (advances and expenses in ₹, monthly statement, CSV export), **Reports** (CSV, plus a printable day report with the schedule and an end-of-day summary), **Settings** (profile, password, two-factor, users, executives, audit log) and **System configuration** for the Global Administrator (secrets stored encrypted with AES-256-GCM, never shown again).
+- **Venues** with Google Maps links (no API key needed) and the programmes held there, **Tasks** (filters by person, priority and due date; change history), **Finance** (advances and expenses in ₹, monthly statement, CSV export), **Reports** (CSV, plus a printable day report with the schedule and an end-of-day summary), **Settings** (profile with photo and phone, password, two-factor, users, executives, audit log; staff phones are stored encrypted and photos are cropped, cleaned of metadata and shown only to people who work with that person) and **System configuration** for the Global Administrator (secrets stored encrypted with AES-256-GCM, never shown again).
 
-Not in the basic version (later phases, see the roadmap): Telegram bot, background reminders and web push, live train/flight status APIs, Google Routes travel times, AI assistant, live location.
+- **Invitation register:** every invitation the executive receives (letter, email, phone), with the reply-by date. The register shows that day's schedule and any clash before deciding; accept or decline with a note, then mark the acceptance or regret as sent. “Add to schedule” opens the programme form filled in from the invitation. The dashboard reminds the office when replies are due.
+- **Programme brief:** a one-page printable brief per programme (when, where, contacts, travel there and after, papers, open tasks, latest changes).
+- **Printed sheets are marked Restricted:** the day report and the brief carry “Restricted, prepared for <name> on <time>” and, on paper, a faint diagonal watermark with the same name and time on every page. The day report also lists every change to that day's programmes and travel, so an old printout can be checked.
+- **Offline day for the executive:** the executive's phone keeps a copy of today's schedule; when there is no signal the app shows that copy (marked with the time it was saved). Signing out deletes it.
+- **Swipe to complete** a task on a phone or tablet (swipe right), besides the tick box.
+- **Telegram bot** (optional): each person links their own chat once with a one-time link from *Settings → Telegram*. In the chat, *schedule* shows the months, then the dates, then that day's programmes; *today* and *tomorrow* work directly, and a typed date (15, 15 Jan, 15/01/2027) too. Alerts from the bell are forwarded with only a title and a link to the app. The bot shows only the executives that person can see in the app, and follows the same two-step verification policy.
+
+Not in the basic version (later phases, see the roadmap): web push, reminders before a programme, live train/flight status APIs, Google Routes travel times, AI assistant, live location.
 
 ## Stack (versions checked 10 Dec 2026)
 
@@ -59,13 +73,19 @@ Needs Node.js 22 or newer and PostgreSQL 18 installed (only its programs are use
 ```bash
 npm install
 npm run db:setup      # first time: creates the local database, its two roles and .env
-npm run db:seed       # demo data: users, executive, Kerala example day
+npm run db:seed       # demo data: users, executive, Kerala example day (run again on a later day to move the demo day to today)
 npm run dev           # http://localhost:3000
 ```
 
 The demo logins (Global Admin, Admin/Lead PA, PA, Executive) are written to `.dev/demo-logins.json` (never committed). After a restart of the computer run `npm run db:start` before `npm run dev`.
 
 **Try it on a phone or tablet** on the same Wi-Fi: run `npm run dev:lan` instead of `npm run dev` and open the address it prints (for example `http://192.168.1.20:3000`). Use this only on a trusted home or office network; if Windows asks, allow Node.js on private networks only.
+
+**Uploaded files** (attachments, staff photos) go to `.dev/uploads/` in development. In production set `UPLOAD_DIR` to a folder outside the app, owned by the app user and backed up (see `.env.example`).
+
+**Telegram bot:** create a bot with @BotFather, then as Global Administrator enter its username and token in *System configuration → Telegram bot*.
+- Development (no public address needed): run `npm run worker` next to `npm run dev`. It asks Telegram for new messages (long polling) and forwards alerts every 10 seconds.
+- Production (HTTPS): run `npm run telegram:webhook set https://your.domain` once, so Telegram sends messages to `/api/telegram/webhook` with a secret header derived from `SETTINGS_ENCRYPTION_KEY`; keep `npm run worker` running (PM2) for forwarding alerts. `npm run telegram:webhook delete` switches back to polling.
 
 **Email:** without SMTP settings, development writes password-reset and invitation emails to `.dev/mail/` (never committed) instead of sending them. Production needs *System configuration → Email (SMTP)*; TLS is mandatory (STARTTLS on 587/25/2525, implicit TLS on 465).
 

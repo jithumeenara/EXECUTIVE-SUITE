@@ -53,6 +53,22 @@ export const SETTING_SECTIONS: SettingSection[] = [
     ],
   },
   {
+    id: "travel",
+    title: "Travel safety",
+    description: "When someone taps “Arrived” on a road journey, the app works out the average speed from the departure and arrival times and the distance.",
+    status: "In use. A faster average sends an alert to Global Administrators, Admins (Lead PA) and the executive's PAs.",
+    fields: [
+      {
+        key: "travel.speedAlertKmh",
+        label: "Alert when the average speed is above (km/h)",
+        kind: "text",
+        max: 3,
+        hint: "Leave empty for 70 km/h. An average is always lower than the top speed: stops and towns pull it down.",
+        pattern: { regex: "^(3[0-9]|[4-9][0-9]|1[0-4][0-9]|150)$", message: "Enter a number from 30 to 150." },
+      },
+    ],
+  },
+  {
     id: "email",
     title: "Email (SMTP)",
     description: "Sends password-reset links and invitations, for example through your office mail server or Gmail with an app password.",
@@ -68,8 +84,8 @@ export const SETTING_SECTIONS: SettingSection[] = [
   {
     id: "telegram",
     title: "Telegram bot",
-    description: "Bot created with @BotFather in Telegram. Used to send reminders and status buttons.",
-    status: "Saved for later: Telegram notifications are not switched on in this version.",
+    description: "Bot created with @BotFather in Telegram. People ask it for a day's schedule, and alerts from the bell are forwarded to it.",
+    status: "Runs with the worker (npm run worker) or, in production, a webhook (npm run telegram:webhook). People link their own chat in Settings → Telegram.",
     fields: [
       {
         key: "telegram.botUsername",

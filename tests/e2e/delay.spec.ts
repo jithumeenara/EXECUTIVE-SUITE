@@ -1,0 +1,62 @@
+import { expect, test, type Page } from "@playwright/test";
+import { authFile } from "./helpers";
+
+// Delay propagation: running over at one stop shows "late by N" on the later ones.
+// Official times never move.
+
+const DAY = "2027-02-17";
+const VENUE = "District Collectorate (Kollam)";
+
+async function create(page: Page, title: string, start: string, end: string) {
+  await page.goto("/programmes/new");
+  await page.getByLabel("Programme title").fill(title);
+  await page.getByLabel("Venue").selectOption({ label: VENUE });
+  await page.getByLabel("Official start").fill(`${DAY}T${start}`);
+  await page.getByLabel("Official end").fill(`${DAY}T${end}`);
+  await page.getByLabel("Status").selectOption("CONFIRMED");
+  await page.getByRole("button", { name: "Create programme" }).click();
+  await expect(page).toHaveURL(/\/programmes\/[0-9a-f-]{36}$/);
+  return new URL(page.url()).pathname;
+}
+
+test.describe("delay propagation", () => {
+  test.use({ storageState: authFile("pa") });
+
+  test("+30 min at the first stop makes the next ones late, official times stay", async ({ page }) => {
+    test.setTimeout(150_000);
+    const id = Date.now();
+    const urls: string[] = [];
+    try {
+      urls.push(await create(page, `E2E Delay first ${id}`, "10:00", "11:00"));
+      urls.push(await create(page, `E2E Delay second ${id}`, "11:15", "12:00"));
+      urls.push(await create(page, `E2E Delay third ${id}`, "12:10", "13:00"));
+
+      // Nothing late yet.
+      await page.goto(`/travel?date=${DAY}`);
+      await expect(page.getByRole("link", { name: `E2E Delay third ${id}` }).first()).toBeVisible();
+      await expect(page.getByText(/Late by/)).toHaveCount(0);
+
+      // The first runs 30 minutes over.
+      await page.goto(urls[0]);
+      await page.getByRole("button", { name: "+30 min", exact: true }).click();
+      await expect(page.getByText(/Running over|official end/i).first()).toBeVisible();
+
+      // Same venue, so no travel: second starts 15 min late (11:30), third 5 min late (12:15).
+      await page.goto(urls[1]);
+      await expect(page.getByText(`Expected to start about 11:30, 15 min late because of the delay from “E2E Delay first ${id}”`)).toBeVisible();
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText(`E2E Delay second ${id}`);
+      await expect(page.getByText("11:15–12:00").first()).toBeVisible(); // official time unchanged
+      await page.goto(`/travel?date=${DAY}`);
+      await expect(page.getByText("Late by 15 min")).toBeVisible();
+      await expect(page.getByText("Late by 5 min")).toBeVisible();
+      await expect(page.getByText(`“E2E Delay third ${id}” would start about 5 min late`).first()).toBeVisible();
+    } finally {
+      for (const url of urls) {
+        await page.goto(url);
+        page.once("dialog", (d) => d.accept());
+        await page.getByRole("button", { name: "Delete programme" }).click();
+        await expect(page).toHaveURL(/\/programmes$/);
+      }
+    }
+  });
+});

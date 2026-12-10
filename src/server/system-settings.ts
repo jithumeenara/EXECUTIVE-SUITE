@@ -39,3 +39,11 @@ export async function getOrganisationName(): Promise<string> {
 
 /** Who must use two-step verification. Read once per request. */
 export const getTwoFactorPolicy = cache(async (): Promise<TwoFactorPolicy> => parsePolicy(await getSetting("security.require2fa")));
+
+export const DEFAULT_SPEED_ALERT_KMH = 70;
+
+/** Average speed (km/h) above which an arrival raises an alert. */
+export async function getSpeedAlertKmh(): Promise<number> {
+  const v = Number(await getSetting("travel.speedAlertKmh"));
+  return Number.isFinite(v) && v >= 30 && v <= 150 ? v : DEFAULT_SPEED_ALERT_KMH;
+}

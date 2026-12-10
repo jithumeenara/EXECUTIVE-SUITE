@@ -8,16 +8,23 @@ const securityHeaders = [
   { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
   { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=(), payment=(), usb=()" },
   { key: "Cross-Origin-Opener-Policy", value: "same-origin" },
-  {
-    key: "Content-Security-Policy",
-    value: ["base-uri 'self'", "form-action 'self'", "frame-ancestors 'none'", "object-src 'none'", "img-src 'self' data: blob:"].join("; "),
-  },
 ];
+
+const pageCsp = {
+  key: "Content-Security-Policy",
+  value: ["base-uri 'self'", "form-action 'self'", "frame-ancestors 'none'", "object-src 'none'", "img-src 'self' data: blob:"].join("; "),
+};
+// Uploaded files never run as part of the app: no scripts, no forms, sandboxed even if opened directly.
+const fileCsp = { key: "Content-Security-Policy", value: "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox" };
 
 const nextConfig: NextConfig = {
   cacheComponents: true,
   partialPrefetching: true,
   poweredByHeader: false,
+  experimental: {
+    // Programme attachments are up to 5 MB; the form adds a little on top. Every other action is small.
+    serverActions: { bodySizeLimit: "6mb" },
+  },
   // Development only: phones/tablets on the same Wi-Fi (set by `npm run dev:lan`).
   allowedDevOrigins: (process.env.DEV_ALLOWED_HOSTS ?? "").split(",").filter(Boolean),
   turbopack: {
@@ -29,7 +36,13 @@ const nextConfig: NextConfig = {
     },
   },
   async headers() {
-    return [{ source: "/:path*", headers: securityHeaders }];
+    return [
+      { source: "/:path*", headers: securityHeaders },
+      // Files (attachments, staff photos) get a sandbox CSP instead of the page CSP.
+      { source: "/((?!api/attachments/|api/users/).*)", headers: [pageCsp] },
+      { source: "/api/attachments/:id", headers: [fileCsp] },
+      { source: "/api/users/:id/photo", headers: [fileCsp] },
+    ];
   },
 };
 

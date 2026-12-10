@@ -8,16 +8,10 @@ import { cn } from "@/components/ui";
 import { ROLE_LABELS, type Role } from "@/lib/permissions";
 import { isActive, navFor } from "./nav-items";
 import { NavIcon } from "./nav-icon";
+import { Avatar } from "@/components/avatar";
+import { clearOfflineDay } from "@/components/offline-day";
 import { signOutAction } from "@/app/actions/auth";
 
-function initials(name: string) {
-  return name
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((p) => p.match(/\p{L}/u)?.[0]?.toUpperCase() ?? "")
-    .join("");
-}
 
 function Bell({ unread, active }: { unread: number; active: boolean }) {
   const label = unread ? `Notifications, ${unread} unread` : "Notifications";
@@ -38,7 +32,7 @@ function Bell({ unread, active }: { unread: number; active: boolean }) {
   );
 }
 
-export function AppNav({ name, role, orgName, unread = 0 }: { name: string; role: Role; orgName: string; unread?: number }) {
+export function AppNav({ userId, name, role, orgName, unread = 0, photoVersion = null }: { userId: string; name: string; role: Role; orgName: string; unread?: number; photoVersion?: number | null }) {
   const pathname = usePathname();
   const items = navFor(role);
   const primary = items.filter((i) => i.primary);
@@ -75,13 +69,13 @@ export function AppNav({ name, role, orgName, unread = 0 }: { name: string; role
         </nav>
         <div className="border-t border-line p-3">
           <div className="flex items-center gap-3 rounded-lg px-2 py-2">
-            <span className="grid size-10 shrink-0 place-items-center rounded-full bg-canvas text-sm font-bold text-ink-soft">{initials(name)}</span>
+            <Avatar userId={userId} name={name} photoVersion={photoVersion} />
             <div className="min-w-0 flex-1">
               <div className="truncate text-sm font-semibold">{name}</div>
               <div className="truncate text-xs text-muted">{ROLE_LABELS[role]}</div>
             </div>
           </div>
-          <form action={signOutAction}>
+          <form action={signOutAction} onSubmit={() => clearOfflineDay()}>
             <button type="submit" className="mt-1 h-10 w-full rounded-lg text-left text-sm font-medium text-muted hover:bg-canvas hover:text-ink px-3">
               Sign out
             </button>
@@ -96,8 +90,8 @@ export function AppNav({ name, role, orgName, unread = 0 }: { name: string; role
         </Link>
         <div className="flex items-center gap-1">
           <Bell unread={unread} active={isActive(pathname, "/notifications")} />
-          <Link href="/settings" aria-label="Your account" className="grid size-10 place-items-center rounded-full bg-canvas text-sm font-bold text-ink-soft">
-            {initials(name)}
+          <Link href="/settings" aria-label="Your account" className="rounded-full">
+            <Avatar userId={userId} name={name} photoVersion={photoVersion} />
           </Link>
         </div>
       </header>

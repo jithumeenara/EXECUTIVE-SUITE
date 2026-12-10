@@ -29,16 +29,21 @@ model User {
   twofactors       TwoFactor[]
 
   // Executive Suite relations
-  executiveProfile Executive?             @relation("ExecutiveUser")
-  tasksAssigned    Task[]                 @relation("TaskAssignee")
-  tasksCreated     Task[]                 @relation("TaskCreator")
+  executiveProfile Executive?               @relation("ExecutiveUser")
+  tasksAssigned    Task[]                   @relation("TaskAssignee")
+  tasksCreated     Task[]                   @relation("TaskCreator")
   statusEvents     ProgrammeStatusEvent[]
   auditLogs        AuditLog[]
-  settingsUpdated  SystemSetting[]        @relation("SystemSettingUpdatedBy")
+  settingsUpdated  SystemSetting[]          @relation("SystemSettingUpdatedBy")
   notifications    Notification[]
-  invitationsSent  Invitation[]           @relation("InvitationCreator")
+  invitationsSent  Invitation[]             @relation("InvitationCreator")
   knownDevices     KnownDevice[]
-  paAssignments    ExecutiveAssignment[]  @relation("AssignedPa")
+  paAssignments    ExecutiveAssignment[]    @relation("AssignedPa")
+  staffProfile     StaffProfile?
+  telegramLink     TelegramLink?
+  telegramCodes    TelegramLinkCode[]
+  changeRequests   ProgrammeChangeRequest[] @relation("ChangeRequester")
+  changeDecisions  ProgrammeChangeRequest[] @relation("ChangeDecider")
 
   // Account lockout: 5 wrong passwords in a row lock sign-in for 15 minutes (src/lib/auth.ts).
   failedSignIns Int       @default(0)
@@ -46,6 +51,143 @@ model User {
 
   @@unique([email])
   @@map("user")
+}
+
+/// Staff contact details, kept apart from the sign-in row so the auth library never reads or returns them.
+/// The phone is sealed (AES-256-GCM, src/lib/field-crypto.ts); the photo is a re-encoded JPEG in UPLOAD_DIR,
+/// served only by /api/users/[id]/photo to people allowed to see this person.
+model StaffProfile {
+  userId         String    @id
+  user           User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  phoneSealed    String?
+  photoKey       String?   @unique
+  photoUpdatedAt DateTime?
+  updatedAt      DateTime  @updatedAt
+
+  @@map("staff_profiles")
+}
+
+enum ChangeRequestKind {
+  RESCHEDULE
+  CANCEL
+}
+
+enum EventInvitationStatus {
+  RECEIVED
+  CONSIDERING
+  ACCEPTED
+  DECLINED
+}
+
+enum EventInvitationChannel {
+  LETTER
+  EMAIL
+  PHONE
+  IN_PERSON
+  OTHER
+}
+
+/// The invitation register: invitations to the executive, the decision, the reply to the organisers
+/// and, when accepted, the programme made from it (src/app/(app)/invitations).
+model EventInvitation {
+  id           String                 @id @default(uuid(7)) @db.Uuid
+  executiveId  String                 @db.Uuid
+  executive    Executive              @relation(fields: [executiveId], references: [id], onDelete: Restrict)
+  receivedOn   DateTime               @db.Date
+  channel      EventInvitationChannel @default(LETTER)
+  /// Letter or file number.
+  reference    String?
+  fromName     String
+  organisation String?
+  contactPhone String?
+  eventTitle   String
+  eventStart   DateTime?
+  eventEnd     DateTime?
+  venueId      String?                @db.Uuid
+  venue        Venue?                 @relation(fields: [venueId], references: [id], onDelete: SetNull)
+  /// Free text when the place is not in the venue list.
+  place        String?
+  replyBy      DateTime?              @db.Date
+  status       EventInvitationStatus  @default(RECEIVED)
+  decisionNote String?
+  decidedAt    DateTime?
+  /// When the reply (acceptance or regret) was sent to the organisers.
+  repliedAt    DateTime?
+  programmeId  String?                @unique @db.Uuid
+  programme    Programme?             @relation(fields: [programmeId], references: [id], onDelete: SetNull)
+  notes        String?
+  version      Int                    @default(1)
+  createdById  String?
+  createdAt    DateTime               @default(now())
+  updatedAt    DateTime               @updatedAt
+
+  @@index([executiveId, status])
+  @@index([eventStart])
+  @@map("event_invitations")
+}
+
+enum ChangeRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  WITHDRAWN
+}
+
+/// A change to a confirmed programme's official time/venue, or its cancellation, waiting for the
+/// Primary PA / Lead PA (src/lib/change-requests.ts). Nothing changes on the programme until approved.
+model ProgrammeChangeRequest {
+  id            String              @id @default(uuid(7)) @db.Uuid
+  programmeId   String              @db.Uuid
+  programme     Programme           @relation(fields: [programmeId], references: [id], onDelete: Cascade)
+  kind          ChangeRequestKind
+  status        ChangeRequestStatus @default(PENDING)
+  /// Official fields when asked (to detect changes made in between) and, for RESCHEDULE, the proposal.
+  before        Json
+  proposed      Json?
+  reason        String
+  /// Serious clashes the requester saw and accepted for the proposed time.
+  clashes       Json?
+  requestedById String
+  requestedBy   User                @relation("ChangeRequester", fields: [requestedById], references: [id], onDelete: Restrict)
+  decidedById   String?
+  decidedBy     User?               @relation("ChangeDecider", fields: [decidedById], references: [id], onDelete: SetNull)
+  decidedAt     DateTime?
+  decisionNote  String?
+  createdAt     DateTime            @default(now())
+
+  @@index([programmeId, status])
+  @@index([status, createdAt])
+  @@map("programme_change_requests")
+}
+
+/// A private Telegram chat linked to one account (one each way). Linked with a one-time code.
+model TelegramLink {
+  id             String    @id @default(uuid(7)) @db.Uuid
+  userId         String    @unique
+  user           User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// Telegram ids are 64-bit numbers: kept as text.
+  chatId         String    @unique
+  telegramUserId String
+  username       String?
+  /// "schedule" flow: the month chosen, waiting for a typed date.
+  pendingMonth   String?
+  pendingAt      DateTime?
+  linkedAt       DateTime  @default(now())
+
+  @@map("telegram_links")
+}
+
+/// One-time code behind the t.me/<bot>?start=<code> link (stored as SHA-256, valid 10 minutes).
+model TelegramLinkCode {
+  codeHash  String    @id
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId])
+  @@map("telegram_link_codes")
 }
 
 model Session {
@@ -140,11 +282,12 @@ model Executive {
   createdAt            DateTime @default(now())
   updatedAt            DateTime @updatedAt
 
-  programmes Programme[]
-  journeys   Journey[]
-  advances   Advance[]
-  expenses   Expense[]
-  pas        ExecutiveAssignment[]
+  programmes  Programme[]
+  journeys    Journey[]
+  advances    Advance[]
+  expenses    Expense[]
+  pas         ExecutiveAssignment[]
+  invitations EventInvitation[]
 
   @@map("executives")
 }
@@ -183,7 +326,8 @@ model Venue {
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
-  programmes Programme[]
+  programmes  Programme[]
+  invitations EventInvitation[]
 
   @@index([name])
   @@map("venues")
@@ -224,11 +368,14 @@ model Programme {
   createdAt      DateTime        @default(now())
   updatedAt      DateTime        @updatedAt
 
-  statusEvents ProgrammeStatusEvent[]
-  journeysFrom Journey[]              @relation("JourneyFrom")
-  journeysTo   Journey[]              @relation("JourneyTo")
-  tasks        Task[]
-  expenses     Expense[]
+  statusEvents   ProgrammeStatusEvent[]
+  journeysFrom   Journey[]                @relation("JourneyFrom")
+  journeysTo     Journey[]                @relation("JourneyTo")
+  tasks          Task[]
+  expenses       Expense[]
+  attachments    ProgrammeAttachment[]
+  changeRequests ProgrammeChangeRequest[]
+  invitation     EventInvitation?
 
   @@index([executiveId, officialStart])
   @@index([status])
@@ -260,6 +407,24 @@ enum JourneyStatus {
 }
 
 /// Travel between two places, usually from one programme to the next.
+/// A notice, letter, photo or PDF attached to a programme. The file itself lives outside the
+/// web root (UPLOAD_DIR) under a random name and is served only through /api/attachments/[id].
+model ProgrammeAttachment {
+  id           String    @id @default(uuid(7)) @db.Uuid
+  programmeId  String    @db.Uuid
+  programme    Programme @relation(fields: [programmeId], references: [id], onDelete: Cascade)
+  fileName     String
+  contentType  String
+  sizeBytes    Int
+  sha256       String
+  storageKey   String    @unique
+  uploadedById String?
+  createdAt    DateTime  @default(now())
+
+  @@index([programmeId])
+  @@map("programme_attachments")
+}
+
 model Journey {
   id               String        @id @default(uuid(7)) @db.Uuid
   executiveId      String        @db.Uuid
@@ -273,6 +438,13 @@ model Journey {
   plannedDeparture DateTime
   plannedArrival   DateTime
   status           JourneyStatus @default(PLANNED)
+  /// Tapped by the PA or executive: left the previous place / reached the destination.
+  actualDeparture  DateTime?
+  actualArrival    DateTime?
+  /// Road distance for the whole journey (entered, or summed from legs). Used for the average speed.
+  distanceKm       Float?
+  /// Average speed worked out on arrival (km/h); null when it cannot be calculated.
+  averageSpeedKmh  Float?
   notes            String?
   createdAt        DateTime      @default(now())
   updatedAt        DateTime      @updatedAt
@@ -302,31 +474,82 @@ enum PickupStatus {
 
 /// One leg of a journey. Train and flight details are typed in by the PA (no live API in the basic version).
 model JourneySegment {
-  id            String       @id @default(uuid(7)) @db.Uuid
-  journeyId     String       @db.Uuid
-  journey       Journey      @relation(fields: [journeyId], references: [id], onDelete: Cascade)
-  position      Int
-  mode          TravelMode
-  fromPlace     String
-  toPlace       String
-  departAt      DateTime
-  arriveAt      DateTime
-  distanceKm    Float?
+  id                String       @id @default(uuid(7)) @db.Uuid
+  journeyId         String       @db.Uuid
+  journey           Journey      @relation(fields: [journeyId], references: [id], onDelete: Cascade)
+  position          Int
+  mode              TravelMode
+  fromPlace         String
+  toPlace           String
+  departAt          DateTime
+  arriveAt          DateTime
+  distanceKm        Float?
   /// Train number / flight number / vehicle (manual entry).
-  reference     String?
-  bookingRef    String?
-  seat          String?
-  driverName    String?
-  driverPhone   String?
-  vehicleNumber String?
-  pickupPoint   String?
-  pickupStatus  PickupStatus @default(NOT_NEEDED)
-  notes         String?
-  createdAt     DateTime     @default(now())
-  updatedAt     DateTime     @updatedAt
+  reference         String?
+  bookingRef        String?
+  seat              String?
+  driverName        String?
+  /// Driver phone, AES-256-GCM sealed (src/lib/field-crypto.ts). Never stored in plain text.
+  driverPhoneSealed String?
+  /// Chosen from the Drivers / Vehicles lists (name, phone and number are copied onto the leg).
+  driverId          String?      @db.Uuid
+  driver            Driver?      @relation(fields: [driverId], references: [id], onDelete: SetNull)
+  vehicleId         String?      @db.Uuid
+  vehicle           Vehicle?     @relation(fields: [vehicleId], references: [id], onDelete: SetNull)
+  vehicleNumber     String?
+  pickupPoint       String?
+  pickupStatus      PickupStatus @default(NOT_NEEDED)
+  notes             String?
+  createdAt         DateTime     @default(now())
+  updatedAt         DateTime     @updatedAt
 
   @@index([journeyId, position])
+  @@index([driverId])
+  @@index([vehicleId])
   @@map("journey_segments")
+}
+
+/// Drivers the office books. Not app users. Phone and licence number are stored encrypted.
+model Driver {
+  id                  String    @id @default(uuid(7)) @db.Uuid
+  name                String
+  phoneSealed         String?
+  licenceNumberSealed String?
+  licenceExpiry       DateTime? @db.Date
+  notes               String?
+  active              Boolean   @default(true)
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  defaultFor Vehicle[]        @relation("DefaultDriver")
+  segments   JourneySegment[]
+
+  @@index([active, name])
+  @@map("drivers")
+}
+
+/// Cars the office uses, with document expiry dates (insurance, fitness, PUC, permit).
+model Vehicle {
+  id              String    @id @default(uuid(7)) @db.Uuid
+  registration    String    @unique
+  model           String?
+  seats           Int?
+  owner           String?
+  insuranceExpiry DateTime? @db.Date
+  fitnessExpiry   DateTime? @db.Date
+  pucExpiry       DateTime? @db.Date
+  permitExpiry    DateTime? @db.Date
+  defaultDriverId String?   @db.Uuid
+  defaultDriver   Driver?   @relation("DefaultDriver", fields: [defaultDriverId], references: [id], onDelete: SetNull)
+  notes           String?
+  active          Boolean   @default(true)
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  segments JourneySegment[]
+
+  @@index([active, registration])
+  @@map("vehicles")
 }
 
 enum TaskPriority {
@@ -442,16 +665,19 @@ model SystemSetting {
 
 // In-app notifications (bell in the menu). Later phases also deliver them by Telegram and Web Push.
 model Notification {
-  id        String    @id @default(uuid(7)) @db.Uuid
-  userId    String
-  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-  kind      String // e.g. security.new_device
-  severity  String    @default("info") // info | warning | critical
-  title     String
-  body      String
-  href      String?
-  readAt    DateTime?
-  createdAt DateTime  @default(now())
+  id               String    @id @default(uuid(7)) @db.Uuid
+  userId           String
+  user             User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  kind             String // e.g. security.new_device
+  severity         String    @default("info") // info | warning | critical
+  title            String
+  body             String
+  href             String?
+  readAt           DateTime?
+  createdAt        DateTime  @default(now())
+  /// Forwarded to the linked Telegram chat (src/server/telegram/outbox.ts).
+  telegramSentAt   DateTime?
+  telegramAttempts Int       @default(0)
 
   @@index([userId, readAt])
   @@index([createdAt])

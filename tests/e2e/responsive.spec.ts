@@ -19,6 +19,8 @@ const PAGES: { path: string; role: "pa" | "superadmin" }[] = [
     "/reports",
     "/reports/day",
     "/venues",
+    "/invitations",
+    "/invitations/new",
     "/settings",
     "/more",
   ].map((path) => ({ path, role: "pa" as const })),

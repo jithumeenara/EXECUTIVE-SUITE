@@ -25,3 +25,15 @@ export async function venueOptions() {
   const rows = await prisma.venue.findMany({ orderBy: { name: "asc" }, select: { id: true, name: true, district: true } });
   return rows.map((v) => ({ value: v.id, label: v.district ? `${v.name} (${v.district})` : v.name }));
 }
+
+/** Active drivers and vehicles for the leg form. No phone numbers are sent to the browser. */
+export async function fleetOptions() {
+  const [drivers, vehicles] = await Promise.all([
+    prisma.driver.findMany({ where: { active: true }, orderBy: { name: "asc" }, select: { id: true, name: true } }),
+    prisma.vehicle.findMany({ where: { active: true }, orderBy: { registration: "asc" }, select: { id: true, registration: true, model: true } }),
+  ]);
+  return {
+    drivers: drivers.map((d) => ({ value: d.id, label: d.name })),
+    vehicles: vehicles.map((v) => ({ value: v.id, label: v.model ? `${v.registration} · ${v.model}` : v.registration })),
+  };
+}

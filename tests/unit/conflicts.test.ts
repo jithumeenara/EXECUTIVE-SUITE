@@ -122,3 +122,52 @@ describe("journeyTravelMinutes", () => {
     expect(journeyTravelMinutes({ plannedDeparture: at("08:00"), plannedArrival: at("08:45") })).toBe(45);
   });
 });
+
+describe("analyseDay — delay propagation", () => {
+  // 09:00–10:00 Varkala, 11:00–12:00 Neendakara (60 min away), 13:00–14:00 Neendakara (same venue).
+  const a = programme("a", "Varkala programme", "09:00", "10:00", "v-varkala");
+  const b = programme("b", "Neendakara programme", "11:00", "12:00", "v-neendakara");
+  const c = programme("c", "Harbour meeting", "12:15", "13:00", "v-neendakara");
+  const journeys = [journey("j1", "a", "b", "10:00", "11:00")];
+
+  it("everything on time when nothing runs over", () => {
+    const r = analyseDay([a, b, c], journeys, 15);
+    expect(Object.values(r.forecast).map((f) => f.lateMinutes)).toEqual([0, 0, 0]);
+    expect(r.issues.some((i) => i.kind === "KNOCK_ON_DELAY")).toBe(false);
+  });
+
+  it("+30 min at the first stop makes the next ones late, without touching official times", () => {
+    const running = { ...a, expectedEnd: at("10:30") };
+    const r = analyseDay([running, b, c], journeys, 15);
+    expect(r.forecast.b.lateMinutes).toBe(30);
+    expect(r.forecast.b.start).toEqual(at("11:30"));
+    expect(r.forecast.b.end).toEqual(at("12:30"));
+    expect(r.forecast.b.causeId).toBe("a");
+    // c starts at 12:15 at the same venue: b now ends 12:30, so c is 15 min late, caused by a.
+    expect(r.forecast.c.lateMinutes).toBe(15);
+    expect(r.forecast.c.causeId).toBe("a");
+    const knockOn = r.issues.find((i) => i.kind === "KNOCK_ON_DELAY");
+    expect(knockOn?.programmeIds).toEqual(["a", "c"]);
+    expect(knockOn?.message).toContain("about 15 min late");
+    expect(knockOn?.severity).toBe("warning");
+    // Official times are inputs only.
+    expect(running.start).toEqual(at("09:00"));
+    expect(c.start).toEqual(at("12:15"));
+  });
+
+  it("a delay is absorbed when there is enough spare time", () => {
+    const running = { ...a, expectedEnd: at("10:30") };
+    const later = programme("d", "Evening event", "15:00", "16:00", "v-neendakara");
+    const r = analyseDay([running, b, later], journeys, 15);
+    expect(r.forecast.b.lateMinutes).toBe(30);
+    expect(r.forecast.d.lateMinutes).toBe(0);
+    expect(r.forecast.d.causeId).toBeNull();
+  });
+
+  it("unknown travel is not guessed: only overlaps are carried", () => {
+    const x = programme("x", "First", "09:00", "10:00", "v-1", { expectedEnd: at("10:20") });
+    const y = programme("y", "Second", "10:10", "11:00", "v-2");
+    const r = analyseDay([x, y], [], 15);
+    expect(r.forecast.y.lateMinutes).toBe(10);
+  });
+});

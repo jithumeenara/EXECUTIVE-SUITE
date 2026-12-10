@@ -7,6 +7,8 @@ import { toInputDateTime } from "@/lib/time";
 import { listVisibleExecutives } from "@/server/executives";
 import { venueOptions } from "@/server/options";
 import { ProgrammeForm } from "../../programme-form";
+import { isProtected } from "@/lib/change-requests";
+import { isScheduleApprover } from "@/server/change-requests";
 
 export const metadata: Metadata = { title: "Edit programme" };
 
@@ -17,6 +19,7 @@ export default async function EditProgrammePage({ params }: PageProps<"/programm
   const visible = await visibleExecutiveIds(user);
   if (!p || (visible && !visible.includes(p.executiveId))) notFound();
   const [executives, venues] = await Promise.all([listVisibleExecutives(user, { includeInactive: true }), venueOptions()]);
+  const approvalNeeded = isProtected(p.status) && !(await isScheduleApprover(user, p.executiveId));
   return (
     <div className="mx-auto max-w-2xl">
       <PageHeader title="Edit programme" description="Change official times only when the organisers change them." back={{ href: `/programmes/${p.id}`, label: p.title }} />
@@ -24,6 +27,7 @@ export default async function EditProgrammePage({ params }: PageProps<"/programm
         <CardBody className="pt-4 sm:pt-5">
           <ProgrammeForm
             cancelHref={`/programmes/${p.id}`}
+            approvalNeeded={approvalNeeded}
             executives={executives.map((e) => ({ value: e.id, label: e.name }))}
             venues={venues}
             values={{
