@@ -12,6 +12,8 @@ import { DeleteUserForm, ExecutiveGrantForm, LimitsForm, ResetPasswordForm, Rese
 import { limitUse, remaining } from "@/server/accounts";
 import { StaffPhotoForm } from "../../staff-photo-form";
 import { Avatar } from "@/components/avatar";
+import { DialogButton } from "@/components/dialog";
+import { Trash2 } from "lucide-react";
 import { NO_CONTACT, staffContacts } from "@/server/staff";
 
 export const metadata: Metadata = { title: "User" };
@@ -108,13 +110,22 @@ export default async function UserPage({ params }: PageProps<"/settings/users/[i
               </div>
             )}
             {editable && (
-              <form action={setUserBlocked} className="mt-3">
-                <input type="hidden" name="userId" value={u.id} />
-                <input type="hidden" name="blocked" value={u.banned ? "false" : "true"} />
-                <ConfirmSubmit message={u.banned ? "Unblock this account?" : "Block this account? They will be signed out immediately."} variant={u.banned ? "secondary" : "danger"}>
-                  {u.banned ? "Unblock account" : "Block account"}
-                </ConfirmSubmit>
-              </form>
+              <div className="mt-3 flex flex-wrap items-start gap-2">
+                <form action={setUserBlocked}>
+                  <input type="hidden" name="userId" value={u.id} />
+                  <input type="hidden" name="blocked" value={u.banned ? "false" : "true"} />
+                  <ConfirmSubmit message={u.banned ? "Unblock this account?" : "Block this account? They will be signed out immediately."} variant={u.banned ? "secondary" : "danger"}>
+                    {u.banned ? "Unblock account" : "Block account"}
+                  </ConfirmSubmit>
+                </form>
+                {canDelete ? (
+                  <DialogButton label="Delete account" title={`Delete ${u.name}?`} description="This cannot be undone." icon={<Trash2 className="size-4" aria-hidden="true" />} variant="danger" size="sm">
+                    <DeleteUserForm userId={u.id} name={u.name} />
+                  </DialogButton>
+                ) : (
+                  <p className="basis-full text-sm text-muted">You have used all the deletions you may make. Ask a Global Administrator to raise your limit, or block the account instead.</p>
+                )}
+              </div>
             )}
           </CardBody>
         </Card>
@@ -160,16 +171,6 @@ export default async function UserPage({ params }: PageProps<"/settings/users/[i
               </CardBody>
             </Card>
           )}
-          <Card className="border-brand-100">
-            <CardHeader title="Delete account" description="Cannot be undone" />
-            <CardBody>
-              {canDelete ? (
-                <DeleteUserForm userId={u.id} name={u.name} />
-              ) : (
-                <Alert tone="warning">You have used all the deletions you may make. Ask a Global Administrator to raise your limit, or block the account instead.</Alert>
-              )}
-            </CardBody>
-          </Card>
         </div>
         )}
       </div>

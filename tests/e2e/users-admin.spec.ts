@@ -37,8 +37,13 @@ test.describe("Users and roles", () => {
     const userUrl = await addUser(page, `E2E Delete ${id}`, email, "Personal Assistant", password);
     const pa = await signIn(browser, email, password);
 
+    // The list shows a delete button on the row (it opens the same popup as the user's page).
+    await page.goto(`/settings/users?q=${encodeURIComponent(email)}`);
+    await expect(page.getByRole("button", { name: `Delete E2E Delete ${id}` })).toBeVisible();
+
     await page.goto(userUrl);
-    const del = page.locator("form").filter({ has: page.getByRole("button", { name: /^Delete E2E Delete/ }) });
+    await page.getByRole("button", { name: "Delete account" }).click();
+    const del = page.getByRole("dialog").locator("form").filter({ has: page.getByRole("button", { name: /^Delete E2E Delete/ }) });
     await del.getByLabel("Your password (to confirm)").fill("not-my-password-123");
     await del.getByRole("button", { name: /^Delete E2E Delete/ }).click();
     await expect(del.getByText("Your password is incorrect.").first()).toBeVisible();

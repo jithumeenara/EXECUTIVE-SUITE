@@ -16,9 +16,12 @@ export function DialogButton({
   variant = "primary",
   size = "md",
   className,
+  ariaLabel,
   children,
 }: {
   label: ReactNode;
+  /** Name for screen readers when the button shows only an icon. */
+  ariaLabel?: string;
   title: string;
   description?: string;
   icon?: ReactNode;
@@ -39,7 +42,7 @@ export function DialogButton({
   }
   return (
     <>
-      <button type="button" onClick={open} className={buttonClass(variant, size, className)} aria-haspopup="dialog">
+      <button type="button" onClick={open} className={buttonClass(variant, size, className)} aria-haspopup="dialog" aria-label={ariaLabel}>
         {icon}
         {label}
       </button>

@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ChevronRight, KeyRound, Search, UserPlus } from "lucide-react";
+import { ChevronRight, KeyRound, Search, Trash2, UserPlus } from "lucide-react";
 import { Avatar } from "@/components/avatar";
 import { staffContacts } from "@/server/staff";
 import { Alert, Badge, Card, CardBody, CardHeader, EmptyState, PageHeader } from "@/components/ui";
@@ -13,7 +13,7 @@ import { revokeInvitation } from "../actions";
 import { formatDate } from "@/lib/time";
 import { limitUse, remaining } from "@/server/accounts";
 import { cn } from "@/components/ui";
-import { CreateUserForm, InviteForm } from "./user-forms";
+import { CreateUserForm, DeleteUserForm, InviteForm } from "./user-forms";
 
 export const metadata: Metadata = { title: "Users and roles" };
 
@@ -42,6 +42,7 @@ export default async function UsersPage({ searchParams }: PageProps<"/settings/u
   const contacts = await staffContacts(users.map((u) => u.id));
   const roles = assignableRoles(me.role);
   const canCreate = !limits || remaining(limits.createLimit, limits.created) !== 0;
+  const canDeleteAny = !limits || remaining(limits.deleteLimit, limits.deleted) !== 0;
   const countOf = (r: Role | null) => (r ? (counts.find((c) => c.role === r)?._count ?? 0) : counts.reduce((s, c) => s + c._count, 0));
   const filterHref = (r: Role | null) => {
     const p = new URLSearchParams();
@@ -139,8 +140,8 @@ export default async function UsersPage({ searchParams }: PageProps<"/settings/u
           ) : (
             <ul className="divide-y divide-line">
               {users.map((u) => (
-                <li key={u.id}>
-                  <Link href={`/settings/users/${u.id}`} className="-mx-2 flex items-center gap-3 rounded-lg px-2 py-3 hover:bg-canvas">
+                <li key={u.id} className="flex items-center gap-1">
+                  <Link href={`/settings/users/${u.id}`} className="-ml-2 flex min-w-0 flex-1 items-center gap-3 rounded-lg px-2 py-3 hover:bg-canvas">
                     <Avatar userId={u.id} name={u.name} photoVersion={contacts.get(u.id)?.photoVersion} />
                     <div className="min-w-0 flex-1">
                       <p className="truncate font-semibold">{u.name}</p>
@@ -154,6 +155,22 @@ export default async function UsersPage({ searchParams }: PageProps<"/settings/u
                     <span className="hidden w-28 shrink-0 text-right text-xs text-muted md:block">Since {formatDate(u.createdAt)}</span>
                     <ChevronRight className="hidden size-5 shrink-0 text-muted sm:block" aria-hidden="true" />
                   </Link>
+                  {canDeleteAny && u.id !== me.id && canManageAccount(me.role, u.role) ? (
+                    <DialogButton
+                      label={null}
+                      ariaLabel={`Delete ${u.name}`}
+                      title={`Delete ${u.name}?`}
+                      description="This cannot be undone."
+                      icon={<Trash2 className="size-4" aria-hidden="true" />}
+                      variant="secondary"
+                      size="sm"
+                      className="size-11 shrink-0 border-transparent px-0 text-brand-700 hover:border-brand-100 hover:bg-brand-50"
+                    >
+                      <DeleteUserForm userId={u.id} name={u.name} />
+                    </DialogButton>
+                  ) : (
+                    <span className="size-11 shrink-0" aria-hidden="true" />
+                  )}
                 </li>
               ))}
             </ul>
