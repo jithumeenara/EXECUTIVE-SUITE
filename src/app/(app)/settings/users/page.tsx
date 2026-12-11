@@ -228,7 +228,7 @@ export default async function UsersPage({ searchParams }: PageProps<"/settings/u
                             size="sm"
                             className="size-10 shrink-0 px-0"
                           >
-                            <EditUserForm userId={u.id} name={u.name} phone={phone ?? ""} role={role} roles={roles} />
+                            <EditUserForm userId={u.id} name={u.name} phone={phone ?? ""} designation={contacts.get(u.id)?.designation ?? ""} role={role} roles={roles} />
                           </DialogButton>
                         )}
                         {manageable && canDeleteAny ? (

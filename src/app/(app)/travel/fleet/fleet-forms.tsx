@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { ActionForm, FormActions, SelectField, SubmitButton, TextAreaField, TextField } from "@/components/form";
 import { buttonClass } from "@/components/ui";
-import { saveDriver, saveVehicle } from "./actions";
+import { saveVehicle } from "./actions";
 
 function ActiveBox({ defaultChecked, what }: { defaultChecked: boolean; what: string }) {
   return (
@@ -14,38 +14,6 @@ function ActiveBox({ defaultChecked, what }: { defaultChecked: boolean; what: st
         <span className="block text-muted">Untick to stop offering this {what} for new trips. Past trips keep their details.</span>
       </span>
     </label>
-  );
-}
-
-export interface DriverValues {
-  id?: string;
-  name: string;
-  phone: string;
-  licenceNumber: string;
-  licenceExpiry: string;
-  notes: string;
-  active: boolean;
-}
-
-export function DriverForm({ values }: { values: DriverValues }) {
-  return (
-    <ActionForm action={saveDriver}>
-      {values.id && <input type="hidden" name="id" value={values.id} />}
-      <div className="grid gap-4 sm:grid-cols-2">
-        <TextField label="Name" name="name" required defaultValue={values.name} maxLength={120} autoComplete="off" />
-        <TextField label="Phone" name="phone" type="tel" defaultValue={values.phone} hint="Stored encrypted. Shown to the office and to the executive on trip days." autoComplete="off" />
-        <TextField label="Driving licence number" name="licenceNumber" defaultValue={values.licenceNumber} maxLength={30} hint="Optional. Stored encrypted." autoComplete="off" />
-        <TextField label="Licence valid until" name="licenceExpiry" type="date" defaultValue={values.licenceExpiry} hint="You are reminded 30 days before." />
-      </div>
-      <TextAreaField label="Notes" name="notes" defaultValue={values.notes} hint="e.g. agency name, languages, preferred routes" />
-      <ActiveBox defaultChecked={values.active} what="driver" />
-      <FormActions>
-        <Link href="/travel/fleet" className={buttonClass("secondary")}>
-          Cancel
-        </Link>
-        <SubmitButton>{values.id ? "Save driver" : "Add driver"}</SubmitButton>
-      </FormActions>
-    </ActionForm>
   );
 }
 

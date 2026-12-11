@@ -29,7 +29,7 @@ export async function venueOptions() {
 /** Active drivers and vehicles for the leg form. No phone numbers are sent to the browser. */
 export async function fleetOptions() {
   const [drivers, vehicles] = await Promise.all([
-    prisma.driver.findMany({ where: { active: true }, orderBy: { name: "asc" }, select: { id: true, name: true } }),
+    prisma.driver.findMany({ where: { active: true, isDriver: true }, orderBy: { name: "asc" }, select: { id: true, name: true } }),
     prisma.vehicle.findMany({ where: { active: true }, orderBy: { registration: "asc" }, select: { id: true, registration: true, model: true } }),
   ]);
   return {

@@ -15,7 +15,7 @@ export default async function VehiclePage({ params }: PageProps<"/travel/fleet/v
   const v = await prisma.vehicle.findUnique({ where: { id } }).catch(() => null);
   if (!v) notFound();
   const [drivers, trips] = await Promise.all([
-    prisma.driver.findMany({ where: { OR: [{ active: true }, { id: v.defaultDriverId ?? undefined }] }, orderBy: { name: "asc" }, select: { id: true, name: true } }),
+    prisma.driver.findMany({ where: { OR: [{ active: true, isDriver: true }, { id: v.defaultDriverId ?? undefined }] }, orderBy: { name: "asc" }, select: { id: true, name: true } }),
     prisma.journeySegment.findMany({
       where: { vehicleId: id, journey: await executiveFilter(user) },
       orderBy: { departAt: "desc" },

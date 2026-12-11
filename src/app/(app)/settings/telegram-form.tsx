@@ -2,7 +2,7 @@
 
 import { ActionForm, SubmitButton, TextField, useFormCtx } from "@/components/form";
 import { buttonClass } from "@/components/ui";
-import { createTelegramLink, sendTelegramTest } from "./actions";
+import { confirmTelegramRequest, createTelegramLink, sendTelegramTest } from "./actions";
 
 function LinkResult() {
   const { state } = useFormCtx();
@@ -33,6 +33,16 @@ export function TelegramTestForm() {
   return (
     <ActionForm action={sendTelegramTest}>
       <SubmitButton variant="secondary">Send a test message</SubmitButton>
+    </ActionForm>
+  );
+}
+
+/** Confirms a chat that shared this person's phone number with the bot. */
+export function TelegramRequestForm() {
+  return (
+    <ActionForm action={confirmTelegramRequest}>
+      <TextField label="Your password" name="password" type="password" autoComplete="current-password" required maxLength={128} />
+      <SubmitButton>Confirm and link</SubmitButton>
     </ActionForm>
   );
 }

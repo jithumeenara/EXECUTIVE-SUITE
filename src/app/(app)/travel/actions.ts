@@ -61,10 +61,10 @@ async function withPeople<T extends { driverId?: string | null; vehicleId?: stri
     if (!v) throw new AuthorizationError("Choose a vehicle from the list.");
     vehicleNumber = v.registration;
     // The vehicle's usual driver, only while that driver is still active.
-    if (!driverId && v.defaultDriverId && (await prisma.driver.count({ where: { id: v.defaultDriverId, active: true } })) > 0) driverId = v.defaultDriverId;
+    if (!driverId && v.defaultDriverId && (await prisma.driver.count({ where: { id: v.defaultDriverId, active: true, isDriver: true } })) > 0) driverId = v.defaultDriverId;
   }
   if (driverId) {
-    const d = await prisma.driver.findFirst({ where: { id: driverId, active: true } });
+    const d = await prisma.driver.findFirst({ where: { id: driverId, active: true, isDriver: true } });
     if (!d) throw new AuthorizationError("Choose a driver from the list.");
     driverName = d.name;
     phoneNumber = openField(d.phoneSealed, FIELD.driverPhone) ?? phoneNumber; // a typed phone stays if the list has none

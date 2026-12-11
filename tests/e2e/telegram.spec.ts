@@ -39,6 +39,16 @@ async function tap(api: APIRequestContext, data: string, chat = CHAT): Promise<R
   return res.json();
 }
 
+/** "Share my phone number": Telegram sends a contact; user_id is the person whose number it is. */
+async function share(api: APIRequestContext, phoneNumber: string, chat: number, owner: number = chat): Promise<Reply & { reply_markup?: { keyboard?: unknown; remove_keyboard?: boolean } }> {
+  const res = await api.post(`${BASE}/api/telegram/webhook`, {
+    headers: { "x-telegram-bot-api-secret-token": webhookSecret() },
+    data: { update_id: updateId++, message: { message_id: updateId, chat: { id: chat, type: "private" }, from: { id: chat, is_bot: false }, contact: { phone_number: phoneNumber, user_id: owner } } },
+  });
+  expect(res.status()).toBe(200);
+  return res.json();
+}
+
 const buttons = (r: Reply) => (r.reply_markup?.inline_keyboard ?? []).flat().map((b) => b.callback_data);
 
 async function botSettings(page: Page, on: boolean) {
@@ -302,6 +312,128 @@ test.describe("Telegram bot", () => {
       await botSettings(adminPage, false).catch(() => undefined);
       await db.end();
       await Promise.all([admin.close(), anon.close()]);
+    }
+  });
+
+  test("staff without a login link by sharing their own phone number", async ({ browser }) => {
+    const admin = await browser.newContext({ storageState: authFile("superadmin") });
+    const { ctx: anon, api } = await anonymous(browser);
+    const db = new pg.Client({ connectionString: envValue("DATABASE_URL") });
+    await db.connect();
+    const page = await admin.newPage();
+    const digits = String(Math.floor(Math.random() * 1e8)).padStart(8, "0");
+    const number = `98${digits}`;
+    const name = `E2E Share Driver ${digits}`;
+    const base = CHAT + 10;
+    let driverId: string | null = null;
+    try {
+      await botSettings(page, true);
+      // /start in a chat that is not linked offers the one-tap "Share my phone number" button.
+      const start = (await say(api, "/start", base)) as Reply & { reply_markup?: { keyboard?: { text: string; request_contact?: boolean }[][] } };
+      expect(start.text).toContain("Share my phone number");
+      expect(start.reply_markup?.keyboard?.[0]?.[0]?.request_contact).toBe(true);
+
+      // The office adds a relief driver with this number (one form for staff without a login).
+      await page.goto("/staff/new");
+      await page.getByLabel("Name").fill(name);
+      await page.getByLabel("Phone").fill(`+91 ${number.slice(0, 5)} ${number.slice(5)}`);
+      await page.getByText("Relief driver", { exact: true }).click();
+      await page.getByRole("button", { name: "Add staff" }).click();
+      await expect(page).toHaveURL(/\/staff$/);
+      const row = page.getByRole("listitem").filter({ hasText: name });
+      await expect(row.getByText("Relief", { exact: true })).toBeVisible();
+      await expect(row.getByText("Telegram", { exact: true })).toHaveCount(0);
+      driverId = (await db.query(`SELECT id FROM drivers WHERE name = $1`, [name])).rows[0].id;
+
+      // Someone else's contact is refused; an unknown number is refused.
+      expect((await share(api, number, base + 1, 555)).text).toContain("only your own number");
+      expect((await share(api, "9000000001", base + 2)).text).toContain("not in Executive Suite");
+      // Their own number (any format: 0, +91 or plain) links the chat.
+      // A Telegram number always comes with its country code (with or without +).
+      expect((await share(api, number, base + 5)).text).toContain("not in Executive Suite");
+      const linked = await share(api, `91${number}`, base + 3);
+      expect(linked.text).toContain(`Linked as ${name}`);
+      const audit = await db.query(`SELECT summary FROM audit_logs WHERE action = 'driver.telegram' AND "entityId" = $1 ORDER BY "createdAt" DESC LIMIT 1`, [driverId]);
+      expect(audit.rows[0].summary).toContain(name);
+      // A linked staff chat only receives messages: no schedule for them.
+      expect((await say(api, "today", base + 3)).text).toContain("You are linked to Executive Suite");
+      await page.reload();
+      await expect(page.getByRole("listitem").filter({ hasText: name }).getByText("Telegram", { exact: true })).toBeVisible();
+
+      // A new phone number ends the link (it was proven with the old one).
+      await page.getByRole("link", { name, exact: true }).click();
+      await expect(page.getByText(/Telegram linked on/)).toBeVisible();
+      await page.getByLabel("Phone").fill(`+91 9${digits.slice(1)}7`);
+      await page.getByRole("button", { name: "Save" }).click();
+      await expect(page).toHaveURL(/\/staff$/);
+      expect((await db.query(`SELECT 1 FROM driver_telegram_links WHERE "driverId" = $1`, [driverId])).rowCount).toBe(0);
+      expect((await say(api, "today", base + 3)).text).toContain("This chat is not linked");
+
+      // Linked again with the new number, then /unlink from the chat.
+      expect((await share(api, `+919${digits.slice(1)}7`, base + 4)).text).toContain(`Linked as ${name}`);
+      expect((await say(api, "/unlink", base + 4)).text).toContain("Unlinked");
+      expect((await db.query(`SELECT 1 FROM driver_telegram_links WHERE "driverId" = $1`, [driverId])).rowCount).toBe(0);
+    } finally {
+      if (driverId) await db.query(`DELETE FROM drivers WHERE id = $1`, [driverId]);
+      await botSettings(page, false).catch(() => undefined);
+      await db.end();
+      await Promise.all([admin.close(), anon.close()]);
+    }
+  });
+
+  test("an account shared by phone is linked only after the password is given in the app", async ({ browser }) => {
+    const admin = await browser.newContext({ storageState: authFile("superadmin") });
+    const pa = await browser.newContext({ storageState: authFile("pa") });
+    const { ctx: anon, api } = await anonymous(browser);
+    const db = new pg.Client({ connectionString: envValue("DATABASE_URL") });
+    await db.connect();
+    const adminPage = await admin.newPage();
+    const page = await pa.newPage();
+    const digits = String(Math.floor(Math.random() * 1e8)).padStart(8, "0");
+    const chat = CHAT + 40;
+    const paId = (await db.query(`SELECT id FROM "user" WHERE email = 'pa@demo.local'`)).rows[0].id as string;
+    try {
+      await botSettings(adminPage, true);
+      await page.goto("/settings/profile");
+      await page.getByLabel("Phone").fill(`+91 97${digits}`);
+      await page.getByRole("button", { name: "Save profile" }).click();
+      await expect(page.getByText("Profile saved.")).toBeVisible();
+
+      // Sharing the number only makes a request: the chat is not linked yet.
+      const r = await share(api, `9197${digits}`, chat);
+      expect(r.text).toContain("confirm with your password");
+      expect(r.text).not.toContain("Anu");
+      expect((await say(api, "today", chat)).text).toContain("This chat is not linked");
+      expect((await db.query(`SELECT 1 FROM telegram_links WHERE "userId" = $1`, [paId])).rowCount).toBe(0);
+
+      // The person confirms in the app with the password.
+      await page.goto("/settings/telegram");
+      const card = page.locator("section").filter({ has: page.getByRole("heading", { name: "Confirm Telegram link" }) });
+      await card.getByLabel("Your password").fill("not-the-password-123");
+      await card.getByRole("button", { name: "Confirm and link" }).click();
+      await expect(card.getByText("Your password is incorrect.").first()).toBeVisible();
+      await card.getByLabel("Your password").fill(demoLogin("pa").password);
+      await card.getByRole("button", { name: "Confirm and link" }).click();
+      // The page shows the link (the request card is gone).
+      await expect(page.getByRole("button", { name: "Unlink Telegram" })).toBeVisible();
+      await expect(page.getByRole("heading", { name: "Confirm Telegram link" })).toHaveCount(0);
+      expect((await say(api, "today", chat)).text).not.toContain("This chat is not linked");
+      const audit = await db.query(`SELECT summary FROM audit_logs WHERE action = 'telegram.link' AND "entityId" = $1 ORDER BY "createdAt" DESC LIMIT 1`, [paId]);
+      expect(audit.rows[0].summary).toContain("confirmed with password");
+
+      // A second share is refused by "Not me" (no link is made).
+      expect((await share(api, `+9197${digits}`, chat + 1)).text).toContain("confirm with your password");
+      await page.reload();
+      await page.getByRole("button", { name: "Not me" }).click();
+      await expect(page.getByRole("heading", { name: "Confirm Telegram link" })).toHaveCount(0);
+      expect((await db.query(`SELECT 1 FROM telegram_link_requests WHERE "userId" = $1`, [paId])).rowCount).toBe(0);
+    } finally {
+      await db.query(`DELETE FROM telegram_links WHERE "userId" = $1`, [paId]);
+      await db.query(`DELETE FROM telegram_link_requests WHERE "userId" = $1`, [paId]);
+      await db.query(`UPDATE staff_profiles SET "phoneSealed" = NULL WHERE "userId" = $1`, [paId]);
+      await botSettings(adminPage, false).catch(() => undefined);
+      await db.end();
+      await Promise.all([admin.close(), pa.close(), anon.close()]);
     }
   });
 });

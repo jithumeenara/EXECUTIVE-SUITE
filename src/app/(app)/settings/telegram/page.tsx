@@ -6,19 +6,41 @@ import { requireUser } from "@/lib/authz";
 import { prisma } from "@/lib/db";
 import { formatDateTime } from "@/lib/time";
 import { getSecret, getSetting } from "@/server/system-settings";
-import { unlinkTelegram } from "../actions";
-import { TelegramLinkForm, TelegramTestForm } from "../telegram-form";
+import { cancelTelegramRequest, unlinkTelegram } from "../actions";
+import { TelegramLinkForm, TelegramRequestForm, TelegramTestForm } from "../telegram-form";
 
 export const metadata: Metadata = { title: "Telegram" };
 
 export default async function TelegramSettingsPage() {
   const user = await requireUser();
-  const [botUsername, botToken, link] = await Promise.all([getSetting("telegram.botUsername"), getSecret("telegram.botToken"), prisma.telegramLink.findUnique({ where: { userId: user.id } })]);
+  const [botUsername, botToken, link, request] = await Promise.all([
+    getSetting("telegram.botUsername"),
+    getSecret("telegram.botToken"),
+    prisma.telegramLink.findUnique({ where: { userId: user.id } }),
+    prisma.telegramLinkRequest.findFirst({ where: { userId: user.id, expiresAt: { gt: new Date() } } }),
+  ]);
   const ready = Boolean(botUsername && botToken);
 
   return (
-    <div className="mx-auto max-w-3xl">
+    <div className="mx-auto max-w-3xl space-y-5">
       <PageHeader title="Telegram" description="Your schedule and alerts in Telegram" back={{ href: "/settings", label: "Settings" }} />
+      {request && ready && (
+        <Card className="border-warning-600/40">
+          <CardHeader title="Confirm Telegram link" icon={<MessageCircle />} />
+          <CardBody className="space-y-3 text-sm">
+            <p>
+              A Telegram chat{request.username ? <> (<span className="font-semibold">@{request.username}</span>)</> : null} shared your phone number with the bot at {formatDateTime(request.createdAt)}. If it was you, confirm with your password. If not, tap
+              &ldquo;Not me&rdquo; and tell your administrator.
+            </p>
+            <TelegramRequestForm />
+            <form action={cancelTelegramRequest}>
+              <button type="submit" className="text-sm font-semibold text-muted underline-offset-2 hover:text-ink hover:underline">
+                Not me
+              </button>
+            </form>
+          </CardBody>
+        </Card>
+      )}
       <Card>
         <CardHeader title="Telegram link" icon={<MessageCircle />} action={link ? <Badge tone="success">Linked</Badge> : <Badge>Not linked</Badge>} />
         <CardBody className="space-y-3 text-sm">
@@ -42,6 +64,10 @@ export default async function TelegramSettingsPage() {
             <>
               <p className="text-muted">Link once, then ask the bot for any day&apos;s schedule and get your alerts there. Only you can use your link.</p>
               <TelegramLinkForm />
+              <p className="border-t border-line pt-3 text-muted">
+                Or, without a code: open <span className="font-semibold text-ink">@{botUsername}</span> in Telegram, tap <span className="font-semibold text-ink">Start</span> and then{" "}
+                <span className="font-semibold text-ink">Share my phone number</span>, then come back here and confirm with your password. This works when the phone number in your profile is the number on your Telegram.
+              </p>
             </>
           )}
         </CardBody>

@@ -58,13 +58,15 @@ export interface StaffContact {
   phone: string | null;
   /** Changes when the photo changes (cache key for the photo URL); null when there is no photo. */
   photoVersion: number | null;
+  /** What they do in the office, e.g. "Secretary"; null: the role label is shown. */
+  designation?: string | null;
 }
 
 /** Phone and photo for these people. The caller must already have checked who may see them. */
 export async function staffContacts(userIds: string[]): Promise<Map<string, StaffContact>> {
   const rows = userIds.length ? await prisma.staffProfile.findMany({ where: { userId: { in: [...new Set(userIds)] } } }) : [];
   return new Map(
-    rows.map((r) => [r.userId, { phone: openField(r.phoneSealed, FIELD.userPhone), photoVersion: r.photoKey && r.photoUpdatedAt ? r.photoUpdatedAt.getTime() : null }]),
+    rows.map((r) => [r.userId, { phone: openField(r.phoneSealed, FIELD.userPhone), photoVersion: r.photoKey && r.photoUpdatedAt ? r.photoUpdatedAt.getTime() : null, designation: r.designation }]),
   );
 }
 

@@ -110,7 +110,7 @@ export default async function TodayPage({ searchParams }: PageProps<"/">) {
     manage ? prisma.eventInvitation.count({ where: { ...replyScope, replyBy: { lt: parseDateKey(today)! } } }) : 0,
     manage
       ? Promise.all([
-          prisma.driver.findMany({ where: { active: true }, select: { id: true, name: true, active: true, licenceExpiry: true } }),
+          prisma.driver.findMany({ where: { active: true, isDriver: true }, select: { id: true, name: true, active: true, licenceExpiry: true } }),
           prisma.vehicle.findMany({ where: { active: true }, select: { id: true, registration: true, active: true, insuranceExpiry: true, fitnessExpiry: true, pucExpiry: true, permitExpiry: true } }),
         ]).then(([d, v]) => expiringDocuments(d, v, today).length)
       : 0,

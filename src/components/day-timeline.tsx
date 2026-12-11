@@ -49,8 +49,8 @@ export async function DayTimeline({ plan, canManage, now = new Date() }: { plan:
         const late = forecast && forecast.lateMinutes > 0 && NOT_STARTED.includes(p.status) ? forecast : null;
         return (
           <li key={p.id} className="grid grid-cols-[3.25rem_1.25rem_minmax(0,1fr)] gap-x-2 sm:grid-cols-[3.75rem_1.5rem_minmax(0,1fr)] sm:gap-x-3">
-            <div className={cn("pt-3 text-right", inactive && "opacity-60")}>
-              <div className={cn("text-[15px] font-bold leading-5 tabular-nums", live && "text-brand-700")}>{formatTime(p.officialStart)}</div>
+            <div className="pt-3 text-right">
+              <div className={cn("text-[15px] font-bold leading-5 tabular-nums", live && "text-brand-700", inactive && "font-semibold text-muted")}>{formatTime(p.officialStart)}</div>
               <div className={cn("text-xs leading-5 tabular-nums", extended ? "font-semibold text-brand-700" : "text-muted")}>
                 {formatTime(end)}
                 {extended && <span className="sr-only"> {t.timeline.extended}</span>}
@@ -66,9 +66,10 @@ export async function DayTimeline({ plan, canManage, now = new Date() }: { plan:
               />
             </div>
             <div className={cn("min-w-0", last ? "pb-1" : "pb-4")}>
-              <div className={cn("rounded-xl px-3 py-2.5", live && "bg-brand-50", inactive && "opacity-60")}>
+              {/* Cancelled or postponed: muted and struck through (no opacity, so the text keeps its contrast). */}
+              <div className={cn("rounded-xl px-3 py-2.5", live && "bg-brand-50")}>
                 <div className="flex flex-wrap items-start justify-between gap-x-2 gap-y-1">
-                  <Link href={`/programmes/${p.id}`} className={cn("min-w-0 font-semibold leading-snug hover:underline", inactive && "line-through")}>
+                  <Link href={`/programmes/${p.id}`} className={cn("min-w-0 font-semibold leading-snug hover:underline", inactive && "text-muted line-through")}>
                     {p.title}
                   </Link>
                   {/* Only statuses worth noticing; "Planned" is the normal case. The delay shows as "Expected about …". */}

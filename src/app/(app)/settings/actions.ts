@@ -18,7 +18,7 @@ import { FIELD, openField, sealField } from "@/lib/field-crypto";
 import { UploadRejected, removeStoredFile, storeFile } from "@/server/attachments";
 import { prepareStaffPhoto } from "@/server/staff";
 import { LINK_CODE_MINUTES, newLinkCode } from "@/server/telegram/bot";
-import { dropTelegramLink, telegramRole } from "@/server/telegram/links";
+import { dropTelegramLink, lockTelegramChat, telegramRole } from "@/server/telegram/links";
 import { getSetting, getSecret, getTwoFactorPolicy } from "@/server/system-settings";
 import { TelegramError, chatGone, telegramCall } from "@/server/telegram/api";
 
@@ -51,6 +51,8 @@ async function writeStaffPhone(tx: Tx, userId: string, value: string | null): Pr
   if (openField(before?.phoneSealed, FIELD.userPhone) === value) return false;
   const phoneSealed = sealField(value, FIELD.userPhone);
   await tx.staffProfile.upsert({ where: { userId }, create: { userId, phoneSealed }, update: { phoneSealed } });
+  // A waiting phone-share request was made with the old number.
+  await tx.telegramLinkRequest.deleteMany({ where: { userId } });
   return true;
 }
 
@@ -192,6 +194,58 @@ export async function sendTelegramTest(): Promise<FormState> {
   } catch (err) {
     return errorState(err);
   }
+}
+
+/**
+ * Confirms a chat that shared the person's phone number with the bot: the password again, as for a
+ * link code. The request must still be waiting and the account must still be allowed to use Telegram.
+ */
+export async function confirmTelegramRequest(_: FormState, formData: FormData): Promise<FormState> {
+  try {
+    const user = await authorize();
+    const pw = z.string().min(1, "Enter your password.").max(128).safeParse(formData.get("password"));
+    if (!pw.success) return { error: "Enter your password.", fieldErrors: { password: "Enter your password." } };
+    const check = await confirmOwnPassword(user, pw.data);
+    if (check !== "ok") return { error: PASSWORD_MESSAGES[check], fieldErrors: { password: PASSWORD_MESSAGES[check] } };
+    const account = await prisma.user.findUnique({ where: { id: user.id }, select: { role: true, banned: true, twoFactorEnabled: true } });
+    if (!account || !telegramRole(account, await getTwoFactorPolicy())) return { error: "Your account cannot use Telegram right now (check two-step verification)." };
+    const first = await prisma.telegramLinkRequest.findUnique({ where: { userId: user.id } });
+    if (!first || first.expiresAt < new Date()) return { error: "There is no Telegram request waiting. Share your phone number with the bot again." };
+    const chatId = await prisma.$transaction(async (tx) => {
+      await lockTelegramChat(tx, first.chatId);
+      // Read again under the lock: the request may have been confirmed, cancelled or replaced.
+      const req = await tx.telegramLinkRequest.findUnique({ where: { userId: user.id } });
+      if (!req || req.id !== first.id || req.expiresAt < new Date()) return null;
+      await tx.telegramLinkRequest.delete({ where: { id: req.id } });
+      // One chat per person and one person per chat: a new link replaces older ones.
+      await tx.telegramLink.deleteMany({ where: { OR: [{ userId: user.id }, { chatId: req.chatId }] } });
+      await tx.driverTelegramLink.deleteMany({ where: { chatId: req.chatId } });
+      await tx.telegramLink.create({ data: { userId: user.id, chatId: req.chatId, telegramUserId: req.telegramUserId, username: req.username } });
+      await audit(tx, { actorId: user.id, action: "telegram.link", entityType: "user", entityId: user.id, summary: `Linked Telegram by sharing their phone number, confirmed with password${req.username ? ` (@${req.username})` : ""}` });
+      return req.chatId;
+    });
+    if (!chatId) return { error: "There is no Telegram request waiting. Share your phone number with the bot again." };
+    const token = await getSecret("telegram.botToken");
+    if (token) {
+      await telegramCall("sendMessage", { chat_id: chatId, text: `✅ Linked to Executive Suite as ${user.name}. Type “today” or “tomorrow” for the schedule.` }, { token }).catch((err) => {
+        console.error("Telegram confirmation message failed:", err instanceof Error ? err.message : err);
+      });
+    }
+  } catch (err) {
+    return errorState(err);
+  }
+  revalidatePath("/", "layout");
+  return { ok: true, message: "Telegram linked." };
+}
+
+/** "Not me": the waiting phone-share request is thrown away. */
+export async function cancelTelegramRequest() {
+  const user = await authorize();
+  await prisma.$transaction(async (tx) => {
+    const res = await tx.telegramLinkRequest.deleteMany({ where: { userId: user.id } });
+    if (res.count > 0) await audit(tx, { actorId: user.id, action: "telegram.request", entityType: "user", entityId: user.id, summary: "Refused a Telegram link request" });
+  });
+  revalidatePath("/", "layout");
 }
 
 export async function unlinkTelegram() {
@@ -362,6 +416,8 @@ export async function editUser(_: FormState, formData: FormData): Promise<FormSt
         nameWas: z.string().max(200),
         phone,
         phoneWas: phone,
+        designation: optionalText(60),
+        designationWas: optionalText(200),
         role: enumOf(ROLES, "role").optional(),
         roleWas: enumOf(ROLES, "role").optional(),
       })
@@ -371,6 +427,7 @@ export async function editUser(_: FormState, formData: FormData): Promise<FormSt
     const target = await manageableTarget(actor, d.userId);
     const wantsName = d.name !== d.nameWas.trim();
     const wantsPhone = formData.has("phone") && d.phone !== d.phoneWas;
+    const wantsDesignation = formData.has("designation") && d.designation !== d.designationWas;
     const newRole = d.role && d.roleWas && d.role !== d.roleWas ? d.role : null;
     if (newRole) {
       if (d.roleWas !== target.role) return { error: "This account was just changed by someone else. Reload the page and try again." };
@@ -386,21 +443,26 @@ export async function editUser(_: FormState, formData: FormData): Promise<FormSt
         const before = await tx.staffProfile.findUnique({ where: { userId: target.id }, select: { phoneSealed: true } });
         if ((openField(before?.phoneSealed, FIELD.userPhone) ?? null) !== d.phoneWas) throw new AuthorizationError(STALE);
       }
+      if (wantsDesignation) {
+        const before = await tx.staffProfile.findUnique({ where: { userId: target.id }, select: { designation: true } });
+        if ((before?.designation ?? null) !== d.designationWas) throw new AuthorizationError(STALE);
+        await tx.staffProfile.upsert({ where: { userId: target.id }, create: { userId: target.id, designation: d.designation }, update: { designation: d.designation } });
+      }
       if (wantsName) await tx.user.update({ where: { id: target.id }, data: { name: d.name } });
       const phoneChanged = wantsPhone ? await writeStaffPhone(tx, target.id, d.phone) : false;
       if (newRole) await writeRole(tx, actor, target, newRole);
-      if (wantsName || phoneChanged) {
+      if (wantsName || phoneChanged || wantsDesignation) {
         // The audit log never holds the number itself.
         await audit(tx, {
           actorId: actor.id,
           action: "user.edit",
           entityType: "user",
           entityId: target.id,
-          summary: `Edited ${target.name}${wantsName ? ` (name: ${d.name})` : ""}${phoneChanged ? "; phone changed" : ""}`,
-          data: { nameChanged: wantsName, phoneChanged },
+          summary: `Edited ${target.name}${wantsName ? ` (name: ${d.name})` : ""}${phoneChanged ? "; phone changed" : ""}${wantsDesignation ? `; designation: ${d.designation ?? "none"}` : ""}`,
+          data: { nameChanged: wantsName, phoneChanged, designationChanged: wantsDesignation },
         });
       }
-      return wantsName || phoneChanged || !!newRole;
+      return wantsName || phoneChanged || wantsDesignation || !!newRole;
     });
     if (newRole) await afterRoleChange(actor, target);
     revalidatePath("/", "layout");

@@ -27,7 +27,7 @@ export function CreateUserForm({ roles }: { roles: Role[] }) {
  * Edit popup on Users and roles: name, phone and (when this administrator may give it) the role.
  * `roles` empty: the role is shown but cannot be changed here.
  */
-export function EditUserForm({ userId, name, phone, role, roles }: { userId: string; name: string; phone: string; role: Role; roles: Role[] }) {
+export function EditUserForm({ userId, name, phone, designation, role, roles }: { userId: string; name: string; phone: string; designation: string; role: Role; roles: Role[] }) {
   const t = useT();
   const canRole = roles.includes(role);
   return (
@@ -36,11 +36,13 @@ export function EditUserForm({ userId, name, phone, role, roles }: { userId: str
       {/* What this form showed: the server writes only what was changed here. */}
       <input type="hidden" name="nameWas" value={name} />
       <input type="hidden" name="phoneWas" value={phone} />
+      <input type="hidden" name="designationWas" value={designation} />
       {canRole && <input type="hidden" name="roleWas" value={role} />}
-      <TextField label="Full name" name="name" defaultValue={name} required autoComplete="off" />
-      <TextField label={t.users.phone} name="phone" type="tel" defaultValue={phone} autoComplete="off" hint="Stored encrypted. Leave empty to remove." />
+      <TextField label={t.staff.name} name="name" defaultValue={name} required autoComplete="off" />
+      <TextField label={t.users.phone} name="phone" type="tel" defaultValue={phone} autoComplete="off" hint={t.users.phoneHint} />
+      <TextField label={t.staff.designation} name="designation" defaultValue={designation} maxLength={60} autoComplete="off" hint={t.users.designationHint} />
       {canRole ? (
-        <SelectField label={t.users.role} name="role" defaultValue={role} options={options(roles)} hint="Changing the role signs them out." />
+        <SelectField label={t.users.role} name="role" defaultValue={role} options={options(roles)} hint={t.users.roleHint} />
       ) : (
         <p className="text-sm text-muted">
           {t.users.role}: <span className="font-semibold text-ink">{t.roles[role]}</span>

@@ -29,9 +29,10 @@ test.describe("Today and Staff", () => {
       const people = page.getByRole("region", { name: "Office staff" });
       await expect(people.getByText("Global Admin")).toHaveCount(0);
       await expect(people.getByText("Lead PA (Admin)")).toHaveCount(0);
-      // A PA cannot add logins (no Add person), but may add a driver.
-      await expect(page.getByRole("link", { name: "Add person" })).toHaveCount(0);
-      await expect(page.getByRole("link", { name: "Add driver" })).toBeVisible();
+      // A PA may add staff without a login, but not logins.
+      await page.getByRole("link", { name: "Add staff" }).click();
+      await expect(page.getByRole("heading", { level: 1, name: "Add staff" })).toBeVisible();
+      await expect(page.getByRole("link", { name: "Add them under Users and roles" })).toHaveCount(0);
     });
 
     test("Today in Malayalam", async ({ page, context }) => {
@@ -47,12 +48,13 @@ test.describe("Today and Staff", () => {
   test.describe("Admin", () => {
     test.use({ storageState: authFile("admin") });
 
-    test("an administrator sees every office account and may add people", async ({ page }) => {
+    test("an administrator sees every office account and may add logins", async ({ page }) => {
       await page.goto("/staff");
       const people = page.getByRole("region", { name: "Office staff" });
       await expect(people.getByText("Global Admin", { exact: true })).toBeVisible();
       await expect(people.getByText("Anu (PA)", { exact: true })).toBeVisible();
-      await expect(page.getByRole("link", { name: "Add person" })).toBeVisible();
+      await page.getByRole("link", { name: "Add staff" }).click();
+      await expect(page.getByRole("link", { name: "Add them under Users and roles" })).toHaveAttribute("href", "/settings/users");
     });
   });
 

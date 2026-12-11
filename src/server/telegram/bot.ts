@@ -6,7 +6,7 @@ import { audit } from "@/lib/audit";
 import { effectiveEnd } from "@/lib/conflicts";
 import { PROGRAMME_STATUS } from "@/lib/labels";
 import { ROLES, type Role } from "@/lib/permissions";
-import { telegramRole } from "./links";
+import { LINK_REQUEST_MINUTES, lockTelegramChat, telegramRole } from "./links";
 import { formatLongDay, formatTime, parseISTDateTime, todayKey } from "@/lib/time";
 import { EXTEND_MAX, EXTEND_MIN, HELP_TEXT, TELEGRAM_MAX, addDays, parseMinutes, pendingExtend, dayKeyboard, formatDay, monthKeyboard, monthLabel, parseCallback, parseCommand, parseDateText, type Callback, type DayLine, type InlineKeyboard } from "@/lib/telegram-format";
 import { AuthorizationError } from "@/lib/authz-error";
@@ -17,6 +17,7 @@ import { getTwoFactorPolicy } from "@/server/system-settings";
 import { executiveIdsFor } from "@/server/visibility";
 import type { BotAction } from "./api";
 import { appUrl } from "./outbox";
+import { linkByPhone, linkedDriver, type PhoneLinkResult } from "./phone-link";
 import { contactLabel } from "@/lib/programme-contacts";
 import { oneLine } from "@/lib/schedule-alerts";
 
@@ -47,7 +48,16 @@ const Chat = z.object({ id: z.number().int(), type: z.string() });
 const From = z.object({ id: z.number().int(), is_bot: z.boolean().optional(), username: z.string().max(64).optional() });
 const Update = z.object({
   update_id: z.number().int(),
-  message: z.object({ message_id: z.number().int(), chat: Chat, from: From.optional(), text: z.string().max(4096).optional() }).optional(),
+  message: z
+    .object({
+      message_id: z.number().int(),
+      chat: Chat,
+      from: From.optional(),
+      text: z.string().max(4096).optional(),
+      // "Share my phone number": Telegram sends the sender's own contact with their user_id.
+      contact: z.object({ phone_number: z.string().max(32), user_id: z.number().int().optional() }).optional(),
+    })
+    .optional(),
   callback_query: z
     .object({
       id: z.string().max(100),
@@ -68,7 +78,22 @@ function rateLimited(chatId: string): boolean {
   return list.length > RATE_PER_MINUTE;
 }
 
-const NOT_LINKED = "This chat is not linked to Executive Suite. Open the app → Settings → Telegram and tap “Link Telegram”.";
+const NOT_LINKED = "This chat is not linked to Executive Suite. Tap “Share my phone number” below (your office must have your number in the app), or open the app → Settings → Telegram and tap “Link Telegram”.";
+
+/** A one-tap reply keyboard that shares the person's own phone number. */
+const SHARE_PHONE = { keyboard: [[{ text: "📱 Share my phone number", request_contact: true }]], one_time_keyboard: true, resize_keyboard: true };
+const NO_KEYBOARD = { remove_keyboard: true };
+const DRIVER_HELP = "You are linked to Executive Suite. Your trips and messages from the office will come here. Send /unlink to stop.";
+
+const PHONE_REQUEST = `Almost done. If this number belongs to an Executive Suite account, open the app → Settings → Telegram and confirm with your password within ${LINK_REQUEST_MINUTES} minutes.`;
+
+const PHONE_REFUSED: Record<Exclude<PhoneLinkResult, { ok: true }>["reason"], string> = {
+  "not-own": "Please use the “Share my phone number” button: only your own number can link this chat.",
+  unknown: "This number is not in Executive Suite yet. Ask your office to add it to your staff record, then share it again.",
+  several: "This number is saved for more than one person. Ask your office to correct it, then share it again.",
+  "not-allowed": "This account cannot use Telegram now (blocked, or two-step verification is needed first). Ask your administrator.",
+  "too-many": "Too many tries. Please wait an hour and try again.",
+};
 
 type Linked = { linkId: string; pendingMonth: string | null; user: { id: string; name: string; role: Role } };
 
@@ -205,7 +230,7 @@ async function programmeButton(user: Linked["user"], choice: Extract<Callback, {
   }
 }
 
-const send = (chatId: string, text: string, reply_markup?: InlineKeyboard): BotAction => ({ method: "sendMessage", params: { chat_id: chatId, text, reply_markup, link_preview_options: { is_disabled: true } } });
+const send = (chatId: string, text: string, reply_markup?: InlineKeyboard | typeof SHARE_PHONE | typeof NO_KEYBOARD): BotAction => ({ method: "sendMessage", params: { chat_id: chatId, text, reply_markup, link_preview_options: { is_disabled: true } } });
 const edit = (chatId: string, messageId: number, text: string, reply_markup?: InlineKeyboard): BotAction => ({ method: "editMessageText", params: { chat_id: chatId, message_id: messageId, text, reply_markup } });
 
 /**
@@ -255,16 +280,39 @@ export async function handleUpdate(raw: unknown): Promise<BotAction[]> {
     return [edit(chatId, messageId, await dayMessage(who.user, choice.date), back), answer];
   }
 
-  if (!message?.text || message.chat.type !== "private" || !message.from || message.from.is_bot) return [];
+  if (!message || message.chat.type !== "private" || !message.from || message.from.is_bot) return [];
   const chatId = String(message.chat.id);
   const telegramUserId = String(message.from.id);
   if (rateLimited(chatId)) return [];
+
+  if (message.contact) {
+    // Anything but the very next typed message clears a waiting month or "Other…".
+    await prisma.telegramLink.updateMany({ where: { chatId, pendingMonth: { not: null } }, data: { pendingMonth: null, pendingAt: null } });
+    const r = await linkByPhone({ chatId, telegramUserId, contactUserId: message.contact.user_id, phone: message.contact.phone_number, username: message.from.username ?? null });
+    if (!r.ok) return [send(chatId, PHONE_REFUSED[r.reason], r.reason === "not-own" ? SHARE_PHONE : NO_KEYBOARD)];
+    if (r.kind === "request") return [send(chatId, PHONE_REQUEST, NO_KEYBOARD)];
+    return [send(chatId, `Linked as ${r.name}. ${DRIVER_HELP}`, NO_KEYBOARD)];
+  }
+  if (!message.text) return [];
   const command = parseCommand(message.text);
+
+  // Staff without a login (drivers and others): linked chats only receive messages.
+  const asDriver = await linkedDriver(chatId, telegramUserId);
+  if (asDriver) {
+    if (command.kind === "unlink") {
+      await prisma.$transaction(async (tx) => {
+        await tx.driverTelegramLink.deleteMany({ where: { id: asDriver.linkId } });
+        await audit(tx, { actorId: null, action: "driver.telegram", entityType: "driver", entityId: asDriver.driver.id, summary: `${asDriver.driver.name} unlinked Telegram (from the bot)` });
+      });
+      return [send(chatId, "Unlinked. You will get no more messages here.")];
+    }
+    if (command.kind !== "start" || !command.code) return [send(chatId, `Hello ${asDriver.driver.name}. ${DRIVER_HELP}`)];
+  }
 
   if (command.kind === "start") {
     if (!command.code) {
       const who = await linkedUser(chatId, telegramUserId);
-      return [send(chatId, "refuse" in who ? NOT_LINKED : HELP_TEXT)];
+      return [send(chatId, "refuse" in who ? NOT_LINKED : HELP_TEXT, "refuse" in who ? SHARE_PHONE : undefined)];
     }
     const row = await prisma.telegramLinkCode.findUnique({ where: { codeHash: hashLinkCode(command.code) }, include: { user: { select: { id: true, name: true, banned: true } } } });
     if (!row || row.usedAt || row.expiresAt < new Date() || row.user.banned) {
@@ -272,10 +320,13 @@ export async function handleUpdate(raw: unknown): Promise<BotAction[]> {
     }
     const username = message.from.username ?? null;
     const claimed = await prisma.$transaction(async (tx) => {
+      await lockTelegramChat(tx, chatId);
       const used = await tx.telegramLinkCode.updateMany({ where: { codeHash: row.codeHash, usedAt: null }, data: { usedAt: new Date() } });
       if (used.count === 0) return false;
+      await tx.telegramLinkRequest.deleteMany({ where: { userId: row.userId } });
       // One chat per person and one person per chat: a new link replaces older ones.
       await tx.telegramLink.deleteMany({ where: { OR: [{ userId: row.userId }, { chatId }] } });
+      await tx.driverTelegramLink.deleteMany({ where: { chatId } });
       await tx.telegramLink.create({ data: { userId: row.userId, chatId, telegramUserId, username } });
       await audit(tx, { actorId: row.userId, action: "telegram.link", entityType: "user", entityId: row.userId, summary: `Linked Telegram${username ? ` (@${username})` : ""}` });
       // A bell notice in the app too, so a link the person did not make is noticed.

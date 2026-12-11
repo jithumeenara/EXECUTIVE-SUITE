@@ -8,7 +8,7 @@ export const metadata: Metadata = { title: "Add vehicle" };
 
 export default async function NewVehiclePage() {
   await requireUser(MANAGERS);
-  const drivers = await prisma.driver.findMany({ where: { active: true }, orderBy: { name: "asc" }, select: { id: true, name: true } });
+  const drivers = await prisma.driver.findMany({ where: { active: true, isDriver: true }, orderBy: { name: "asc" }, select: { id: true, name: true } });
   return (
     <div className="mx-auto max-w-2xl">
       <PageHeader title="Add vehicle" back={{ href: "/travel/fleet", label: "Drivers & vehicles" }} />

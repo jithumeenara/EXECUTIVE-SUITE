@@ -40,8 +40,10 @@ test.describe("drivers and vehicles", () => {
       await page.getByLabel("Phone").fill("98470 12345");
       await page.getByLabel("Driving licence number").fill("KL07 2020 7766554");
       await page.getByLabel("Licence valid until").fill(istDay(10));
-      await page.getByRole("button", { name: "Add driver" }).click();
-      await expect(page).toHaveURL(/\/travel\/fleet$/);
+      await page.getByRole("button", { name: "Add staff" }).click();
+      // Drivers are added under Staff now; the old address leads there.
+      await expect(page).toHaveURL(/\/staff$/);
+      await page.goto("/travel/fleet");
       const drivers = page.locator("section").filter({ has: page.getByRole("heading", { name: "Drivers" }) });
       const driverRow = drivers.locator("li").filter({ hasText: driverName });
       await expect(driverRow.getByText(/•••• 2345/)).toBeVisible();

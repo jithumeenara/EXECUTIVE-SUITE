@@ -44,6 +44,7 @@ model User {
   paAssignments    ExecutiveAssignment[]    @relation("AssignedPa")
   staffProfile     StaffProfile?
   telegramLink     TelegramLink?
+  telegramRequest  TelegramLinkRequest?
   telegramCodes    TelegramLinkCode[]
   changeRequests   ProgrammeChangeRequest[] @relation("ChangeRequester")
   changeDecisions  ProgrammeChangeRequest[] @relation("ChangeDecider")
@@ -73,6 +74,8 @@ model StaffProfile {
   phoneSealed    String?
   photoKey       String?   @unique
   photoUpdatedAt DateTime?
+  /// What they do in the office, e.g. "Secretary" (the role label is shown when empty).
+  designation    String?   @db.VarChar(60)
   updatedAt      DateTime  @updatedAt
 
   @@map("staff_profiles")
@@ -188,6 +191,20 @@ model TelegramLink {
   @@map("telegram_links")
 }
 
+/// A Telegram chat linked to staff without a login (Driver row), by sharing their phone number with
+/// the bot. Such a chat only receives messages; it cannot read the schedule.
+model DriverTelegramLink {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  driverId       String   @unique @db.Uuid
+  driver         Driver   @relation(fields: [driverId], references: [id], onDelete: Cascade)
+  chatId         String   @unique
+  telegramUserId String
+  username       String?
+  linkedAt       DateTime @default(now())
+
+  @@map("driver_telegram_links")
+}
+
 /// One-time code behind the t.me/<bot>?start=<code> link (stored as SHA-256, valid 10 minutes).
 model TelegramLinkCode {
   codeHash  String    @id
@@ -199,6 +216,21 @@ model TelegramLinkCode {
 
   @@index([userId])
   @@map("telegram_link_codes")
+}
+
+/// A chat that shared this person's phone number with the bot. It becomes a link only when the
+/// person confirms it in the app with their password (Settings → Telegram); expires after 10 minutes.
+model TelegramLinkRequest {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  userId         String   @unique
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  chatId         String
+  telegramUserId String
+  username       String?
+  expiresAt      DateTime
+  createdAt      DateTime @default(now())
+
+  @@map("telegram_link_requests")
 }
 
 model Session {
@@ -535,20 +567,33 @@ model JourneySegment {
   @@map("journey_segments")
 }
 
-/// Drivers the office books. Not app users. Phone and licence number are stored encrypted.
+enum DriverKind {
+  PERSONAL
+  RELIEF
+}
+
+/// Staff without a login (Staff page): drivers the office books (isDriver) and others such as a
+/// gunman or a PA who does not use the app. Phone and licence number are stored encrypted.
 model Driver {
-  id                  String    @id @default(uuid(7)) @db.Uuid
+  id                  String     @id @default(uuid(7)) @db.Uuid
   name                String
+  /// What they do, e.g. "Gunman"; empty for a driver ("Driver" is shown).
+  designation         String?    @db.VarChar(60)
+  /// Drives the executive (listed for journeys, licence fields). False: other staff without a login.
+  isDriver            Boolean    @default(true)
+  /// The executive's own driver, or a relief driver for days the personal driver is away.
+  kind                DriverKind @default(PERSONAL)
   phoneSealed         String?
   licenceNumberSealed String?
-  licenceExpiry       DateTime? @db.Date
+  licenceExpiry       DateTime?  @db.Date
   notes               String?
-  active              Boolean   @default(true)
-  createdAt           DateTime  @default(now())
-  updatedAt           DateTime  @updatedAt
+  active              Boolean    @default(true)
+  createdAt           DateTime   @default(now())
+  updatedAt           DateTime   @updatedAt
 
-  defaultFor Vehicle[]        @relation("DefaultDriver")
-  segments   JourneySegment[]
+  defaultFor   Vehicle[]           @relation("DefaultDriver")
+  segments     JourneySegment[]
+  telegramLink DriverTelegramLink?
 
   @@index([active, name])
   @@map("drivers")

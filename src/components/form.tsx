@@ -3,6 +3,7 @@
 import { createContext, startTransition, use, useActionState, useEffect, useId, useRef, type ComponentProps, type ReactNode } from "react";
 import { Alert, buttonClass, cn } from "@/components/ui";
 import type { FormState } from "@/lib/forms";
+import { useT } from "@/i18n/client";
 
 type Action = (state: FormState, formData: FormData) => Promise<FormState>;
 
@@ -80,9 +81,10 @@ export function useFormCtx() {
 
 export function SubmitButton({ children, variant = "primary", className, ...props }: ComponentProps<"button"> & { variant?: "primary" | "secondary" | "danger" }) {
   const { pending } = useFormCtx();
+  const t = useT();
   return (
     <button type="submit" disabled={pending} aria-busy={pending} className={buttonClass(variant, "md", className)} {...props}>
-      {pending ? "Saving…" : children}
+      {pending ? t.common.saving : children}
     </button>
   );
 }
@@ -129,7 +131,7 @@ export function TextField({ label, name, hint, className, required, ...props }: 
         required={required}
         aria-invalid={invalid}
         aria-describedby={invalid ? `${id}-error` : hint ? `${id}-hint` : undefined}
-        className={cn(fieldInput, "h-11")}
+        className={cn(fieldInput, "h-11 pointer-coarse:h-[44px]")}
         {...props}
       />
     </FieldShell>
@@ -164,7 +166,7 @@ export function SelectField({
   return (
     <FieldShell label={label} name={name} hint={hint} required={required} id={id} className={className}>
       {before}
-      <select id={id} name={name} aria-invalid={invalid} className={cn(fieldInput, "h-11 pr-8")} {...props}>
+      <select id={id} name={name} aria-invalid={invalid} className={cn(fieldInput, "h-11 pr-8 pointer-coarse:h-[44px]")} {...props}>
         {placeholder !== undefined && <option value="">{placeholder}</option>}
         {options.map((o) => (
           <option key={o.value} value={o.value}>
