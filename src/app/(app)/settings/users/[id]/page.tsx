@@ -1,3 +1,4 @@
+import Link from "next/link";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { Alert, Badge, Card, CardBody, CardHeader, Detail, PageHeader } from "@/components/ui";
@@ -77,7 +78,17 @@ export default async function UserPage({ params }: PageProps<"/settings/users/[i
             </dl>
             {self && (
               <div className="mt-3">
-                <Alert tone="info">This is your account. Change your name, password and two-step verification in Settings.</Alert>
+                <Alert tone="info">
+                  This is your account. Change your name and photo in{" "}
+                  <Link href="/settings/profile" className="font-semibold underline">
+                    Profile
+                  </Link>
+                  , and your password and two-step verification in{" "}
+                  <Link href="/settings/security" className="font-semibold underline">
+                    Sign-in and security
+                  </Link>
+                  .
+                </Alert>
               </div>
             )}
             {!self && !editable && (

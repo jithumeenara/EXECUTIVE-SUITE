@@ -137,13 +137,15 @@ export function SelectField({
   required,
   options,
   placeholder,
+  before,
   ...props
-}: FieldProps & ComponentProps<"select"> & { options: { value: string; label: string }[]; placeholder?: string }) {
+}: FieldProps & ComponentProps<"select"> & { options: { value: string; label: string }[]; placeholder?: string; before?: ReactNode }) {
   const id = useId();
   const { state } = useFormCtx();
   const invalid = Boolean(state.fieldErrors?.[name]);
   return (
     <FieldShell label={label} name={name} hint={hint} required={required} id={id} className={className}>
+      {before}
       <select id={id} name={name} aria-invalid={invalid} className={cn(fieldInput, "h-11 pr-8")} {...props}>
         {placeholder !== undefined && <option value="">{placeholder}</option>}
         {options.map((o) => (

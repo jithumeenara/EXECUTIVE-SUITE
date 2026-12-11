@@ -4,7 +4,7 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
-import { ROLES, type Role } from "@/lib/permissions";
+import { ROLES, SYSTEM_ADMIN_ROLES, type Role } from "@/lib/permissions";
 import { executiveIdsFor } from "@/server/visibility";
 import { isTwoFactorRequired } from "@/lib/two-factor-policy";
 import { getTwoFactorPolicy } from "@/server/system-settings";
@@ -29,7 +29,7 @@ export const TWO_FACTOR_SETUP_PATH = "/setup-two-step";
 /** Roles that plan and run the schedule (everyone except the executive). */
 export const MANAGERS: Role[] = ["superadmin", "admin", "pa"];
 /** System configuration: Telegram bot, API keys, general settings. */
-export const SYSTEM_ADMINS: Role[] = ["superadmin"];
+export const SYSTEM_ADMINS: Role[] = SYSTEM_ADMIN_ROLES;
 
 /** The signed-in user for this request, or null. Cached for the duration of one request. */
 export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {

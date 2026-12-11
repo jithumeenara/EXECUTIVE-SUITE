@@ -128,7 +128,7 @@ test.describe("worker status and Telegram test message", () => {
       await db.query(`INSERT INTO telegram_links (id, "userId", "chatId", "telegramUserId") VALUES (gen_random_uuid(), $1, $2, $2)`, [pa, chat]);
       // A test message was just sent: the next one is refused before anything goes to Telegram.
       await db.query(`INSERT INTO audit_logs (id, "actorId", action, "entityType", "entityId", summary) VALUES (uuidv7(), $1, 'telegram.test', 'user', $1, 'Sent a Telegram test message')`, [pa]);
-      await page.goto("/settings");
+      await page.goto("/settings/telegram");
       await page.getByRole("button", { name: "Send a test message" }).click();
       await expect(page.getByText(/less than a minute ago/)).toBeVisible();
     } finally {

@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Activity, Bot, Building2, Mail, Map as MapIcon, Plane, ShieldCheck, TrainFront } from "lucide-react";
+import { Activity, BellRing, Bot, Building2, Car, Mail, Map as MapIcon, Plane, ShieldCheck, TrainFront } from "lucide-react";
 import { Alert, Badge, Card, CardBody, CardHeader, PageHeader } from "@/components/ui";
 import { SYSTEM_ADMINS, requireUser } from "@/lib/authz";
 import { settingsKey } from "@/lib/secret-box";
@@ -15,12 +15,22 @@ export const metadata: Metadata = { title: "System configuration" };
 const ICONS: Record<string, React.ReactNode> = {
   general: <Building2 />,
   security: <ShieldCheck />,
+  travel: <Car />,
+  reminders: <BellRing />,
   email: <Mail />,
   telegram: <Bot />,
   maps: <MapIcon />,
   train: <TrainFront />,
   flight: <Plane />,
 };
+
+/** The sections in the order an administrator sets them up, grouped by purpose. */
+const GROUPS: { title: string; ids: string[] }[] = [
+  { title: "Organisation and security", ids: ["general", "security"] },
+  { title: "Messages and alerts", ids: ["email", "telegram", "reminders"] },
+  { title: "Travel", ids: ["travel"] },
+  { title: "Integrations (not in the basic version)", ids: ["maps", "train", "flight"] },
+];
 
 function keyReady() {
   try {
@@ -38,8 +48,15 @@ export default async function SystemSettingsPage() {
   const saved = Object.fromEntries(
     Object.entries(views).map(([k, v]) => [k, { ...v, updatedLabel: v.updatedAt ? `on ${formatDateTime(new Date(v.updatedAt))}${v.updatedBy ? ` by ${v.updatedBy}` : ""}` : undefined }]),
   );
+  const byId = new Map(SETTING_SECTIONS.map((sec) => [sec.id, sec]));
+  // Any section not placed in a group still shows, at the end.
+  const placed = new Set(GROUPS.flatMap((g) => g.ids));
+  const groups = [...GROUPS, { title: "Other", ids: SETTING_SECTIONS.map((sec) => sec.id).filter((id) => !placed.has(id)) }]
+    .map((g) => ({ title: g.title, sections: g.ids.flatMap((id) => byId.get(id) ?? []) }))
+    .filter((g) => g.sections.length > 0);
+
   return (
-    <>
+    <div className="mx-auto max-w-3xl">
       <PageHeader title="System configuration" description="Global Administrator only. Every change is recorded in the audit log (names of fields, never their values)." back={{ href: "/settings", label: "Settings" }} />
       {!keyReady() && (
         <div className="mb-5">
@@ -48,7 +65,18 @@ export default async function SystemSettingsPage() {
           </Alert>
         </div>
       )}
-      <Card className="mb-5">
+      <nav aria-label="Sections on this page" className="-mx-4 mb-5 overflow-x-auto px-4 sm:mx-0 sm:px-0">
+        <ul className="flex gap-2 pb-1 sm:flex-wrap">
+          {[{ id: "worker", title: "Worker" }, ...groups.flatMap((g) => g.sections)].map((sec) => (
+            <li key={sec.id} className="shrink-0">
+              <a href={`#section-${sec.id}`} className="inline-flex h-9 items-center rounded-full border border-line bg-surface px-3.5 text-sm font-medium text-ink-soft hover:border-brand-600 hover:text-brand-700">
+                {sec.title}
+              </a>
+            </li>
+          ))}
+        </ul>
+      </nav>
+      <Card className="mb-8 scroll-mt-20" id="section-worker">
         <CardHeader
           title="Background worker"
           description="Sends reminders, forwards alerts to Telegram and answers the bot. Run it next to the web app: npm run worker."
@@ -68,26 +96,33 @@ export default async function SystemSettingsPage() {
           )}
         </CardBody>
       </Card>
-      <div className="grid gap-5 lg:grid-cols-2">
-        {SETTING_SECTIONS.map((section) => {
-          const configured = section.fields.some((f) => views[f.key]?.set);
-          const badge = section.id === "security" ? (configured ? <Badge tone="success">Required</Badge> : <Badge>Optional</Badge>) : configured ? <Badge tone="success">Saved</Badge> : <Badge>Not set</Badge>;
-          return (
-            <Card key={section.id}>
-              <CardHeader title={section.title} description={section.description} icon={ICONS[section.id]} action={badge} />
-              <CardBody className="space-y-4">
-                <p className="rounded-lg bg-canvas px-3 py-2 text-sm text-ink-soft">{section.status}</p>
-                <SettingsSectionForm section={section} saved={saved} />
-                {section.id === "telegram" && views["telegram.botToken"]?.set && (
-                  <div className="border-t border-line pt-4">
-                    <TelegramCheckForm />
-                  </div>
-                )}
-              </CardBody>
-            </Card>
-          );
-        })}
+      <div className="space-y-8">
+        {groups.map((group) => (
+          <div key={group.title}>
+            <p className="mb-3 px-1 text-xs font-semibold uppercase tracking-wider text-muted">{group.title}</p>
+            <div className="space-y-5">
+              {group.sections.map((section) => {
+                const configured = section.fields.some((f) => views[f.key]?.set);
+                const badge = section.id === "security" ? (configured ? <Badge tone="success">Required</Badge> : <Badge>Optional</Badge>) : configured ? <Badge tone="success">Saved</Badge> : <Badge>Not set</Badge>;
+                return (
+                  <Card key={section.id} id={`section-${section.id}`} className="scroll-mt-20">
+                    <CardHeader title={section.title} description={section.description} icon={ICONS[section.id]} action={badge} />
+                    <CardBody className="space-y-4">
+                      <p className="rounded-lg bg-canvas px-3 py-2 text-sm text-ink-soft">{section.status}</p>
+                      <SettingsSectionForm section={section} saved={saved} />
+                      {section.id === "telegram" && views["telegram.botToken"]?.set && (
+                        <div className="border-t border-line pt-4">
+                          <TelegramCheckForm />
+                        </div>
+                      )}
+                    </CardBody>
+                  </Card>
+                );
+              })}
+            </div>
+          </div>
+        ))}
       </div>
-    </>
+    </div>
   );
 }

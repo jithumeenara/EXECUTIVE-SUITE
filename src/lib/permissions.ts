@@ -48,6 +48,8 @@ export const ROLE_HINTS: Record<Role, string> = {
 
 /** Roles that may manage user accounts at all. */
 export const USER_MANAGERS: Role[] = ["superadmin", "admin"];
+/** System configuration: the Global Administrator only (enforced by requireUser/authorize). */
+export const SYSTEM_ADMIN_ROLES: Role[] = ["superadmin"];
 
 /** Which roles this user may give to an account (and which accounts they may change). */
 export function assignableRoles(actor: Role): Role[] {

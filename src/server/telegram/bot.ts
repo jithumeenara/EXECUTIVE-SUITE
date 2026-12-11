@@ -82,7 +82,7 @@ async function linkedUser(chatId: string, telegramUserId: string): Promise<Linke
   const validRole = (ROLES as readonly string[]).includes(link.user.role ?? "");
   if (link.user.banned || !validRole) return { refuse: "This account cannot use the bot. Ask your administrator." };
   const role = telegramRole(link.user, await getTwoFactorPolicy());
-  if (!role) return { refuse: "Turn on two-step verification in the app first (Settings → Two-step verification)." };
+  if (!role) return { refuse: "Turn on two-step verification in the app first (Settings → Sign-in and security)." };
   const fresh = link.pendingAt && Date.now() - link.pendingAt.getTime() < PENDING_MINUTES * 60_000;
   return { linkId: link.id, pendingMonth: fresh ? link.pendingMonth : null, user: { id: link.user.id, name: link.user.name, role } };
 }
@@ -280,7 +280,7 @@ export async function handleUpdate(raw: unknown): Promise<BotAction[]> {
       await audit(tx, { actorId: row.userId, action: "telegram.link", entityType: "user", entityId: row.userId, summary: `Linked Telegram${username ? ` (@${username})` : ""}` });
       // A bell notice in the app too, so a link the person did not make is noticed.
       // Not forwarded to Telegram (telegramAttempts at the limit): it is meant for the app.
-      await tx.notification.create({ data: { userId: row.userId, kind: "security.telegram_linked", severity: "info", title: `Telegram linked${username ? ` (@${username})` : ""}`, body: "If this was not you, unlink it in Settings and change your password.", href: "/settings", telegramAttempts: 99 } });
+      await tx.notification.create({ data: { userId: row.userId, kind: "security.telegram_linked", severity: "info", title: `Telegram linked${username ? ` (@${username})` : ""}`, body: "If this was not you, unlink it in Settings and change your password.", href: "/settings/telegram", telegramAttempts: 99 } });
       return true;
     });
     if (!claimed) return [send(chatId, "This link was already used. Create a new one in the app.")];

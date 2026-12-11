@@ -9,6 +9,7 @@ import { ATTACHMENT_ACCEPT, ATTACHMENT_MAX_BYTES } from "@/lib/attachment-rules"
 import { ContactFields, type ContactFormValue } from "./contact-fields";
 import { saveProgramme } from "./actions";
 import { SlotCheck } from "./slot-check";
+import { VenueField } from "./venue-field";
 
 export interface ProgrammeFormValues {
   id?: string;
@@ -62,7 +63,7 @@ export function ProgrammeForm({
       )}
       <TextField label="Programme title" name="title" required defaultValue={values.title} maxLength={200} placeholder="e.g. Inauguration of community hall" />
       <div>
-        <SelectField label="Venue" name="venueId" defaultValue={values.venueId} placeholder="Choose a venue" options={venues} />
+        <VenueField venues={venues} defaultValue={values.venueId} />
         <Link href="/venues/new" className="mt-1 inline-block text-sm font-semibold text-brand-700 hover:underline">
           + Add a new venue
         </Link>

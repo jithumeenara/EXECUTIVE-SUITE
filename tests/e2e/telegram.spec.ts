@@ -70,7 +70,7 @@ test.describe("Telegram bot", () => {
     try {
       // Before the bot is set up, the card says so.
       await botSettings(adminPage, false);
-      await page.goto("/settings");
+      await page.goto("/settings/telegram");
       await expect(page.getByText("Telegram is not set up yet.")).toBeVisible();
 
       await botSettings(adminPage, true);

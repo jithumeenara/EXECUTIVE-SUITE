@@ -79,7 +79,7 @@ test.describe("Sign-in security", () => {
     await again.ctx.close();
 
     // 3. Turn on two-step verification with an authenticator code.
-    await me.goto("/settings");
+    await me.goto("/settings/security");
     await me.getByLabel("Confirm your password").fill(password);
     await me.getByRole("button", { name: "Set up" }).click();
     await expect(me.getByAltText("QR code for your authenticator app")).toBeVisible();
@@ -106,7 +106,7 @@ test.describe("Sign-in security", () => {
       await pa.close();
 
       // Covered users cannot turn it off, in the page or by calling the endpoint directly.
-      await me.goto("/settings");
+      await me.goto("/settings/security");
       await expect(me.getByText("cannot be turned off")).toBeVisible();
       const res = await me.request.post("/api/auth/two-factor/disable", { data: { password }, headers: ORIGIN });
       expect(res.status()).toBe(403);

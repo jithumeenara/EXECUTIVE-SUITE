@@ -57,7 +57,7 @@ export async function saveSettingsSection(_: FormState, formData: FormData): Pro
     // before they have set it up (they would be sent to the setup page at once).
     const policy = changes.find((c) => c.key === "security.require2fa");
     if (policy && isTwoFactorRequired(parsePolicy(policy.value), actor.role) && !actor.twoFactorEnabled) {
-      return { error: "Turn on two-step verification for your own account first (Settings → Two-step verification).", fieldErrors: { "security.require2fa": "Set it up for yourself first." } };
+      return { error: "Turn on two-step verification for your own account first (Settings → Sign-in and security).", fieldErrors: { "security.require2fa": "Set it up for yourself first." } };
     }
 
     const before = await prisma.systemSetting.findMany({ where: { key: { in: changes.map((c) => c.key) } } });

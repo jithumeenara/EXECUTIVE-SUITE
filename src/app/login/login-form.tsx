@@ -32,7 +32,7 @@ export function LoginForm() {
           : error.status === 429
             ? "Too many attempts. Please wait a minute and try again."
             : !error.status || error.status >= 500
-              ? "Sign-in is not available right now (a server problem, not your password). Try again in a minute; if it keeps happening, tell the administrator."
+              ? "Sign-in is not available right now. Try again in a minute; if it keeps happening, tell the administrator."
               : "Email or password is incorrect.",
       );
       return;

@@ -1,13 +1,15 @@
 "use client";
 
 import Link from "next/link";
-import { Bell as BellIcon } from "lucide-react";
+import { ArrowLeft, Bell as BellIcon } from "lucide-react";
 import { usePathname } from "next/navigation";
 import { Logo } from "@/components/logo";
 import { cn } from "@/components/ui";
 import { ROLE_LABELS, type Role } from "@/lib/permissions";
 import { isActive, navFor } from "./nav-items";
 import { NavIcon } from "./nav-icon";
+import { isSettingsPath, settingsFor } from "./settings-items";
+import { SettingsIcon } from "./settings-icon";
 import { Avatar } from "@/components/avatar";
 import { clearOfflineDay } from "@/components/offline-day";
 import { signOutAction } from "@/app/actions/auth";
@@ -37,6 +39,8 @@ export function AppNav({ userId, name, role, orgName, unread = 0, photoVersion =
   const items = navFor(role);
   const primary = items.filter((i) => i.primary);
   const moreActive = !primary.some((i) => isActive(pathname, i.href));
+  // In Settings the side bar swaps the main menu for the Settings menu (with a way back).
+  const inSettings = isSettingsPath(pathname);
 
   return (
     <>
@@ -48,25 +52,68 @@ export function AppNav({ userId, name, role, orgName, unread = 0, photoVersion =
           </Link>
           <Bell unread={unread} active={isActive(pathname, "/notifications")} />
         </div>
-        <nav aria-label="Main" className="flex-1 space-y-1 overflow-y-auto px-3">
-          {items.map((item) => {
-            const active = isActive(pathname, item.href);
-            return (
-              <Link
-                key={item.key}
-                href={item.href}
-                aria-current={active ? "page" : undefined}
-                className={cn(
-                  "flex h-11 items-center gap-3 rounded-lg px-3 text-[15px] font-medium transition-colors",
-                  active ? "bg-brand-50 font-semibold text-brand-700" : "text-ink-soft hover:bg-canvas",
-                )}
-              >
-                <NavIcon name={item.key} />
-                {item.label}
-              </Link>
-            );
-          })}
-        </nav>
+        {inSettings ? (
+          <nav aria-label="Settings" className="flex-1 overflow-y-auto px-3">
+            <Link href="/" className="mb-3 flex h-10 items-center gap-2 rounded-lg px-3 text-sm font-medium text-muted hover:bg-canvas hover:text-ink">
+              <ArrowLeft className="size-4" aria-hidden="true" />
+              Back to the app
+            </Link>
+            <Link
+              href="/settings"
+              aria-current={pathname === "/settings" ? "page" : undefined}
+              className={cn("mb-2 block rounded-lg px-3 py-1.5 text-lg font-bold tracking-tight", pathname === "/settings" ? "text-brand-700" : "text-ink hover:bg-canvas")}
+            >
+              Settings
+            </Link>
+            {settingsFor(role).map((group) => (
+              <div key={group.id} className="mb-4">
+                <p id={`side-settings-${group.id}`} className="px-3 pb-1 pt-2 text-xs font-semibold uppercase tracking-wider text-muted">
+                  {group.title}
+                </p>
+                <ul className="space-y-1" aria-labelledby={`side-settings-${group.id}`}>
+                  {group.items.map((item) => {
+                    const active = isActive(pathname, item.href);
+                    return (
+                      <li key={item.key}>
+                        <Link
+                          href={item.href}
+                          aria-current={active ? "page" : undefined}
+                          className={cn(
+                            "flex h-11 items-center gap-3 rounded-lg px-3 text-[15px] font-medium transition-colors",
+                            active ? "bg-brand-50 font-semibold text-brand-700" : "text-ink-soft hover:bg-canvas",
+                          )}
+                        >
+                          <SettingsIcon name={item.key} />
+                          {item.label}
+                        </Link>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            ))}
+          </nav>
+        ) : (
+          <nav aria-label="Main" className="flex-1 space-y-1 overflow-y-auto px-3">
+            {items.map((item) => {
+              const active = isActive(pathname, item.href);
+              return (
+                <Link
+                  key={item.key}
+                  href={item.href}
+                  aria-current={active ? "page" : undefined}
+                  className={cn(
+                    "flex h-11 items-center gap-3 rounded-lg px-3 text-[15px] font-medium transition-colors",
+                    active ? "bg-brand-50 font-semibold text-brand-700" : "text-ink-soft hover:bg-canvas",
+                  )}
+                >
+                  <NavIcon name={item.key} />
+                  {item.label}
+                </Link>
+              );
+            })}
+          </nav>
+        )}
         <div className="border-t border-line p-3">
           <div className="flex items-center gap-3 rounded-lg px-2 py-2">
             <Avatar userId={userId} name={name} photoVersion={photoVersion} />

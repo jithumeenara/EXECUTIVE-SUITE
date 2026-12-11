@@ -25,7 +25,7 @@ async function ownPhotoUrl(page: Page) {
 }
 
 async function removeOwnPhoto(page: Page) {
-  await page.goto("/settings");
+  await page.goto("/settings/profile");
   await expect(page.getByRole("button", { name: "Save photo" })).toBeVisible(); // the profile card has loaded
   const remove = page.getByRole("button", { name: "Remove photo" });
   if ((await remove.count()) > 0) {

@@ -102,16 +102,22 @@ export const auth = betterAuth({
       if (!SIGN_IN_PATHS.has(ctx.path)) return;
       const returned = ctx.context.returned;
       const ip = getIP(ctx.request ?? ctx.headers ?? new Headers(), ctx.context.options);
-      if (ctx.path === "/sign-in/email") {
-        if (isAPIError(returned)) {
-          if (returned.statusCode === 401) await recordFailedSignIn(ctx.body?.email, ip);
-          return;
+      // Bookkeeping only: if it fails, the answer stays the same for every account (a 5xx only for
+      // existing ones would tell an attacker which emails exist).
+      try {
+        if (ctx.path === "/sign-in/email") {
+          if (isAPIError(returned)) {
+            if (returned.statusCode === 401) await recordFailedSignIn(ctx.body?.email, ip);
+            return;
+          }
+          await clearFailedSignIns(ctx.body?.email); // password was right (two-step may follow)
         }
-        await clearFailedSignIns(ctx.body?.email); // password was right (two-step may follow)
-      }
-      const session = ctx.context.newSession;
-      if (session?.user && !isAPIError(returned)) {
-        await recordSignIn(session.user.id, ctx.headers?.get("user-agent") ?? null, ip);
+        const session = ctx.context.newSession;
+        if (session?.user && !isAPIError(returned)) {
+          await recordSignIn(session.user.id, ctx.headers?.get("user-agent") ?? null, ip);
+        }
+      } catch (err) {
+        console.error("Sign-in bookkeeping failed:", err instanceof Error ? err.message : err);
       }
     }),
   },

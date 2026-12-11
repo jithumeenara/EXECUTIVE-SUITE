@@ -40,7 +40,7 @@ export async function recordFailedSignIn(email: unknown, ip: string | null) {
         severity: "critical",
         title: "Sign-in locked after wrong passwords",
         body: `${LOCKOUT_THRESHOLD} wrong passwords were entered for your account (last from ${ip ?? "an unknown address"}). Sign-in was locked until ${formatDateTime(until)}. If this was not you, change your password and tell your administrator.`,
-        href: "/settings",
+        href: "/settings/security",
       },
     }),
     prisma.auditLog.create({
@@ -81,7 +81,7 @@ export async function recordSignIn(userId: string, userAgent: string | null, ip:
         severity: "warning",
         title: "New sign-in to your account",
         body: `${label}, from ${ip ?? "an unknown address"}, on ${formatDateTime(new Date())}. If this was not you, change your password now and tell your administrator.`,
-        href: "/settings",
+        href: "/settings/security",
       },
     });
   }
