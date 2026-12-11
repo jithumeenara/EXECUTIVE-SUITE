@@ -27,7 +27,7 @@ async function Navigation() {
   return (
     <>
       <OfflineDayOwner userId={user.id} />
-      <AppNav userId={user.id} name={user.name} role={user.role} orgName={orgName} unread={unread} photoVersion={contacts.get(user.id)?.photoVersion ?? null} />
+      <AppNav userId={user.id} name={user.name} role={user.role} orgName={orgName} unread={unread} photoVersion={contacts.get(user.id)?.photoVersion ?? null} editExecutives={user.canEditExecutives} />
     </>
   );
 }

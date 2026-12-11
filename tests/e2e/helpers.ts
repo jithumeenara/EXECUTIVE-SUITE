@@ -1,6 +1,7 @@
 import { createHmac, randomBytes } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
+import type { Locator, Page } from "@playwright/test";
 
 export type DemoRole = "superadmin" | "admin" | "pa" | "executive";
 
@@ -74,4 +75,20 @@ export function envValue(name: string): string {
     .find((l) => l.startsWith(`${name}=`));
   if (!line) throw new Error(`${name} is not set`);
   return line.slice(name.length + 1).replace(/^["']|["']$/g, "");
+}
+
+/** Users and roles: opens the "Add user" popup and returns it. */
+export async function openAddUser(page: Page): Promise<Locator> {
+  await page.getByRole("button", { name: "Add user" }).click();
+  const dialog = page.getByRole("dialog", { name: /Add a user/ });
+  await dialog.getByLabel("Full name").waitFor();
+  return dialog;
+}
+
+/** Users and roles: opens the "Invite" popup and returns it. */
+export async function openInvite(page: Page): Promise<Locator> {
+  await page.getByRole("button", { name: "Invite", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Invite someone" });
+  await dialog.getByLabel("Full name").waitFor();
+  return dialog;
 }

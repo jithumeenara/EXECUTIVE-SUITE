@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { authFile, freshIp, strongPassword } from "./helpers";
+import { authFile, freshIp, strongPassword, openAddUser } from "./helpers";
 
 // PA assignment decides what a PA can see. An unassigned PA must not reach another
 // executive's programmes through pages, direct links or the CSV endpoint.
@@ -37,7 +37,7 @@ test.describe("PA assignment", () => {
 
     // New PA account.
     await page.goto("/settings/users");
-    const create = page.locator("form").filter({ has: page.getByRole("button", { name: "Create account", exact: true }) });
+    const create = await openAddUser(page);
     await create.getByLabel("Full name").fill(name);
     await create.getByLabel("Email").fill(email);
     await create.getByLabel("Role").selectOption({ label: "Personal Assistant" });

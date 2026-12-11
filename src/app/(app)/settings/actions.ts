@@ -10,7 +10,8 @@ import { emailConfigured, sendMail } from "@/server/mailer";
 import { INVITE_DAYS, newInviteToken } from "@/lib/invite-token";
 import { prisma } from "@/lib/db";
 import { audit } from "@/lib/audit";
-import { AuthorizationError, authorize, type CurrentUser } from "@/lib/authz";
+import { AuthorizationError, MANAGERS, SYSTEM_ADMINS, assertExecutiveVisible, authorize, type CurrentUser } from "@/lib/authz";
+import { DELETED_EMAIL_DOMAIN, assertNotLastGlobalAdmin, deleteAccount, giveBackCreate, lockAccountChanges, takeCreate } from "@/server/accounts";
 import { enumOf, errorState, formObject, optionalText, phone, requiredText, uuid, zodErrors, type FormState } from "@/lib/forms";
 import { ROLES, ROLE_LABELS, USER_MANAGERS, assignableRoles, canManageAccount } from "@/lib/permissions";
 import { FIELD, openField, sealField } from "@/lib/field-crypto";
@@ -111,6 +112,27 @@ export async function removeStaffPhoto(formData: FormData) {
   revalidatePath("/", "layout");
 }
 
+/**
+ * The signed-in person re-enters their own password before a sensitive step (a stolen session alone
+ * is not enough). A locked account cannot try; a wrong password counts towards the sign-in lockout.
+ */
+async function confirmOwnPassword(user: CurrentUser, password: string): Promise<"ok" | "wrong" | "locked"> {
+  if (await lockedUntil(user.email)) return "locked";
+  const h = await headers();
+  const confirmed = await auth.api.verifyPassword({ body: { password }, headers: h }).then(
+    () => true,
+    () => false,
+  );
+  if (confirmed) return "ok";
+  await recordFailedSignIn(user.email, h.get("x-real-ip") ?? h.get("x-forwarded-for")?.split(",")[0]?.trim() ?? null);
+  return "wrong";
+}
+
+const PASSWORD_MESSAGES = {
+  wrong: "Your password is incorrect.",
+  locked: "Too many wrong passwords. Try again later.",
+} as const;
+
 // ── Telegram (own account) ──────────────────────────────────
 /** A one-time t.me link that links the person's own Telegram chat. The code is shown once. */
 export async function createTelegramLink(_: FormState, formData: FormData): Promise<FormState> {
@@ -122,17 +144,8 @@ export async function createTelegramLink(_: FormState, formData: FormData): Prom
     // Wrong passwords count towards the sign-in lockout, and a locked account cannot try here either.
     const pw = z.string().min(1, "Enter your password.").max(128).safeParse(formData.get("password"));
     if (!pw.success) return { error: "Enter your password.", fieldErrors: { password: "Enter your password." } };
-    const until = await lockedUntil(user.email);
-    if (until) return { error: "Too many wrong passwords. Try again later.", fieldErrors: { password: "Too many wrong passwords. Try again later." } };
-    const h = await headers();
-    const confirmed = await auth.api.verifyPassword({ body: { password: pw.data }, headers: h }).then(
-      () => true,
-      () => false,
-    );
-    if (!confirmed) {
-      await recordFailedSignIn(user.email, h.get("x-real-ip") ?? h.get("x-forwarded-for")?.split(",")[0]?.trim() ?? null);
-      return { error: "Your password is incorrect.", fieldErrors: { password: "Your password is incorrect." } };
-    }
+    const check = await confirmOwnPassword(user, pw.data);
+    if (check !== "ok") return { error: PASSWORD_MESSAGES[check], fieldErrors: { password: PASSWORD_MESSAGES[check] } };
     const { code } = await newLinkCode(user.id);
     await audit(prisma, { actorId: user.id, action: "telegram.link_code", entityType: "user", entityId: user.id, summary: "Created a Telegram link code" });
     return {
@@ -205,7 +218,7 @@ export async function adminUnlinkTelegram(formData: FormData) {
 // Nobody changes, blocks or resets their own account here (they use their own Settings page).
 const CreateUserSchema = z.object({
   name: requiredText("Name", 120),
-  email: z.email("Enter a valid email address.").max(200),
+  email: z.email("Enter a valid email address.").max(200).refine((v) => !v.toLowerCase().endsWith(`@${DELETED_EMAIL_DOMAIN}`), "This email address cannot be used."),
   role: enumOf(ROLES, "role"),
   password,
 });
@@ -215,8 +228,8 @@ const userId = z.string().min(1, "Unknown user.").max(100);
 /** Loads an account the actor is allowed to change, or throws. */
 async function manageableTarget(actor: CurrentUser, id: string) {
   if (id === actor.id) throw new AuthorizationError("Use your own Settings page to change your account.");
-  const target = await prisma.user.findUnique({ where: { id }, select: { id: true, name: true, role: true } });
-  if (!target) throw new AuthorizationError("Unknown user.");
+  const target = await prisma.user.findUnique({ where: { id }, select: { id: true, name: true, role: true, deletedAt: true } });
+  if (!target || target.deletedAt) throw new AuthorizationError("Unknown user.");
   if (!canManageAccount(actor.role, target.role)) throw new AuthorizationError("Only a Global Administrator can change this account.");
   return target;
 }
@@ -249,8 +262,15 @@ export async function createUser(_: FormState, formData: FormData): Promise<Form
     if (!assignableRoles(actor.role).includes(role)) return { error: "You cannot create an account with this role.", fieldErrors: { role: "Not allowed for your role." } };
     const exists = await prisma.user.findUnique({ where: { email: email.toLowerCase() }, select: { id: true } });
     if (exists) return { error: "A user with this email already exists.", fieldErrors: { email: "Already in use." } };
-    const res = await auth.api.createUser({ body: { name, email: email.toLowerCase(), password: pw, role }, headers: await headers() });
-    id = res.user.id;
+    // An Admin's limit is taken first and given back if the account cannot be made.
+    await takeCreate(actor);
+    try {
+      const res = await auth.api.createUser({ body: { name, email: email.toLowerCase(), password: pw, role }, headers: await headers() });
+      id = res.user.id;
+    } catch (err) {
+      await giveBackCreate(actor.role === "admin" ? actor.id : null);
+      throw err;
+    }
     await audit(prisma, { actorId: actor.id, action: "user.create", entityType: "user", entityId: id, summary: `Created ${ROLE_LABELS[role]} account for ${name}` });
   } catch (err) {
     return errorState(err);
@@ -270,7 +290,17 @@ export async function updateUserRole(_: FormState, formData: FormData): Promise<
       const linked = await prisma.executive.findUnique({ where: { userId: target.id }, select: { id: true } });
       if (linked) return { error: "This account is linked to an executive profile. Unlink it first (Settings → Executives)." };
     }
-    await auth.api.setRole({ body: { userId: target.id, role: parsed.data.role }, headers: await headers() });
+    const newRole = parsed.data.role;
+    await prisma.$transaction(async (tx) => {
+      await lockAccountChanges(tx);
+      if (newRole !== "superadmin") await assertNotLastGlobalAdmin(tx, target.id, "This is the last Global Administrator. Make someone else Global Administrator first.");
+      await tx.user.update({ where: { id: target.id }, data: { role: newRole } });
+      // Extra rights do not follow a person into the Executive role.
+      if (newRole === "executive") {
+        const dropped = await tx.accessGrant.deleteMany({ where: { userId: target.id } });
+        if (dropped.count > 0) await audit(tx, { actorId: actor.id, action: "user.grant", entityType: "user", entityId: target.id, summary: `${target.name}: may no longer change executive details (role changed)` });
+      }
+    });
     // PA assignments belong to the PA role: they must not keep giving access under another role.
     if (target.role === "pa" && parsed.data.role !== "pa") {
       await prisma.$transaction(async (tx) => {
@@ -310,7 +340,12 @@ export async function setUserBlocked(formData: FormData) {
   const { userId: id, blocked } = z.object({ userId, blocked: z.enum(["true", "false"]) }).parse(formObject(formData));
   const target = await manageableTarget(actor, id);
   if (blocked === "true") {
-    await auth.api.banUser({ body: { userId: target.id, banReason: "Blocked by administrator" }, headers: await headers() });
+    await prisma.$transaction(async (tx) => {
+      await lockAccountChanges(tx);
+      await assertNotLastGlobalAdmin(tx, target.id, "This is the last Global Administrator and cannot be blocked.");
+      await tx.user.update({ where: { id: target.id }, data: { banned: true, banReason: "Blocked by administrator", banExpires: null } });
+    });
+    await auth.api.revokeUserSessions({ body: { userId: target.id }, headers: await headers() });
     await dropTelegramLink(target.id, "account blocked", actor.id);
   }
   else await auth.api.unbanUser({ body: { userId: target.id }, headers: await headers() });
@@ -323,7 +358,7 @@ export async function setUserBlocked(formData: FormData) {
 // to the administrator and, when email is set up, also emailed. Only its hash is stored.
 const InviteSchema = z.object({
   name: requiredText("Name", 120),
-  email: z.email("Enter a valid email address.").max(200),
+  email: z.email("Enter a valid email address.").max(200).refine((v) => !v.toLowerCase().endsWith(`@${DELETED_EMAIL_DOMAIN}`), "This email address cannot be used."),
   role: enumOf(ROLES, "role"),
 });
 
@@ -341,8 +376,11 @@ export async function createInvitation(_: FormState, formData: FormData): Promis
     const { token, tokenHash } = newInviteToken();
     const expiresAt = new Date(Date.now() + INVITE_DAYS * 86_400_000);
     await prisma.$transaction(async (tx) => {
-      // One open invitation per email: a new one replaces the old.
-      await tx.invitation.updateMany({ where: { email, acceptedAt: null, revokedAt: null }, data: { revokedAt: new Date() } });
+      // One open invitation per email: a new one replaces the old (whoever made it gets it back).
+      const replaced = await tx.invitation.findMany({ where: { email, acceptedAt: null, revokedAt: null }, select: { id: true, createdById: true } });
+      await tx.invitation.updateMany({ where: { id: { in: replaced.map((r) => r.id) } }, data: { revokedAt: new Date() } });
+      for (const r of replaced) await giveBackCreate(r.createdById, tx);
+      await takeCreate(actor, tx);
       const inv = await tx.invitation.create({ data: { email, name, role, tokenHash, expiresAt, createdById: actor.id } });
       await audit(tx, { actorId: actor.id, action: "user.invite", entityType: "user", entityId: inv.id, summary: `Invited ${name} (${email}) as ${ROLE_LABELS[role]}` });
     });
@@ -377,7 +415,9 @@ export async function revokeInvitation(formData: FormData) {
   const inv = await prisma.invitation.findUnique({ where: { id } });
   if (!inv || !canManageAccount(actor.role, inv.role)) throw new AuthorizationError("Only a Global Administrator can cancel this invitation.");
   await prisma.$transaction(async (tx) => {
-    await tx.invitation.updateMany({ where: { id, acceptedAt: null, revokedAt: null }, data: { revokedAt: new Date() } });
+    const res = await tx.invitation.updateMany({ where: { id, acceptedAt: null, revokedAt: null }, data: { revokedAt: new Date() } });
+    // Cancelled before anyone used it: it no longer counts towards its maker's limit.
+    if (res.count > 0) await giveBackCreate(inv.createdById, tx);
     await audit(tx, { actorId: actor.id, action: "user.invite.revoke", entityType: "user", entityId: id, summary: `Cancelled invitation for ${inv.name} (${inv.email})` });
   });
   revalidatePath("/settings/users");
@@ -394,22 +434,15 @@ export async function resetUserTwoFactor(_: FormState, formData: FormData): Prom
     const parsed = z.object({ userId, adminPassword: z.string().min(1, "Enter your password.").max(128) }).safeParse(formObject(formData));
     if (!parsed.success) return zodErrors(parsed.error);
     const target = await manageableTarget(actor, parsed.data.userId);
-    const h = await headers();
-    const confirmed = await auth.api.verifyPassword({ body: { password: parsed.data.adminPassword }, headers: h }).then(
-      () => true,
-      () => false,
-    );
-    if (!confirmed) {
-      await recordFailedSignIn(actor.email, h.get("x-real-ip") ?? h.get("x-forwarded-for")?.split(",")[0]?.trim() ?? null);
-      return { error: "Your password is incorrect.", fieldErrors: { adminPassword: "Your password is incorrect." } };
-    }
+    const check = await confirmOwnPassword(actor, parsed.data.adminPassword);
+    if (check !== "ok") return { error: PASSWORD_MESSAGES[check], fieldErrors: { adminPassword: PASSWORD_MESSAGES[check] } };
     await prisma.$transaction(async (tx) => {
       await tx.twoFactor.deleteMany({ where: { userId: target.id } });
       await tx.user.update({ where: { id: target.id }, data: { twoFactorEnabled: false } });
       await dropTelegramLink(target.id, "two-step verification reset", actor.id, tx);
       await audit(tx, { actorId: actor.id, action: "user.2fa.reset", entityType: "user", entityId: target.id, summary: `Two-step verification of ${target.name} reset; signed out everywhere` });
     });
-    await auth.api.revokeUserSessions({ body: { userId: target.id }, headers: h });
+    await auth.api.revokeUserSessions({ body: { userId: target.id }, headers: await headers() });
     targetId = target.id;
   } catch (err) {
     return errorState(err);
@@ -437,22 +470,38 @@ const ExecutiveSchema = z.object({
 
 export async function saveExecutive(_: FormState, formData: FormData): Promise<FormState> {
   try {
-    const user = await authorize(USER_MANAGERS);
+    // Executive details: the Global Administrator, and people a Global Administrator allowed.
+    const user = await authorize(MANAGERS);
+    if (!user.canEditExecutives) throw new AuthorizationError("Only a Global Administrator, or someone they allowed, can change executive details.");
     const parsed = ExecutiveSchema.safeParse(formObject(formData));
     if (!parsed.success) return zodErrors(parsed.error);
     const { id, ...data } = parsed.data;
-    if (data.userId) {
+    const managesAccounts = USER_MANAGERS.includes(user.role);
+    // Adding an executive, and choosing which login sees their schedule, are account decisions:
+    // Global Administrator and Admin only. Others with the right edit the details of executives they see.
+    if (!id && !managesAccounts) throw new AuthorizationError("Only a Global Administrator or an Admin can add an executive.");
+    const existing = id ? await prisma.executive.findUnique({ where: { id }, select: { userId: true, user: { select: { name: true } } } }) : null;
+    if (id) {
+      await assertExecutiveVisible(user, id);
+      if (!existing) return { error: "This executive no longer exists." };
+    }
+    if (!managesAccounts) data.userId = existing?.userId ?? null;
+    if (data.userId && data.userId !== existing?.userId) {
       const linked = await prisma.user.findUnique({ where: { id: data.userId }, include: { executiveProfile: true } });
-      if (!linked || linked.role !== "executive") return { error: "Only an account with the Executive role can be linked.", fieldErrors: { userId: "Choose an Executive account." } };
+      if (!linked || linked.deletedAt || linked.role !== "executive") return { error: "Only an account with the Executive role can be linked.", fieldErrors: { userId: "Choose an Executive account." } };
       if (linked.executiveProfile && linked.executiveProfile.id !== id) return { error: "That account is already linked to another executive.", fieldErrors: { userId: "Already linked." } };
     }
+    const loginChange =
+      (existing?.userId ?? null) === data.userId
+        ? ""
+        : `; login ${existing?.user?.name ?? "none"} → ${data.userId ? ((await prisma.user.findUnique({ where: { id: data.userId }, select: { name: true } }))?.name ?? "?") : "none"}`;
     await prisma.$transaction(async (tx) => {
       if (id) {
         await tx.executive.update({ where: { id }, data });
-        await audit(tx, { actorId: user.id, action: "executive.update", entityType: "executive", entityId: id, summary: `Updated executive ${data.name}` });
+        await audit(tx, { actorId: user.id, action: "executive.update", entityType: "executive", entityId: id, summary: `Updated executive ${data.name}${loginChange}` });
       } else {
         const e = await tx.executive.create({ data });
-        await audit(tx, { actorId: user.id, action: "executive.create", entityType: "executive", entityId: e.id, summary: `Added executive ${data.name}` });
+        await audit(tx, { actorId: user.id, action: "executive.create", entityType: "executive", entityId: e.id, summary: `Added executive ${data.name}${loginChange}` });
       }
     });
   } catch (err) {
@@ -506,4 +555,86 @@ export async function saveExecutivePas(_: FormState, formData: FormData): Promis
   }
   revalidatePath("/", "layout");
   return { ok: true, message: "PAs saved. They see this executive's schedule from now on; others no longer do." };
+}
+
+// ── Delete an account (Global Admin; Admin for PA and Executive accounts, within their limit) ──
+// The administrator re-enters their own password (a stolen session alone is not enough).
+export async function deleteUser(_: FormState, formData: FormData): Promise<FormState> {
+  try {
+    const actor = await authorize(USER_MANAGERS);
+    const parsed = z.object({ userId, adminPassword: z.string().min(1, "Enter your password.").max(128) }).safeParse(formObject(formData));
+    if (!parsed.success) return zodErrors(parsed.error);
+    const target = await manageableTarget(actor, parsed.data.userId);
+    const check = await confirmOwnPassword(actor, parsed.data.adminPassword);
+    if (check !== "ok") return { error: PASSWORD_MESSAGES[check], fieldErrors: { adminPassword: PASSWORD_MESSAGES[check] } };
+    const out = await prisma.$transaction((tx) => deleteAccount(tx, actor, target));
+    if (out.photoKey) await removeStoredFile(out.photoKey).catch(() => {});
+  } catch (err) {
+    return errorState(err);
+  }
+  revalidatePath("/", "layout");
+  redirect("/settings/users?deleted=1");
+}
+
+// ── Limits for an Admin (Lead PA): set by a Global Administrator ──
+const limitField = z
+  .string()
+  .trim()
+  .max(4)
+  .transform((v, ctx) => {
+    if (v === "") return null;
+    const n = Number(v);
+    if (!Number.isInteger(n) || n < 0 || n > 1000) {
+      ctx.addIssue({ code: "custom", message: "Enter a whole number from 0 to 1000, or leave empty for no limit." });
+      return z.NEVER;
+    }
+    return n;
+  });
+
+export async function setAccountLimits(_: FormState, formData: FormData): Promise<FormState> {
+  try {
+    const actor = await authorize(SYSTEM_ADMINS);
+    const parsed = z.object({ userId, createLimit: limitField, deleteLimit: limitField }).safeParse(formObject(formData));
+    if (!parsed.success) return zodErrors(parsed.error);
+    const target = await manageableTarget(actor, parsed.data.userId);
+    if (target.role !== "admin") return { error: "Limits apply to Admin (Lead PA) accounts only." };
+    const { createLimit, deleteLimit } = parsed.data;
+    const text = (n: number | null) => (n === null ? "no limit" : String(n));
+    await prisma.$transaction(async (tx) => {
+      await tx.accountLimit.upsert({
+        where: { userId: target.id },
+        create: { userId: target.id, createLimit, deleteLimit, updatedById: actor.id },
+        update: { createLimit, deleteLimit, updatedById: actor.id },
+      });
+      await audit(tx, { actorId: actor.id, action: "user.limits", entityType: "user", entityId: target.id, summary: `Limits for ${target.name}: create ${text(createLimit)}, delete ${text(deleteLimit)}` });
+    });
+    revalidatePath(`/settings/users/${target.id}`);
+  } catch (err) {
+    return errorState(err);
+  }
+  return { ok: true, message: "Limits saved." };
+}
+
+// ── Extra rights (Global Administrator) ──
+export async function setExecutiveGrant(_: FormState, formData: FormData): Promise<FormState> {
+  try {
+    const actor = await authorize(SYSTEM_ADMINS);
+    const parsed = z.object({ userId, allowed: z.enum(["true", "false"]) }).safeParse(formObject(formData));
+    if (!parsed.success) return zodErrors(parsed.error);
+    const target = await manageableTarget(actor, parsed.data.userId);
+    if (target.role !== "admin" && target.role !== "pa") return { error: "Only an Admin (Lead PA) or a PA can be given this." };
+    const allowed = parsed.data.allowed === "true";
+    await prisma.$transaction(async (tx) => {
+      if (allowed) {
+        await tx.accessGrant.upsert({ where: { userId_kind: { userId: target.id, kind: "EDIT_EXECUTIVES" } }, create: { userId: target.id, kind: "EDIT_EXECUTIVES", grantedById: actor.id }, update: {} });
+      } else {
+        await tx.accessGrant.deleteMany({ where: { userId: target.id, kind: "EDIT_EXECUTIVES" } });
+      }
+      await audit(tx, { actorId: actor.id, action: "user.grant", entityType: "user", entityId: target.id, summary: `${target.name} ${allowed ? "may now" : "may no longer"} add and edit executive profiles` });
+    });
+    revalidatePath("/", "layout");
+  } catch (err) {
+    return errorState(err);
+  }
+  return { ok: true, message: "Saved." };
 }

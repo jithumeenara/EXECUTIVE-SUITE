@@ -15,7 +15,8 @@ export interface ExecutiveFormValues {
   active: boolean;
 }
 
-export function ExecutiveForm({ values, accounts }: { values: ExecutiveFormValues; accounts: { value: string; label: string }[] }) {
+/** `accounts` null: the person may edit details but not the linked login (shown as `linkedLogin`). */
+export function ExecutiveForm({ values, accounts, linkedLogin }: { values: ExecutiveFormValues; accounts: { value: string; label: string }[] | null; linkedLogin?: string | null }) {
   return (
     <ActionForm action={saveExecutive}>
       {values.id && <input type="hidden" name="id" value={values.id} />}
@@ -25,14 +26,22 @@ export function ExecutiveForm({ values, accounts }: { values: ExecutiveFormValue
         <TextField label="Phone" name="phone" type="tel" defaultValue={values.phone} />
       </div>
       <div className="grid gap-4 sm:grid-cols-2">
-        <SelectField
-          label="Linked login"
-          name="userId"
-          defaultValue={values.userId}
-          placeholder="No login (PA manages everything)"
-          options={accounts}
-          hint="Only accounts with the Executive role are listed."
-        />
+        {accounts ? (
+          <SelectField
+            label="Linked login"
+            name="userId"
+            defaultValue={values.userId}
+            placeholder="No login (PA manages everything)"
+            options={accounts}
+            hint="Only accounts with the Executive role are listed."
+          />
+        ) : (
+          <div>
+            <p className="text-sm font-semibold text-ink-soft">Linked login</p>
+            <p className="mt-2 text-ink">{linkedLogin ?? "No login"}</p>
+            <p className="mt-1 text-xs text-muted">Only a Global Administrator or an Admin can change this.</p>
+          </div>
+        )}
         <TextField
           label="Buffer before programmes (minutes)"
           name="defaultBufferMinutes"

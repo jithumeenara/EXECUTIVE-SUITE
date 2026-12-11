@@ -17,8 +17,9 @@ import { defaultStatements } from "better-auth/plugins/admin/access";
 
 export const ac = createAccessControl({ ...defaultStatements } as const);
 
-// No impersonation and no user deletion for anyone: accounts are blocked, never removed,
-// so the audit log keeps its references.
+// No impersonation and no deletion through Better Auth for anyone. Deleting an account happens
+// only in our Server Action (src/server/accounts.ts), which keeps the row and the name so the
+// audit log keeps its references.
 const manageUsers = {
   user: ["create", "list", "set-role", "ban", "set-password", "get", "update"],
   session: ["list", "revoke"],

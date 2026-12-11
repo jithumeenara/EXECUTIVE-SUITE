@@ -54,7 +54,7 @@ export default async function SettingsPage() {
       </Card>
 
       <div className="space-y-6">
-        {settingsFor(user.role).map((group) => (
+        {settingsFor(user.role, { editExecutives: user.canEditExecutives }).map((group) => (
           <section key={group.id} aria-labelledby={`settings-group-${group.id}`}>
             <h2 id={`settings-group-${group.id}`} className="mb-2 px-1 text-xs font-semibold uppercase tracking-wider text-muted">
               {group.title}

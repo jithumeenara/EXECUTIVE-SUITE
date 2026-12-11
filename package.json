@@ -18,6 +18,7 @@
     "db:seed": "prisma db seed",
     "db:studio": "prisma studio",
     "worker": "tsx --conditions=react-server scripts/worker.ts",
+    "test:cleanup": "tsx --conditions=react-server scripts/cleanup-test-users.ts",
     "reminders:check": "tsx --conditions=react-server scripts/reminders-check.ts",
     "telegram:webhook": "tsx --conditions=react-server scripts/telegram-webhook.ts",
     "postinstall": "prisma generate"

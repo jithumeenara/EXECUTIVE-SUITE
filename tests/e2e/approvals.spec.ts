@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { authFile, freshIp, strongPassword } from "./helpers";
+import { authFile, freshIp, strongPassword, openAddUser } from "./helpers";
 
 // A confirmed programme's time, venue or cancellation needs the Primary PA (or Lead PA):
 // a backup PA's change becomes a request, and nothing moves until it is approved.
@@ -54,7 +54,7 @@ test.describe("programme change approval", () => {
 
     // A backup PA.
     await page.goto("/settings/users");
-    const create = page.locator("form").filter({ has: page.getByRole("button", { name: "Create account", exact: true }) });
+    const create = await openAddUser(page);
     await create.getByLabel("Full name").fill(name);
     await create.getByLabel("Email").fill(email);
     await create.getByLabel("Role").selectOption({ label: "Personal Assistant" });

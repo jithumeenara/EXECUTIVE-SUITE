@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
-import { notFound } from "next/navigation";
-import { Card, CardBody, CardHeader, PageHeader } from "@/components/ui";
-import { requireUser } from "@/lib/authz";
+import { notFound, redirect } from "next/navigation";
+import { Alert, Card, CardBody, CardHeader, Detail, PageHeader } from "@/components/ui";
+import { MANAGERS, requireUser, visibleExecutiveIds } from "@/lib/authz";
 import { USER_MANAGERS } from "@/lib/permissions";
 import { prisma } from "@/lib/db";
 import { ExecutiveForm, PaAssignmentForm } from "../../executive-form";
@@ -9,25 +9,51 @@ import { ExecutiveForm, PaAssignmentForm } from "../../executive-form";
 export const metadata: Metadata = { title: "Edit executive" };
 
 export default async function EditExecutivePage({ params }: PageProps<"/settings/executives/[id]/edit">) {
-  await requireUser(USER_MANAGERS);
+  const me = await requireUser(MANAGERS);
+  const managesPas = USER_MANAGERS.includes(me.role);
+  if (!managesPas && !me.canEditExecutives) redirect("/?denied=1");
   const { id } = await params;
-  const e = await prisma.executive.findUnique({ where: { id } }).catch(() => null);
+  const visible = await visibleExecutiveIds(me);
+  if (visible !== null && !visible.includes(id)) notFound();
+  const e = await prisma.executive.findUnique({ where: { id }, include: { user: { select: { name: true, email: true } } } }).catch(() => null);
   if (!e) notFound();
   const [accounts, pas, assigned] = await Promise.all([
-    prisma.user.findMany({
-      where: { role: "executive", OR: [{ executiveProfile: null }, { executiveProfile: { id: e.id } }] },
-      orderBy: { name: "asc" },
-    }),
+    // Only account managers choose the login, so only they see the list of executive accounts.
+    managesPas
+      ? prisma.user.findMany({
+          where: { role: "executive", deletedAt: null, OR: [{ executiveProfile: null }, { executiveProfile: { id: e.id } }] },
+          orderBy: { name: "asc" },
+          select: { id: true, name: true, email: true },
+        })
+      : Promise.resolve(null),
     prisma.user.findMany({ where: { role: "pa", OR: [{ banned: false }, { banned: null }] }, orderBy: { name: "asc" }, select: { id: true, name: true, email: true } }),
     prisma.executiveAssignment.findMany({ where: { executiveId: e.id } }),
   ]);
   return (
     <div className="mx-auto max-w-2xl">
-      <PageHeader title="Edit executive" back={{ href: "/settings/executives", label: "Executives" }} />
+      <PageHeader title={me.canEditExecutives ? "Edit executive" : e.name} back={{ href: "/settings/executives", label: "Executives" }} />
+      {!me.canEditExecutives ? (
+        <Card>
+          <CardHeader title="Details" />
+          <CardBody>
+            <dl>
+              <Detail label="Name">{e.name}</Detail>
+              <Detail label="Designation">{e.designation}</Detail>
+              <Detail label="Linked login">{e.user ? `${e.user.name} (${e.user.email})` : null}</Detail>
+              <Detail label="Travel buffer">{e.defaultBufferMinutes} min</Detail>
+              <Detail label="Status">{e.active ? "Active" : "Inactive"}</Detail>
+            </dl>
+            <div className="mt-3">
+              <Alert tone="info">Only a Global Administrator, or someone they allowed, can change these details.</Alert>
+            </div>
+          </CardBody>
+        </Card>
+      ) : (
       <Card>
         <CardBody className="pt-4 sm:pt-5">
           <ExecutiveForm
-            accounts={accounts.map((a) => ({ value: a.id, label: `${a.name} (${a.email})` }))}
+            accounts={accounts?.map((a) => ({ value: a.id, label: `${a.name} (${a.email})` })) ?? null}
+            linkedLogin={e.user?.name ?? null}
             values={{
               id: e.id,
               name: e.name,
@@ -40,6 +66,8 @@ export default async function EditExecutivePage({ params }: PageProps<"/settings
           />
         </CardBody>
       </Card>
+      )}
+      {managesPas && (
       <Card className="mt-4">
         <CardHeader title="PAs" description="Who looks after this executive." />
         <CardBody>
@@ -51,6 +79,7 @@ export default async function EditExecutivePage({ params }: PageProps<"/settings
           />
         </CardBody>
       </Card>
+      )}
     </div>
   );
 }

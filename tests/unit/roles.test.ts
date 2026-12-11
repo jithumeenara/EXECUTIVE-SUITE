@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isAdminPluginPath } from "@/lib/auth-paths";
+import { isAccountChangePath, isAdminPluginPath } from "@/lib/auth-paths";
 import { assignableRoles, canManageAccount } from "@/lib/permissions";
 
 describe("admin plugin endpoints are closed", () => {
@@ -16,6 +16,13 @@ describe("admin plugin endpoints are closed", () => {
   it.each(["/api/auth/sign-in/email", "/api/auth/get-session", "/api/auth/two-factor/enable", "/api/auth/administrator"])("allows %s", (p) =>
     expect(isAdminPluginPath(p)).toBe(false),
   );
+});
+
+describe("account-changing endpoints need a fresh session", () => {
+  it.each(["/api/auth/update-user", "/api/auth//update-user/", "/api/auth/UPDATE-USER", "/api/auth/%75pdate-user", "/api/auth/change-password", "/api/auth/two-factor/enable"])("checks %s", (p) =>
+    expect(isAccountChangePath(p)).toBe(true),
+  );
+  it.each(["/api/auth/sign-in/email", "/api/auth/get-session", "/api/auth/reset-password"])("leaves %s", (p) => expect(isAccountChangePath(p)).toBe(false));
 });
 
 describe("role hierarchy", () => {

@@ -1,5 +1,5 @@
 import { expect, test, type Browser, type Page } from "@playwright/test";
-import { authFile, demoLogin, freshIp, strongPassword, totp, waitForMail } from "./helpers";
+import { authFile, demoLogin, freshIp, strongPassword, totp, waitForMail, openAddUser, openInvite } from "./helpers";
 
 // Sign-in security, end to end: invitations, two-step verification (TOTP, the same codes
 // Google / Microsoft Authenticator show), the organisation 2FA policy, administrator 2FA reset,
@@ -51,7 +51,7 @@ test.describe("Sign-in security", () => {
 
     // 1. The Global Administrator invites a second Global Administrator.
     await page.goto("/settings/users");
-    const invite = page.locator("form").filter({ has: page.getByRole("button", { name: "Create invitation link" }) });
+    const invite = await openInvite(page);
     await invite.getByLabel("Full name").fill(name);
     await invite.getByLabel("Email").fill(email);
     await invite.getByLabel("Role").selectOption({ label: "Global Administrator" });
@@ -132,11 +132,12 @@ test.describe("Sign-in security", () => {
     // 6. A Global Administrator can reset it (lost phone), then the account is blocked (test cleanup).
     await page.goto("/settings/users");
     await page.getByRole("link", { name: new RegExp(name) }).click();
-    // The administrator must confirm with their own password.
-    await page.getByLabel("Your password (to confirm)").fill("not-my-password-at-all");
+    // The administrator must confirm with their own password (the delete form has one too).
+    const reset2fa = page.locator("form").filter({ has: page.getByRole("button", { name: "Reset two-step verification" }) });
+    await reset2fa.getByLabel("Your password (to confirm)").fill("not-my-password-at-all");
     await page.getByRole("button", { name: "Reset two-step verification" }).click();
     await expect(page.getByText("Your password is incorrect.").first()).toBeVisible();
-    await page.getByLabel("Your password (to confirm)").fill(demoLogin("superadmin").password);
+    await reset2fa.getByLabel("Your password (to confirm)").fill(demoLogin("superadmin").password);
     await page.getByRole("button", { name: "Reset two-step verification" }).click();
     await expect(page.getByRole("button", { name: "Reset two-step verification" })).toBeHidden();
     await expect(page.getByText("Two-step verification", { exact: true }).locator("..")).toContainText("Off");
@@ -152,7 +153,7 @@ test.describe("Sign-in security", () => {
     const second = strongPassword();
 
     await page.goto("/settings/users");
-    const create = page.locator("form").filter({ has: page.getByRole("button", { name: "Create account", exact: true }) });
+    const create = await openAddUser(page);
     await create.getByLabel("Full name").fill(name);
     await create.getByLabel("Email").fill(email);
     await create.getByLabel("Role").selectOption({ label: "Personal Assistant" });

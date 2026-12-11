@@ -76,3 +76,8 @@
     padding-bottom: 2rem;
   }
 }
+
+/* The page behind an open popup (<dialog>) does not scroll. */
+html:has(dialog[open]) {
+  overflow: hidden;
+}

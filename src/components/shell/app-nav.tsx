@@ -34,7 +34,7 @@ function Bell({ unread, active }: { unread: number; active: boolean }) {
   );
 }
 
-export function AppNav({ userId, name, role, orgName, unread = 0, photoVersion = null }: { userId: string; name: string; role: Role; orgName: string; unread?: number; photoVersion?: number | null }) {
+export function AppNav({ userId, name, role, orgName, unread = 0, photoVersion = null, editExecutives = false }: { userId: string; name: string; role: Role; orgName: string; unread?: number; photoVersion?: number | null; editExecutives?: boolean }) {
   const pathname = usePathname();
   const items = navFor(role);
   const primary = items.filter((i) => i.primary);
@@ -65,7 +65,7 @@ export function AppNav({ userId, name, role, orgName, unread = 0, photoVersion =
             >
               Settings
             </Link>
-            {settingsFor(role).map((group) => (
+            {settingsFor(role, { editExecutives }).map((group) => (
               <div key={group.id} className="mb-4">
                 <p id={`side-settings-${group.id}`} className="px-3 pb-1 pt-2 text-xs font-semibold uppercase tracking-wider text-muted">
                   {group.title}

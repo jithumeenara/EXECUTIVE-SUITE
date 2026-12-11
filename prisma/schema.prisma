@@ -44,6 +44,14 @@ model User {
   telegramCodes    TelegramLinkCode[]
   changeRequests   ProgrammeChangeRequest[] @relation("ChangeRequester")
   changeDecisions  ProgrammeChangeRequest[] @relation("ChangeDecider")
+  accountLimit     AccountLimit?            @relation("LimitedAdmin")
+  limitsSet        AccountLimit[]           @relation("LimitSetter")
+  grants           AccessGrant[]            @relation("GrantHolder")
+  grantsGiven      AccessGrant[]            @relation("GrantGiver")
+
+  /// Deleted accounts keep only the name, for the history; sign-in data, email, phone, photo,
+  /// Telegram and assignments are removed (src/server/accounts.ts).
+  deletedAt DateTime?
 
   // Account lockout: 5 wrong passwords in a row lock sign-in for 15 minutes (src/lib/auth.ts).
   failedSignIns Int       @default(0)
@@ -347,24 +355,24 @@ enum ProgrammeStatus {
 /// An official engagement. officialStart/officialEnd are never changed by the system;
 /// expectedEnd is the PA's live estimate when a programme runs over.
 model Programme {
-  id             String          @id @default(uuid(7)) @db.Uuid
-  executiveId    String          @db.Uuid
-  executive      Executive       @relation(fields: [executiveId], references: [id], onDelete: Restrict)
-  title          String
-  description    String?
-  venueId        String?         @db.Uuid
-  venue          Venue?          @relation(fields: [venueId], references: [id], onDelete: SetNull)
-  officialStart  DateTime
-  officialEnd    DateTime
-  expectedEnd    DateTime?
-  status         ProgrammeStatus @default(PLANNED)
-  notes          String?
+  id            String          @id @default(uuid(7)) @db.Uuid
+  executiveId   String          @db.Uuid
+  executive     Executive       @relation(fields: [executiveId], references: [id], onDelete: Restrict)
+  title         String
+  description   String?
+  venueId       String?         @db.Uuid
+  venue         Venue?          @relation(fields: [venueId], references: [id], onDelete: SetNull)
+  officialStart DateTime
+  officialEnd   DateTime
+  expectedEnd   DateTime?
+  status        ProgrammeStatus @default(PLANNED)
+  notes         String?
   /// Optimistic locking: every update must send the version it read.
-  version        Int             @default(1)
-  createdById    String?
-  updatedById    String?
-  createdAt      DateTime        @default(now())
-  updatedAt      DateTime        @updatedAt
+  version       Int             @default(1)
+  createdById   String?
+  updatedById   String?
+  createdAt     DateTime        @default(now())
+  updatedAt     DateTime        @updatedAt
 
   statusEvents   ProgrammeStatusEvent[]
   journeysFrom   Journey[]                @relation("JourneyFrom")
@@ -753,4 +761,40 @@ model WorkerHeartbeat {
   detail    String?
 
   @@map("worker_heartbeats")
+}
+
+/// How many accounts an Admin (Lead PA) may create and delete in total, set by a Global Administrator.
+/// Null limit = no limit. The counters go up in the same step as the action (an invitation counts when
+/// it is made and is given back when it is cancelled before it is accepted).
+model AccountLimit {
+  userId      String   @id
+  user        User     @relation("LimitedAdmin", fields: [userId], references: [id], onDelete: Cascade)
+  createLimit Int?
+  deleteLimit Int?
+  created     Int      @default(0)
+  deleted     Int      @default(0)
+  updatedById String?
+  updatedBy   User?    @relation("LimitSetter", fields: [updatedById], references: [id], onDelete: SetNull)
+  updatedAt   DateTime @updatedAt
+
+  @@map("account_limits")
+}
+
+enum AccessGrantKind {
+  /// Edit executive profiles they can see (name, designation, phone, buffer). Adding executives and
+  /// choosing the linked login stay with Global Administrators and Admins.
+  EDIT_EXECUTIVES
+}
+
+/// Extra rights a Global Administrator gives to one person (setExecutiveGrant in src/app/(app)/settings/actions.ts).
+model AccessGrant {
+  userId      String
+  user        User            @relation("GrantHolder", fields: [userId], references: [id], onDelete: Cascade)
+  kind        AccessGrantKind
+  grantedById String?
+  grantedBy   User?           @relation("GrantGiver", fields: [grantedById], references: [id], onDelete: SetNull)
+  createdAt   DateTime        @default(now())
+
+  @@id([userId, kind])
+  @@map("access_grants")
 }

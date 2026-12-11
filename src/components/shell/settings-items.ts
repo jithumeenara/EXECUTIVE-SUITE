@@ -20,7 +20,7 @@ export interface SettingsGroup {
  * their own account first, then the office's administration, then the system itself.
  * Only a convenience: every page checks the role again on the server.
  */
-export function settingsFor(role: Role): SettingsGroup[] {
+export function settingsFor(role: Role, opts: { editExecutives?: boolean } = {}): SettingsGroup[] {
   const groups: SettingsGroup[] = [
     {
       id: "account",
@@ -41,6 +41,14 @@ export function settingsFor(role: Role): SettingsGroup[] {
         { key: "executives", href: "/settings/executives", label: "Executives", desc: "Who the schedule is for, their PAs, travel buffer" },
         { key: "audit", href: "/settings/audit", label: "Audit log", desc: "Every change, who made it and when" },
       ],
+    });
+  }
+  else if (opts.editExecutives) {
+    // A PA a Global Administrator allowed to edit executive details.
+    groups.push({
+      id: "admin",
+      title: "Administration",
+      items: [{ key: "executives", href: "/settings/executives", label: "Executives", desc: "Details of the executives you look after" }],
     });
   }
   if (SYSTEM_ADMIN_ROLES.includes(role)) {

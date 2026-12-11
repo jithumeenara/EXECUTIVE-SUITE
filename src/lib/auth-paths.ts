@@ -22,3 +22,24 @@ export function isAdminPluginPath(pathname: string): boolean {
 export function isTwoFactorDisablePath(pathname: string): boolean {
   return normalizeAuthPath(pathname) === "/api/auth/two-factor/disable";
 }
+
+// Endpoints that change the signed-in account. They are checked against a fresh session (not the
+// 60-second cookie cache), so a deleted, blocked or signed-out-everywhere account cannot use them.
+const ACCOUNT_CHANGE_PATHS = new Set([
+  "/api/auth/update-user",
+  "/api/auth/change-password",
+  "/api/auth/change-email",
+  "/api/auth/delete-user",
+  "/api/auth/revoke-sessions",
+  "/api/auth/revoke-other-sessions",
+  "/api/auth/revoke-session",
+  "/api/auth/two-factor/enable",
+  "/api/auth/two-factor/disable",
+  "/api/auth/two-factor/generate-backup-codes",
+  "/api/auth/two-factor/get-totp-uri",
+]);
+
+export function isAccountChangePath(pathname: string): boolean {
+  const p = normalizeAuthPath(pathname);
+  return p !== null && ACCOUNT_CHANGE_PATHS.has(p);
+}

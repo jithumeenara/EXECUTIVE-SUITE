@@ -5,8 +5,10 @@
 // - Refuses to run when NODE_ENV=production.
 // - Creates four logins (Global Admin, Admin/Lead PA, PA, Executive) with random passwords and writes them ONLY to .dev/demo-logins.json
 //   (git-ignored). Nothing secret is printed in the repository.
-// - Safe to run twice: on an existing demo database it only adds what is missing (the Global Admin)
-//   and moves the demo day to today, so the Kerala example is always "today" (development only).
+// - Safe to run twice: on an existing demo database it only adds what is missing (the Global Admin),
+//   puts the demo programmes back as seeded (recreates deleted ones, resets their status, relinks their
+//   journeys, tasks and expenses) and moves the demo day to today, so the Kerala example is always
+//   "today" and the end-to-end tests have their data even after manual testing (development only).
 import "dotenv/config";
 import { randomBytes, randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -82,6 +84,80 @@ async function moveDemoDayToToday() {
   console.log(`Moved the demo day ${days > 0 ? "forward" : "back"} ${Math.abs(days)} day(s) to ${todayKey()}.`);
 }
 
+type DemoStatus = "PLANNED" | "CONFIRMED" | "DRAFT";
+/** The demo programmes as seeded: title, day (0 = the Kerala day, 1 = the next), times, venue, status. */
+const DEMO_PROGRAMMES: { title: string; day: 0 | 1; start: string; end: string; venue: string | null; status: DemoStatus }[] = [
+  { title: "Coastal safety review", day: 0, start: "09:00", end: "10:00", venue: "Varkala Municipal Hall", status: "CONFIRMED" },
+  { title: "Fisheries harbour visit", day: 0, start: "11:00", end: "12:00", venue: "Neendakara Harbour", status: "CONFIRMED" },
+  { title: "Public meeting", day: 0, start: "13:00", end: "14:00", venue: "Vadakara Town Hall", status: "PLANNED" },
+  { title: "District development meeting", day: 1, start: "10:30", end: "12:00", venue: "District Collectorate", status: "CONFIRMED" },
+  { title: "Press interaction", day: 1, start: "15:00", end: "15:30", venue: null, status: "DRAFT" },
+];
+
+/**
+ * On an existing demo database: recreates demo programmes someone deleted, puts their status and
+ * times back, and relinks the demo journeys, tasks and expenses (recorded in the audit log).
+ */
+async function restoreDemoDay() {
+  const executive = await prisma.executive.findFirst({ where: { name: DEMO_EXECUTIVE }, select: { id: true } });
+  const pa = await prisma.user.findUnique({ where: { email: "pa@demo.local" }, select: { id: true } });
+  if (!executive || !pa) return;
+  const found = await prisma.programme.findMany({ where: { executiveId: executive.id, title: { in: DEMO_TITLES } }, orderBy: { createdAt: "asc" } });
+  const first = (title: string) => found.find((p) => p.title === title) ?? null;
+  // The Kerala day as it stands now (from any surviving demo programme), else today.
+  const survivor = DEMO_PROGRAMMES.map((d) => ({ d, p: first(d.title) })).find((x) => x.p);
+  const keralaDay = survivor ? addDaysKey(new Date(survivor.p!.officialStart.getTime() + 330 * 60_000).toISOString().slice(0, 10), -survivor.d.day) : todayKey();
+  const venues = await prisma.venue.findMany({ where: { name: { in: DEMO_PROGRAMMES.flatMap((d) => (d.venue ? [d.venue] : [])) } }, orderBy: { createdAt: "asc" } });
+  const venueId = (name: string | null) => (name ? (venues.find((v) => v.name === name)?.id ?? null) : null);
+
+  const ids: Record<string, string> = {};
+  const changes: string[] = [];
+  for (const d of DEMO_PROGRAMMES) {
+    const day = addDaysKey(keralaDay, d.day);
+    const want = { officialStart: at(day, d.start), officialEnd: at(day, d.end), status: d.status, expectedEnd: null };
+    const p = first(d.title);
+    if (!p) {
+      const created = await prisma.programme.create({
+        data: { executiveId: executive.id, title: d.title, venueId: venueId(d.venue), ...want, createdById: pa.id, statusEvents: { create: { toStatus: d.status, actorId: pa.id, note: "Demo data restored" } } },
+      });
+      ids[d.title] = created.id;
+      changes.push(`recreated “${d.title}”`);
+      continue;
+    }
+    ids[d.title] = p.id;
+    const moved = p.officialStart.getTime() !== want.officialStart.getTime() || p.officialEnd.getTime() !== want.officialEnd.getTime() || p.expectedEnd !== null;
+    if (p.status !== d.status || moved) {
+      await prisma.programme.update({
+        where: { id: p.id },
+        data: { ...want, ...(p.status !== d.status ? { statusEvents: { create: { fromStatus: p.status, toStatus: d.status, actorId: pa.id, note: "Demo data restored" } } } : {}) },
+      });
+      changes.push(`reset “${d.title}”`);
+    }
+  }
+
+  // Journeys, tasks and expenses of the demo day point at the demo programmes again.
+  const relink = [
+    { origin: "Varkala", destination: "Neendakara", fromProgrammeId: ids["Coastal safety review"], toProgrammeId: ids["Fisheries harbour visit"], status: "CONFIRMED" as const },
+    { origin: "Neendakara", destination: "Vadakara", fromProgrammeId: ids["Fisheries harbour visit"], toProgrammeId: ids["Public meeting"], status: "PLANNED" as const },
+  ];
+  for (const r of relink) {
+    const j = await prisma.journey.findFirst({ where: { executiveId: executive.id, origin: r.origin, destination: r.destination }, orderBy: { createdAt: "asc" } });
+    if (j && (j.fromProgrammeId !== r.fromProgrammeId || j.toProgrammeId !== r.toProgrammeId || j.status !== r.status)) {
+      await prisma.journey.update({ where: { id: j.id }, data: { fromProgrammeId: r.fromProgrammeId, toProgrammeId: r.toProgrammeId, status: r.status, actualDeparture: null, actualArrival: null } });
+      changes.push(`relinked the ${r.origin}–${r.destination} journey`);
+    }
+  }
+  const tasks = await prisma.task.updateMany({ where: { title: "Confirm harbour security clearance", programmeId: null, createdById: pa.id }, data: { programmeId: ids["Fisheries harbour visit"] } });
+  const tasks2 = await prisma.task.updateMany({ where: { title: "Call Vadakara organisers about the 13:00 timing", programmeId: null, createdById: pa.id }, data: { programmeId: ids["Public meeting"] } });
+  const spent = await prisma.expense.updateMany({ where: { executiveId: executive.id, description: "Meeting refreshments", programmeId: null }, data: { programmeId: ids["Fisheries harbour visit"] } });
+  if (tasks.count + tasks2.count + spent.count > 0) changes.push("relinked demo tasks and expenses");
+
+  if (changes.length > 0) {
+    await prisma.auditLog.create({ data: { actorId: pa.id, action: "demo.restore", entityType: "executive", entityId: executive.id, summary: `Demo data restored by the seed: ${changes.join("; ")}` } });
+    console.log(`Demo data restored: ${changes.join("; ")}.`);
+  }
+}
+
 /** People to call before arriving (demo names and numbers; phones sealed like every other phone). */
 async function addDemoContacts() {
   const executive = await prisma.executive.findFirst({ where: { name: DEMO_EXECUTIVE }, select: { id: true } });
@@ -104,6 +180,7 @@ async function addDemoContacts() {
 
 async function main() {
   if (await prisma.user.findUnique({ where: { email: "admin@demo.local" } })) {
+    await restoreDemoDay();
     await moveDemoDayToToday();
     await addDemoContacts();
     if (await prisma.user.findUnique({ where: { email: "globaladmin@demo.local" } })) {

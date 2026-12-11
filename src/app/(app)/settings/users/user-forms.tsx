@@ -4,7 +4,7 @@ import { useState } from "react";
 import { ActionForm, SelectField, SubmitButton, TextField, useFormCtx } from "@/components/form";
 import { buttonClass } from "@/components/ui";
 import { ROLE_HINTS, ROLE_LABELS, type Role } from "@/lib/permissions";
-import { createInvitation, createUser, resetUserPassword, resetUserTwoFactor, saveStaffPhone, updateUserRole } from "../actions";
+import { createInvitation, createUser, deleteUser, resetUserPassword, resetUserTwoFactor, saveStaffPhone, setAccountLimits, setExecutiveGrant, updateUserRole } from "../actions";
 
 const options = (roles: Role[]) => roles.map((r) => ({ value: r, label: ROLE_LABELS[r] }));
 const hint = (roles: Role[]) => roles.map((r) => `${ROLE_LABELS[r]}: ${ROLE_HINTS[r]}`).join(" ");
@@ -101,6 +101,48 @@ export function StaffPhoneForm({ userId, phone }: { userId: string; phone: strin
       <input type="hidden" name="userId" value={userId} />
       <TextField label="Phone" name="phone" type="tel" defaultValue={phone} autoComplete="off" hint="Stored encrypted. Leave empty to remove." />
       <SubmitButton variant="secondary">Save phone</SubmitButton>
+    </ActionForm>
+  );
+}
+
+/** Delete for good: the administrator confirms with their own password. */
+export function DeleteUserForm({ userId, name }: { userId: string; name: string }) {
+  return (
+    <ActionForm action={deleteUser}>
+      <input type="hidden" name="userId" value={userId} />
+      <p className="text-sm text-muted">
+        {name} can no longer sign in and disappears from every list; the email can be used again. Their phone, photo, Telegram link and PA assignments are removed, and open tasks become unassigned. The name stays in the history and the audit log.
+      </p>
+      <TextField label="Your password (to confirm)" name="adminPassword" type="password" required autoComplete="current-password" />
+      <SubmitButton variant="danger">Delete {name}</SubmitButton>
+    </ActionForm>
+  );
+}
+
+/** Global Administrator: how many accounts an Admin (Lead PA) may create and delete in total. */
+export function LimitsForm({ userId, createLimit, deleteLimit }: { userId: string; createLimit: number | null; deleteLimit: number | null }) {
+  return (
+    <ActionForm action={setAccountLimits}>
+      <input type="hidden" name="userId" value={userId} />
+      <div className="grid grid-cols-2 gap-4">
+        <TextField label="May create" name="createLimit" inputMode="numeric" defaultValue={createLimit?.toString() ?? ""} placeholder="No limit" hint="Accounts and invitations, in total" />
+        <TextField label="May delete" name="deleteLimit" inputMode="numeric" defaultValue={deleteLimit?.toString() ?? ""} placeholder="No limit" hint="Accounts, in total" />
+      </div>
+      <SubmitButton variant="secondary">Save limits</SubmitButton>
+    </ActionForm>
+  );
+}
+
+/** Global Administrator: allow an Admin or PA to add and edit executive profiles. */
+export function ExecutiveGrantForm({ userId, allowed }: { userId: string; allowed: boolean }) {
+  return (
+    <ActionForm action={setExecutiveGrant}>
+      <input type="hidden" name="userId" value={userId} />
+      <input type="hidden" name="allowed" value={allowed ? "false" : "true"} />
+      <p className="text-sm text-muted">
+        {allowed ? "Allowed: can add executives and change their name, designation, phone, travel buffer and linked login." : "Not allowed. Executive details can be changed by a Global Administrator and the people they allow."}
+      </p>
+      <SubmitButton variant={allowed ? "secondary" : "primary"}>{allowed ? "Remove permission" : "Allow editing executive details"}</SubmitButton>
     </ActionForm>
   );
 }

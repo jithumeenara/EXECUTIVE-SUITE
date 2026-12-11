@@ -15,6 +15,8 @@ import { AuthorizationError } from "@/lib/authz-error";
 // never only in the UI or in proxy.ts.
 
 export interface CurrentUser {
+  /** May add and edit executive profiles (Global Administrator, or granted). */
+  canEditExecutives: boolean;
   id: string;
   name: string;
   email: string;
@@ -35,18 +37,18 @@ export const SYSTEM_ADMINS: Role[] = SYSTEM_ADMIN_ROLES;
 export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
   const session = await auth.api.getSession({ headers: await headers() });
   if (!session) return null;
-  const u = session.user as typeof session.user & { role?: string | null; banned?: boolean | null; twoFactorEnabled?: boolean | null };
-  if (u.banned) return null;
-  const role = (ROLES as readonly string[]).includes(u.role ?? "") ? (u.role as Role) : null;
+  const u = session.user;
+  // The session cookie cache can lag up to a minute: role, block, delete and two-step verification
+  // are read from the database on every request, so a change takes effect at once.
+  const fresh = await prisma.user.findUnique({ where: { id: u.id }, select: { role: true, banned: true, deletedAt: true, twoFactorEnabled: true, grants: { select: { kind: true } } } });
+  if (!fresh || fresh.banned || fresh.deletedAt) return null;
+  const role = (ROLES as readonly string[]).includes(fresh.role ?? "") ? (fresh.role as Role) : null;
   if (!role) return null;
-  let twoFactorEnabled = Boolean(u.twoFactorEnabled);
-  if (!twoFactorEnabled) {
-    // The session cookie cache can lag up to a minute after the user turns it on: ask the database.
-    const fresh = await prisma.user.findUnique({ where: { id: u.id }, select: { twoFactorEnabled: true } });
-    twoFactorEnabled = Boolean(fresh?.twoFactorEnabled);
-  }
+  const twoFactorEnabled = Boolean(fresh.twoFactorEnabled);
   const mustSetUpTwoFactor = !twoFactorEnabled && isTwoFactorRequired(await getTwoFactorPolicy(), role);
-  return { id: u.id, name: u.name, email: u.email, role, twoFactorEnabled, mustSetUpTwoFactor };
+  // Executive profiles: the Global Administrator, and people a Global Administrator named (src/server/accounts.ts).
+  const canEditExecutives = role === "superadmin" || (role !== "executive" && fresh.grants.some((g) => g.kind === "EDIT_EXECUTIVES"));
+  return { id: u.id, name: u.name, email: u.email, role, twoFactorEnabled, mustSetUpTwoFactor, canEditExecutives };
 });
 
 /**

@@ -43,8 +43,8 @@ export async function saveTask(_: FormState, formData: FormData): Promise<FormSt
     }
     if (id && !(await visibleTask(user, id))) throw new AuthorizationError("This task no longer exists.");
     if (data.assigneeId) {
-      const assignee = await prisma.user.findUnique({ where: { id: data.assigneeId }, select: { id: true } });
-      if (!assignee) return { error: "Choose a valid person.", fieldErrors: { assigneeId: "Choose a valid person." } };
+      const assignee = await prisma.user.findUnique({ where: { id: data.assigneeId }, select: { id: true, deletedAt: true } });
+      if (!assignee || assignee.deletedAt) return { error: "Choose a valid person.", fieldErrors: { assigneeId: "Choose a valid person." } };
     }
 
     const completedAt = data.status === "DONE" ? new Date() : null;

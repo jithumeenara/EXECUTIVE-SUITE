@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Card, CardBody, PageHeader } from "@/components/ui";
-import { requireUser } from "@/lib/authz";
+import { redirect } from "next/navigation";
+import { MANAGERS, requireUser } from "@/lib/authz";
 import { USER_MANAGERS } from "@/lib/permissions";
 import { prisma } from "@/lib/db";
 import { ExecutiveForm } from "../executive-form";
@@ -8,8 +9,10 @@ import { ExecutiveForm } from "../executive-form";
 export const metadata: Metadata = { title: "Add executive" };
 
 export default async function NewExecutivePage() {
-  await requireUser(USER_MANAGERS);
-  const accounts = await prisma.user.findMany({ where: { role: "executive", executiveProfile: null }, orderBy: { name: "asc" } });
+  const me = await requireUser(MANAGERS);
+  // Adding an executive is an account decision: Global Administrator, or an Admin with the right.
+  if (!me.canEditExecutives || !USER_MANAGERS.includes(me.role)) redirect("/?denied=1");
+  const accounts = await prisma.user.findMany({ where: { role: "executive", deletedAt: null, executiveProfile: null }, orderBy: { name: "asc" }, select: { id: true, name: true, email: true } });
   return (
     <div className="mx-auto max-w-2xl">
       <PageHeader title="Add executive" back={{ href: "/settings/executives", label: "Executives" }} />

@@ -1,6 +1,6 @@
 import { toNextJsHandler } from "better-auth/next-js";
 import { auth } from "@/lib/auth";
-import { isAdminPluginPath, isTwoFactorDisablePath } from "@/lib/auth-paths";
+import { isAccountChangePath, isAdminPluginPath, isTwoFactorDisablePath } from "@/lib/auth-paths";
 import { ROLES, type Role } from "@/lib/permissions";
 import { isTwoFactorRequired } from "@/lib/two-factor-policy";
 import { getTwoFactorPolicy } from "@/server/system-settings";
@@ -27,6 +27,10 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   const path = pathOf(req);
   if (isAdminPluginPath(path)) return refuse(404, "Not Found");
+  if (isAccountChangePath(path)) {
+    const fresh = await auth.api.getSession({ headers: req.headers, query: { disableCookieCache: true } }).catch(() => null);
+    if (!fresh) return refuse(401, "Sign in again.");
+  }
   if (isTwoFactorDisablePath(path) && (await twoFactorRequiredFor(req))) {
     return refuse(403, "Two-step verification is required for your role and cannot be turned off.");
   }

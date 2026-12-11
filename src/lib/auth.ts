@@ -32,6 +32,8 @@ export const auth = betterAuth({
     resetPasswordTokenExpiresIn: 60 * 30, // reset links work for 30 minutes, once
     // Not awaited: the reply must take the same time whether or not the email exists.
     sendResetPassword: async ({ user, url }) => {
+      // Deleted and blocked accounts get no reset link (deleted ones have a ".invalid" address anyway).
+      if ((user as { banned?: boolean | null }).banned) return;
       void sendMail({
         to: user.email,
         subject: "Reset your Executive Suite password",

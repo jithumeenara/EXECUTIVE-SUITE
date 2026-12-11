@@ -1,25 +1,30 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Badge, ButtonLink, Card, EmptyState, PageHeader } from "@/components/ui";
-import { requireUser } from "@/lib/authz";
+import { redirect } from "next/navigation";
+import { MANAGERS, requireUser, visibleExecutiveIds } from "@/lib/authz";
 import { USER_MANAGERS } from "@/lib/permissions";
 import { prisma } from "@/lib/db";
 
 export const metadata: Metadata = { title: "Executives" };
 
 export default async function ExecutivesPage() {
-  await requireUser(USER_MANAGERS);
-  const executives = await prisma.executive.findMany({ include: { user: { select: { email: true } } }, orderBy: { name: "asc" } });
+  // Administrators (PAs and logins) and anyone allowed to edit executive details.
+  const me = await requireUser(MANAGERS);
+  if (!USER_MANAGERS.includes(me.role) && !me.canEditExecutives) redirect("/?denied=1");
+  const canAdd = me.canEditExecutives && USER_MANAGERS.includes(me.role);
+  const visible = await visibleExecutiveIds(me);
+  const executives = await prisma.executive.findMany({ where: visible === null ? {} : { id: { in: visible } }, include: { user: { select: { email: true } } }, orderBy: { name: "asc" } });
   return (
     <>
       <PageHeader
         title="Executives"
         description="The people whose days are planned here."
         back={{ href: "/settings", label: "Settings" }}
-        add={{ href: "/settings/executives/new", label: "Add executive" }}
+        add={canAdd ? { href: "/settings/executives/new", label: "Add executive" } : null}
       />
       {executives.length === 0 ? (
-        <EmptyState title="No executives yet" action={<ButtonLink href="/settings/executives/new">Add executive</ButtonLink>} />
+        <EmptyState title="No executives yet" description={canAdd ? undefined : "A Global Administrator adds executives."} action={canAdd ? <ButtonLink href="/settings/executives/new">Add executive</ButtonLink> : undefined} />
       ) : (
         <Card>
           <ul className="divide-y divide-line">

@@ -8,7 +8,8 @@ import { prisma } from "@/lib/db";
 import { ROLE_LABELS, USER_MANAGERS, assignableRoles, canManageAccount, type Role } from "@/lib/permissions";
 import { formatDateTime } from "@/lib/time";
 import { adminUnlinkTelegram, setUserBlocked } from "../../actions";
-import { ResetPasswordForm, ResetTwoFactorForm, RoleForm, StaffPhoneForm } from "../user-forms";
+import { DeleteUserForm, ExecutiveGrantForm, LimitsForm, ResetPasswordForm, ResetTwoFactorForm, RoleForm, StaffPhoneForm } from "../user-forms";
+import { limitUse, remaining } from "@/server/accounts";
 import { StaffPhotoForm } from "../../staff-photo-form";
 import { Avatar } from "@/components/avatar";
 import { NO_CONTACT, staffContacts } from "@/server/staff";
@@ -20,12 +21,17 @@ export default async function UserPage({ params }: PageProps<"/settings/users/[i
   const { id } = await params;
   const u = await prisma.user.findUnique({
     where: { id },
-    include: { sessions: { orderBy: { updatedAt: "desc" }, take: 5 }, executiveProfile: true, telegramLink: { select: { username: true, linkedAt: true } } },
+    include: { sessions: { orderBy: { updatedAt: "desc" }, take: 5 }, executiveProfile: true, telegramLink: { select: { username: true, linkedAt: true } }, grants: { select: { kind: true } } },
   });
-  if (!u) notFound();
+  if (!u || u.deletedAt) notFound();
   const self = u.id === me.id;
   const editable = !self && canManageAccount(me.role, u.role);
   const contact = (await staffContacts([u.id])).get(u.id) ?? NO_CONTACT;
+  const globalAdmin = me.role === "superadmin";
+  const limits = globalAdmin && u.role === "admin" ? await limitUse(u.id) : null;
+  const myLimits = me.role === "admin" ? await limitUse(me.id) : null;
+  const canDelete = editable && (!myLimits || remaining(myLimits.deleteLimit, myLimits.deleted) !== 0);
+  const editsExecutives = u.grants.some((g) => g.kind === "EDIT_EXECUTIVES");
   return (
     <div className="mx-auto max-w-3xl">
       <PageHeader title={u.name} description={u.email} back={{ href: "/settings/users", label: "Users" }} />
@@ -129,14 +135,41 @@ export default async function UserPage({ params }: PageProps<"/settings/users/[i
               <RoleForm userId={u.id} role={u.role ?? "pa"} roles={assignableRoles(me.role)} />
             </CardBody>
           </Card>
-          {(
+          <Card>
+            <CardHeader title="Reset password" description="Signs the user out on every device." />
+            <CardBody>
+              <ResetPasswordForm userId={u.id} />
+            </CardBody>
+          </Card>
+          {globalAdmin && (u.role === "admin" || u.role === "pa") && (
             <Card>
-              <CardHeader title="Reset password" description="Signs the user out on every device." />
+              <CardHeader title="Executive details" description="Who may add executives and change their profile" />
               <CardBody>
-                <ResetPasswordForm userId={u.id} />
+                <ExecutiveGrantForm userId={u.id} allowed={editsExecutives} />
               </CardBody>
             </Card>
           )}
+          {limits && (
+            <Card>
+              <CardHeader
+                title="Account limits"
+                description={`Used so far: ${limits.created} created${limits.createLimit !== null ? ` of ${limits.createLimit}` : ""}, ${limits.deleted} deleted${limits.deleteLimit !== null ? ` of ${limits.deleteLimit}` : ""}`}
+              />
+              <CardBody>
+                <LimitsForm userId={u.id} createLimit={limits.createLimit} deleteLimit={limits.deleteLimit} />
+              </CardBody>
+            </Card>
+          )}
+          <Card className="border-brand-100">
+            <CardHeader title="Delete account" description="Cannot be undone" />
+            <CardBody>
+              {canDelete ? (
+                <DeleteUserForm userId={u.id} name={u.name} />
+              ) : (
+                <Alert tone="warning">You have used all the deletions you may make. Ask a Global Administrator to raise your limit, or block the account instead.</Alert>
+              )}
+            </CardBody>
+          </Card>
         </div>
         )}
       </div>
