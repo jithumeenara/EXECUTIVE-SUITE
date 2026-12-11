@@ -41,7 +41,7 @@ export const auth = betterAuth({
     // A new password ends any lockout, and the change is recorded.
     onPasswordReset: async ({ user }) => {
       await clearLockout(user.id);
-      await dropTelegramLink(user.id, "password reset by email link");
+      await dropTelegramLink(user.id, "password reset by email link").catch((err) => console.error("Could not remove the Telegram link:", err instanceof Error ? err.message : err));
       await prisma.auditLog.create({
         data: { actorId: user.id, action: "user.password.reset.self", entityType: "user", entityId: user.id, summary: "Password reset by email link; signed out everywhere" },
       });
@@ -91,7 +91,12 @@ export const auth = betterAuth({
     after: createAuthMiddleware(async (ctx) => {
       if (REVOKE_PATHS.has(ctx.path)) {
         const userId = ctx.context.session?.user.id;
-        if (userId && !isAPIError(ctx.context.returned)) await dropTelegramLink(userId, ctx.path === "/change-password" ? "password changed" : "signed out everywhere");
+        if (userId && !isAPIError(ctx.context.returned)) {
+          // The change itself has succeeded; a failure here must not turn it into an error.
+          await dropTelegramLink(userId, ctx.path === "/change-password" ? "password changed" : "signed out everywhere").catch((err) =>
+            console.error("Could not remove the Telegram link:", err instanceof Error ? err.message : err),
+          );
+        }
         return;
       }
       if (!SIGN_IN_PATHS.has(ctx.path)) return;

@@ -4,7 +4,7 @@
 // strict patterns here, and the server checks permissions again for every request.
 // Messages are plain text (no parse_mode), so names and titles cannot inject formatting or links.
 
-import { formatDuration } from "@/lib/time";
+import { formatDuration, formatTime } from "@/lib/time";
 export type InlineButton = { text: string; callback_data: string };
 export type InlineKeyboard = { inline_keyboard: InlineButton[][] };
 
@@ -92,7 +92,7 @@ export type Callback =
   | { kind: "month"; month: string }
   | { kind: "day"; date: string }
   | { kind: "months" }
-  | { kind: "programme"; verb: ProgrammeVerb; programmeId: string };
+  | { kind: "programme"; verb: ProgrammeVerb; programmeId: string; fromEnd: Date | null };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -101,8 +101,14 @@ export function parseCallback(data: string | undefined): Callback | null {
   if (data === "months") return { kind: "months" };
   let m = /^m:(\d{4})-(\d{2})$/.exec(data);
   if (m) return validDate(+m[1], +m[2], 1) ? { kind: "month", month: `${m[1]}-${m[2]}` } : null;
-  const p = /^p:([a-z0-9]{3,5}):(.+)$/.exec(data);
-  if (p) return (PROGRAMME_VERBS as readonly string[]).includes(p[1]) && UUID.test(p[2]) ? { kind: "programme", verb: p[1] as ProgrammeVerb, programmeId: p[2] } : null;
+  // p:<verb>:<programme id>[:<end the question showed, minutes since 1970 in base 36>]
+  const p = /^p:([a-z0-9]{3,5}):([^:]+)(?::([0-9a-z]{1,10}))?$/.exec(data);
+  if (p) {
+    if (!(PROGRAMME_VERBS as readonly string[]).includes(p[1]) || !UUID.test(p[2])) return null;
+    if (p[3] && !p[1].startsWith("x")) return null; // only the running-over buttons carry an end
+    const minutes = p[3] ? parseInt(p[3], 36) : NaN;
+    return { kind: "programme", verb: p[1] as ProgrammeVerb, programmeId: p[2], fromEnd: Number.isFinite(minutes) ? new Date(minutes * 60_000) : null };
+  }
   m = /^d:(\d{4})-(\d{2})-(\d{2})$/.exec(data);
   if (m) {
     const date = validDate(+m[1], +m[2], +m[3]);
@@ -219,7 +225,10 @@ export const HELP_TEXT = [
   "/stop – unlink this chat",
 ].join("\n");
 
-const button = (text: string, verb: ProgrammeVerb, programmeId: string): InlineButton => ({ text, callback_data: `p:${verb}:${programmeId}` });
+const button = (text: string, verb: ProgrammeVerb, programmeId: string, fromEnd?: Date): InlineButton => ({
+  text,
+  callback_data: `p:${verb}:${programmeId}${fromEnd ? `:${Math.floor(fromEnd.getTime() / 60_000).toString(36)}` : ""}`,
+});
 
 /** Start time has passed and nobody marked it ongoing. `ended`: its end has passed too. */
 export function startQuestion(q: { programmeId: string; title: string; executive: string; start: string; venue: string | null; ended: boolean }): { text: string; keyboard: InlineKeyboard } {
@@ -237,13 +246,14 @@ export function startQuestion(q: { programmeId: string; title: string; executive
 }
 
 /** Ongoing, and its expected end has passed. */
-export function finishQuestion(q: { programmeId: string; title: string; executive: string; end: string }): { text: string; keyboard: InlineKeyboard } {
+export function finishQuestion(q: { programmeId: string; title: string; executive: string; end: Date }): { text: string; keyboard: InlineKeyboard } {
   return {
-    text: `❓ Has “${q.title}” finished? (${q.executive}, expected to end ${q.end})`,
+    text: `❓ Has “${q.title}” finished? (${q.executive}, expected to end ${formatTime(q.end)})`,
     keyboard: {
       inline_keyboard: [
         [button("✅ Completed", "done", q.programmeId)],
-        [button("+15 min", "x15", q.programmeId), button("+30 min", "x30", q.programmeId), button("+45 min", "x45", q.programmeId)],
+        // The running-over buttons carry the end shown here, so only the first answer moves it.
+        [button("+15 min", "x15", q.programmeId, q.end), button("+30 min", "x30", q.programmeId, q.end), button("+45 min", "x45", q.programmeId, q.end)],
       ],
     },
   };

@@ -89,6 +89,8 @@ export interface Gap {
   status: GapStatus;
   /** Latest time to leave the previous venue and still keep the buffer. */
   latestDeparture: Date | null;
+  /** When to leave, as every screen and message shows it: see leaveBy(). Null on a clash with no planned leg. */
+  leaveBy: Date | null;
   journeyId: string | null;
   /** Set when travelMinutes is an estimate because no journey is planned yet. */
   estimate: TravelEstimate | null;
@@ -262,6 +264,7 @@ export function analyseDay(all: PlanProgramme[], journeys: PlanJourney[], buffer
       slackMinutes: slack,
       status,
       latestDeparture,
+      leaveBy: leaveBy(journey?.departAt, { status, travelMinutes: travel, latestDeparture }),
       journeyId: journey?.id ?? null,
       estimate,
     });

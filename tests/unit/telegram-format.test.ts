@@ -110,7 +110,8 @@ describe("day message", () => {
 describe("programme buttons", () => {
   const ID = "01a25fa9-e1cc-708b-a94b-f835cdf4885f";
   it("parses only known verbs with a real id", () => {
-    for (const verb of ["start", "held", "done", "x15", "x30", "x45"]) expect(parseCallback(`p:${verb}:${ID}`)).toEqual({ kind: "programme", verb, programmeId: ID });
+    for (const verb of ["start", "held", "done", "x15", "x30", "x45"]) expect(parseCallback(`p:${verb}:${ID}`)).toEqual({ kind: "programme", verb, programmeId: ID, fromEnd: null });
+    expect(parseCallback(`p:x15:${ID}:!!`)).toBeNull();
     expect(parseCallback(`p:cancel:${ID}`)).toBeNull(); // cancelling always needs a reason in the app
     expect(parseCallback(`p:x60:${ID}`)).toBeNull();
     expect(parseCallback("p:start:not-a-uuid")).toBeNull();
@@ -126,8 +127,13 @@ describe("programme buttons", () => {
     expect(over.keyboard.inline_keyboard.flat().map((b) => b.callback_data)).toEqual([`p:held:${ID}`]);
   });
   it("offers Completed and the running-over choices when it should have ended", () => {
-    const q = finishQuestion({ programmeId: ID, title: "Harbour visit", executive: "Hon. Executive", end: "12:00" });
-    expect(q.keyboard.inline_keyboard.flat().map((b) => b.callback_data)).toEqual([`p:done:${ID}`, `p:x15:${ID}`, `p:x30:${ID}`, `p:x45:${ID}`]);
+    const end = new Date("2026-12-11T12:00:00+05:30");
+    const q = finishQuestion({ programmeId: ID, title: "Harbour visit", executive: "Hon. Executive", end });
+    expect(q.text).toContain("expected to end 12:00");
+    const tag = Math.floor(end.getTime() / 60_000).toString(36);
+    expect(q.keyboard.inline_keyboard.flat().map((b) => b.callback_data)).toEqual([`p:done:${ID}`, `p:x15:${ID}:${tag}`, `p:x30:${ID}:${tag}`, `p:x45:${ID}:${tag}`]);
+    // The end shown travels with the button, so a second answer does not extend again.
+    expect(parseCallback(`p:x15:${ID}:${tag}`)).toEqual({ kind: "programme", verb: "x15", programmeId: ID, fromEnd: end });
     // Every button fits Telegram's 64-byte callback limit.
     for (const b of q.keyboard.inline_keyboard.flat()) expect(new TextEncoder().encode(b.callback_data).length).toBeLessThanOrEqual(64);
   });

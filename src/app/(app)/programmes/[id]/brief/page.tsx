@@ -168,8 +168,8 @@ export default async function ProgrammeBriefPage({ params }: PageProps<"/program
                     Next: {next.title} at {formatTime(next.officialStart)}
                     {gapOut?.status === "conflict"
                       ? ". Clash: not enough time to get there."
-                      : gapOut?.latestDeparture && gapOut.travelMinutes
-                        ? `. Leave by ${formatTime(gapOut.latestDeparture)}.`
+                      : gapOut?.leaveBy && gapOut.travelMinutes
+                        ? `. Leave by ${formatTime(gapOut.leaveBy)}.`
                         : "."}
                   </span>
                 )}

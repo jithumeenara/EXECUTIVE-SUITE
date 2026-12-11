@@ -268,7 +268,7 @@ export async function resendPickupCard(formData: FormData) {
 
 async function sendPickupCard(tx: Prisma.TransactionClient, execUserId: string, s: PickupCardInput & { id: string; journeyId: string }, actorId: string, resend: boolean) {
   const card = pickupCard(s);
-  await tx.notification.create({ data: { userId: execUserId, kind: "pickup.driver_arrived", severity: "warning", title: card.title, body: card.body, href: `/travel/${s.journeyId}` } });
+  await tx.notification.create({ data: { userId: execUserId, kind: "pickup.driver_arrived", severity: "warning", title: card.title, body: card.body, href: `/travel/${s.journeyId}#leg-${s.id}` } });
   await audit(tx, { actorId, action: resend ? "pickup.card.resend" : "pickup.card.send", entityType: "journey", entityId: s.journeyId, summary: `Pickup card ${resend ? "sent again" : "sent"} to the executive` });
 }
 

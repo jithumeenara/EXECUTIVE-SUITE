@@ -158,6 +158,12 @@ test.describe("programme change approval", () => {
       await expect(primary.getByRole("button", { name: "Mark planned" })).toBeVisible();
       await primary.reload();
       await expect(primary.getByText("Organisers called it off").first()).toBeVisible();
+
+      // Only an approver brings a cancelled programme back, and the backup PA cannot delete it.
+      await backup.goto(programmeUrl);
+      await expect(backup.getByText("Cancelled", { exact: true }).first()).toBeVisible();
+      await expect(backup.getByRole("button", { name: "Mark planned" })).toHaveCount(0);
+      await expect(backup.getByRole("button", { name: "Delete programme" })).toHaveCount(0);
     } finally {
       await setBackup(page, name, false);
       await backupCtx.close();
@@ -171,6 +177,49 @@ test.describe("programme change approval", () => {
       page.once("dialog", (d) => d.accept());
       await page.getByRole("button", { name: "Block account", exact: true }).click();
       await expect(page.getByRole("button", { name: "Unblock account", exact: true })).toBeVisible();
+    }
+  });
+
+  test("a draft that clashes goes on the schedule only with “Save anyway” and a reason", async ({ browser }) => {
+    const id = Date.now();
+    const ctx = await browser.newContext({ baseURL: BASE, storageState: authFile("pa") });
+    const pa = await ctx.newPage();
+    const made: string[] = [];
+    const create = async (title: string, start: string, end: string, status: string) => {
+      await pa.goto("/programmes/new");
+      await pa.getByLabel("Programme title").fill(title);
+      await pa.getByLabel("Official start").fill(`2027-02-11T${start}`);
+      await pa.getByLabel("Official end").fill(`2027-02-11T${end}`);
+      await pa.getByLabel("Status").selectOption(status);
+      await pa.getByRole("button", { name: "Create programme" }).click();
+      await expect(pa).toHaveURL(/\/programmes\/[0-9a-f-]{36}$/);
+      made.push(new URL(pa.url()).pathname);
+    };
+    try {
+      await create(`E2E Clash A ${id}`, "10:00", "11:00", "CONFIRMED");
+      // A draft is not clash-checked when saved…
+      await create(`E2E Clash B ${id}`, "10:30", "11:30", "DRAFT");
+      // …but confirming it is: the plain button is replaced by the Save-anyway form.
+      await pa.locator("summary", { hasText: "Mark confirmed" }).click();
+      const form = pa.locator("details[open]");
+      await expect(form.getByText(/This time clashes with the day's plan/)).toBeVisible();
+      await form.getByRole("button", { name: "Mark confirmed" }).click();
+      await expect(form.getByText("Give a reason (at least 5 characters).").first()).toBeVisible();
+      await expect(pa.getByText("Draft", { exact: true }).first()).toBeVisible();
+      await form.getByLabel("Save anyway: the time is fixed by the organisers or the clash is intended.").check();
+      await form.getByLabel("Reason").fill("Organisers fixed both times");
+      await form.getByRole("button", { name: "Mark confirmed" }).click();
+      // The page refreshes itself once it is saved.
+      await expect(pa.getByText("Confirmed", { exact: true }).first()).toBeVisible();
+      await expect(pa.locator("summary", { hasText: "Mark confirmed" })).toHaveCount(0);
+    } finally {
+      for (const url of made) {
+        await pa.goto(url);
+        pa.once("dialog", (d) => d.accept());
+        await pa.getByRole("button", { name: "Delete programme" }).click();
+        await expect(pa).toHaveURL(/\/programmes$/);
+      }
+      await ctx.close();
     }
   });
 });

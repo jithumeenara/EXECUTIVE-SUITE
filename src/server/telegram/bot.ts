@@ -3,7 +3,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { audit } from "@/lib/audit";
-import { effectiveEnd, leaveBy } from "@/lib/conflicts";
+import { effectiveEnd } from "@/lib/conflicts";
 import { PROGRAMME_STATUS } from "@/lib/labels";
 import { ROLES, type Role } from "@/lib/permissions";
 import { telegramRole } from "./links";
@@ -99,7 +99,6 @@ export async function dayMessage(user: { id: string; role: Role }, dateKey: stri
     const plan = await getDayPlan(e, dateKey);
     const lines: DayLine[] = plan.programmes.map((p) => {
       const gap = plan.analysis.gaps.find((g) => g.fromId === p.id);
-      const leave = gap ? leaveBy(plan.journeys.find((j) => j.toProgrammeId === gap.toId && j.segments.length > 0)?.segments[0]?.departAt, gap) : null;
       return {
         start: formatTime(p.officialStart),
         end: formatTime(effectiveEnd(p)),
@@ -108,7 +107,7 @@ export async function dayMessage(user: { id: string; role: Role }, dateKey: stri
         status: PROGRAMME_STATUS[p.status].label,
         cancelled: p.status === "CANCELLED" || p.status === "POSTPONED",
         lateMinutes: ["DRAFT", "PLANNED", "CONFIRMED", "EN_ROUTE"].includes(p.status) ? (plan.analysis.forecast[p.id]?.lateMinutes ?? 0) : 0,
-        leaveBy: leave ? formatTime(leave) : null,
+        leaveBy: gap?.leaveBy && gap.travelMinutes ? formatTime(gap.leaveBy) : null,
         clash: gap?.status === "conflict",
       };
     });
@@ -135,7 +134,8 @@ export async function nextMessage(user: { id: string; role: Role }, now = new Da
       if (!next) continue;
       const gap = plan.analysis.gaps.find((g) => g.toId === next.id);
       const journey = plan.journeys.find((j) => j.toProgrammeId === next.id && j.segments.length > 0);
-      const leave = leaveBy(journey?.segments[0]?.departAt, gap);
+      // Between programmes: the shared rule (gap.leaveBy). Before the day's first one: its planned leg.
+      const leave = gap ? gap.leaveBy : (journey?.segments[0]?.departAt ?? null);
       const f = plan.analysis.forecast[next.id];
       line = [
         `${executives.length > 1 || user.role !== "executive" ? `${e.name}\n` : ""}Next: ${next.title}`,
@@ -160,7 +160,8 @@ async function programmeButton(user: Linked["user"], choice: Extract<Callback, {
   try {
     if (choice.verb === "x15" || choice.verb === "x30" || choice.verb === "x45") {
       const minutes = Number(choice.verb.slice(1));
-      const r = await extendProgrammeBy(user, choice.programmeId, minutes, { channel: "telegram" });
+      const r = await extendProgrammeBy(user, choice.programmeId, minutes, { channel: "telegram", fromEnd: choice.fromEnd ?? undefined });
+      if (!r.changed) return [edit(chatId, messageId, `ℹ️ “${r.title}” was already updated: expected to end ${formatTime(r.expectedEnd)}. Nothing changed.`), { method: "answerCallbackQuery", params: { callback_query_id: callbackId, text: "Already done." } }];
       return [edit(chatId, messageId, `⏱ “${r.title}” runs over: +${minutes} min, expected to end ${formatTime(r.expectedEnd)} (${user.name}, ${at}).`), { method: "answerCallbackQuery", params: { callback_query_id: callbackId, text: "Saved." } }];
     }
     const r =
@@ -237,7 +238,8 @@ export async function handleUpdate(raw: unknown): Promise<BotAction[]> {
       await tx.telegramLink.create({ data: { userId: row.userId, chatId, telegramUserId, username } });
       await audit(tx, { actorId: row.userId, action: "telegram.link", entityType: "user", entityId: row.userId, summary: `Linked Telegram${username ? ` (@${username})` : ""}` });
       // A bell notice in the app too, so a link the person did not make is noticed.
-      await tx.notification.create({ data: { userId: row.userId, kind: "security.telegram_linked", severity: "info", title: `Telegram linked${username ? ` (@${username})` : ""}`, body: "If this was not you, unlink it in Settings and change your password.", href: "/settings" } });
+      // Not forwarded to Telegram (telegramAttempts at the limit): it is meant for the app.
+      await tx.notification.create({ data: { userId: row.userId, kind: "security.telegram_linked", severity: "info", title: `Telegram linked${username ? ` (@${username})` : ""}`, body: "If this was not you, unlink it in Settings and change your password.", href: "/settings", telegramAttempts: 99 } });
       return true;
     });
     if (!claimed) return [send(chatId, "This link was already used. Create a new one in the app.")];

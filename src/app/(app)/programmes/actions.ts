@@ -187,6 +187,30 @@ export async function postponeProgramme(_: FormState, formData: FormData): Promi
   return { ok: true, message: "Programme postponed." };
 }
 
+const ActivateSchema = z.object({
+  id: uuid,
+  to: enumOf(["PLANNED", "CONFIRMED"] as const, "status"),
+  conflictReason: optionalText(300),
+});
+
+/** Back on the schedule despite a clash: needs "Save anyway" and a reason (recorded in the audit log). */
+export async function activateProgramme(_: FormState, formData: FormData): Promise<FormState> {
+  try {
+    const user = await authorize(MANAGERS);
+    const parsed = ActivateSchema.safeParse(formObject(formData));
+    if (!parsed.success) return zodErrors(parsed.error);
+    const ack = formData.get("conflictAck") === "on";
+    const reason = parsed.data.conflictReason ?? "";
+    if (!ack || reason.length < 5) return { error: "Tick “Save anyway” and give a reason (at least 5 characters).", fieldErrors: { conflictReason: "Give a reason (at least 5 characters)." } };
+    const out = await setProgrammeStatus(user, parsed.data.id, parsed.data.to, { clashReason: reason });
+    if (out.result === "unchanged") return { error: `It is already marked ${PROGRAMME_STATUS[out.current].label}.` };
+  } catch (err) {
+    return errorState(err);
+  }
+  revalidatePath("/", "layout");
+  return { ok: true, message: "Saved." };
+}
+
 /**
  * Dashboard follow-up: a programme whose time has passed was never marked ongoing.
  * Records that it took place (→ Ongoing → Completed) in one step. Official times stay unchanged.
@@ -394,16 +418,19 @@ export async function clearExtension(formData: FormData) {
   revalidatePath("/", "layout");
 }
 
+/** What any PA of the executive may delete; anything further along needs an approver. */
+const DELETABLE_BY_ANY_PA: ProgrammeStatusValue[] = ["DRAFT", "PLANNED"];
+
 export async function deleteProgramme(formData: FormData) {
   const user = await authorize(MANAGERS);
   const id = uuid.parse(formData.get("id"));
   const owner = await prisma.programme.findUnique({ where: { id }, select: { executiveId: true, status: true, title: true, officialStart: true } });
   if (!owner) throw new AuthorizationError("This programme no longer exists.");
   await assertExecutiveVisible(user, owner.executiveId);
-  // Deleting a confirmed programme would get around the approval rule (delete, then re-create at a
-  // new time), so only an approver may do it; everyone else cancels with a reason.
-  if (isProtected(owner.status) && !(await isScheduleApprover(user, owner.executiveId))) {
-    throw new AuthorizationError("Only the Primary PA or Lead PA can delete a confirmed programme. Use “Request cancellation” instead.");
+  // Deleting a confirmed (or cancelled/postponed) programme would get around the approval rule and
+  // its history, so only an approver may do it; everyone else deletes only drafts and planned ones.
+  if (!DELETABLE_BY_ANY_PA.includes(owner.status) && !(await isScheduleApprover(user, owner.executiveId))) {
+    throw new AuthorizationError("Only the Primary PA or Lead PA can delete this programme. Use “Request cancellation” instead.");
   }
   const files = await prisma.$transaction(async (tx) => {
     const attached = await tx.programmeAttachment.findMany({ where: { programmeId: id }, select: { storageKey: true } });

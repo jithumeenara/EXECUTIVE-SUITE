@@ -140,7 +140,7 @@ export default async function DashboardPage({ searchParams }: PageProps<"/">) {
         status: PROGRAMME_STATUS[p.status].label,
         cancelled: p.status === "CANCELLED" || p.status === "POSTPONED",
         lateMinutes: f?.lateMinutes ?? 0,
-        leaveBy: gap?.latestDeparture && gap.travelMinutes ? formatTime(gap.latestDeparture) : null,
+        leaveBy: gap?.leaveBy && gap.travelMinutes ? formatTime(gap.leaveBy) : null,
       };
     }),
   };
@@ -245,9 +245,12 @@ export default async function DashboardPage({ searchParams }: PageProps<"/">) {
                     Running late: expected to start about {formatTime(plan.analysis.forecast[next.id].start)} ({formatDuration(plan.analysis.forecast[next.id].lateMinutes)} late)
                   </p>
                 )}
-                {nextGap?.latestDeparture && nextGap.travelMinutes !== 0 && (
+                {nextGap?.status === "conflict" && !nextGap.leaveBy && (
+                  <p className="mt-2 text-sm font-semibold text-brand-700">Clash: not enough time to reach {active.find((p) => p.id === nextGap.toId)?.title}</p>
+                )}
+                {nextGap?.leaveBy && nextGap.travelMinutes !== 0 && (
                   <p className="mt-2 text-sm font-semibold">
-                    Leave by {formatTime(nextGap.latestDeparture)} for {active.find((p) => p.id === nextGap.toId)?.title}
+                    Leave by {formatTime(nextGap.leaveBy)} for {active.find((p) => p.id === nextGap.toId)?.title}
                   </p>
                 )}
               </CardBody>

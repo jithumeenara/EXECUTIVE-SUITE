@@ -50,7 +50,7 @@ export async function GET(request: NextRequest) {
             other: other?.title ?? "",
             minutes: g.travelMinutes,
             text: g.travelMinutes === null ? null : g.travelMinutes === 0 ? "same venue" : `${g.estimate ? "about " : ""}${formatDuration(g.travelMinutes)}${g.estimate ? ` (estimate: ${g.estimate.detail})` : " (travel plan)"}`,
-            leaveBy: g.latestDeparture && g.travelMinutes ? formatTime(g.latestDeparture) : null,
+            leaveBy: g.leaveBy && g.travelMinutes ? formatTime(g.leaveBy) : null,
           };
         }),
       },

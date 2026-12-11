@@ -18,7 +18,7 @@ export async function isScheduleApprover(user: Pick<CurrentUser, "id" | "role">,
 /** People to tell about a new request: the Primary PA and the Admins (Lead PA); the Global Admin only if there is nobody else. */
 export async function approverIds(executiveId: string, db: Db = prisma, except?: string): Promise<string[]> {
   const [primary, admins] = await Promise.all([
-    db.executiveAssignment.findMany({ where: { executiveId, role: "PRIMARY", user: { banned: { not: true } } }, select: { userId: true } }),
+    db.executiveAssignment.findMany({ where: { executiveId, role: "PRIMARY", user: { role: "pa", banned: { not: true } } }, select: { userId: true } }),
     db.user.findMany({ where: { role: "admin", banned: { not: true } }, select: { id: true } }),
   ]);
   let ids = [...new Set([...primary.map((p) => p.userId), ...admins.map((a) => a.id)])].filter((id) => id !== except);

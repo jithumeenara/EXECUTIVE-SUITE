@@ -106,7 +106,7 @@ function GapRow({ gap, fromId, toId, canManage }: { gap: Gap; fromId: string; to
           {gap.travelMinutes === null ? "Travel time unknown" : gap.travelMinutes === 0 ? "Same venue" : `Travel ${formatDuration(gap.travelMinutes)}`}
         </span>
         <span>{gap.availableMinutes >= 0 ? `${formatDuration(gap.availableMinutes)} free` : `Overlap ${formatDuration(-gap.availableMinutes)}`}</span>
-        {gap.latestDeparture && gap.travelMinutes !== 0 && <span className="font-semibold">Leave by {formatTime(gap.latestDeparture)}</span>}
+        {gap.leaveBy && gap.travelMinutes !== 0 && <span className="font-semibold">Leave by {formatTime(gap.leaveBy)}</span>}
         <span className="ml-auto">
           {gap.journeyId ? (
             <Link href={`/travel/${gap.journeyId}`} className="font-semibold underline-offset-2 hover:underline">

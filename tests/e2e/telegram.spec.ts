@@ -234,6 +234,11 @@ test.describe("Telegram bot", () => {
       const r1 = await row();
       expect(new Date(r1.expectedEnd).getTime() - new Date(r1.officialEnd).getTime()).toBe(15 * 60_000);
       expect(new Date(r1.officialEnd).toISOString()).toBe(new Date(`${day}T11:00:00+05:30`).toISOString());
+      // A button from a question that showed the old end (someone already answered) changes nothing.
+      const staleTag = Math.floor(new Date(`${day}T11:00:00+05:30`).getTime() / 60_000).toString(36);
+      const stale = await tap(api, `p:x30:${mine}:${staleTag}`, CHAT2);
+      expect(stale.text).toContain("was already updated");
+      expect(new Date((await row()).expectedEnd).getTime()).toBe(new Date(r1.expectedEnd).getTime());
 
       const done = await tap(api, `p:done:${mine}`, CHAT2);
       expect(done.text).toContain("marked completed");

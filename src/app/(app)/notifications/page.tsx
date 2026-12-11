@@ -19,7 +19,7 @@ const TONE = { critical: "text-brand-700 bg-brand-50", warning: "text-warning-60
 // Kept safe: only same-site links are followed from a notification.
 const safeHref = (href: string | null) => (href && href.startsWith("/") && !href.startsWith("//") ? href : null);
 
-const JOURNEY_HREF = /^\/travel\/([0-9a-f-]{36})$/;
+const JOURNEY_HREF = /^\/travel\/([0-9a-f-]{36})(?:#leg-([0-9a-f-]{36}))?$/;
 
 /**
  * "Your car is here" cards do not store the driver's phone (it is sealed at rest). The phone is
@@ -29,7 +29,7 @@ async function driverCalls(user: Awaited<ReturnType<typeof requireUser>>, items:
   const out = new Map<string, { name: string; phone: string }>();
   const cards = items.flatMap((n) => {
     const m = n.kind === "pickup.driver_arrived" && n.href ? JOURNEY_HREF.exec(n.href) : null;
-    return m ? [{ id: n.id, journeyId: m[1] }] : [];
+    return m ? [{ id: n.id, journeyId: m[1], legId: m[2] ?? null }] : [];
   });
   if (cards.length === 0) return out;
   const visible = await visibleExecutiveIds(user);
@@ -38,7 +38,8 @@ async function driverCalls(user: Awaited<ReturnType<typeof requireUser>>, items:
     orderBy: { position: "asc" },
   });
   for (const c of cards) {
-    const leg = legs.find((l) => l.journeyId === c.journeyId);
+    // The leg named in the card; older cards name only the trip.
+    const leg = c.legId ? legs.find((l) => l.id === c.legId && l.journeyId === c.journeyId) : legs.find((l) => l.journeyId === c.journeyId);
     const phone = leg ? segmentPhone(leg) : null;
     if (leg && phone) out.set(c.id, { name: leg.driverName || "driver", phone });
   }

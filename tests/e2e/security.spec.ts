@@ -181,8 +181,10 @@ test.describe("Sign-in security", () => {
     const since = Date.now() - 1000;
     await p.getByRole("link", { name: "Forgot password?" }).click();
     await expect(p).toHaveURL(/\/login\/forgot/);
-    await p.getByLabel("Email").fill(email);
-    await p.getByRole("button", { name: "Send reset link" }).click();
+    // Scoped to the reset form: right after the client-side move, the hidden sign-in form is still in the page.
+    const forgot = p.locator("form").filter({ has: p.getByRole("button", { name: "Send reset link" }) });
+    await forgot.getByLabel("Email").fill(email);
+    await forgot.getByRole("button", { name: "Send reset link" }).click();
     await expect(p.getByText("If an account uses that email")).toBeVisible();
 
     const mail = await waitForMail(email, since);

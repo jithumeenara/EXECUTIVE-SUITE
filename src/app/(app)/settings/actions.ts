@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { auth } from "@/lib/auth";
-import { clearLockout, recordFailedSignIn } from "@/server/security-events";
+import { clearLockout, lockedUntil, recordFailedSignIn } from "@/server/security-events";
 import { emailConfigured, sendMail } from "@/server/mailer";
 import { INVITE_DAYS, newInviteToken } from "@/lib/invite-token";
 import { prisma } from "@/lib/db";
@@ -115,9 +115,14 @@ export async function removeStaffPhoto(formData: FormData) {
 export async function createTelegramLink(_: FormState, formData: FormData): Promise<FormState> {
   try {
     const user = await authorize();
+    const [username, token] = await Promise.all([getSetting("telegram.botUsername"), getSecret("telegram.botToken")]);
+    if (!username || !token) return { error: "Telegram is not set up yet. Ask the Global Administrator to add the bot in System configuration." };
     // The password again: a stolen session alone must not be enough to link a chat for good.
+    // Wrong passwords count towards the sign-in lockout, and a locked account cannot try here either.
     const pw = z.string().min(1, "Enter your password.").max(128).safeParse(formData.get("password"));
     if (!pw.success) return { error: "Enter your password.", fieldErrors: { password: "Enter your password." } };
+    const until = await lockedUntil(user.email);
+    if (until) return { error: "Too many wrong passwords. Try again later.", fieldErrors: { password: "Too many wrong passwords. Try again later." } };
     const h = await headers();
     const confirmed = await auth.api.verifyPassword({ body: { password: pw.data }, headers: h }).then(
       () => true,
@@ -127,8 +132,6 @@ export async function createTelegramLink(_: FormState, formData: FormData): Prom
       await recordFailedSignIn(user.email, h.get("x-real-ip") ?? h.get("x-forwarded-for")?.split(",")[0]?.trim() ?? null);
       return { error: "Your password is incorrect.", fieldErrors: { password: "Your password is incorrect." } };
     }
-    const [username, token] = await Promise.all([getSetting("telegram.botUsername"), getSecret("telegram.botToken")]);
-    if (!username || !token) return { error: "Telegram is not set up yet. Ask the Global Administrator to add the bot in System configuration." };
     const { code } = await newLinkCode(user.id);
     await audit(prisma, { actorId: user.id, action: "telegram.link_code", entityType: "user", entityId: user.id, summary: "Created a Telegram link code" });
     return {
@@ -231,6 +234,13 @@ export async function updateUserRole(_: FormState, formData: FormData): Promise<
       if (linked) return { error: "This account is linked to an executive profile. Unlink it first (Settings → Executives)." };
     }
     await auth.api.setRole({ body: { userId: target.id, role: parsed.data.role }, headers: await headers() });
+    // PA assignments belong to the PA role: they must not keep giving access under another role.
+    if (target.role === "pa" && parsed.data.role !== "pa") {
+      await prisma.$transaction(async (tx) => {
+        const res = await tx.executiveAssignment.deleteMany({ where: { userId: target.id } });
+        if (res.count > 0) await audit(tx, { actorId: actor.id, action: "executive.pas", entityType: "user", entityId: target.id, summary: `${target.name} removed as PA from ${res.count} executive(s) (role changed)` });
+      });
+    }
     await auth.api.revokeUserSessions({ body: { userId: target.id }, headers: await headers() });
     await dropTelegramLink(target.id, "role changed", actor.id);
     await audit(prisma, { actorId: actor.id, action: "user.role", entityType: "user", entityId: target.id, summary: `Role of ${target.name} changed to ${ROLE_LABELS[parsed.data.role]}; signed out everywhere` });

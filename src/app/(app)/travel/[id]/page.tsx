@@ -134,7 +134,7 @@ export default async function JourneyPage({ params }: PageProps<"/travel/[id]">)
                   {j.segments.map((s) => {
                     const next = NEXT_PICKUP[s.pickupStatus];
                     return (
-                      <li key={s.id} className="rounded-xl border border-line p-3 sm:p-4">
+                      <li key={s.id} id={`leg-${s.id}`} className="scroll-mt-20 rounded-xl border border-line p-3 sm:p-4">
                         <div className="flex items-start gap-3">
                           <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-brand-50 text-brand-600">
                             <ModeIcon mode={s.mode} />
