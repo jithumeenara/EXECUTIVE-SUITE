@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type APIRequestContext, type Browser, type Page } from "@playwright/test";
 import pg from "pg";
-import { authFile } from "./helpers";
+import { authFile, demoLogin } from "./helpers";
 
 // Telegram bot through the webhook, the way Telegram calls it. The bot's first reply comes back
 // in the response body, so no real bot or network is needed. Long polling (npm run worker) runs
@@ -41,10 +41,10 @@ async function say(api: APIRequestContext, text: string, chat = CHAT, from = cha
   return res.json();
 }
 
-async function tap(api: APIRequestContext, data: string): Promise<Reply> {
+async function tap(api: APIRequestContext, data: string, chat = CHAT): Promise<Reply & { show_alert?: boolean }> {
   const res = await api.post(`${BASE}/api/telegram/webhook`, {
     headers: { "x-telegram-bot-api-secret-token": webhookSecret() },
-    data: { update_id: updateId++, callback_query: { id: `cb${updateId}`, from: { id: CHAT, is_bot: false }, data, message: { message_id: 42, chat: { id: CHAT, type: "private" } } } },
+    data: { update_id: updateId++, callback_query: { id: `cb${updateId}`, from: { id: chat, is_bot: false }, data, message: { message_id: 42, chat: { id: chat, type: "private" } } } },
   });
   expect(res.status()).toBe(200);
   return res.json();
@@ -87,6 +87,14 @@ test.describe("Telegram bot", () => {
       await botSettings(adminPage, true);
       await page.reload();
       const card = page.locator("section").filter({ has: page.getByRole("heading", { name: "Telegram" }) });
+      // The password is asked again: a stolen session alone cannot link a chat.
+      await card.getByRole("button", { name: "Link Telegram", exact: true }).click();
+      await expect(card.getByText("Enter your password.").first()).toBeVisible();
+      await card.getByLabel("Your password").fill("not-the-password-123");
+      await card.getByRole("button", { name: "Link Telegram", exact: true }).click();
+      await expect(card.getByText("Your password is incorrect.").first()).toBeVisible();
+      await expect(card.getByRole("link", { name: "Open Telegram" })).toHaveCount(0);
+      await card.getByLabel("Your password").fill(demoLogin("pa").password);
       await card.getByRole("button", { name: "Link Telegram", exact: true }).click();
       const open = card.getByRole("link", { name: "Open Telegram" });
       await expect(open).toBeVisible();
@@ -153,6 +161,9 @@ test.describe("Telegram bot", () => {
       const link = await db.query(`SELECT "chatId", username FROM telegram_links WHERE "chatId" = $1`, [String(CHAT)]);
       expect(link.rowCount).toBe(1);
       expect(link.rows[0].username).toBe("es_test_user");
+      // The person also gets a bell notice, so a link they did not make is noticed.
+      const notice = await db.query(`SELECT title FROM notifications n JOIN "user" u ON u.id = n."userId" WHERE u.email = $1 AND n.kind = 'security.telegram_linked' ORDER BY n."createdAt" DESC LIMIT 1`, [demoLogin("pa").email]);
+      expect(notice.rows[0]?.title).toBe("Telegram linked (@es_test_user)");
       const audits = await db.query(`SELECT summary FROM audit_logs WHERE action = 'telegram.link' ORDER BY "createdAt" DESC LIMIT 1`);
       expect(audits.rows[0].summary).not.toContain(String(CHAT));
 
@@ -169,6 +180,95 @@ test.describe("Telegram bot", () => {
       await botSettings(adminPage, false).catch(() => undefined);
       await db.end();
       await Promise.all([admin.close(), pa.close(), anon.close()]);
+    }
+  });
+
+  test("start/finish buttons and /next use the app's rules; an admin can unlink", async ({ browser }) => {
+    const CHAT2 = CHAT + 2;
+    const admin = await browser.newContext({ storageState: authFile("superadmin") });
+    const { ctx: anon, api } = await anonymous(browser);
+    const db = new pg.Client({ connectionString: envValue("DATABASE_URL") });
+    await db.connect();
+    const adminPage = await admin.newPage();
+    const ids: { programmes: string[]; executive?: string } = { programmes: [] };
+    try {
+      await botSettings(adminPage, true);
+      const pa = (await db.query(`SELECT id FROM "user" WHERE email = $1`, [demoLogin("pa").email])).rows[0].id as string;
+      const exec = (await db.query(`SELECT "executiveId" FROM executive_assignments WHERE "userId" = $1 LIMIT 1`, [pa])).rows[0].executiveId as string;
+      // A programme of the PA's executive, two days ahead, and one of an executive the PA is not assigned to.
+      const day = new Date(Date.now() + 2 * 86_400_000).toISOString().slice(0, 10);
+      const mine = (
+        await db.query(`INSERT INTO programmes (id, "executiveId", title, "officialStart", "officialEnd", status, "updatedAt") VALUES (gen_random_uuid(), $1, 'E2E Telegram button', $2, $3, 'CONFIRMED', now()) RETURNING id`, [exec, `${day}T10:00:00+05:30`, `${day}T11:00:00+05:30`])
+      ).rows[0].id as string;
+      ids.programmes.push(mine);
+      ids.executive = (await db.query(`INSERT INTO executives (id, name, "updatedAt") VALUES (gen_random_uuid(), 'E2E Hidden executive', now()) RETURNING id`)).rows[0].id;
+      const hidden = (
+        await db.query(`INSERT INTO programmes (id, "executiveId", title, "officialStart", "officialEnd", status, "updatedAt") VALUES (gen_random_uuid(), $1, 'E2E Hidden programme', $2, $3, 'CONFIRMED', now()) RETURNING id`, [ids.executive, `${day}T10:00:00+05:30`, `${day}T11:00:00+05:30`])
+      ).rows[0].id as string;
+      ids.programmes.push(hidden);
+      await db.query(`INSERT INTO telegram_links (id, "userId", "chatId", "telegramUserId") VALUES (gen_random_uuid(), $1, $2, $2)`, [pa, String(CHAT2)]);
+
+      // /next: the next programme of the PA's executive, never the hidden one.
+      const next = await say(api, "/next", CHAT2);
+      expect(next.text).toContain("Next:");
+      expect(next.text).not.toContain("E2E Hidden programme");
+
+      // Started → the same status change as the web, recorded as coming from Telegram.
+      const started = await tap(api, `p:start:${mine}`, CHAT2);
+      expect(started.method).toBe("editMessageText");
+      expect(started.text).toContain("“E2E Telegram button” marked started");
+      const row = async () => (await db.query(`SELECT status, "expectedEnd", "officialEnd" FROM programmes WHERE id = $1`, [mine])).rows[0];
+      expect((await row()).status).toBe("ONGOING");
+      const event = await db.query(`SELECT note FROM programme_status_events WHERE "programmeId" = $1 AND "toStatus" = 'ONGOING'`, [mine]);
+      expect(event.rows[0].note).toContain("via Telegram");
+      const audit = await db.query(`SELECT summary FROM audit_logs WHERE "entityId" = $1 AND action = 'programme.status' ORDER BY "createdAt" DESC LIMIT 1`, [mine]);
+      expect(audit.rows[0].summary).toContain("(Telegram)");
+
+      // A second tap (or another PA's tap) changes nothing.
+      const again = await tap(api, `p:start:${mine}`, CHAT2);
+      expect(again.text).toContain("is already ongoing. Nothing changed.");
+
+      // Running over: the expected end moves, the official end never does.
+      const over = await tap(api, `p:x15:${mine}`, CHAT2);
+      expect(over.text).toContain("runs over: +15 min");
+      const r1 = await row();
+      expect(new Date(r1.expectedEnd).getTime() - new Date(r1.officialEnd).getTime()).toBe(15 * 60_000);
+      expect(new Date(r1.officialEnd).toISOString()).toBe(new Date(`${day}T11:00:00+05:30`).toISOString());
+
+      const done = await tap(api, `p:done:${mine}`, CHAT2);
+      expect(done.text).toContain("marked completed");
+      expect((await row()).status).toBe("COMPLETED");
+
+      // Attacker-style: another executive's programme, a made-up id, and a forged verb.
+      const refused = await tap(api, `p:start:${hidden}`, CHAT2);
+      expect(refused.method).toBe("answerCallbackQuery");
+      expect(refused.show_alert).toBe(true);
+      expect((await db.query(`SELECT status FROM programmes WHERE id = $1`, [hidden])).rows[0].status).toBe("CONFIRMED");
+      const missing = await tap(api, "p:start:01a25fa9-0000-7000-8000-000000000000", CHAT2);
+      expect(missing.text).toContain("no longer exists");
+      expect((await tap(api, `p:cancel:${mine}`, CHAT2)).text).toContain("no longer valid");
+      // Someone else pressing a forwarded button from their own chat is not linked.
+      expect((await tap(api, `p:start:${mine}`, CHAT2 + 50)).text).toContain("This chat is not linked");
+
+      // The admin sees the link on the user page and can remove it.
+      await adminPage.goto(`/settings/users/${pa}`);
+      await expect(adminPage.getByText(/Linked on /)).toBeVisible();
+      adminPage.once("dialog", (d) => d.accept());
+      await adminPage.getByRole("button", { name: "Unlink Telegram" }).click();
+      await expect(adminPage.getByText("Not linked")).toBeVisible();
+      expect((await say(api, "today", CHAT2)).text).toContain("This chat is not linked");
+      const unlinkAudit = await db.query(`SELECT summary FROM audit_logs WHERE action = 'telegram.unlink' AND "entityId" = $1 ORDER BY "createdAt" DESC LIMIT 1`, [pa]);
+      expect(unlinkAudit.rows[0].summary).toContain("removed by");
+    } finally {
+      await db.query(`DELETE FROM telegram_links WHERE "chatId" = $1`, [String(CHAT2)]);
+      if (ids.programmes.length) {
+        await db.query(`DELETE FROM programme_status_events WHERE "programmeId" = ANY($1::uuid[])`, [ids.programmes]);
+        await db.query(`DELETE FROM programmes WHERE id = ANY($1::uuid[])`, [ids.programmes]);
+      }
+      if (ids.executive) await db.query(`DELETE FROM executives WHERE id = $1`, [ids.executive]);
+      await botSettings(adminPage, false).catch(() => undefined);
+      await db.end();
+      await Promise.all([admin.close(), anon.close()]);
     }
   });
 });

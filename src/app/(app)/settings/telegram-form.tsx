@@ -1,6 +1,6 @@
 "use client";
 
-import { ActionForm, SubmitButton, useFormCtx } from "@/components/form";
+import { ActionForm, SubmitButton, TextField, useFormCtx } from "@/components/form";
 import { buttonClass } from "@/components/ui";
 import { createTelegramLink } from "./actions";
 
@@ -19,6 +19,7 @@ function LinkResult() {
 export function TelegramLinkForm() {
   return (
     <ActionForm action={createTelegramLink}>
+      <TextField label="Your password" name="password" type="password" autoComplete="current-password" required maxLength={128} hint="Asked again so that nobody else can link a chat to your account." />
       <div className="flex flex-wrap gap-2">
         <SubmitButton variant="secondary">Link Telegram</SubmitButton>
         <LinkResult />

@@ -8,7 +8,7 @@ import type { OfficialFields } from "@/lib/change-requests";
 type Db = Pick<typeof prisma, "executiveAssignment" | "user">;
 
 /** Who may approve schedule changes for this executive: Global Admin, Admin (Lead PA), or the executive's Primary PA. */
-export async function isScheduleApprover(user: CurrentUser, executiveId: string, db: Db = prisma): Promise<boolean> {
+export async function isScheduleApprover(user: Pick<CurrentUser, "id" | "role">, executiveId: string, db: Db = prisma): Promise<boolean> {
   if (USER_MANAGERS.includes(user.role)) return true;
   if (user.role !== "pa") return false;
   const primary = await db.executiveAssignment.findFirst({ where: { executiveId, userId: user.id, role: "PRIMARY" }, select: { id: true } });

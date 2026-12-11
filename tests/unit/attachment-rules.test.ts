@@ -27,6 +27,9 @@ describe("pdfLooksActive", () => {
     expect(pdfLooksActive(pdf("<< /S /JavaScript /JS (app.alert(1)) >>"))).toBe(true);
     expect(pdfLooksActive(pdf("<< /OpenAction << /S /Launch /F (cmd.exe) >> >>"))).toBe(true);
     expect(pdfLooksActive(pdf("<< /Names << /EmbeddedFiles 3 0 R >> >>"))).toBe(true);
+     // Names with #xx escapes are decoded first.
+    expect(pdfLooksActive(pdf("<< /S /J#61vaScript /J#53 (x) >>"))).toBe(true);
+    expect(pdfLooksActive(pdf("<< /S /Launc#68 >>"))).toBe(true);
   });
   it("does not trip on longer names that only start the same way", () => {
     expect(pdfLooksActive(pdf("<< /JSONData 1 >>"))).toBe(false);

@@ -64,6 +64,17 @@ export interface Issue {
   suggestion?: string;
 }
 
+/**
+ * When to leave for the next programme: the earlier of the planned journey's departure and the
+ * travel estimate's latest departure. On a clash the estimate is no help (it falls before the
+ * previous programme ends), so only the planned departure counts. Null when neither is known.
+ */
+export function leaveBy(plannedDeparture: Date | null | undefined, gap: Pick<Gap, "status" | "travelMinutes" | "latestDeparture"> | undefined): Date | null {
+  const estimate = gap && gap.status !== "conflict" && gap.travelMinutes ? gap.latestDeparture : null;
+  if (plannedDeparture && estimate) return estimate < plannedDeparture ? estimate : plannedDeparture;
+  return plannedDeparture ?? estimate ?? null;
+}
+
 export type GapStatus = "ok" | "tight" | "conflict" | "unknown";
 
 export interface Gap {
@@ -262,7 +273,9 @@ export function analyseDay(all: PlanProgramme[], journeys: PlanJourney[], buffer
   programmes.forEach((p, i) => {
     let start = p.start;
     let causeId: string | null = null;
-    if (prev) {
+    // Under way or done: its real timing is known, so earlier delays are not carried into it.
+    const settled = p.status === "ONGOING" || p.status === "COMPLETED";
+    if (prev && !settled) {
       const gap = gaps[i - 1];
       const arrival = new Date(prev.end.getTime() + (gap.travelMinutes ?? 0) * MS_MIN);
       if (arrival > p.start) {

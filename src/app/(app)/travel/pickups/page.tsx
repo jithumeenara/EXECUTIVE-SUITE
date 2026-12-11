@@ -61,7 +61,7 @@ export default async function PickupBoardPage({ searchParams }: PageProps<"/trav
                       const late = col !== "PICKED_UP" && l.departAt < now;
                       const next = NEXT[col];
                       const phone = segmentPhone(l);
-                      const card = pickupCard({ ...l, driverPhone: phone });
+                      const card = pickupCard(l);
                       return (
                         <li key={l.id} className={cn("rounded-lg border p-3", late ? "border-brand-200 bg-brand-50/40" : "border-line")}>
                           <div className="flex items-start justify-between gap-2">

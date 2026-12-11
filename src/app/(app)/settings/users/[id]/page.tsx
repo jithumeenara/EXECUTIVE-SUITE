@@ -6,7 +6,7 @@ import { requireUser } from "@/lib/authz";
 import { prisma } from "@/lib/db";
 import { ROLE_LABELS, USER_MANAGERS, assignableRoles, canManageAccount, type Role } from "@/lib/permissions";
 import { formatDateTime } from "@/lib/time";
-import { setUserBlocked } from "../../actions";
+import { adminUnlinkTelegram, setUserBlocked } from "../../actions";
 import { ResetPasswordForm, ResetTwoFactorForm, RoleForm, StaffPhoneForm } from "../user-forms";
 import { StaffPhotoForm } from "../../staff-photo-form";
 import { Avatar } from "@/components/avatar";
@@ -19,7 +19,7 @@ export default async function UserPage({ params }: PageProps<"/settings/users/[i
   const { id } = await params;
   const u = await prisma.user.findUnique({
     where: { id },
-    include: { sessions: { orderBy: { updatedAt: "desc" }, take: 5 }, executiveProfile: true },
+    include: { sessions: { orderBy: { updatedAt: "desc" }, take: 5 }, executiveProfile: true, telegramLink: { select: { username: true, linkedAt: true } } },
   });
   if (!u) notFound();
   const self = u.id === me.id;
@@ -41,6 +41,25 @@ export default async function UserPage({ params }: PageProps<"/settings/users/[i
               <Detail label="Role">{ROLE_LABELS[(u.role ?? "pa") as Role] ?? u.role}</Detail>
               <Detail label="Phone">{contact.phone ? <a href={`tel:${contact.phone.replace(/\s/g, "")}`} className="hover:underline">{contact.phone}</a> : "Not given"}</Detail>
               <Detail label="Two-step verification">{u.twoFactorEnabled ? "On" : "Off"}</Detail>
+              <Detail label="Telegram">
+                {u.telegramLink ? (
+                  <span className="flex flex-wrap items-center gap-2">
+                    <span>
+                      Linked{u.telegramLink.username ? ` (@${u.telegramLink.username})` : ""} on {formatDateTime(u.telegramLink.linkedAt)}
+                    </span>
+                    {editable && (
+                      <form action={adminUnlinkTelegram}>
+                        <input type="hidden" name="userId" value={u.id} />
+                        <ConfirmSubmit message="Unlink this person's Telegram chat? They stop getting alerts there until they link it again." variant="secondary">
+                          Unlink Telegram
+                        </ConfirmSubmit>
+                      </form>
+                    )}
+                  </span>
+                ) : (
+                  "Not linked"
+                )}
+              </Detail>
               {u.executiveProfile && <Detail label="Linked executive profile">{u.executiveProfile.name}</Detail>}
               <Detail label="Recent sign-ins">
                 {u.sessions.length === 0 ? (

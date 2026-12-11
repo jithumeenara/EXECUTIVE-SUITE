@@ -40,6 +40,8 @@ export async function saveDriver(_: FormState, formData: FormData): Promise<Form
         const before = await tx.driver.findUnique({ where: { id } });
         if (!before) throw new Error("missing");
         await tx.driver.update({ where: { id }, data });
+        // An inactive driver is no longer any vehicle's usual driver.
+        if (!data.active) await tx.vehicle.updateMany({ where: { defaultDriverId: id }, data: { defaultDriverId: null } });
         const changed = [
           before.name !== data.name && "name",
           openField(before.phoneSealed, FIELD.driverPhone) !== (phoneNumber ?? null) && "phone",

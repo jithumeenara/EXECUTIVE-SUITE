@@ -1,4 +1,5 @@
-// Background worker: Telegram bot (long polling) and forwarding of notifications to Telegram.
+// Background worker: Telegram bot (long polling), forwarding of notifications to Telegram, and
+// timed reminders (morning schedule, leave-by, start/finish questions, end-of-day summary).
 //
 //   npm run worker
 //
@@ -9,6 +10,7 @@ import "dotenv/config";
 import { botToken, runActions, telegramCall, TelegramError } from "@/server/telegram/api";
 import { handleUpdate } from "@/server/telegram/bot";
 import { forwardNotifications } from "@/server/telegram/outbox";
+import { runReminders } from "@/server/reminders";
 
 let stopping = false;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -72,6 +74,24 @@ async function outboxLoop() {
   }
 }
 
+async function reminderLoop() {
+  while (!stopping) {
+    try {
+      const token = await botToken().catch(() => null);
+      const { sent, failed } = await runReminders(token);
+      if (sent.length > 0) {
+        const counts = sent.reduce<Record<string, number>>((acc, r) => ({ ...acc, [r.kind]: (acc[r.kind] ?? 0) + 1 }), {});
+        log(`Reminders sent: ${Object.entries(counts).map(([k, n]) => `${k} ${n}`).join(", ")}.`);
+      }
+      if (failed > 0) log(`${failed} reminder(s) could not be sent.`);
+    } catch (err) {
+      log("Reminder error:", err instanceof Error ? err.message : err);
+    }
+    // Run near the start of each minute.
+    await sleep(60_000 - (Date.now() % 60_000) + 500);
+  }
+}
+
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.on(signal, () => {
     log("Stopping…");
@@ -81,4 +101,4 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
 }
 
 log("Executive Suite worker started.");
-void Promise.all([pollLoop(), outboxLoop()]);
+void Promise.all([pollLoop(), outboxLoop(), reminderLoop()]);

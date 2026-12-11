@@ -36,6 +36,18 @@ test.describe("programme change approval", () => {
     await primary.getByLabel("Official start").fill(`${DAY}T10:00`);
     await primary.getByLabel("Official end").fill(`${DAY}T11:00`);
     await primary.getByLabel("Status").selectOption("CONFIRMED");
+    // A new programme cannot start as completed, cancelled or postponed, even with a forged form.
+    await primary.getByLabel("Status").evaluate((el) => {
+      const o = document.createElement("option");
+      o.value = "COMPLETED";
+      o.text = "Completed";
+      el.appendChild(o);
+      (el as HTMLSelectElement).value = "COMPLETED";
+    });
+    await primary.getByRole("button", { name: "Create programme" }).click();
+    await expect(primary.getByText("Choose a valid status.").first()).toBeVisible();
+    await expect(primary).toHaveURL(/\/programmes\/new/);
+    await primary.getByLabel("Status").selectOption("CONFIRMED");
     await primary.getByRole("button", { name: "Create programme" }).click();
     await expect(primary).toHaveURL(/\/programmes\/[0-9a-f-]{36}$/);
     const programmeUrl = new URL(primary.url()).pathname;
@@ -64,6 +76,19 @@ test.describe("programme change approval", () => {
       await backup.goto(programmeUrl);
       await expect(backup.getByRole("button", { name: "Mark planned" })).toHaveCount(0);
       await expect(backup.getByText("Request cancellation")).toBeVisible();
+
+      // Nor delete or postpone it (deleting and re-creating would get around the approval).
+      await expect(backup.getByRole("button", { name: "Delete programme" })).toHaveCount(0);
+      await expect(backup.getByText("Mark postponed")).toHaveCount(0);
+      // Attacker-style: post the Primary PA's own delete form from the backup PA's session.
+      await primary.goto(programmeUrl);
+      const deleteForm = primary.locator("form").filter({ has: primary.getByRole("button", { name: "Delete programme" }) });
+      const actionField = await deleteForm.locator('input[name^="$ACTION_ID_"]').getAttribute("name");
+      expect(actionField).toBeTruthy();
+      await backupCtx.request.post(`${BASE}${programmeUrl}`, { headers: { origin: BASE }, multipart: { [actionField!]: "", id: programmeUrl.split("/").pop()! } });
+      const stillThere = await primary.goto(programmeUrl);
+      expect(stillThere?.status()).toBe(200);
+      await expect(primary.getByRole("heading", { name: title })).toBeVisible();
 
       // A new time without a reason is refused; with a reason it becomes a request.
       await backup.goto(`${programmeUrl}/edit`);

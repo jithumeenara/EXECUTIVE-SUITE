@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { connection, NextResponse } from "next/server";
 import { z } from "zod";
 import { authorize, visibleExecutiveIds } from "@/lib/authz";
 import { prisma } from "@/lib/db";
@@ -10,6 +10,7 @@ const NO_STORE = { "Cache-Control": "no-store, private" };
 // Serves a programme attachment to signed-in users who may see the programme's executive.
 // Unknown and hidden attachments both answer 404, so ids cannot be probed. Every open is audited.
 export async function GET(request: Request, ctx: RouteContext<"/api/attachments/[id]">) {
+  await connection();
   let user;
   try {
     user = await authorize();

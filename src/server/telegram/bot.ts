@@ -3,12 +3,15 @@ import { createHash, randomBytes } from "node:crypto";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { audit } from "@/lib/audit";
-import { effectiveEnd } from "@/lib/conflicts";
+import { effectiveEnd, leaveBy } from "@/lib/conflicts";
 import { PROGRAMME_STATUS } from "@/lib/labels";
 import { ROLES, type Role } from "@/lib/permissions";
-import { isTwoFactorRequired } from "@/lib/two-factor-policy";
+import { telegramRole } from "./links";
 import { formatLongDay, formatTime, parseISTDateTime, todayKey } from "@/lib/time";
-import { HELP_TEXT, addDays, dayKeyboard, formatDay, monthKeyboard, monthLabel, parseCallback, parseCommand, parseDateText, type DayLine, type InlineKeyboard } from "@/lib/telegram-format";
+import { HELP_TEXT, addDays, dayKeyboard, formatDay, monthKeyboard, monthLabel, parseCallback, parseCommand, parseDateText, type Callback, type DayLine, type InlineKeyboard } from "@/lib/telegram-format";
+import { AuthorizationError } from "@/lib/authz-error";
+import { formatDay as formatShortDay } from "@/lib/time";
+import { extendProgrammeBy, recordProgrammeHeld, setProgrammeStatus } from "@/server/programme-status";
 import { getDayPlan } from "@/server/day-plan";
 import { getTwoFactorPolicy } from "@/server/system-settings";
 import { executiveIdsFor } from "@/server/visibility";
@@ -73,11 +76,10 @@ async function linkedUser(chatId: string, telegramUserId: string): Promise<Linke
     include: { user: { select: { id: true, name: true, role: true, banned: true, twoFactorEnabled: true } } },
   });
   if (!link || link.telegramUserId !== telegramUserId) return { refuse: NOT_LINKED };
-  const role = (ROLES as readonly string[]).includes(link.user.role ?? "") ? (link.user.role as Role) : null;
-  if (link.user.banned || !role) return { refuse: "This account cannot use the bot. Ask your administrator." };
-  if (!link.user.twoFactorEnabled && isTwoFactorRequired(await getTwoFactorPolicy(), role)) {
-    return { refuse: "Turn on two-step verification in the app first (Settings → Two-step verification)." };
-  }
+  const validRole = (ROLES as readonly string[]).includes(link.user.role ?? "");
+  if (link.user.banned || !validRole) return { refuse: "This account cannot use the bot. Ask your administrator." };
+  const role = telegramRole(link.user, await getTwoFactorPolicy());
+  if (!role) return { refuse: "Turn on two-step verification in the app first (Settings → Two-step verification)." };
   const fresh = link.pendingAt && Date.now() - link.pendingAt.getTime() < PENDING_MINUTES * 60_000;
   return { linkId: link.id, pendingMonth: fresh ? link.pendingMonth : null, user: { id: link.user.id, name: link.user.name, role } };
 }
@@ -97,6 +99,7 @@ export async function dayMessage(user: { id: string; role: Role }, dateKey: stri
     const plan = await getDayPlan(e, dateKey);
     const lines: DayLine[] = plan.programmes.map((p) => {
       const gap = plan.analysis.gaps.find((g) => g.fromId === p.id);
+      const leave = gap ? leaveBy(plan.journeys.find((j) => j.toProgrammeId === gap.toId && j.segments.length > 0)?.segments[0]?.departAt, gap) : null;
       return {
         start: formatTime(p.officialStart),
         end: formatTime(effectiveEnd(p)),
@@ -105,13 +108,72 @@ export async function dayMessage(user: { id: string; role: Role }, dateKey: stri
         status: PROGRAMME_STATUS[p.status].label,
         cancelled: p.status === "CANCELLED" || p.status === "POSTPONED",
         lateMinutes: ["DRAFT", "PLANNED", "CONFIRMED", "EN_ROUTE"].includes(p.status) ? (plan.analysis.forecast[p.id]?.lateMinutes ?? 0) : 0,
-        leaveBy: gap?.latestDeparture && gap.travelMinutes ? formatTime(gap.latestDeparture) : null,
+        leaveBy: leave ? formatTime(leave) : null,
         clash: gap?.status === "conflict",
       };
     });
     sections.push({ executive: user.role === "executive" && executives.length === 1 ? null : e.name, lines });
   }
   return formatDay(label, sections);
+}
+
+/** The next programme (today, else the next day that has one within a week) for each executive this person may see. */
+export async function nextMessage(user: { id: string; role: Role }, now = new Date()): Promise<string> {
+  const ids = await executiveIdsFor(user);
+  const executives = await prisma.executive.findMany({
+    where: { active: true, ...(ids === null ? {} : { id: { in: ids } }) },
+    orderBy: { name: "asc" },
+    select: { id: true, name: true, defaultBufferMinutes: true },
+  });
+  if (executives.length === 0) return "No executive is assigned to you yet.";
+  const out: string[] = [];
+  for (const e of executives) {
+    let line = `${executives.length > 1 || user.role !== "executive" ? `${e.name}: ` : ""}nothing in the next 7 days.`;
+    for (let d = 0; d < 7; d++) {
+      const plan = await getDayPlan(e, addDays(todayKey(), d));
+      const next = plan.analysis.programmes.find((p) => p.start > now && (p.status === "PLANNED" || p.status === "CONFIRMED" || p.status === "DRAFT"));
+      if (!next) continue;
+      const gap = plan.analysis.gaps.find((g) => g.toId === next.id);
+      const journey = plan.journeys.find((j) => j.toProgrammeId === next.id && j.segments.length > 0);
+      const leave = leaveBy(journey?.segments[0]?.departAt, gap);
+      const f = plan.analysis.forecast[next.id];
+      line = [
+        `${executives.length > 1 || user.role !== "executive" ? `${e.name}\n` : ""}Next: ${next.title}`,
+        `${d === 0 ? "Today" : formatShortDay(next.start)}, ${formatTime(next.start)}–${formatTime(effectiveEnd(next))}${next.venueName ? ` · ${next.venueName}` : ""}`,
+        gap?.status === "conflict" ? "⚠️ Clash: not enough time to get there." : leave && leave > now ? `Leave by ${formatTime(leave)}.` : null,
+        f && f.lateMinutes > 0 ? `Expected to start about ${formatTime(f.start)}.` : null,
+      ]
+        .filter(Boolean)
+        .join("\n");
+      break;
+    }
+    out.push(line);
+  }
+  return out.join("\n\n");
+}
+
+const VERB_DONE: Record<"start" | "held" | "done", string> = { start: "marked started", held: "recorded as held", done: "marked completed" };
+
+/** A button on a start/finish question: the same rules as the web, as the linked person. */
+async function programmeButton(user: Linked["user"], choice: Extract<Callback, { kind: "programme" }>, chatId: string, messageId: number, callbackId: string): Promise<BotAction[]> {
+  const at = formatTime(new Date());
+  try {
+    if (choice.verb === "x15" || choice.verb === "x30" || choice.verb === "x45") {
+      const minutes = Number(choice.verb.slice(1));
+      const r = await extendProgrammeBy(user, choice.programmeId, minutes, { channel: "telegram" });
+      return [edit(chatId, messageId, `⏱ “${r.title}” runs over: +${minutes} min, expected to end ${formatTime(r.expectedEnd)} (${user.name}, ${at}).`), { method: "answerCallbackQuery", params: { callback_query_id: callbackId, text: "Saved." } }];
+    }
+    const r =
+      choice.verb === "held"
+        ? await recordProgrammeHeld(user, choice.programmeId, { channel: "telegram" })
+        : await setProgrammeStatus(user, choice.programmeId, choice.verb === "start" ? "ONGOING" : "COMPLETED", { channel: "telegram" });
+    const text = r.result === "changed" ? `✅ “${r.title}” ${VERB_DONE[choice.verb]} (${user.name}, ${at}).` : `ℹ️ “${r.title}” is already ${PROGRAMME_STATUS[r.current].label.toLowerCase()}. Nothing changed.`;
+    return [edit(chatId, messageId, text), { method: "answerCallbackQuery", params: { callback_query_id: callbackId, text: r.result === "changed" ? "Saved." : "Already done." } }];
+  } catch (err) {
+    const msg = err instanceof AuthorizationError ? err.message : "Could not save. Open the app and try there.";
+    if (!(err instanceof AuthorizationError)) console.error("Telegram button failed:", err instanceof Error ? err.message : err);
+    return [{ method: "answerCallbackQuery", params: { callback_query_id: callbackId, text: msg.slice(0, 190), show_alert: true } }];
+  }
 }
 
 const send = (chatId: string, text: string, reply_markup?: InlineKeyboard): BotAction => ({ method: "sendMessage", params: { chat_id: chatId, text, reply_markup, link_preview_options: { is_disabled: true } } });
@@ -137,6 +199,7 @@ export async function handleUpdate(raw: unknown): Promise<BotAction[]> {
     const choice = parseCallback(cb.data);
     const messageId = cb.message.message_id;
     if (!choice) return [{ method: "answerCallbackQuery", params: { callback_query_id: cb.id, text: "That button is no longer valid. Type schedule." } }];
+    if (choice.kind === "programme") return programmeButton(who.user, choice, chatId, messageId, cb.id);
     if (choice.kind === "months") {
       await setPending(who.linkId, null);
       return [edit(chatId, messageId, "Which month?", monthKeyboard(todayKey())), answer];
@@ -173,6 +236,8 @@ export async function handleUpdate(raw: unknown): Promise<BotAction[]> {
       await tx.telegramLink.deleteMany({ where: { OR: [{ userId: row.userId }, { chatId }] } });
       await tx.telegramLink.create({ data: { userId: row.userId, chatId, telegramUserId, username } });
       await audit(tx, { actorId: row.userId, action: "telegram.link", entityType: "user", entityId: row.userId, summary: `Linked Telegram${username ? ` (@${username})` : ""}` });
+      // A bell notice in the app too, so a link the person did not make is noticed.
+      await tx.notification.create({ data: { userId: row.userId, kind: "security.telegram_linked", severity: "info", title: `Telegram linked${username ? ` (@${username})` : ""}`, body: "If this was not you, unlink it in Settings and change your password.", href: "/settings" } });
       return true;
     });
     if (!claimed) return [send(chatId, "This link was already used. Create a new one in the app.")];
@@ -199,7 +264,9 @@ export async function handleUpdate(raw: unknown): Promise<BotAction[]> {
       return [send(chatId, await dayMessage(who.user, today))];
     case "tomorrow":
       return [send(chatId, await dayMessage(who.user, addDays(today, 1)))];
-    default: {
+    case "next":
+      return [send(chatId, await nextMessage(who.user))];
+    case "text": {
       const date = parseDateText(command.text, today, who.pendingMonth);
       if (!date) return [send(chatId, `Sorry, I did not understand that.\n\n${HELP_TEXT}`)];
       if (who.pendingMonth) await setPending(who.linkId, null);

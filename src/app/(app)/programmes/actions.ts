@@ -6,14 +6,17 @@ import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { audit } from "@/lib/audit";
 import { AuthorizationError, MANAGERS, assertExecutiveVisible, authorize } from "@/lib/authz";
+import { extendProgrammeBy, recordProgrammeHeld, setProgrammeStatus } from "@/server/programme-status";
 import { enumOf, errorState, formObject, istDateTime, optionalText, optionalUuid, phone, requiredText, uuid, zodErrors, type FormState } from "@/lib/forms";
-import { EXECUTIVE_TRANSITIONS, PROGRAMME_STATUS, PROGRAMME_STATUSES, PROGRAMME_TRANSITIONS } from "@/lib/labels";
-import { addMinutes, formatTime } from "@/lib/time";
+import { PROGRAMME_STATUS, PROGRAMME_STATUSES, PROGRAMME_TRANSITIONS, type ProgrammeStatusValue } from "@/lib/labels";
 import { ATTACHMENTS_PER_PROGRAMME, formatBytes } from "@/lib/attachment-rules";
 import { UploadRejected, prepareUpload, removeStoredFile, storeFile } from "@/server/attachments";
 import { checkProgrammeSlot } from "@/server/day-plan";
 import { MAX_REASON, MIN_REASON, fromStored, isProtected, sameOfficial, toStored, type OfficialFields } from "@/lib/change-requests";
 import { approverIds, describeSlot, isScheduleApprover } from "@/server/change-requests";
+
+/** A new programme starts as a draft, planned or confirmed; other statuses come from the status table. */
+const CREATE_STATUSES = ["DRAFT", "PLANNED", "CONFIRMED"] as const;
 
 const ProgrammeSchema = z
   .object({
@@ -24,7 +27,8 @@ const ProgrammeSchema = z
     venueId: optionalUuid,
     officialStart: istDateTime("Start"),
     officialEnd: istDateTime("End"),
-    status: enumOf(PROGRAMME_STATUSES, "status").optional(),
+    /** Only on create; an update never changes the status (status buttons do that). */
+    status: enumOf(CREATE_STATUSES, "status").optional(),
     organiserName: optionalText(120),
     organiserPhone: phone,
     description: optionalText(4000),
@@ -43,6 +47,9 @@ export async function saveProgramme(_: FormState, formData: FormData): Promise<F
     const { id: existingId, version, status, invitationId, ...data } = parsed.data;
     await assertExecutiveVisible(user, data.executiveId);
     let timeOrPlaceChanged = true;
+    let timesChanged = false;
+    // The clash check is skipped only for a draft: the stored status on update, the chosen one on create.
+    let draft = !existingId && status === "DRAFT";
     let approval: { reason: string; before: OfficialFields } | null = null;
     if (existingId) {
       // The programme being edited must also belong to an executive this user may see.
@@ -54,6 +61,8 @@ export async function saveProgramme(_: FormState, formData: FormData): Promise<F
         before.venueId !== data.venueId ||
         before.officialStart.getTime() !== data.officialStart.getTime() ||
         before.officialEnd.getTime() !== data.officialEnd.getTime();
+      timesChanged = before.officialStart.getTime() !== data.officialStart.getTime() || before.officialEnd.getTime() !== data.officialEnd.getTime();
+      draft = before.status === "DRAFT";
       // A confirmed programme's time and venue change only with approval (src/lib/change-requests.ts).
       if (timeOrPlaceChanged && isProtected(before.status) && !(await isScheduleApprover(user, before.executiveId))) {
         if (before.executiveId !== data.executiveId) {
@@ -76,7 +85,7 @@ export async function saveProgramme(_: FormState, formData: FormData): Promise<F
     // Clash check (same engine as the form preview). A serious clash is allowed only on purpose,
     // with a reason that goes to the audit log. Times are never moved by the system.
     let override: { reason: string; clashes: string[] } | null = null;
-    if (timeOrPlaceChanged && status !== "DRAFT") {
+    if (timeOrPlaceChanged && !draft) {
       const executive = await prisma.executive.findUnique({ where: { id: data.executiveId }, select: { id: true, defaultBufferMinutes: true } });
       if (!executive) return { error: "Choose a valid executive." };
       const check = await checkProgrammeSlot(executive, { id: existingId ?? null, title: data.title, start: data.officialStart, end: data.officialEnd, venueId: data.venueId });
@@ -100,7 +109,8 @@ export async function saveProgramme(_: FormState, formData: FormData): Promise<F
         const saved = approval ? { ...data, ...approval.before } : data;
         const res = await tx.programme.updateMany({
           where: { id: existingId, version: version ?? -1 },
-          data: { ...saved, updatedById: user.id, version: { increment: 1 } },
+          // A new official time drops the old "running over" end, which belonged to the old slot.
+          data: { ...saved, ...(timesChanged && !approval ? { expectedEnd: null } : {}), updatedById: user.id, version: { increment: 1 } },
         });
         if (res.count === 0) throw new AuthorizationError("Someone else changed this programme while you were editing. Reload the page and try again.");
         if (approval) {
@@ -153,23 +163,28 @@ const StatusSchema = z.object({
 export async function changeProgrammeStatus(formData: FormData) {
   const user = await authorize();
   const { id, to, note } = StatusSchema.parse(formObject(formData));
-  const p = await prisma.programme.findUnique({ where: { id } });
-  if (!p) throw new AuthorizationError("This programme no longer exists.");
-  await assertExecutiveVisible(user, p.executiveId);
-  if (!PROGRAMME_TRANSITIONS[p.status].includes(to)) throw new AuthorizationError(`Cannot change from ${PROGRAMME_STATUS[p.status].label} to ${PROGRAMME_STATUS[to].label}.`);
-  if (user.role === "executive" && !EXECUTIVE_TRANSITIONS.includes(to)) throw new AuthorizationError();
-  if (to === "CANCELLED") throw new AuthorizationError("Give a reason to cancel: use “Cancel programme” on the programme page.");
-  if (isProtected(p.status) && !isProtected(to) && !(await isScheduleApprover(user, p.executiveId))) {
-    throw new AuthorizationError("Only the Primary PA or Lead PA can take a confirmed programme back to planning.");
-  }
-
-  await prisma.$transaction(async (tx) => {
-    const res = await tx.programme.updateMany({ where: { id, status: p.status }, data: { status: to, updatedById: user.id, version: { increment: 1 } } });
-    if (res.count === 0) return; // someone changed it at the same moment: keep theirs
-    await tx.programmeStatusEvent.create({ data: { programmeId: id, fromStatus: p.status, toStatus: to, note, actorId: user.id } });
-    await audit(tx, { actorId: user.id, action: "programme.status", entityType: "programme", entityId: id, summary: `“${p.title}”: ${PROGRAMME_STATUS[p.status].label} → ${PROGRAMME_STATUS[to].label}` });
-  });
+  await setProgrammeStatus(user, id, to, { note });
   revalidatePath("/", "layout");
+}
+
+const PostponeSchema = z.object({
+  id: uuid,
+  reason: z.string().trim().min(MIN_REASON, `Give a reason (at least ${MIN_REASON} characters).`).max(MAX_REASON, `Use at most ${MAX_REASON} characters.`),
+});
+
+/** Postpone with a reason (a confirmed programme only by an approver; checked in setProgrammeStatus). */
+export async function postponeProgramme(_: FormState, formData: FormData): Promise<FormState> {
+  try {
+    const user = await authorize(MANAGERS);
+    const parsed = PostponeSchema.safeParse(formObject(formData));
+    if (!parsed.success) return zodErrors(parsed.error);
+    const out = await setProgrammeStatus(user, parsed.data.id, "POSTPONED", { note: parsed.data.reason });
+    if (out.result === "unchanged") return { error: `It is already marked ${PROGRAMME_STATUS[out.current].label}.` };
+  } catch (err) {
+    return errorState(err);
+  }
+  revalidatePath("/", "layout");
+  return { ok: true, message: "Programme postponed." };
 }
 
 /**
@@ -179,23 +194,8 @@ export async function changeProgrammeStatus(formData: FormData) {
 export async function confirmProgrammeHeld(formData: FormData) {
   const user = await authorize();
   const id = uuid.parse(formData.get("id"));
-  const p = await prisma.programme.findUnique({ where: { id } });
-  if (!p) throw new AuthorizationError("This programme no longer exists.");
-  await assertExecutiveVisible(user, p.executiveId);
-  if (!["PLANNED", "CONFIRMED", "EN_ROUTE"].includes(p.status)) throw new AuthorizationError(`It is already marked ${PROGRAMME_STATUS[p.status].label}.`);
-  const end = p.expectedEnd && p.expectedEnd > p.officialEnd ? p.expectedEnd : p.officialEnd;
-  if (end > new Date()) throw new AuthorizationError("This programme has not ended yet.");
-  await prisma.$transaction(async (tx) => {
-    const res = await tx.programme.updateMany({ where: { id, status: p.status }, data: { status: "COMPLETED", updatedById: user.id, version: { increment: 1 } } });
-    if (res.count === 0) return; // someone changed it at the same moment: keep theirs
-    await tx.programmeStatusEvent.createMany({
-      data: [
-        { programmeId: id, fromStatus: p.status, toStatus: "ONGOING", actorId: user.id, note: "Confirmed afterwards from the dashboard" },
-        { programmeId: id, fromStatus: "ONGOING", toStatus: "COMPLETED", actorId: user.id, note: "Confirmed afterwards from the dashboard" },
-      ],
-    });
-    await audit(tx, { actorId: user.id, action: "programme.status", entityType: "programme", entityId: id, summary: `“${p.title}”: ${PROGRAMME_STATUS[p.status].label} → Completed (took place)` });
-  });
+  const out = await recordProgrammeHeld(user, id);
+  if (out.result === "unchanged") throw new AuthorizationError(`It is already marked ${PROGRAMME_STATUS[out.current].label}.`);
   revalidatePath("/", "layout");
 }
 
@@ -260,6 +260,9 @@ export async function cancelProgramme(_: FormState, formData: FormData): Promise
   }
 }
 
+/** A reschedule is applied only while the programme has not started, finished or been cancelled. */
+const RESCHEDULABLE: ProgrammeStatusValue[] = ["DRAFT", "PLANNED", "CONFIRMED", "POSTPONED"];
+
 const DecisionSchema = z.object({ id: uuid, decision: z.enum(["approve", "reject"]), note: optionalText(MAX_REASON) });
 
 /** The Primary PA, Lead PA or Global Admin approves or rejects a pending change. Approving applies it. */
@@ -286,6 +289,19 @@ export async function decideChangeRequest(_: FormState, formData: FormData): Pro
       if (r.kind === "RESCHEDULE" && !proposed) return { error: "This request is incomplete. Reject it and ask for a new change." };
       if (proposed?.venueId && !(await prisma.venue.findUnique({ where: { id: proposed.venueId }, select: { id: true } }))) return { error: "The proposed venue no longer exists. Reject it and ask for a new change." };
       if (r.kind === "CANCEL" && !PROGRAMME_TRANSITIONS[p.status].includes("CANCELLED")) return { error: `A ${PROGRAMME_STATUS[p.status].label.toLowerCase()} programme cannot be cancelled.` };
+      if (r.kind === "RESCHEDULE" && !RESCHEDULABLE.includes(p.status)) return { error: `It is now ${PROGRAMME_STATUS[p.status].label.toLowerCase()}, so it can no longer be moved. Reject this request.` };
+    }
+    // The new slot is checked again now: the day may have changed since the request was made.
+    let override: { reason: string; clashes: string[] } | null = null;
+    if (decision === "approve" && proposed) {
+      const executive = await prisma.executive.findUnique({ where: { id: p.executiveId }, select: { id: true, defaultBufferMinutes: true } });
+      if (!executive) return { error: "This executive no longer exists." };
+      const check = await checkProgrammeSlot(executive, { id: p.id, title: p.title, start: proposed.officialStart, end: proposed.officialEnd, venueId: proposed.venueId });
+      const clashes = check.issues.filter((i) => i.severity === "critical").map((i) => i.message);
+      if (clashes.length > 0) {
+        if (!note || note.length < 5) return { error: `The new time clashes with the day's plan: ${clashes[0]} To approve anyway, write a note saying why.`, fieldErrors: { note: "Say why you approve despite the clash." } };
+        override = { reason: note, clashes };
+      }
     }
     const change = r.kind === "RESCHEDULE" && before && proposed ? await describeChange(before, proposed) : "";
     const what = r.kind === "CANCEL" ? "cancellation" : "change";
@@ -299,7 +315,7 @@ export async function decideChangeRequest(_: FormState, formData: FormData): Pro
       const notices: { userId: string; title: string; body: string; severity: string }[] = [];
       if (decision === "approve") {
         if (r.kind === "RESCHEDULE") {
-          const res = await tx.programme.updateMany({ where: { id: p.id, version: p.version }, data: { ...proposed!, updatedById: user.id, version: { increment: 1 } } });
+          const res = await tx.programme.updateMany({ where: { id: p.id, version: p.version }, data: { ...proposed!, ...(proposed!.officialStart.getTime() !== p.officialStart.getTime() || proposed!.officialEnd.getTime() !== p.officialEnd.getTime() ? { expectedEnd: null } : {}), updatedById: user.id, version: { increment: 1 } } });
           if (res.count === 0) throw new AuthorizationError("Someone changed this programme at the same moment. Reload the page and try again.");
         } else {
           const res = await tx.programme.updateMany({ where: { id: p.id, version: p.version }, data: { status: "CANCELLED", updatedById: user.id, version: { increment: 1 } } });
@@ -330,7 +346,7 @@ export async function decideChangeRequest(_: FormState, formData: FormData): Pro
         entityType: "programme",
         entityId: p.id,
         summary: `${decision === "approve" ? "Approved" : "Rejected"} the ${what} of “${p.title}”${change ? ` (${change})` : ""}${note ? `. Note: ${note}` : ""}`,
-        data: { requestId: r.id, requestedById: r.requestedById },
+        data: { requestId: r.id, requestedById: r.requestedById, ...(override ? { clashOverride: override } : {}) },
       });
     });
     message = decision === "approve" ? (r.kind === "CANCEL" ? "Approved: the programme is cancelled." : "Approved: the new time is now official.") : "Rejected. The person who asked has been told.";
@@ -361,17 +377,7 @@ const ExtendSchema = z.object({ id: uuid, minutes: z.coerce.number().int().min(5
 export async function extendProgramme(formData: FormData) {
   const user = await authorize();
   const { id, minutes } = ExtendSchema.parse(formObject(formData));
-  const p = await prisma.programme.findUnique({ where: { id } });
-  if (!p) throw new AuthorizationError("This programme no longer exists.");
-  await assertExecutiveVisible(user, p.executiveId);
-  if (p.status === "COMPLETED" || p.status === "CANCELLED") throw new AuthorizationError("This programme has already finished.");
-  const base = p.expectedEnd && p.expectedEnd > p.officialEnd ? p.expectedEnd : p.officialEnd;
-  const expectedEnd = addMinutes(base, minutes);
-  await prisma.$transaction(async (tx) => {
-    await tx.programme.update({ where: { id }, data: { expectedEnd, updatedById: user.id, version: { increment: 1 } } });
-    await tx.programmeStatusEvent.create({ data: { programmeId: id, fromStatus: p.status, toStatus: p.status, actorId: user.id, note: `Running over: +${minutes} min, expected end ${formatTime(expectedEnd)}` } });
-    await audit(tx, { actorId: user.id, action: "programme.extend", entityType: "programme", entityId: id, summary: `“${p.title}” extended by ${minutes} min (expected end ${formatTime(expectedEnd)})` });
-  });
+  await extendProgrammeBy(user, id, minutes);
   revalidatePath("/", "layout");
 }
 
@@ -391,12 +397,19 @@ export async function clearExtension(formData: FormData) {
 export async function deleteProgramme(formData: FormData) {
   const user = await authorize(MANAGERS);
   const id = uuid.parse(formData.get("id"));
-  const owner = await prisma.programme.findUnique({ where: { id }, select: { executiveId: true } });
+  const owner = await prisma.programme.findUnique({ where: { id }, select: { executiveId: true, status: true, title: true, officialStart: true } });
   if (!owner) throw new AuthorizationError("This programme no longer exists.");
   await assertExecutiveVisible(user, owner.executiveId);
+  // Deleting a confirmed programme would get around the approval rule (delete, then re-create at a
+  // new time), so only an approver may do it; everyone else cancels with a reason.
+  if (isProtected(owner.status) && !(await isScheduleApprover(user, owner.executiveId))) {
+    throw new AuthorizationError("Only the Primary PA or Lead PA can delete a confirmed programme. Use “Request cancellation” instead.");
+  }
   const files = await prisma.$transaction(async (tx) => {
     const attached = await tx.programmeAttachment.findMany({ where: { programmeId: id }, select: { storageKey: true } });
-    const p = await tx.programme.delete({ where: { id } });
+    const gone = await tx.programme.deleteMany({ where: { id, status: owner.status } });
+    if (gone.count === 0) throw new AuthorizationError("Someone changed this programme at the same moment. Reload the page and try again.");
+    const p = owner;
     await audit(tx, { actorId: user.id, action: "programme.delete", entityType: "programme", entityId: id, summary: `Deleted “${p.title}” (${p.officialStart.toISOString()})${attached.length ? ` with ${attached.length} attachment(s)` : ""}` });
     return attached;
   });

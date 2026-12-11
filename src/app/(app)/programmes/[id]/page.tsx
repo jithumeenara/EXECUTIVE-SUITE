@@ -12,7 +12,7 @@ import { formatDateTime, formatDuration, formatLongDay, formatTime, istDateKey, 
 import { getDayPlan } from "@/server/day-plan";
 import { formatBytes } from "@/lib/attachment-rules";
 import { changeProgrammeStatus, clearExtension, deleteProgramme, deleteProgrammeAttachment, extendProgramme, withdrawChangeRequest } from "../actions";
-import { CancelProgrammeForm, DecideRequestForm } from "./change-request-forms";
+import { CancelProgrammeForm, DecideRequestForm, PostponeProgrammeForm } from "./change-request-forms";
 import { fromStored, isProtected } from "@/lib/change-requests";
 import { describeSlot, isScheduleApprover } from "@/server/change-requests";
 import { checkProgrammeSlot } from "@/server/day-plan";
@@ -70,8 +70,11 @@ export default async function ProgrammePage({ params }: PageProps<"/programmes/[
   const st = PROGRAMME_STATUS[p.status];
   // Cancelling has its own form (a reason is required). Only an approver takes a confirmed programme back to planning.
   const allowed = PROGRAMME_TRANSITIONS[p.status].filter(
-    (s) => s !== "CANCELLED" && (manage || EXECUTIVE_TRANSITIONS.includes(s)) && (approver || !manage || !isProtected(p.status) || isProtected(s)),
+    (s) => s !== "CANCELLED" && s !== "POSTPONED" && (manage || EXECUTIVE_TRANSITIONS.includes(s)) && (approver || !manage || !isProtected(p.status) || isProtected(s)),
   );
+  // Postponing needs a reason; a confirmed programme only by an approver (src/server/programme-status.ts).
+  const canPostpone = manage && PROGRAMME_TRANSITIONS[p.status].includes("POSTPONED") && (approver || !isProtected(p.status));
+  const canDelete = manage && (approver || !isProtected(p.status));
   const canCancel = manage && PROGRAMME_TRANSITIONS[p.status].includes("CANCELLED");
   const extended = p.expectedEnd && p.expectedEnd > p.officialEnd;
   const canExtend = p.status !== "COMPLETED" && p.status !== "CANCELLED" && p.status !== "POSTPONED";
@@ -154,7 +157,7 @@ export default async function ProgrammePage({ params }: PageProps<"/programmes/[
           <Card>
             <CardHeader title="Status" icon={<Clock />} action={<Badge tone={st.tone}>{st.label}</Badge>} />
             <CardBody className="space-y-4">
-              {(allowed.length > 0 || canCancel) && (
+              {(allowed.length > 0 || canCancel || canPostpone) && (
                 <div>
                   <p className="mb-2 text-sm font-medium text-muted">Change status</p>
                   <div className="flex flex-wrap gap-2">
@@ -168,6 +171,7 @@ export default async function ProgrammePage({ params }: PageProps<"/programmes/[
                         </button>
                       </form>
                     ))}
+                    {canPostpone && <PostponeProgrammeForm programmeId={p.id} />}
                     {canCancel && <CancelProgrammeForm programmeId={p.id} needsApproval={isProtected(p.status) && !approver} />}
                   </div>
                 </div>
@@ -388,7 +392,7 @@ export default async function ProgrammePage({ params }: PageProps<"/programmes/[
             </CardBody>
           </Card>
 
-          {manage && (
+          {canDelete && (
             <form action={deleteProgramme} className="flex justify-end">
               <input type="hidden" name="id" value={p.id} />
               <ConfirmSubmit message="Delete this programme permanently? Prefer 'Cancel programme' to keep the record.">Delete programme</ConfirmSubmit>

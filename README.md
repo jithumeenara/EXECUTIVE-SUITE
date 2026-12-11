@@ -56,9 +56,11 @@ Online copies on claude.ai (private to the owner until shared):
 - **Printed sheets are marked Restricted:** the day report and the brief carry “Restricted, prepared for <name> on <time>” and, on paper, a faint diagonal watermark with the same name and time on every page. The day report also lists every change to that day's programmes and travel, so an old printout can be checked.
 - **Offline day for the executive:** the executive's phone keeps a copy of today's schedule; when there is no signal the app shows that copy (marked with the time it was saved). Signing out deletes it.
 - **Swipe to complete** a task on a phone or tablet (swipe right), besides the tick box.
-- **Telegram bot** (optional): each person links their own chat once with a one-time link from *Settings → Telegram*. In the chat, *schedule* shows the months, then the dates, then that day's programmes; *today* and *tomorrow* work directly, and a typed date (15, 15 Jan, 15/01/2027) too. Alerts from the bell are forwarded with only a title and a link to the app. The bot shows only the executives that person can see in the app, and follows the same two-step verification policy.
+- **Telegram bot** (optional): each person links their own chat once with a one-time link from *Settings → Telegram*. In the chat, *schedule* shows the months, then the dates, then that day's programmes; *today* and *tomorrow* work directly, and a typed date (15, 15 Jan, 15/01/2027) too. *next* shows the next programme and when to leave. Alerts from the bell are forwarded with only a title and a link to the app. Linking asks for your password again; a password change, a reset or *sign out everywhere* removes the link, and an administrator can see and remove it on the user's page. The bot shows only the executives that person can see in the app, and follows the same two-step verification policy.
 
-Not in the basic version (later phases, see the roadmap): web push, reminders before a programme, live train/flight status APIs, Google Routes travel times, AI assistant, live location.
+- **Reminders** (with the worker running): the morning schedule (06:30) and an end-of-day summary (21:00) in Telegram; a *Leave by* reminder 30 minutes before each departure in the bell (and Telegram); and, to the executive's PAs in Telegram, *Has it started?* / *Has it finished?* questions with buttons (Started, Completed, +15/+30/+45 min). A button does exactly what the same button in the app does. Times are set in *System configuration → Reminders*; reminders never change a programme.
+
+Not in the basic version (later phases, see the roadmap): web push, live train/flight status APIs, Google Routes travel times, AI assistant, live location.
 
 ## Stack (versions checked 10 Dec 2026)
 
@@ -84,7 +86,7 @@ The demo logins (Global Admin, Admin/Lead PA, PA, Executive) are written to `.de
 **Uploaded files** (attachments, staff photos) go to `.dev/uploads/` in development. In production set `UPLOAD_DIR` to a folder outside the app, owned by the app user and backed up (see `.env.example`).
 
 **Telegram bot:** create a bot with @BotFather, then as Global Administrator enter its username and token in *System configuration → Telegram bot*.
-- Development (no public address needed): run `npm run worker` next to `npm run dev`. It asks Telegram for new messages (long polling) and forwards alerts every 10 seconds.
+- Development (no public address needed): run `npm run worker` next to `npm run dev`. It asks Telegram for new messages (long polling), forwards alerts every 10 seconds and sends the timed reminders. `npm run reminders:check -- --at "2026-12-11 06:35"` shows what would be sent at that India time, without sending anything.
 - Production (HTTPS): run `npm run telegram:webhook set https://your.domain` once, so Telegram sends messages to `/api/telegram/webhook` with a secret header derived from `SETTINGS_ENCRYPTION_KEY`; keep `npm run worker` running (PM2) for forwarding alerts. `npm run telegram:webhook delete` switches back to polling.
 
 **Email:** without SMTP settings, development writes password-reset and invitation emails to `.dev/mail/` (never committed) instead of sending them. Production needs *System configuration → Email (SMTP)*; TLS is mandatory (STARTTLS on 587/25/2525, implicit TLS on 465).
@@ -105,3 +107,6 @@ npm run build
 - `npm audit` reports high-severity findings in `effect`, a dependency of the Prisma **CLI** (development tool, not shipped in the app). The suggested fix downgrades Prisma to 6, so it is left until Prisma publishes a fix.
 - **Behind a proxy (production):** rate limits and lockout notices use the client address from `X-Real-IP`. Nginx must set it from the real connection (`proxy_set_header X-Real-IP $remote_addr;`) and the app must not be reachable except through Nginx; otherwise a client could fake its address.
 - Security is reviewed against docs/SECURITY_PLAN.md; no system can be declared free of vulnerabilities, so keep dependencies updated and re-run the checks.
+- **PDF attachments:** the active-content check reads plain and `#xx`-escaped names but cannot see inside compressed object streams. In production set `CLAMAV_HOST` so uploads are virus-scanned; PDFs are always served as downloads in a sandbox.
+- **Organiser and invitation phones** are stored as typed (not sealed like staff and driver phones). Seal them before keeping real numbers there at scale.
+- **Upgrading an older database:** migration `drop_plain_driver_phone` removed the old plain driver-phone column without copying it. A fresh install is unaffected; an existing install with real numbers must seal them first.

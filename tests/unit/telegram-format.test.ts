@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addDays, dayKeyboard, formatDay, monthKeyboard, parseCallback, parseCommand, parseDateText, TELEGRAM_MAX } from "@/lib/telegram-format";
+import { addDays, dayKeyboard, finishQuestion, formatDay, monthKeyboard, parseCallback, parseCommand, parseDateText, startQuestion, TELEGRAM_MAX } from "@/lib/telegram-format";
 
 const TODAY = "2026-12-11";
 
@@ -10,6 +10,7 @@ describe("telegram commands", () => {
     expect(parseCommand("  Today ")).toEqual({ kind: "today" });
     expect(parseCommand("/tomorrow")).toEqual({ kind: "tomorrow" });
     expect(parseCommand("/stop")).toEqual({ kind: "unlink" });
+    expect(parseCommand("/next")).toEqual({ kind: "next" });
     expect(parseCommand("stop")).toEqual({ kind: "text", text: "stop" });
   });
 
@@ -59,6 +60,10 @@ describe("typed dates", () => {
   it("without a chosen month, a bare day is the next such date", () => {
     expect(parseDateText("20", TODAY, null)).toBe("2026-12-20");
     expect(parseDateText("5", TODAY, null)).toBe("2027-01-05");
+    // A day the next month lacks moves on to the first month that has it.
+    expect(parseDateText("30", "2027-01-31", null)).toBe("2027-03-30");
+    expect(parseDateText("31", "2027-04-15", null)).toBe("2027-05-31");
+    expect(parseDateText("32", TODAY, null)).toBeNull();
   });
 
   it("reads common written forms", () => {
@@ -99,5 +104,31 @@ describe("day message", () => {
     const long = formatDay("Day", [{ executive: null, lines: Array.from({ length: 200 }, (_, i) => ({ start: "09:00", end: "10:00", title: `Programme ${i} ${"x".repeat(30)}`, venue: null, status: "Planned", cancelled: false, lateMinutes: 0, leaveBy: null })) }]);
     expect(long.length).toBeLessThanOrEqual(TELEGRAM_MAX);
     expect(long.endsWith("(more in the app)")).toBe(true);
+  });
+});
+
+describe("programme buttons", () => {
+  const ID = "01a25fa9-e1cc-708b-a94b-f835cdf4885f";
+  it("parses only known verbs with a real id", () => {
+    for (const verb of ["start", "held", "done", "x15", "x30", "x45"]) expect(parseCallback(`p:${verb}:${ID}`)).toEqual({ kind: "programme", verb, programmeId: ID });
+    expect(parseCallback(`p:cancel:${ID}`)).toBeNull(); // cancelling always needs a reason in the app
+    expect(parseCallback(`p:x60:${ID}`)).toBeNull();
+    expect(parseCallback("p:start:not-a-uuid")).toBeNull();
+    expect(parseCallback(`p:start:${ID}:extra`)).toBeNull();
+  });
+  it("asks whether it started, or whether it took place once it is over", () => {
+    const base = { programmeId: ID, title: "Harbour visit", executive: "Hon. Executive", start: "11:00", venue: "Neendakara" };
+    const open = startQuestion({ ...base, ended: false });
+    expect(open.text).toBe("❓ Has “Harbour visit” at Neendakara started? (Hon. Executive, planned 11:00)");
+    expect(open.keyboard.inline_keyboard.flat().map((b) => b.callback_data)).toEqual([`p:start:${ID}`]);
+    const over = startQuestion({ ...base, venue: null, ended: true });
+    expect(over.text).toBe("❓ Did “Harbour visit” take place? (Hon. Executive, 11:00)");
+    expect(over.keyboard.inline_keyboard.flat().map((b) => b.callback_data)).toEqual([`p:held:${ID}`]);
+  });
+  it("offers Completed and the running-over choices when it should have ended", () => {
+    const q = finishQuestion({ programmeId: ID, title: "Harbour visit", executive: "Hon. Executive", end: "12:00" });
+    expect(q.keyboard.inline_keyboard.flat().map((b) => b.callback_data)).toEqual([`p:done:${ID}`, `p:x15:${ID}`, `p:x30:${ID}`, `p:x45:${ID}`]);
+    // Every button fits Telegram's 64-byte callback limit.
+    for (const b of q.keyboard.inline_keyboard.flat()) expect(new TextEncoder().encode(b.callback_data).length).toBeLessThanOrEqual(64);
   });
 });

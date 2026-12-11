@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { analyseDay, journeyTravelMinutes, type PlanJourney, type PlanProgramme } from "@/lib/conflicts";
+import { analyseDay, journeyTravelMinutes, leaveBy, type PlanJourney, type PlanProgramme } from "@/lib/conflicts";
 import { parseISTDateTime } from "@/lib/time";
 
 const at = (hhmm: string) => parseISTDateTime(`2026-12-14T${hhmm}`)!;
@@ -169,5 +169,30 @@ describe("analyseDay — delay propagation", () => {
     const y = programme("y", "Second", "10:10", "11:00", "v-2");
     const r = analyseDay([x, y], [], 15);
     expect(r.forecast.y.lateMinutes).toBe(10);
+  });
+  it("a programme already under way or done is not forecast late", () => {
+    const running = { ...a, expectedEnd: at("10:30"), status: "COMPLETED" as const };
+    const done = { ...b, status: "COMPLETED" as const };
+    const r = analyseDay([running, done, c], journeys, 15);
+    expect(r.forecast.b.lateMinutes).toBe(0);
+    expect(r.issues.some((i) => i.kind === "KNOCK_ON_DELAY")).toBe(false);
+  });
+});
+
+describe("leaveBy", () => {
+  const gap = (status: "ok" | "tight" | "conflict", latest: string | null, travel: number | null = 60) => ({ status, travelMinutes: travel, latestDeparture: latest ? at(latest) : null });
+  it("takes the earlier of the planned departure and the buffer-keeping estimate", () => {
+    expect(leaveBy(at("10:00"), gap("tight", "09:45"))).toEqual(at("09:45"));
+    expect(leaveBy(at("09:30"), gap("ok", "09:45"))).toEqual(at("09:30"));
+  });
+  it("uses whichever is known", () => {
+    expect(leaveBy(null, gap("ok", "09:45"))).toEqual(at("09:45"));
+    expect(leaveBy(at("10:00"), undefined)).toEqual(at("10:00"));
+    expect(leaveBy(undefined, undefined)).toBeNull();
+    expect(leaveBy(null, gap("ok", "09:45", 0))).toBeNull(); // same venue: no leaving
+  });
+  it("ignores the estimate on a clash (it would fall before the earlier programme ends)", () => {
+    expect(leaveBy(at("12:00"), gap("conflict", "07:30"))).toEqual(at("12:00"));
+    expect(leaveBy(null, gap("conflict", "07:30"))).toBeNull();
   });
 });

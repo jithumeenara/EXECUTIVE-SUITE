@@ -13,6 +13,7 @@ export type Command =
   | { kind: "schedule" }
   | { kind: "today" }
   | { kind: "tomorrow" }
+  | { kind: "next" }
   | { kind: "help" }
   | { kind: "unlink" }
   | { kind: "text"; text: string };
@@ -31,6 +32,7 @@ export function parseCommand(raw: string): Command {
     if (word === "schedule" || word === "programmes" || word === "calendar") return { kind: "schedule" };
     if (word === "today") return { kind: "today" };
     if (word === "tomorrow") return { kind: "tomorrow" };
+    if (word === "next") return { kind: "next" };
     if (word === "help") return { kind: "help" };
     if ((word === "stop" || word === "unlink") && text.startsWith("/")) return { kind: "unlink" };
   }
@@ -82,13 +84,25 @@ function validDate(y: number, m: number, d: number): string | null {
   return `${y}-${pad(m)}-${pad(d)}`;
 }
 
-export type Callback = { kind: "month"; month: string } | { kind: "day"; date: string } | { kind: "months" };
+/** Buttons on a programme question: start (→ ongoing), held (took place), done (→ completed), x15/x30/x45 (running over). */
+export const PROGRAMME_VERBS = ["start", "held", "done", "x15", "x30", "x45"] as const;
+export type ProgrammeVerb = (typeof PROGRAMME_VERBS)[number];
+
+export type Callback =
+  | { kind: "month"; month: string }
+  | { kind: "day"; date: string }
+  | { kind: "months" }
+  | { kind: "programme"; verb: ProgrammeVerb; programmeId: string };
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 export function parseCallback(data: string | undefined): Callback | null {
   if (!data || data.length > 64) return null;
   if (data === "months") return { kind: "months" };
   let m = /^m:(\d{4})-(\d{2})$/.exec(data);
   if (m) return validDate(+m[1], +m[2], 1) ? { kind: "month", month: `${m[1]}-${m[2]}` } : null;
+  const p = /^p:([a-z0-9]{3,5}):(.+)$/.exec(data);
+  if (p) return (PROGRAMME_VERBS as readonly string[]).includes(p[1]) && UUID.test(p[2]) ? { kind: "programme", verb: p[1] as ProgrammeVerb, programmeId: p[2] } : null;
   m = /^d:(\d{4})-(\d{2})-(\d{2})$/.exec(data);
   if (m) {
     const date = validDate(+m[1], +m[2], +m[3]);
@@ -125,8 +139,13 @@ export function parseDateText(raw: string, todayKey: string, pendingMonth: strin
       const [py, pm] = pendingMonth.split("-").map(Number);
       return validDate(py, pm, +m[1]);
     }
-    const thisMonth = validDate(ty, tm, +m[1]);
-    return thisMonth && thisMonth >= todayKey ? thisMonth : nextOccurrence(tm === 12 ? 1 : tm + 1, +m[1]);
+    // The next month (from this one) that has this day: "30" on 31 Jan means 30 Mar.
+    for (let k = 0; k < 13; k++) {
+      const mm = ((tm - 1 + k) % 12) + 1;
+      const date = validDate(ty + Math.floor((tm - 1 + k) / 12), mm, +m[1]);
+      if (date && date >= todayKey) return date;
+    }
+    return null;
   }
   m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text);
   if (m) return validDate(+m[1], +m[2], +m[3]);
@@ -195,6 +214,37 @@ export const HELP_TEXT = [
   "schedule – pick a month, then a date",
   "today – today's programmes",
   "tomorrow – tomorrow's programmes",
+  "next – the next programme and when to leave",
   "You can also type a date: 15, 15 Jan, 15/01/2027.",
   "/stop – unlink this chat",
 ].join("\n");
+
+const button = (text: string, verb: ProgrammeVerb, programmeId: string): InlineButton => ({ text, callback_data: `p:${verb}:${programmeId}` });
+
+/** Start time has passed and nobody marked it ongoing. `ended`: its end has passed too. */
+export function startQuestion(q: { programmeId: string; title: string; executive: string; start: string; venue: string | null; ended: boolean }): { text: string; keyboard: InlineKeyboard } {
+  const where = q.venue ? ` at ${q.venue}` : "";
+  if (q.ended) {
+    return {
+      text: `❓ Did “${q.title}”${where} take place? (${q.executive}, ${q.start})`,
+      keyboard: { inline_keyboard: [[button("✅ Yes, it took place", "held", q.programmeId)]] },
+    };
+  }
+  return {
+    text: `❓ Has “${q.title}”${where} started? (${q.executive}, planned ${q.start})`,
+    keyboard: { inline_keyboard: [[button("▶️ Started", "start", q.programmeId)]] },
+  };
+}
+
+/** Ongoing, and its expected end has passed. */
+export function finishQuestion(q: { programmeId: string; title: string; executive: string; end: string }): { text: string; keyboard: InlineKeyboard } {
+  return {
+    text: `❓ Has “${q.title}” finished? (${q.executive}, expected to end ${q.end})`,
+    keyboard: {
+      inline_keyboard: [
+        [button("✅ Completed", "done", q.programmeId)],
+        [button("+15 min", "x15", q.programmeId), button("+30 min", "x30", q.programmeId), button("+45 min", "x45", q.programmeId)],
+      ],
+    },
+  };
+}

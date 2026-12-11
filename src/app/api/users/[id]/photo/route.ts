@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { connection, NextResponse } from "next/server";
 import { z } from "zod";
 import { authorize } from "@/lib/authz";
 import { prisma } from "@/lib/db";
@@ -11,6 +11,7 @@ const UserId = z.string().regex(/^[A-Za-z0-9_-]{1,100}$/);
 // A staff member's profile photo, for signed-in people allowed to see that person (src/server/staff.ts).
 // Missing and hidden photos both answer 404. The URL carries ?v=<version>, so the browser may keep it briefly.
 export async function GET(_request: Request, ctx: RouteContext<"/api/users/[id]/photo">) {
+  await connection();
   let viewer;
   try {
     viewer = await authorize();
@@ -25,7 +26,7 @@ export async function GET(_request: Request, ctx: RouteContext<"/api/users/[id]/
   if (!bytes) return NextResponse.json({ error: "Not found" }, { status: 404, headers: NO_STORE });
   return new NextResponse(new Uint8Array(bytes), {
     headers: {
-      "Cache-Control": "private, max-age=300",
+      "Cache-Control": "private, no-cache", // revalidated each time, so removed access takes effect at once
       "Content-Type": "image/jpeg",
       "Content-Length": String(bytes.length),
       "Content-Disposition": 'inline; filename="photo.jpg"',

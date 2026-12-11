@@ -17,6 +17,7 @@ import { FIELD, openField, sealField } from "@/lib/field-crypto";
 import { UploadRejected, removeStoredFile, storeFile } from "@/server/attachments";
 import { prepareStaffPhoto } from "@/server/staff";
 import { LINK_CODE_MINUTES, newLinkCode } from "@/server/telegram/bot";
+import { dropTelegramLink } from "@/server/telegram/links";
 import { getSetting, getSecret } from "@/server/system-settings";
 
 const password = z.string().min(12, "Use at least 12 characters.").max(128, "Use at most 128 characters.");
@@ -112,9 +113,20 @@ export async function removeStaffPhoto(formData: FormData) {
 // ── Telegram (own account) ──────────────────────────────────
 /** A one-time t.me link that links the person's own Telegram chat. The code is shown once. */
 export async function createTelegramLink(_: FormState, formData: FormData): Promise<FormState> {
-  void formData;
   try {
     const user = await authorize();
+    // The password again: a stolen session alone must not be enough to link a chat for good.
+    const pw = z.string().min(1, "Enter your password.").max(128).safeParse(formData.get("password"));
+    if (!pw.success) return { error: "Enter your password.", fieldErrors: { password: "Enter your password." } };
+    const h = await headers();
+    const confirmed = await auth.api.verifyPassword({ body: { password: pw.data }, headers: h }).then(
+      () => true,
+      () => false,
+    );
+    if (!confirmed) {
+      await recordFailedSignIn(user.email, h.get("x-real-ip") ?? h.get("x-forwarded-for")?.split(",")[0]?.trim() ?? null);
+      return { error: "Your password is incorrect.", fieldErrors: { password: "Your password is incorrect." } };
+    }
     const [username, token] = await Promise.all([getSetting("telegram.botUsername"), getSecret("telegram.botToken")]);
     if (!username || !token) return { error: "Telegram is not set up yet. Ask the Global Administrator to add the bot in System configuration." };
     const { code } = await newLinkCode(user.id);
@@ -136,6 +148,16 @@ export async function unlinkTelegram() {
     if (res.count > 0) await audit(tx, { actorId: user.id, action: "telegram.unlink", entityType: "user", entityId: user.id, summary: "Unlinked Telegram" });
   });
   revalidatePath("/", "layout");
+}
+
+/** An administrator removes someone's Telegram link (lost phone, suspected misuse). */
+export async function adminUnlinkTelegram(formData: FormData) {
+  const actor = await authorize(USER_MANAGERS);
+  const target = await manageableTarget(actor, userId.parse(formData.get("userId")));
+  await prisma.$transaction(async (tx) => {
+    await dropTelegramLink(target.id, `removed by ${actor.name}`, actor.id, tx);
+  });
+  revalidatePath(`/settings/users/${target.id}`);
 }
 
 // ── Users (Global Admin, Admin/Lead PA) ─────────────────────
@@ -210,6 +232,7 @@ export async function updateUserRole(_: FormState, formData: FormData): Promise<
     }
     await auth.api.setRole({ body: { userId: target.id, role: parsed.data.role }, headers: await headers() });
     await auth.api.revokeUserSessions({ body: { userId: target.id }, headers: await headers() });
+    await dropTelegramLink(target.id, "role changed", actor.id);
     await audit(prisma, { actorId: actor.id, action: "user.role", entityType: "user", entityId: target.id, summary: `Role of ${target.name} changed to ${ROLE_LABELS[parsed.data.role]}; signed out everywhere` });
   } catch (err) {
     return errorState(err);
@@ -227,6 +250,7 @@ export async function resetUserPassword(_: FormState, formData: FormData): Promi
     await auth.api.setUserPassword({ body: { userId: target.id, newPassword: parsed.data.newPassword }, headers: await headers() });
     await clearLockout(target.id);
     await auth.api.revokeUserSessions({ body: { userId: target.id }, headers: await headers() });
+    await dropTelegramLink(target.id, "password reset by an administrator", actor.id);
     await audit(prisma, { actorId: actor.id, action: "user.password.reset", entityType: "user", entityId: target.id, summary: `Password of ${target.name} reset; signed out everywhere` });
   } catch (err) {
     return errorState(err);
@@ -238,7 +262,10 @@ export async function setUserBlocked(formData: FormData) {
   const actor = await authorize(USER_MANAGERS);
   const { userId: id, blocked } = z.object({ userId, blocked: z.enum(["true", "false"]) }).parse(formObject(formData));
   const target = await manageableTarget(actor, id);
-  if (blocked === "true") await auth.api.banUser({ body: { userId: target.id, banReason: "Blocked by administrator" }, headers: await headers() });
+  if (blocked === "true") {
+    await auth.api.banUser({ body: { userId: target.id, banReason: "Blocked by administrator" }, headers: await headers() });
+    await dropTelegramLink(target.id, "account blocked", actor.id);
+  }
   else await auth.api.unbanUser({ body: { userId: target.id }, headers: await headers() });
   await audit(prisma, { actorId: actor.id, action: blocked === "true" ? "user.block" : "user.unblock", entityType: "user", entityId: target.id, summary: `${target.name}: account ${blocked === "true" ? "blocked" : "unblocked"}` });
   revalidatePath("/settings/users");
@@ -332,6 +359,7 @@ export async function resetUserTwoFactor(_: FormState, formData: FormData): Prom
     await prisma.$transaction(async (tx) => {
       await tx.twoFactor.deleteMany({ where: { userId: target.id } });
       await tx.user.update({ where: { id: target.id }, data: { twoFactorEnabled: false } });
+      await dropTelegramLink(target.id, "two-step verification reset", actor.id, tx);
       await audit(tx, { actorId: actor.id, action: "user.2fa.reset", entityType: "user", entityId: target.id, summary: `Two-step verification of ${target.name} reset; signed out everywhere` });
     });
     await auth.api.revokeUserSessions({ body: { userId: target.id }, headers: h });

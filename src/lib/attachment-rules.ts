@@ -22,8 +22,10 @@ export function detectAttachmentKind(b: Uint8Array): AttachmentKind | null {
  * ClamAV scan, and PDFs are always served as downloads, never run in the page.
  */
 export function pdfLooksActive(b: Uint8Array): boolean {
-  const text = new TextDecoder("latin1").decode(b);
-  return /\/(JavaScript|JS|Launch|EmbeddedFiles?|RichMedia|XFA)\b/.test(text) || !text.slice(-2048).includes("%%EOF");
+  const raw = new TextDecoder("latin1").decode(b);
+  // PDF names may hide letters as #xx (/J#61vaScript is /JavaScript): decode before matching.
+  const text = raw.replace(/#([0-9a-fA-F]{2})/g, (_, h: string) => String.fromCharCode(parseInt(h, 16)));
+  return /\/(JavaScript|JS|Launch|EmbeddedFiles?|RichMedia|XFA)\b/.test(text) || !raw.slice(-2048).includes("%%EOF");
 }
 
 /** A display name that cannot carry a path, control characters or a misleading extension. */

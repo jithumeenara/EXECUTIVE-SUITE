@@ -717,3 +717,13 @@ model Invitation {
   @@index([email])
   @@map("invitations")
 }
+
+/// One row per reminder already sent (src/server/reminders.ts), so the worker never sends the same
+/// reminder twice, even after a restart. Keys such as "morning:<userId>:2026-12-11".
+model ReminderLog {
+  key    String   @id
+  sentAt DateTime @default(now())
+
+  @@index([sentAt])
+  @@map("reminder_log")
+}

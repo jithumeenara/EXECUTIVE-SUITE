@@ -106,6 +106,38 @@ export const SETTING_SECTIONS: SettingSection[] = [
     ],
   },
   {
+    id: "reminders",
+    title: "Reminders",
+    description: "Sent by the worker (npm run worker). Morning schedule, end-of-day summary and the start/finish questions go to Telegram; the reminder before departure goes to the bell (and on to Telegram).",
+    status: "In use when the worker runs. Reminders never change a programme.",
+    fields: [
+      {
+        key: "reminders.morning",
+        label: "Morning schedule at",
+        kind: "text",
+        max: 5,
+        hint: "24-hour India time, e.g. 06:30. Leave empty for 06:30; type off to stop it.",
+        pattern: { regex: "^(off|([01][0-9]|2[0-3]):[0-5][0-9])$", message: "Enter a time like 06:30, or off." },
+      },
+      {
+        key: "reminders.evening",
+        label: "End-of-day summary at",
+        kind: "text",
+        max: 5,
+        hint: "Leave empty for 21:00; type off to stop it. Goes to office staff and executives.",
+        pattern: { regex: "^(off|([01][0-9]|2[0-3]):[0-5][0-9])$", message: "Enter a time like 21:00, or off." },
+      },
+      {
+        key: "reminders.departureLead",
+        label: "Remind before departure (minutes)",
+        kind: "text",
+        max: 3,
+        hint: "Leave empty for 30 minutes; 5 to 180, or off. Goes to the executive and their PAs.",
+        pattern: { regex: "^(off|[5-9]|[1-9][0-9]|1[0-7][0-9]|180)$", message: "Enter 5 to 180, or off." },
+      },
+    ],
+  },
+  {
     id: "maps",
     title: "Google Maps Platform",
     description: "API key for travel-time estimates (Routes API).",

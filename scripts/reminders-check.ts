@@ -1,0 +1,38 @@
+// Dry run of the timed reminders: prints what the worker would send at a given time, and whether
+// each one was already sent. Sends nothing and writes nothing.
+//
+//   npm run reminders:check                         (now)
+//   npm run reminders:check -- --at "2026-12-11 06:35"   (IST)
+import "dotenv/config";
+import { previewReminders } from "@/server/reminders";
+import { prisma } from "@/lib/db";
+
+function parseAt(argv: string[]): Date {
+  const i = argv.indexOf("--at");
+  if (i === -1) return new Date();
+  const m = /^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2})$/.exec(argv[i + 1] ?? "");
+  if (!m) {
+    console.error('Use --at "YYYY-MM-DD HH:MM" (IST).');
+    process.exit(2);
+  }
+  return new Date(`${m[1]}T${m[2]}:00+05:30`);
+}
+
+async function main() {
+  const at = parseAt(process.argv.slice(2));
+  const { settings, due } = await previewReminders(at);
+  console.log(`Reminders due at ${at.toISOString()} (settings: morning ${settings.morning}, evening ${settings.evening}, leave-by ${settings.departureLead} min)`);
+  if (due.length === 0) console.log("Nothing is due.");
+  for (const r of due) {
+    const to = "userName" in r ? r.userName : `${r.userIds.length} user(s)`;
+    const first = ("text" in r ? r.text : r.title).split("\n")[0];
+    console.log(`- ${r.kind.padEnd(9)} → ${to}${r.alreadySent ? " (already sent)" : ""}: ${first}`);
+  }
+}
+
+main()
+  .catch((err) => {
+    console.error(err instanceof Error ? err.message : err);
+    process.exitCode = 1;
+  })
+  .finally(() => prisma.$disconnect());

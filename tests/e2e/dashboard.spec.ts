@@ -95,7 +95,9 @@ test.describe("Pickup board", () => {
     const ep = await exec.newPage();
     await ep.goto("/notifications");
     await expect(ep.getByText("Your car is here").first()).toBeVisible();
-    await expect(ep.getByText(/Driver: Rahim, \+91 90000 00002/).first()).toBeVisible();
+    await expect(ep.getByText(/Driver: Rahim \(phone on the trip page\)/).first()).toBeVisible();
+    // The phone is not stored in the notification; the call button reads it from the trip.
+    await expect(ep.getByRole("link", { name: "Call Rahim" }).first()).toHaveAttribute("href", "tel:+919000000002");
     await exec.close();
 
     await moved.getByText("Card for the executive").click();

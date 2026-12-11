@@ -1,4 +1,5 @@
 import "server-only";
+import { reminderSettings, type ReminderSettings } from "@/lib/reminders";
 import { cache } from "react";
 import { prisma } from "@/lib/db";
 import { openSecret } from "@/lib/secret-box";
@@ -39,6 +40,11 @@ export async function getOrganisationName(): Promise<string> {
 
 /** Who must use two-step verification. Read once per request. */
 export const getTwoFactorPolicy = cache(async (): Promise<TwoFactorPolicy> => parsePolicy(await getSetting("security.require2fa")));
+
+export async function getReminderSettings(): Promise<ReminderSettings> {
+  const [morning, evening, departureLead] = await Promise.all([getSetting("reminders.morning"), getSetting("reminders.evening"), getSetting("reminders.departureLead")]);
+  return reminderSettings({ morning, evening, departureLead });
+}
 
 export const DEFAULT_SPEED_ALERT_KMH = 70;
 

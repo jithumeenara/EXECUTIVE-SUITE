@@ -3,7 +3,7 @@ import { headers } from "next/headers";
 import { prisma } from "@/lib/db";
 import type { Prisma } from "@/generated/prisma/client";
 
-type Tx = Prisma.TransactionClient | typeof prisma;
+export type Tx = Prisma.TransactionClient | typeof prisma;
 
 /** Writes one append-only audit entry. Call it inside the same transaction as the change. */
 export async function audit(

@@ -8,12 +8,14 @@ import { ROLE_HINTS, ROLE_LABELS, ROLES, type Role } from "@/lib/permissions";
 import { formatDateTime } from "@/lib/time";
 import { AuthCard } from "@/app/login/auth-card";
 import { AcceptForm } from "./accept-form";
+import { ClearOfflineDay } from "@/components/offline-day";
 
 export const metadata: Metadata = { title: "Accept invitation", referrer: "no-referrer" };
 
 export default function InvitePage({ params }: PageProps<"/invite/[token]">) {
   return (
     <AuthCard title="Join Executive Suite" subtitle="Check your details, then choose a password.">
+      <ClearOfflineDay />
       <Suspense fallback={<Skeleton className="h-48" />}>
         <Invite params={params} />
       </Suspense>

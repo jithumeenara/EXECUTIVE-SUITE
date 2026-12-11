@@ -2,7 +2,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { OctagonAlert, ShieldAlert, Info } from "lucide-react";
 import { Badge, Card, CardBody, EmptyState, PageHeader, buttonClass, cn } from "@/components/ui";
-import { requireUser } from "@/lib/authz";
+import { requireUser, visibleExecutiveIds } from "@/lib/authz";
+import { segmentPhone } from "@/lib/field-crypto";
 import { prisma } from "@/lib/db";
 import { formatDateTime } from "@/lib/time";
 import { markAllNotificationsRead, markNotificationRead } from "./actions";
@@ -18,6 +19,32 @@ const TONE = { critical: "text-brand-700 bg-brand-50", warning: "text-warning-60
 // Kept safe: only same-site links are followed from a notification.
 const safeHref = (href: string | null) => (href && href.startsWith("/") && !href.startsWith("//") ? href : null);
 
+const JOURNEY_HREF = /^\/travel\/([0-9a-f-]{36})$/;
+
+/**
+ * "Your car is here" cards do not store the driver's phone (it is sealed at rest). The phone is
+ * read from the trip when the page is shown, for trips this person may still see.
+ */
+async function driverCalls(user: Awaited<ReturnType<typeof requireUser>>, items: { id: string; kind: string; href: string | null }[]) {
+  const out = new Map<string, { name: string; phone: string }>();
+  const cards = items.flatMap((n) => {
+    const m = n.kind === "pickup.driver_arrived" && n.href ? JOURNEY_HREF.exec(n.href) : null;
+    return m ? [{ id: n.id, journeyId: m[1] }] : [];
+  });
+  if (cards.length === 0) return out;
+  const visible = await visibleExecutiveIds(user);
+  const legs = await prisma.journeySegment.findMany({
+    where: { journeyId: { in: cards.map((c) => c.journeyId) }, pickupStatus: "DRIVER_ARRIVED", ...(visible === null ? {} : { journey: { executiveId: { in: visible } } }) },
+    orderBy: { position: "asc" },
+  });
+  for (const c of cards) {
+    const leg = legs.find((l) => l.journeyId === c.journeyId);
+    const phone = leg ? segmentPhone(leg) : null;
+    if (leg && phone) out.set(c.id, { name: leg.driverName || "driver", phone });
+  }
+  return out;
+}
+
 export default async function NotificationsPage({ searchParams }: PageProps<"/notifications">) {
   const user = await requireUser();
   const sp = await searchParams;
@@ -27,6 +54,7 @@ export default async function NotificationsPage({ searchParams }: PageProps<"/no
     prisma.notification.findMany({ where, orderBy: { createdAt: "desc" }, take: 200 }),
     prisma.notification.count({ where: { userId: user.id, readAt: null } }),
   ]);
+  const drivers = await driverCalls(user, items);
 
   return (
     <div className="mx-auto max-w-3xl">
@@ -70,7 +98,12 @@ export default async function NotificationsPage({ searchParams }: PageProps<"/no
                         <p className="font-semibold">{n.title}</p>
                         {!n.readAt && <Badge tone="brand">New</Badge>}
                       </div>
-                      <p className="mt-0.5 text-sm font-normal text-ink-soft">{n.body}</p>
+                      <p className="mt-0.5 whitespace-pre-line text-sm font-normal text-ink-soft">{n.body}</p>
+                      {drivers.get(n.id) && (
+                        <a href={`tel:${drivers.get(n.id)!.phone.replace(/\s/g, "")}`} className={cn(buttonClass("primary", "sm"), "mt-2")}>
+                          Call {drivers.get(n.id)!.name}
+                        </a>
+                      )}
                       <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted">
                         <span>{formatDateTime(n.createdAt)}</span>
                         {href && (

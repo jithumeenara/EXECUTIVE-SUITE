@@ -1,7 +1,9 @@
 import "server-only";
 import { prisma } from "@/lib/db";
 import { audit } from "@/lib/audit";
+import { getTwoFactorPolicy } from "@/server/system-settings";
 import { chatGone, telegramCall } from "./api";
+import { telegramRole } from "./links";
 
 // Forwards in-app notifications to the person's linked Telegram chat (the "outbox"). Only the
 // title and a link into the app are sent: details stay behind the sign-in. Notifications older
@@ -23,14 +25,16 @@ export async function forwardNotifications(token: string, limit = 20): Promise<n
       createdAt: { gt: new Date(Date.now() - MAX_AGE_MS) },
       user: { banned: { not: true }, telegramLink: { isNot: null } },
     },
-    include: { user: { select: { telegramLink: { select: { id: true, chatId: true, linkedAt: true } } } } },
+    include: { user: { select: { role: true, banned: true, twoFactorEnabled: true, telegramLink: { select: { id: true, chatId: true, linkedAt: true } } } } },
     orderBy: { createdAt: "asc" },
     take: limit,
   });
   let sent = 0;
+  const policy = rows.length > 0 ? await getTwoFactorPolicy() : null;
   for (const n of rows) {
     const link = n.user.telegramLink;
-    if (!link || n.createdAt < link.linkedAt) {
+    // Not forwarded while the account may not use Telegram (e.g. two-step required but not set up).
+    if (!link || n.createdAt < link.linkedAt || !telegramRole(n.user, policy!)) {
       await prisma.notification.update({ where: { id: n.id }, data: { telegramAttempts: MAX_ATTEMPTS } });
       continue;
     }

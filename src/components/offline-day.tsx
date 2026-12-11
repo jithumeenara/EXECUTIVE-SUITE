@@ -28,6 +28,19 @@ export function SaveOfflineDay({ day }: { day: OfflineDay }) {
   return null;
 }
 
+/** Removes a copy saved by another account on this device (no sign-out in between, e.g. an invite link). */
+export function OfflineDayOwner({ userId }: { userId: string }) {
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(OFFLINE_DAY_KEY);
+      if (raw && (JSON.parse(raw) as { userId?: unknown })?.userId !== userId) clearOfflineDay();
+    } catch {
+      clearOfflineDay();
+    }
+  }, [userId]);
+  return null;
+}
+
 /** Wipes the copy when the sign-in page opens (signed out, or the session ended). */
 export function ClearOfflineDay() {
   useEffect(() => clearOfflineDay(), []);

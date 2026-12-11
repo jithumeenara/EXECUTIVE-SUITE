@@ -11,7 +11,7 @@ import { AuthorizationError, MANAGERS, assertExecutiveVisible, authorize } from 
 import { enumOf, errorState, formObject, istDateTime, optionalText, optionalUuid, phone, requiredText, uuid, zodErrors, type FormState } from "@/lib/forms";
 import { JOURNEY_STATUSES, PICKUP_STATUSES, PICKUP_STATUS, TRAVEL_MODES } from "@/lib/labels";
 import { averageSpeedKmh } from "@/lib/travel-estimate";
-import { FIELD, openField, sealField, segmentPhone } from "@/lib/field-crypto";
+import { FIELD, openField, sealField } from "@/lib/field-crypto";
 import { formatDuration, formatTime, minutesBetween } from "@/lib/time";
 import { getSpeedAlertKmh } from "@/server/system-settings";
 import { isRoadOnly, journeyDistance, safetyAlertRecipients } from "@/server/trip";
@@ -59,13 +59,14 @@ async function withPeople<T extends { driverId?: string | null; vehicleId?: stri
     const v = await prisma.vehicle.findFirst({ where: { id: leg.vehicleId, active: true } });
     if (!v) throw new AuthorizationError("Choose a vehicle from the list.");
     vehicleNumber = v.registration;
-    driverId = driverId ?? v.defaultDriverId;
+    // The vehicle's usual driver, only while that driver is still active.
+    if (!driverId && v.defaultDriverId && (await prisma.driver.count({ where: { id: v.defaultDriverId, active: true } })) > 0) driverId = v.defaultDriverId;
   }
   if (driverId) {
     const d = await prisma.driver.findFirst({ where: { id: driverId, active: true } });
     if (!d) throw new AuthorizationError("Choose a driver from the list.");
     driverName = d.name;
-    phoneNumber = openField(d.phoneSealed, FIELD.driverPhone);
+    phoneNumber = openField(d.phoneSealed, FIELD.driverPhone) ?? phoneNumber; // a typed phone stays if the list has none
   }
   return { ...rest, driverId, vehicleId: leg.vehicleId ?? null, driverName, vehicleNumber, driverPhoneSealed: sealField(phoneNumber, FIELD.segmentDriverPhone) };
 }
@@ -112,8 +113,6 @@ export async function saveJourney(_: FormState, formData: FormData): Promise<For
       firstSegment = seg.data;
     }
     const firstLeg = firstSegment?.mode ? await withPeople(firstSegment) : null;
-    {
-    }
 
     id = await prisma.$transaction(async (tx) => {
       if (existingId) {
@@ -246,7 +245,7 @@ export async function setPickupStatus(formData: FormData) {
     const s = await tx.journeySegment.update({ where: { id }, data: { pickupStatus: status } });
     await audit(tx, { actorId: user.id, action: "pickup.status", entityType: "journey", entityId: s.journeyId, summary: `Pickup at ${s.pickupPoint ?? s.fromPlace}: ${PICKUP_STATUS[status].label}` });
     // Driver arrived: the executive gets the pickup card (name, phone, vehicle, pickup point).
-    if (status === "DRIVER_ARRIVED" && seg.journey.executive.userId) await sendPickupCard(tx, seg.journey.executive.userId, { ...s, driverPhone: segmentPhone(s) }, user.id, false);
+    if (status === "DRIVER_ARRIVED" && seg.journey.executive.userId) await sendPickupCard(tx, seg.journey.executive.userId, s, user.id, false);
   });
   revalidatePath("/", "layout");
 }
@@ -262,7 +261,7 @@ export async function resendPickupCard(formData: FormData) {
   if (s.pickupStatus === "NOT_NEEDED" || s.pickupStatus === "PICKED_UP") throw new AuthorizationError("This pickup is not active.");
   const execUserId = s.journey.executive.userId;
   await prisma.$transaction(async (tx) => {
-    await sendPickupCard(tx, execUserId, { ...s, driverPhone: segmentPhone(s) }, user.id, true);
+    await sendPickupCard(tx, execUserId, s, user.id, true);
   });
   revalidatePath("/", "layout");
 }

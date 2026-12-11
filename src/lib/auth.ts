@@ -9,11 +9,14 @@ import { ac, adminRole, executiveRole, paRole, superadminRole } from "@/lib/perm
 import { formatTime } from "@/lib/time";
 import { clearFailedSignIns, clearLockout, lockedUntil, recordFailedSignIn, recordSignIn } from "@/server/security-events";
 import { sendMail } from "@/server/mailer";
+import { dropTelegramLink } from "@/server/telegram/links";
 
 const isProd = process.env.NODE_ENV === "production";
 
 /** Paths that finish a sign-in (password only, or password + two-step code). */
 const SIGN_IN_PATHS = new Set(["/sign-in/email", "/two-factor/verify-totp", "/two-factor/verify-backup-code"]);
+/** Paths that end the person's other access; a linked Telegram chat goes with it. */
+const REVOKE_PATHS = new Set(["/change-password", "/revoke-other-sessions", "/revoke-sessions"]);
 
 export const auth = betterAuth({
   appName: "Executive Suite",
@@ -38,6 +41,7 @@ export const auth = betterAuth({
     // A new password ends any lockout, and the change is recorded.
     onPasswordReset: async ({ user }) => {
       await clearLockout(user.id);
+      await dropTelegramLink(user.id, "password reset by email link");
       await prisma.auditLog.create({
         data: { actorId: user.id, action: "user.password.reset.self", entityType: "user", entityId: user.id, summary: "Password reset by email link; signed out everywhere" },
       });
@@ -85,6 +89,11 @@ export const auth = betterAuth({
     }),
     // Count wrong passwords; on a completed sign-in, clear the count and check the device.
     after: createAuthMiddleware(async (ctx) => {
+      if (REVOKE_PATHS.has(ctx.path)) {
+        const userId = ctx.context.session?.user.id;
+        if (userId && !isAPIError(ctx.context.returned)) await dropTelegramLink(userId, ctx.path === "/change-password" ? "password changed" : "signed out everywhere");
+        return;
+      }
       if (!SIGN_IN_PATHS.has(ctx.path)) return;
       const returned = ctx.context.returned;
       const ip = getIP(ctx.request ?? ctx.headers ?? new Headers(), ctx.context.options);

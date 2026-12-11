@@ -49,7 +49,7 @@ export const chatGone = (err: unknown) =>
 export type BotAction =
   | { method: "sendMessage"; params: { chat_id: string; text: string; reply_markup?: unknown; link_preview_options?: { is_disabled: boolean } } }
   | { method: "editMessageText"; params: { chat_id: string; message_id: number; text: string; reply_markup?: unknown } }
-  | { method: "answerCallbackQuery"; params: { callback_query_id: string; text?: string } };
+  | { method: "answerCallbackQuery"; params: { callback_query_id: string; text?: string; show_alert?: boolean } };
 
 export async function runActions(actions: BotAction[], token?: string) {
   for (const a of actions) {

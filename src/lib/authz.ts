@@ -8,6 +8,7 @@ import { ROLES, type Role } from "@/lib/permissions";
 import { executiveIdsFor } from "@/server/visibility";
 import { isTwoFactorRequired } from "@/lib/two-factor-policy";
 import { getTwoFactorPolicy } from "@/server/system-settings";
+import { AuthorizationError } from "@/lib/authz-error";
 
 // Data Access Layer: every page, Server Action and Route Handler calls one of these.
 // Server Actions are public POST endpoints, so the check must happen inside each one,
@@ -60,12 +61,7 @@ export async function requireUser(roles?: Role[], opts?: { allowTwoFactorSetup?:
   return user;
 }
 
-export class AuthorizationError extends Error {
-  constructor(message = "You do not have permission to do this.") {
-    super(message);
-    this.name = "AuthorizationError";
-  }
-}
+export { AuthorizationError };
 
 /** Use in Server Actions and Route Handlers: throws instead of redirecting. */
 export async function authorize(roles?: Role[]): Promise<CurrentUser> {

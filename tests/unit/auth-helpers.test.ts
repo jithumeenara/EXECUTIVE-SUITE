@@ -47,14 +47,14 @@ describe("pickupCard", () => {
       toPlace: "Town Hall",
       departAt: new Date("2026-12-10T11:30:00+05:30"),
       driverName: "Ravi",
-      driverPhone: "+91 98470 00000",
       vehicleNumber: "KL-01-AB-1234",
     });
     expect(c.title).toBe("Your car is here");
-    expect(c.body).toBe("Pickup point: Hotel porch\nDriver: Ravi, +91 98470 00000\nVehicle: KL-01-AB-1234\nLeaving 11:30 for Town Hall");
+    expect(c.body).toBe("Pickup point: Hotel porch\nDriver: Ravi (phone on the trip page)\nVehicle: KL-01-AB-1234\nLeaving 11:30 for Town Hall");
+    expect(c.body).not.toMatch(/\d{5}/); // the phone is sealed at rest; never copied into a notification
   });
   it("says what is missing instead of leaving blanks", () => {
-    const c = pickupCard({ pickupPoint: null, fromPlace: "Office", toPlace: "Airport", departAt: new Date("2026-12-10T06:00:00+05:30"), driverName: null, driverPhone: null, vehicleNumber: null });
+    const c = pickupCard({ pickupPoint: null, fromPlace: "Office", toPlace: "Airport", departAt: new Date("2026-12-10T06:00:00+05:30"), driverName: null, vehicleNumber: null });
     expect(c.body).toContain("Pickup point: Office");
     expect(c.body).toContain("Driver: not entered");
   });
