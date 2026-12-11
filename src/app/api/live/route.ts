@@ -15,7 +15,7 @@ export async function GET() {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401, headers: { "Cache-Control": "no-store" } });
   }
   const [lastChange, lastNotice] = await Promise.all([
-    prisma.auditLog.findFirst({ where: { action: { notIn: READ_ONLY_AUDIT_ACTIONS } }, orderBy: { id: "desc" }, select: { id: true } }), // UUIDv7: newest first; reads are skipped
+    prisma.auditLog.findFirst({ where: { action: { notIn: READ_ONLY_AUDIT_ACTIONS } }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], select: { id: true } }), // newest first; reads are skipped
     prisma.notification.findFirst({ where: { userId: user.id }, orderBy: { createdAt: "desc" }, select: { id: true, readAt: true } }),
   ]);
   const raw = `${lastChange?.id ?? "-"}.${lastNotice?.id ?? "-"}.${lastNotice?.readAt ? 1 : 0}`;

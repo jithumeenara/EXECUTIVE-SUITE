@@ -128,7 +128,7 @@ test.describe("programme change approval", () => {
       const execCtx = await browser.newContext({ baseURL: BASE, storageState: authFile("executive") });
       const exec = await execCtx.newPage();
       await exec.goto("/notifications");
-      await expect(exec.getByText(`Schedule changed: ${title}`).first()).toBeVisible();
+      await expect(exec.getByText(`Schedule change: ${title}`).first()).toBeVisible();
       await execCtx.close();
 
       // Cancelling: a reason is required; the backup PA's cancellation goes for approval and is rejected.
@@ -155,7 +155,8 @@ test.describe("programme change approval", () => {
       await primary.getByText("Cancel programme", { exact: true }).first().click();
       await primary.getByLabel("Reason for cancelling").fill("Organisers called it off");
       await primary.getByRole("button", { name: "Cancel programme" }).click();
-      await expect(primary.getByRole("button", { name: "Mark planned" })).toBeVisible();
+      // Wait for the save itself ("Mark planned" is also offered while it is still confirmed).
+      await expect(primary.locator("section").filter({ has: primary.getByRole("heading", { name: "Status" }) }).getByText("Cancelled", { exact: true })).toBeVisible();
       await primary.reload();
       await expect(primary.getByText("Organisers called it off").first()).toBeVisible();
 

@@ -742,3 +742,15 @@ model ReminderLog {
   @@index([sentAt])
   @@map("reminder_log")
 }
+
+/// The background worker writes here every 30 seconds, so the System page can tell whether
+/// reminders and Telegram are running. One row per worker name.
+model WorkerHeartbeat {
+  name      String   @id
+  startedAt DateTime
+  beatAt    DateTime
+  /// Short state line, e.g. "telegram: polling". No secrets.
+  detail    String?
+
+  @@map("worker_heartbeats")
+}

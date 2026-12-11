@@ -17,8 +17,9 @@ import { FIELD, openField, sealField } from "@/lib/field-crypto";
 import { UploadRejected, removeStoredFile, storeFile } from "@/server/attachments";
 import { prepareStaffPhoto } from "@/server/staff";
 import { LINK_CODE_MINUTES, newLinkCode } from "@/server/telegram/bot";
-import { dropTelegramLink } from "@/server/telegram/links";
-import { getSetting, getSecret } from "@/server/system-settings";
+import { dropTelegramLink, telegramRole } from "@/server/telegram/links";
+import { getSetting, getSecret, getTwoFactorPolicy } from "@/server/system-settings";
+import { TelegramError, chatGone, telegramCall } from "@/server/telegram/api";
 
 const password = z.string().min(12, "Use at least 12 characters.").max(128, "Use at most 128 characters.");
 
@@ -139,6 +140,42 @@ export async function createTelegramLink(_: FormState, formData: FormData): Prom
       message: `Open the link on the phone that has Telegram and tap Start. It works once, for ${LINK_CODE_MINUTES} minutes.`,
       data: { link: `https://t.me/${username.replace(/^@/, "")}?start=${code}` },
     };
+  } catch (err) {
+    return errorState(err);
+  }
+}
+
+/** Seconds between two test messages from the same person. */
+const TEST_MESSAGE_GAP_S = 60;
+
+/** Sends a test message to the person's own linked chat, so they can see that alerts will arrive. */
+export async function sendTelegramTest(): Promise<FormState> {
+  try {
+    const user = await authorize();
+    const link = await prisma.telegramLink.findUnique({ where: { userId: user.id } });
+    if (!link) return { error: "Link Telegram first." };
+    const account = await prisma.user.findUnique({ where: { id: user.id }, select: { role: true, banned: true, twoFactorEnabled: true } });
+    if (!account || !telegramRole(account, await getTwoFactorPolicy())) return { error: "Your account cannot use Telegram right now (check two-step verification)." };
+    const token = await getSecret("telegram.botToken");
+    if (!token) return { error: "Telegram is not set up yet. Ask the Global Administrator to add the bot in System configuration." };
+    const recent = await prisma.auditLog.findFirst({ where: { actorId: user.id, action: "telegram.test", createdAt: { gt: new Date(Date.now() - TEST_MESSAGE_GAP_S * 1000) } }, select: { id: true } });
+    // Claimed atomically (one key per person and minute), so parallel clicks cannot all send.
+    const claimed = recent ? { count: 0 } : await prisma.reminderLog.createMany({ data: [{ key: `tgtest:${user.id}:${Math.floor(Date.now() / 60_000)}` }], skipDuplicates: true });
+    if (claimed.count === 0) return { error: "A test message was sent less than a minute ago. Check Telegram, or try again shortly." };
+    await audit(prisma, { actorId: user.id, action: "telegram.test", entityType: "user", entityId: user.id, summary: "Sent a Telegram test message" });
+    try {
+      await telegramCall("sendMessage", { chat_id: link.chatId, text: `✅ Test message from Executive Suite for ${user.name}. Reminders and alerts will arrive in this chat.` }, { token });
+    } catch (err) {
+      if (chatGone(err)) {
+        await dropTelegramLink(user.id, "the chat no longer accepts messages", user.id);
+        revalidatePath("/", "layout");
+        return { error: "Telegram says this chat no longer accepts messages (the bot was blocked or the chat deleted). The link has been removed: link Telegram again." };
+      }
+      console.error("Telegram test message failed:", err instanceof Error ? err.message : err);
+      if (err instanceof TelegramError && err.code === 401) return { error: "Telegram rejected the bot token. Ask the Global Administrator to check it in System configuration." };
+      return { error: "Telegram could not be reached. Try again in a minute." };
+    }
+    return { ok: true, message: "Sent. Check the chat with the bot in Telegram." };
   } catch (err) {
     return errorState(err);
   }

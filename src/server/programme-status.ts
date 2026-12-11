@@ -6,9 +6,10 @@ import { MIN_REASON, isProtected } from "@/lib/change-requests";
 import { EXECUTIVE_TRANSITIONS, PROGRAMME_STATUS, PROGRAMME_TRANSITIONS, type ProgrammeStatusValue } from "@/lib/labels";
 import type { Role } from "@/lib/permissions";
 import { addMinutes, formatTime } from "@/lib/time";
-import { isScheduleApprover } from "@/server/change-requests";
+import { describeSlot, isScheduleApprover } from "@/server/change-requests";
 import { executiveIdsFor } from "@/server/visibility";
 import { checkProgrammeSlot } from "@/server/day-plan";
+import { alertScheduleChange } from "@/server/schedule-alerts";
 
 // Programme status changes shared by the web (Server Actions in programmes/actions.ts, after
 // authorize()) and the Telegram buttons (src/server/telegram/bot.ts, after the chat is matched
@@ -87,6 +88,15 @@ export async function setProgrammeStatus(
     const res = await tx.programme.updateMany({ where: { id, status: p.status }, data: { status: to, updatedById: actor.id, version: { increment: 1 } } });
     if (res.count === 0) return false; // someone changed it at the same moment: keep theirs
     await tx.programmeStatusEvent.create({ data: { programmeId: id, fromStatus: p.status, toStatus: to, note: via(channel, opts.note), actorId: actor.id } });
+    // Postponed, or back on the schedule: the executive and the PAs are told (next 48 hours).
+    const alert =
+      to === "POSTPONED" && !OFF_SCHEDULE.includes(p.status)
+        ? `Postponed: ${describeSlot(p)}. Reason: ${opts.note?.trim() ?? ""}`
+        : OFF_SCHEDULE.includes(p.status) && !OFF_SCHEDULE.includes(to)
+          ? `${p.status === "DRAFT" ? "Added to the schedule" : "Back on the schedule"}: ${describeSlot(p)}.`
+          : null;
+    // Confirmed programmes are always announced, like approved changes.
+    if (alert) await alertScheduleChange(tx, { executiveId: p.executiveId, programmeId: id, title: p.title, starts: [p.officialStart], body: alert, actorId: actor.id, always: isProtected(p.status) || isProtected(to) });
     await audit(tx, {
       actorId: actor.id,
       action: "programme.status",

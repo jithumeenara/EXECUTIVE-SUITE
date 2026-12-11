@@ -2,7 +2,7 @@
 
 import { ActionForm, SubmitButton, TextField, useFormCtx } from "@/components/form";
 import { buttonClass } from "@/components/ui";
-import { createTelegramLink } from "./actions";
+import { createTelegramLink, sendTelegramTest } from "./actions";
 
 function LinkResult() {
   const { state } = useFormCtx();
@@ -24,6 +24,15 @@ export function TelegramLinkForm() {
         <SubmitButton variant="secondary">Link Telegram</SubmitButton>
         <LinkResult />
       </div>
+    </ActionForm>
+  );
+}
+
+/** Sends a test message to the linked chat. */
+export function TelegramTestForm() {
+  return (
+    <ActionForm action={sendTelegramTest}>
+      <SubmitButton variant="secondary">Send a test message</SubmitButton>
     </ActionForm>
   );
 }

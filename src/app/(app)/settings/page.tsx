@@ -8,7 +8,7 @@ import { isTwoFactorRequired } from "@/lib/two-factor-policy";
 import { getTwoFactorPolicy } from "@/server/system-settings";
 import { ProfileForm } from "./profile-form";
 import { StaffPhotoForm } from "./staff-photo-form";
-import { TelegramLinkForm } from "./telegram-form";
+import { TelegramLinkForm, TelegramTestForm } from "./telegram-form";
 import { unlinkTelegram } from "./actions";
 import { getSetting, getSecret } from "@/server/system-settings";
 import { ConfirmSubmit } from "@/components/confirm-submit";
@@ -64,6 +64,7 @@ export default async function SettingsPage() {
                     Linked{telegramLink.username ? <> to <span className="font-semibold">@{telegramLink.username}</span></> : null} since {formatDateTime(telegramLink.linkedAt)}. In the chat with
                     the bot, type <span className="font-semibold">schedule</span>, <span className="font-semibold">today</span> or <span className="font-semibold">tomorrow</span>. Alerts from the bell are forwarded there (title and a link only).
                   </p>
+                  <TelegramTestForm />
                   <form action={unlinkTelegram}>
                     <ConfirmSubmit message="Unlink Telegram? The bot stops sending you messages." variant="secondary">
                       Unlink Telegram

@@ -11,8 +11,16 @@ import { botToken, runActions, telegramCall, TelegramError } from "@/server/tele
 import { handleUpdate } from "@/server/telegram/bot";
 import { forwardNotifications } from "@/server/telegram/outbox";
 import { runReminders } from "@/server/reminders";
+import { beat } from "@/server/worker-status";
+import { runAtRiskAlerts } from "@/server/schedule-alerts";
 
 let stopping = false;
+const startedAt = new Date();
+/** What the Telegram part is doing, for the heartbeat ("no bot token", "polling", "webhook", "error"). */
+let telegramState = "starting";
+/** When the reminder and alert jobs last finished without an error (null: failing or not yet run). */
+let remindersOkAt: Date | null = null;
+let outboxOk = true;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const log = (...args: unknown[]) => console.log(new Date().toISOString(), ...args);
 
@@ -24,6 +32,7 @@ async function pollLoop() {
   while (!stopping) {
     const token = await botToken().catch(() => null);
     if (!token) {
+      telegramState = "no bot token";
       if (announced !== "no-token") log("No Telegram bot token in System configuration. Waiting…");
       announced = "no-token";
       await sleep(30_000);
@@ -35,6 +44,7 @@ async function pollLoop() {
         webhookCheckedAt = Date.now();
       }
       if (webhookUrl) {
+        telegramState = "webhook (served by the web app)";
         if (announced !== "webhook") log("A webhook is set, so the bot is served by the web app. Polling is off.");
         announced = "webhook";
         await sleep(60_000);
@@ -43,6 +53,7 @@ async function pollLoop() {
       if (announced !== "polling") log("Telegram bot: polling for messages.");
       announced = "polling";
       const updates = await telegramCall<{ update_id: number }[]>("getUpdates", { offset, timeout: 25, allowed_updates: ["message", "callback_query"] }, { token, timeoutMs: 35_000 });
+      telegramState = "polling"; // only once Telegram has answered
       for (const u of updates) {
         offset = u.update_id + 1;
         try {
@@ -52,6 +63,7 @@ async function pollLoop() {
         }
       }
     } catch (err) {
+      telegramState = err instanceof TelegramError && err.code === 401 ? "bot token rejected" : "connection error, retrying";
       if (err instanceof TelegramError && err.code === 401) log("Telegram rejected the bot token. Check System configuration.");
       else log("Telegram polling error:", err instanceof Error ? err.message : err);
       await sleep(10_000);
@@ -67,7 +79,9 @@ async function outboxLoop() {
         const sent = await forwardNotifications(token);
         if (sent > 0) log(`Forwarded ${sent} notification(s) to Telegram.`);
       }
+      outboxOk = true;
     } catch (err) {
+      outboxOk = false;
       log("Notification forwarding error:", err instanceof Error ? err.message : err);
     }
     await sleep(10_000);
@@ -84,11 +98,28 @@ async function reminderLoop() {
         log(`Reminders sent: ${Object.entries(counts).map(([k, n]) => `${k} ${n}`).join(", ")}.`);
       }
       if (failed > 0) log(`${failed} reminder(s) could not be sent.`);
+      const atRisk = await runAtRiskAlerts();
+      if (atRisk > 0) log(`At-risk alerts: ${atRisk} notification(s).`);
+      remindersOkAt = new Date();
     } catch (err) {
+      remindersOkAt = null;
       log("Reminder error:", err instanceof Error ? err.message : err);
     }
     // Run near the start of each minute.
     await sleep(60_000 - (Date.now() % 60_000) + 500);
+  }
+}
+
+/** Tells the System page that the worker is alive (every 30 seconds). */
+async function heartbeatLoop() {
+  while (!stopping) {
+    try {
+      const reminders = remindersOkAt && Date.now() - remindersOkAt.getTime() < 3 * 60_000 ? "working" : remindersOkAt === null ? "failing or not run yet" : "stuck";
+      await beat(startedAt, `Telegram: ${telegramState}; reminders and alerts: ${reminders}; forwarding: ${outboxOk ? "working" : "failing"}`);
+    } catch (err) {
+      log("Heartbeat error:", err instanceof Error ? err.message : err);
+    }
+    await sleep(30_000);
   }
 }
 
@@ -101,4 +132,4 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
 }
 
 log("Executive Suite worker started.");
-void Promise.all([pollLoop(), outboxLoop(), reminderLoop()]);
+void Promise.all([heartbeatLoop(), pollLoop(), outboxLoop(), reminderLoop()]);
