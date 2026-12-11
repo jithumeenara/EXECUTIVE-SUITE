@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { CalendarClock, CheckSquare, Layers, MapPinned, OctagonAlert, Plus, UserRound } from "lucide-react";
-import { Alert, Badge, ButtonLink, Card, CardBody, CardHeader, EmptyState, StatCard, buttonClass } from "@/components/ui";
+import { CalendarClock, CheckSquare, Layers, MapPinned, OctagonAlert, UserRound } from "lucide-react";
+import { AddButton, Alert, Badge, ButtonLink, Card, CardBody, CardHeader, EmptyState, StatCard, buttonClass } from "@/components/ui";
 import { DayTimeline, IssueList } from "@/components/day-timeline";
 import { QuerySelect } from "@/components/pickers";
 import { TaskToggle } from "@/app/(app)/tasks/task-toggle";
@@ -26,8 +26,9 @@ import { staffContacts } from "@/server/staff";
 import { Avatar } from "@/components/avatar";
 import { SaveOfflineDay } from "@/components/offline-day";
 import type { OfflineDay } from "@/lib/offline-day";
-import { addDaysKey, formatDate, parseDateKey } from "@/lib/time";
+import { addDaysKey, formatDate, istDateKey, parseDateKey } from "@/lib/time";
 import { REPLY_SOON_DAYS } from "@/lib/invitations";
+import { nextProgramme, whereNow, type WhereNow, type WhereProgramme } from "@/lib/where-now";
 
 export const metadata: Metadata = { title: "Dashboard" };
 
@@ -106,11 +107,28 @@ export default async function DashboardPage({ searchParams }: PageProps<"/">) {
   ]);
 
   const active = plan.analysis.programmes;
-  const current = active.find((p) => p.start <= now && effectiveEnd(p) > now && p.status !== "COMPLETED");
-  const next = active.find((p) => p.start > now);
+  // Where the executive is now, from what was marked (status, Departed / Arrived); not live location.
+  const marks = await prisma.programmeStatusEvent.findMany({
+    where: { programmeId: { in: plan.programmes.map((p) => p.id) } },
+    orderBy: { createdAt: "desc" },
+    select: { programmeId: true, fromStatus: true, toStatus: true, createdAt: true },
+  });
+  // Only real status changes: "running over" is recorded as Ongoing → Ongoing and is not a new mark.
+  const whereProgrammes: WhereProgramme[] = plan.planProgrammes.map((p) => ({
+    ...p,
+    markedAt: marks.find((m) => m.programmeId === p.id && m.toStatus === p.status && m.fromStatus !== m.toStatus)?.createdAt ?? null,
+  }));
+  const where = whereNow(
+    whereProgrammes,
+    plan.journeys.map((j) => ({ id: j.id, origin: j.origin, destination: j.destination, toProgrammeId: j.toProgrammeId, plannedArrival: j.plannedArrival, actualDeparture: j.actualDeparture, actualArrival: j.actualArrival })),
+    now,
+  );
+  const hereId = where.kind === "at" || where.kind === "scheduled" ? where.programmeId : where.kind === "travelling" ? where.programmeId : null;
+  const nextPlanned = nextProgramme(whereProgrammes, now, where.kind === "at" || where.kind === "scheduled" ? where.programmeId : null);
+  const next = nextPlanned ? active.find((p) => p.id === nextPlanned.id) : undefined;
   const nextGap = next ? plan.analysis.gaps.find((g) => g.toId === next.id) : undefined;
-  // People to call for the programme on the card and, while one is running, for the next one.
-  const cardContacts = await contactsFor([current?.id, next?.id].filter((v): v is string => Boolean(v)));
+  // People to call for the programme they are at (or heading to) and for the next one.
+  const cardContacts = await contactsFor([...new Set([hereId, next?.id].filter((v): v is string => Boolean(v)))]);
   const monthTotal = monthStatus.reduce((s, r) => s + r._count, 0);
   // Schedule changes this user may approve (not their own requests).
   const approvable = manage ? await approvableExecutiveIds(user) : [];
@@ -167,17 +185,11 @@ export default async function DashboardPage({ searchParams }: PageProps<"/">) {
     <>
       <Heading
         name={firstName}
+        add={manage ? { href: `/programmes/new?exec=${executive.id}`, label: "New programme" } : null}
         actions={
-          <>
-            {executives.length > 1 && (
-              <QuerySelect param="exec" value={executive.id} label="Executive" options={executives.map((e) => ({ value: e.id, label: e.name }))} />
-            )}
-            {manage && (
-              <ButtonLink href={`/programmes/new?exec=${executive.id}`}>
-                <Plus className="size-4" aria-hidden="true" /> New programme
-              </ButtonLink>
-            )}
-          </>
+          executives.length > 1 ? (
+            <QuerySelect param="exec" value={executive.id} label="Executive" options={executives.map((e) => ({ value: e.id, label: e.name }))} />
+          ) : undefined
         }
       />
       <LiveRefresh />
@@ -198,6 +210,48 @@ export default async function DashboardPage({ searchParams }: PageProps<"/">) {
 
       <div className="grid gap-5 lg:grid-cols-3">
         <div className="min-w-0 space-y-5 lg:col-span-2">
+          <Card className="border-brand-100" aria-labelledby="where-now">
+            <CardBody className="pt-4 sm:pt-5">
+              <h2 id="where-now" className="text-xs font-semibold uppercase tracking-wide text-brand-700">
+                {user.role === "executive" ? "Now" : `Where ${executive.name} is now`}
+              </h2>
+              <WhereNowLine where={where} now={now} />
+              {next && (
+                <div className="mt-3 border-t border-line pt-3">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-muted">Next</p>
+                  <Link href={`/programmes/${next.id}`} className="mt-0.5 block font-semibold hover:underline">
+                    {next.title}
+                  </Link>
+                  <p className="text-sm text-muted">
+                    Starts {formatTime(next.start)} (<Countdown to={next.start.toISOString()} initial={`in ${formatDuration(minutesBetween(now, next.start))}`} />){next.venueName ? ` · ${next.venueName}` : ""}
+                  </p>
+                  {(plan.analysis.forecast[next.id]?.lateMinutes ?? 0) > 0 && (
+                    <p className="mt-1 text-sm font-semibold text-brand-700">
+                      Running late: expected to start about {formatTime(plan.analysis.forecast[next.id].start)} ({formatDuration(plan.analysis.forecast[next.id].lateMinutes)} late)
+                    </p>
+                  )}
+                  {nextGap?.status === "conflict" && !nextGap.leaveBy && (
+                    <p className="mt-1 text-sm font-semibold text-brand-700">Clash: not enough time to reach {next.title}</p>
+                  )}
+                  {nextGap?.leaveBy && nextGap.travelMinutes !== 0 && (
+                    <p className="mt-1 text-sm font-semibold">Leave by {formatTime(nextGap.leaveBy)} for {next.title}</p>
+                  )}
+                </div>
+              )}
+              {[hereId, next?.id].map((id, i) => {
+                const list = id ? cardContacts.get(id) : undefined;
+                if (!id || !list?.length || (i === 1 && id === hereId)) return null;
+                const name = whereProgrammes.find((p) => p.id === id)?.title ?? "";
+                return (
+                  <div key={id} className="mt-3 border-t border-line pt-3">
+                    <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted">{i === 1 ? `Contacts for next: ${name}` : "Contacts"}</p>
+                    <ContactList contacts={list} showNumbers={false} />
+                  </div>
+                );
+              })}
+              <p className="mt-3 text-xs text-muted">From what was marked in the app (programme status, Departed / Arrived), not live location.</p>
+            </CardBody>
+          </Card>
           <SaveOfflineDay day={offlineDay} />
           <ActionQueue items={queue} />
           {documents.length > 0 && (
@@ -221,52 +275,6 @@ export default async function DashboardPage({ searchParams }: PageProps<"/">) {
                     All {documents.length} documents
                   </Link>
                 )}
-              </CardBody>
-            </Card>
-          )}
-          {(current || next) && (
-            <Card className="border-brand-100">
-              <CardBody className="pt-4 sm:pt-5">
-                <p className="text-xs font-semibold uppercase tracking-wide text-brand-700">{current ? "Now" : "Next up"}</p>
-                {current ? (
-                  <Link href={`/programmes/${current.id}`} className="mt-1 block text-lg font-bold hover:underline">
-                    {current.title}
-                  </Link>
-                ) : (
-                  next && (
-                    <Link href={`/programmes/${next.id}`} className="mt-1 block text-lg font-bold hover:underline">
-                      {next.title}
-                    </Link>
-                  )
-                )}
-                <p className="mt-1 text-sm text-muted">
-                  {current
-                    ? <>Until {formatTime(effectiveEnd(current))} (ends <Countdown to={effectiveEnd(current).toISOString()} initial={`in ${formatDuration(minutesBetween(now, effectiveEnd(current)))}`} />){current.venueName ? ` · ${current.venueName}` : ""}</>
-                    : next && <>Starts {formatTime(next.start)} (<Countdown to={next.start.toISOString()} initial={`in ${formatDuration(minutesBetween(now, next.start))}`} />){next.venueName ? ` · ${next.venueName}` : ""}</>}
-                </p>
-                {next && !current && (plan.analysis.forecast[next.id]?.lateMinutes ?? 0) > 0 && (
-                  <p className="mt-2 text-sm font-semibold text-brand-700">
-                    Running late: expected to start about {formatTime(plan.analysis.forecast[next.id].start)} ({formatDuration(plan.analysis.forecast[next.id].lateMinutes)} late)
-                  </p>
-                )}
-                {nextGap?.status === "conflict" && !nextGap.leaveBy && (
-                  <p className="mt-2 text-sm font-semibold text-brand-700">Clash: not enough time to reach {active.find((p) => p.id === nextGap.toId)?.title}</p>
-                )}
-                {nextGap?.leaveBy && nextGap.travelMinutes !== 0 && (
-                  <p className="mt-2 text-sm font-semibold">
-                    Leave by {formatTime(nextGap.leaveBy)} for {active.find((p) => p.id === nextGap.toId)?.title}
-                  </p>
-                )}
-                {[current, next].map((p, i) => {
-                  const list = p ? cardContacts.get(p.id) : undefined;
-                  if (!p || !list?.length) return null;
-                  return (
-                    <div key={p.id} className="mt-3 border-t border-line pt-3">
-                      <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted">{current && i === 1 ? `Contacts for next: ${p.title}` : "Contacts"}</p>
-                      <ContactList contacts={list} showNumbers={false} />
-                    </div>
-                  );
-                })}
               </CardBody>
             </Card>
           )}
@@ -446,16 +454,109 @@ const barColor: Record<string, string> = {
   POSTPONED: "bg-muted",
 };
 
-function Heading({ name, actions }: { name: string; actions?: React.ReactNode }) {
+function Heading({ name, actions, add }: { name: string; actions?: React.ReactNode; add?: { href: string; label: string } | null }) {
   return (
-    <header className="mb-5 flex flex-col gap-3 sm:mb-6 sm:flex-row sm:items-end sm:justify-between">
-      <div>
+    <header className="mb-5 grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3 sm:mb-6 sm:flex sm:items-end sm:justify-between">
+      <div className="min-w-0 sm:mr-auto">
         <p className="text-sm font-medium text-muted">{formatLongDay(new Date())}</p>
         <h1 className="text-2xl font-bold tracking-tight sm:text-[1.75rem]">
           {greeting()}, {name}
         </h1>
       </div>
-      {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+      {add && (
+        <div className="col-start-2 row-start-1 sm:order-last">
+          <AddButton href={add.href} label={add.label} />
+        </div>
+      )}
+      {actions && <div className="col-span-2 flex flex-wrap items-center gap-2 sm:col-span-1">{actions}</div>}
     </header>
   );
+}
+
+/** One line (and a detail line) for "where is the executive now". */
+function WhereNowLine({ where, now }: { where: WhereNow; now: Date }) {
+  const big = "mt-1 block text-lg font-bold";
+  // A time from another day (an overnight journey) carries its date.
+  const at = (d: Date) => (istDateKey(d) === istDateKey(now) ? formatTime(d) : formatDateTime(d));
+  switch (where.kind) {
+    case "at":
+      return (
+        <>
+          <Link href={`/programmes/${where.programmeId}`} className={`${big} hover:underline`}>
+            At {where.title}
+          </Link>
+          <p className="mt-1 text-sm text-muted">
+            {where.venue ? `${where.venue} · ` : ""}
+            {where.since ? `started ${at(where.since)} · ` : ""}
+            {where.overdue ? (
+              <span className="font-semibold text-brand-700">expected to end at {formatTime(where.until)}; not marked completed yet</span>
+            ) : (
+              <>until {formatTime(where.until)} (ends <Countdown to={where.until.toISOString()} initial={`in ${formatDuration(minutesBetween(now, where.until))}`} />)</>
+            )}
+          </p>
+        </>
+      );
+    case "travelling":
+      return (
+        <>
+          <Link href={where.journeyId ? `/travel/${where.journeyId}` : `/programmes/${where.programmeId}`} className={`${big} hover:underline`}>
+            On the way to {where.to}
+          </Link>
+          <p className="mt-1 text-sm text-muted">
+            {where.since ? `Left ${at(where.since)}` : "Marked en route"}
+            {where.expectedArrival && !where.overdue ? ` · expected ${at(where.expectedArrival)}` : ""}
+          </p>
+          {where.overdue && where.expectedArrival && (
+            <p className="mt-1 text-sm font-semibold text-warning-600">Expected by {at(where.expectedArrival)}; not marked arrived yet</p>
+          )}
+        </>
+      );
+    case "arrived":
+      return (
+        <>
+          <Link href={`/travel/${where.journeyId}`} className={`${big} hover:underline`}>
+            Arrived at {where.place}
+          </Link>
+          <p className="mt-1 text-sm text-muted">At {at(where.at)}</p>
+        </>
+      );
+    case "finished":
+      return (
+        <>
+          <Link href={`/programmes/${where.programmeId}`} className={`${big} hover:underline`}>
+            Finished {where.title}
+          </Link>
+          <p className="mt-1 text-sm text-muted">
+            {[where.venue, where.at ? `marked completed ${at(where.at)}` : null].filter(Boolean).join(" · ") || "Marked completed"}
+          </p>
+        </>
+      );
+    case "scheduled":
+      return (
+        <>
+          <Link href={`/programmes/${where.programmeId}`} className={`${big} hover:underline`}>
+            Should be at {where.title}
+          </Link>
+          <p className="mt-1 text-sm text-muted">
+            {where.venue ? `${where.venue} · ` : ""}until {formatTime(where.until)} · <span className="font-semibold text-warning-600">not marked started yet</span>
+          </p>
+          {where.last && <p className="mt-1 text-sm text-muted">Last marked: {lastMark(where.last, at)}</p>}
+        </>
+      );
+    default:
+      return <p className={big}>No programme on right now</p>;
+  }
+}
+
+function lastMark(w: Exclude<WhereNow, { kind: "scheduled" | "none" }>, at: (d: Date) => string): string {
+  switch (w.kind) {
+    case "finished":
+      return `completed ${w.title}${w.at ? ` at ${at(w.at)}` : ""}`;
+    case "arrived":
+      return `arrived at ${w.place} at ${at(w.at)}`;
+    case "at":
+      return `started ${w.title}; not marked completed`;
+    case "travelling":
+      return `on the way to ${w.to}`;
+  }
 }

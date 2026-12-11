@@ -19,6 +19,7 @@ const PAGES: { path: string; role: "pa" | "superadmin" }[] = [
     "/reports",
     "/reports/day",
     "/venues",
+    "/venues/new",
     "/invitations",
     "/invitations/new",
     "/settings",

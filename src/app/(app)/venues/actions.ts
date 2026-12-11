@@ -6,6 +6,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { audit } from "@/lib/audit";
 import { MANAGERS, authorize } from "@/lib/authz";
+import { allowLookup, coordinatesFromMapsLink } from "@/server/maps-link";
 import { errorState, formObject, optionalText, phone, requiredText, zodErrors, type FormState } from "@/lib/forms";
 
 const coord = (min: number, max: number, label: string) =>
@@ -81,4 +82,31 @@ export async function deleteVenue(formData: FormData) {
   });
   revalidatePath("/", "layout");
   redirect("/venues");
+}
+
+/**
+ * Venue form: the position from a pasted Google Maps link (full or maps.app.goo.gl short link).
+ * Reads only; nothing is saved until the form is.
+ */
+export async function findMapsCoordinates(link: unknown): Promise<{ lat: string; lng: string; name: string | null; note: string | null } | { error: string }> {
+  try {
+    const user = await authorize(MANAGERS);
+    if (!allowLookup(user.id)) return { error: "Too many look-ups in a minute. Wait a moment, or enter the numbers yourself." };
+    const parsed = z.string().trim().min(1, "Paste a Google Maps link first.").max(2000, "This link is too long.").safeParse(link);
+    if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Paste a Google Maps link first." };
+    const r = await coordinatesFromMapsLink(parsed.data);
+    if (!r.ok) return { error: r.error };
+    return {
+      lat: String(r.position.lat),
+      lng: String(r.position.lng),
+      name: r.name,
+      note: r.outsideIndia
+        ? "This point is outside India. Check that it is the right link."
+        : r.position.approx
+          ? "This link has no pin, only the centre of the map view, so it may be off. Drop a pin in Google Maps and share that link if you can."
+          : null,
+    };
+  } catch (err) {
+    return { error: errorState(err).error ?? "Something went wrong. Please try again." };
+  }
 }
