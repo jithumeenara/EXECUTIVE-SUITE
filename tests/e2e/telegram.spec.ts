@@ -184,12 +184,18 @@ test.describe("Telegram bot", () => {
       await botSettings(adminPage, true);
       const pa = (await db.query(`SELECT id FROM "user" WHERE email = $1`, [demoLogin("pa").email])).rows[0].id as string;
       const exec = (await db.query(`SELECT "executiveId" FROM executive_assignments WHERE "userId" = $1 LIMIT 1`, [pa])).rows[0].executiveId as string;
-      // A programme of the PA's executive, two days ahead, and one of an executive the PA is not assigned to.
-      const day = new Date(Date.now() + 2 * 86_400_000).toISOString().slice(0, 10);
+      // A programme of the PA's executive today, one two days ahead, and one of an executive the PA is not assigned to.
+      // (What happened can be recorded only on the programme's day: src/lib/programme-timing.ts.)
+      const day = istToday();
       const mine = (
         await db.query(`INSERT INTO programmes (id, "executiveId", title, "officialStart", "officialEnd", status, "updatedAt") VALUES (gen_random_uuid(), $1, 'E2E Telegram button', $2, $3, 'CONFIRMED', now()) RETURNING id`, [exec, `${day}T10:00:00+05:30`, `${day}T11:00:00+05:30`])
       ).rows[0].id as string;
       ids.programmes.push(mine);
+      const ahead = new Date(Date.now() + 2 * 86_400_000).toISOString().slice(0, 10);
+      const later = (
+        await db.query(`INSERT INTO programmes (id, "executiveId", title, "officialStart", "officialEnd", status, "updatedAt") VALUES (gen_random_uuid(), $1, 'E2E Telegram later', $2, $3, 'CONFIRMED', now()) RETURNING id`, [exec, `${ahead}T10:00:00+05:30`, `${ahead}T11:00:00+05:30`])
+      ).rows[0].id as string;
+      ids.programmes.push(later);
       ids.executive = (await db.query(`INSERT INTO executives (id, name, "updatedAt") VALUES (gen_random_uuid(), 'E2E Hidden executive', now()) RETURNING id`)).rows[0].id;
       const hidden = (
         await db.query(`INSERT INTO programmes (id, "executiveId", title, "officialStart", "officialEnd", status, "updatedAt") VALUES (gen_random_uuid(), $1, 'E2E Hidden programme', $2, $3, 'CONFIRMED', now()) RETURNING id`, [ids.executive, `${day}T10:00:00+05:30`, `${day}T11:00:00+05:30`])
@@ -203,6 +209,13 @@ test.describe("Telegram bot", () => {
       expect(next.text).not.toContain("E2E Hidden programme");
       // Contact phones never go to Telegram (the demo programmes have contacts with phones).
       expect(next.text).not.toMatch(/90000\s?000|2000011/);
+
+      // A programme on a later day cannot be marked started or running over yet.
+      const tooEarly = await tap(api, `p:start:${later}`, CHAT2);
+      expect(tooEarly.show_alert).toBe(true);
+      expect(tooEarly.text).toContain("only on that day");
+      expect((await tap(api, `p:x15:${later}:${Math.floor(new Date(`${ahead}T11:00:00Z`).getTime() / 60_000).toString(36)}`, CHAT2)).text).toContain("only on that day");
+      expect((await db.query(`SELECT status, "expectedEnd" FROM programmes WHERE id = $1`, [later])).rows[0]).toMatchObject({ status: "CONFIRMED", expectedEnd: null });
 
       // Started → the same status change as the web, recorded as coming from Telegram.
       const started = await tap(api, `p:start:${mine}`, CHAT2);

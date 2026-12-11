@@ -56,6 +56,24 @@ export function ActionForm({
   );
 }
 
+/**
+ * A small one-tap form (status buttons, "+15 min"): a refusal from the server is shown right under
+ * the button instead of the error page. Children are the hidden inputs and the button.
+ */
+export function QuickActionForm({ action, children, className }: { action: Action; children: ReactNode; className?: string }) {
+  const [state, formAction, pending] = useActionState(action, {});
+  return (
+    <form action={formAction} aria-busy={pending} className={className}>
+      {children}
+      {state.error && (
+        <p role="alert" className="mt-1.5 max-w-xs basis-full text-sm font-medium text-brand-700">
+          {state.error}
+        </p>
+      )}
+    </form>
+  );
+}
+
 export function useFormCtx() {
   return use(FormCtx);
 }

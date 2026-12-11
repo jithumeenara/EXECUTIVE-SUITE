@@ -14,6 +14,7 @@ import { DISTANCE_SOURCE_LABEL, isRoadOnly, journeyDistance } from "@/server/tri
 import { deleteJourney, deleteSegment, setJourneyStatus, setPickupStatus } from "../actions";
 import { TripForm } from "./trip-form";
 import { segmentPhone } from "@/lib/field-crypto";
+import { journeyTooEarly } from "@/lib/programme-timing";
 
 export const metadata: Metadata = { title: "Journey" };
 
@@ -233,7 +234,7 @@ export default async function JourneyPage({ params }: PageProps<"/travel/[id]">)
               </dl>
               {manage && (
                 <div className="mt-3 flex flex-wrap gap-2">
-                  {JOURNEY_STATUSES.filter((s) => s !== j.status).map((s) => (
+                  {JOURNEY_STATUSES.filter((s) => s !== j.status && !journeyTooEarly(s, j.plannedDeparture)).map((s) => (
                     <form key={s} action={setJourneyStatus}>
                       <input type="hidden" name="id" value={j.id} />
                       <input type="hidden" name="status" value={s} />

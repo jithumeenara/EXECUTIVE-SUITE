@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { beforeItsDay, dayOpensAt, tooEarlyMessage } from "@/lib/programme-timing";
+import { beforeItsDay, dayOpensAt, recordableFrom, tooEarly, tooEarlyMessage } from "@/lib/programme-timing";
 
 // Friday 11 Dec 2026, 14:00 IST.
 const NOW = new Date("2026-12-11T08:30:00Z");
@@ -26,5 +26,18 @@ describe("recording what happened only on the programme's day", () => {
     for (const to of ["DRAFT", "PLANNED", "CONFIRMED", "CANCELLED", "POSTPONED"] as const) expect(tooEarlyMessage(to, tomorrow, NOW)).toBeNull();
     expect(tooEarlyMessage("COMPLETED", ist("2026-12-11T15:00:00"), NOW)).toBeNull();
     expect(tooEarlyMessage("ONGOING", tomorrow, NOW)).toContain("Saturday");
+  });
+
+  it("en route opens up to 6 hours before a programme just after midnight, never earlier than that", () => {
+    const night = ist("2026-12-12T00:30:00");
+    expect(recordableFrom("EN_ROUTE", night)?.toISOString()).toBe(ist("2026-12-11T18:30:00").toISOString());
+    expect(tooEarly("EN_ROUTE", night, ist("2026-12-11T23:40:00"))).toBe(false);
+    expect(tooEarly("EN_ROUTE", night, ist("2026-12-11T18:00:00"))).toBe(true);
+    expect(tooEarlyMessage("EN_ROUTE", night, ist("2026-12-11T18:00:00"))).toContain("from 18:30 the evening before");
+    // Started and completed still wait for the day itself.
+    expect(tooEarly("ONGOING", night, ist("2026-12-11T23:40:00"))).toBe(true);
+    // A morning programme: the day start is earlier than 6 hours before, so the day start counts.
+    expect(recordableFrom("EN_ROUTE", ist("2026-12-12T10:30:00"))?.toISOString()).toBe(ist("2026-12-12T00:00:00").toISOString());
+    expect(recordableFrom("CONFIRMED", night)).toBeNull();
   });
 });

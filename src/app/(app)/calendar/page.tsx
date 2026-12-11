@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ChevronLeft, ChevronRight, OctagonAlert, Plus } from "lucide-react";
-import { Badge, ButtonLink, Card, CardBody, CardHeader, Chips, EmptyState, PageHeader, buttonClass, cn } from "@/components/ui";
+import { ChevronLeft, ChevronRight, OctagonAlert } from "lucide-react";
+import { Badge, Card, CardBody, CardHeader, Chips, EmptyState, PageHeader, buttonClass, cn } from "@/components/ui";
 import { HourGrid, type GridDay } from "@/components/hour-grid";
 import { DayTimeline, IssueList } from "@/components/day-timeline";
 import { QuerySelect } from "@/components/pickers";
@@ -92,16 +92,8 @@ export default async function CalendarPage({ searchParams }: PageProps<"/calenda
       <PageHeader
         title="Calendar"
         description="Month, week and day views. Times in IST."
-        actions={
-          <>
-            {executives.length > 1 && <QuerySelect param="exec" value={executive.id} label="Executive" options={executives.map((e) => ({ value: e.id, label: e.name }))} />}
-            {manage && (
-              <ButtonLink href={`/programmes/new?date=${date}&exec=${executive.id}`}>
-                <Plus className="size-4" aria-hidden="true" /> Add programme
-              </ButtonLink>
-            )}
-          </>
-        }
+        add={manage && { href: `/programmes/new?date=${date}&exec=${executive.id}`, label: "Add programme" }}
+        actions={executives.length > 1 && <QuerySelect param="exec" value={executive.id} label="Executive" options={executives.map((e) => ({ value: e.id, label: e.name }))} />}
       />
       <Chips
         items={VIEWS.map((v) => ({ href: link(`date=${date}`, v), label: v === "month" ? "Month" : v === "week" ? "Week" : "Day", active: v === view }))}
@@ -241,10 +233,10 @@ export default async function CalendarPage({ searchParams }: PageProps<"/calenda
                     {a.programmes.length === 0 ? (
                       <p className="mt-1 text-sm text-muted">No programmes</p>
                     ) : (
-                      <ul className="mt-1.5 space-y-1">
+                      <ul className="mt-1">
                         {a.programmes.map((p) => (
                           <li key={p.id}>
-                            <Link href={`/programmes/${p.id}`} className="flex items-start gap-2 text-sm hover:underline">
+                            <Link href={`/programmes/${p.id}`} className="flex min-h-11 items-center gap-2 py-1 text-sm hover:underline">
                               <span className="w-24 shrink-0 tabular-nums text-muted">
                                 {formatTime(p.start)}–{formatTime(effectiveEnd(p))}
                               </span>

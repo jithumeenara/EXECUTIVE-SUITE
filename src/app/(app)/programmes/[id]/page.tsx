@@ -65,10 +65,12 @@ import { fromStored, isProtected } from "@/lib/change-requests";
 import { describeSlot, isScheduleApprover } from "@/server/change-requests";
 import { checkProgrammeSlot } from "@/server/day-plan";
 import { AttachmentForm } from "./attachment-form";
+import { QuickActionForm } from "@/components/form";
 import { Avatar } from "@/components/avatar";
 import { NO_CONTACT, staffContacts } from "@/server/staff";
 import { contactsFor } from "@/server/programme-contacts";
 import { ContactList } from "@/components/contact-list";
+import { beforeItsDay, tooEarly } from "@/lib/programme-timing";
 
 export const metadata: Metadata = { title: "Programme" };
 
@@ -175,8 +177,11 @@ export default async function ProgrammePage({
     : undefined;
   const st = PROGRAMME_STATUS[p.status];
   // Cancelling has its own form (a reason is required). Only an approver takes a confirmed programme back to planning.
+  // En route, started and completed only once its day has come (the server checks this too).
+  const notYet = beforeItsDay(p.officialStart);
   const allowed = PROGRAMME_TRANSITIONS[p.status].filter(
     (s) =>
+      !tooEarly(s, p.officialStart) &&
       s !== "CANCELLED" &&
       s !== "POSTPONED" &&
       (manage || EXECUTIVE_TRANSITIONS.includes(s)) &&
@@ -206,6 +211,7 @@ export default async function ProgrammePage({
     manage && PROGRAMME_TRANSITIONS[p.status].includes("CANCELLED");
   const extended = p.expectedEnd && p.expectedEnd > p.officialEnd;
   const canExtend =
+    !notYet &&
     p.status !== "COMPLETED" &&
     p.status !== "CANCELLED" &&
     p.status !== "POSTPONED";
@@ -322,6 +328,12 @@ export default async function ProgrammePage({
               action={<Badge tone={st.tone}>{st.label}</Badge>}
             />
             <CardBody className="space-y-4">
+              {notYet && ["PLANNED", "CONFIRMED"].includes(p.status) && (
+                <p className="rounded-lg bg-canvas px-3 py-2 text-sm text-ink-soft">
+                  Started and completed can be recorded from {formatLongDay(p.officialStart)}.
+                  {manage && " Until then it can be confirmed, moved, postponed or cancelled."}
+                </p>
+              )}
               {(allowed.length > 0 || canCancel || canPostpone) && (
                 <div>
                   <p className="mb-2 text-sm font-medium text-muted">
@@ -339,7 +351,7 @@ export default async function ProgrammePage({
                           clashes={activationClashes}
                         />
                       ) : (
-                        <form key={to} action={changeProgrammeStatus}>
+                        <QuickActionForm key={to} action={changeProgrammeStatus}>
                           <input type="hidden" name="id" value={p.id} />
                           <input type="hidden" name="to" value={to} />
                           <input type="hidden" name="note" value="" />
@@ -354,7 +366,7 @@ export default async function ProgrammePage({
                           >
                             {`Mark ${PROGRAMME_STATUS[to].label.toLowerCase()}`}
                           </button>
-                        </form>
+                        </QuickActionForm>
                       ),
                     )}
                     {canPostpone && (
@@ -377,7 +389,7 @@ export default async function ProgrammePage({
                   </p>
                   <div className="flex flex-wrap items-center gap-2">
                     {[15, 30, 45, 60].map((m) => (
-                      <form key={m} action={extendProgramme}>
+                      <QuickActionForm key={m} action={extendProgramme}>
                         <input type="hidden" name="id" value={p.id} />
                         <input type="hidden" name="minutes" value={m} />
                         <button
@@ -386,11 +398,11 @@ export default async function ProgrammePage({
                         >
                           +{m} min
                         </button>
-                      </form>
+                      </QuickActionForm>
                     ))}
-                    <form
+                    <QuickActionForm
                       action={extendProgramme}
-                      className="flex items-center gap-2"
+                      className="flex flex-wrap items-center gap-2"
                     >
                       <input type="hidden" name="id" value={p.id} />
                       <label htmlFor="custom-minutes" className="sr-only">
@@ -412,7 +424,7 @@ export default async function ProgrammePage({
                       >
                         Add
                       </button>
-                    </form>
+                    </QuickActionForm>
                     {extended && manage && (
                       <form action={clearExtension}>
                         <input type="hidden" name="id" value={p.id} />

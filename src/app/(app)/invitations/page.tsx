@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { Mail, Plus } from "lucide-react";
+import { Mail } from "lucide-react";
 import { Badge, ButtonLink, Card, Chips, EmptyState, PageHeader } from "@/components/ui";
 import { canManage, executiveFilter, requireUser } from "@/lib/authz";
 import { prisma } from "@/lib/db";
@@ -47,13 +47,7 @@ export default async function InvitationsPage({ searchParams }: PageProps<"/invi
       <PageHeader
         title="Invitations"
         description="Invitation register: what came in, the decision and the reply to the organisers."
-        actions={
-          manage && (
-            <ButtonLink href="/invitations/new">
-              <Plus className="size-4" aria-hidden="true" /> Add invitation
-            </ButtonLink>
-          )
-        }
+        add={manage && { href: "/invitations/new", label: "Add invitation" }}
       />
       <div className="mb-4 space-y-3">
         <Chips items={(Object.keys(VIEWS) as View[]).map((v, i) => ({ href: `/invitations?view=${v}${q ? `&q=${encodeURIComponent(q)}` : ""}`, label: VIEWS[v].label, active: v === view, count: counts[i] }))} />

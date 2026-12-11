@@ -4,13 +4,14 @@ import { authFile } from "./helpers";
 // Delay propagation: running over at one stop shows "late by N" on the later ones.
 // Official times never move.
 
-const DAY = "2027-02-17";
+// A past day: running over can be recorded only once the programme's day has come.
+const DAY = "2026-02-17";
 const VENUE = "District Collectorate (Kollam)";
 
 async function create(page: Page, title: string, start: string, end: string) {
   await page.goto("/programmes/new");
   await page.getByLabel("Programme title").fill(title);
-  await page.getByLabel("Venue").selectOption({ label: VENUE });
+  await page.getByLabel("Venue", { exact: true }).selectOption({ label: VENUE });
   await page.getByLabel("Official start").fill(`${DAY}T${start}`);
   await page.getByLabel("Official end").fill(`${DAY}T${end}`);
   await page.getByLabel("Status").selectOption("CONFIRMED");

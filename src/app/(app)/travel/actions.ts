@@ -12,7 +12,8 @@ import { enumOf, errorState, formObject, istDateTime, optionalText, optionalUuid
 import { JOURNEY_STATUSES, PICKUP_STATUSES, PICKUP_STATUS, TRAVEL_MODES } from "@/lib/labels";
 import { averageSpeedKmh } from "@/lib/travel-estimate";
 import { FIELD, openField, sealField } from "@/lib/field-crypto";
-import { formatDuration, formatTime, minutesBetween } from "@/lib/time";
+import { formatDateTime, formatDuration, formatTime, minutesBetween } from "@/lib/time";
+import { JOURNEY_RECORD_LEAD_HOURS, journeyTooEarly } from "@/lib/programme-timing";
 import { getSpeedAlertKmh } from "@/server/system-settings";
 import { isRoadOnly, journeyDistance, safetyAlertRecipients } from "@/server/trip";
 
@@ -166,11 +167,16 @@ export async function deleteJourney(formData: FormData) {
 export async function setJourneyStatus(formData: FormData) {
   const user = await authorize(MANAGERS);
   const { id, status } = z.object({ id: uuid, status: enumOf(JOURNEY_STATUSES, "status") }).parse(formObject(formData));
-  const owner = await prisma.journey.findUnique({ where: { id: id }, select: { executiveId: true } });
+  const owner = await prisma.journey.findUnique({ where: { id: id }, select: { executiveId: true, plannedDeparture: true } });
   if (!owner) throw new AuthorizationError("This journey no longer exists.");
   await assertExecutiveVisible(user, owner.executiveId);
+  // Under way or done is a record of what happened: the same window as the Departed / Arrived taps.
+  if (journeyTooEarly(status, owner.plannedDeparture)) throw new AuthorizationError(`This journey leaves on ${formatDateTime(owner.plannedDeparture)}. It can be marked under way or completed from ${JOURNEY_RECORD_LEAD_HOURS} hours before that.`);
   await prisma.$transaction(async (tx) => {
-    const j = await tx.journey.update({ where: { id }, data: { status } });
+    // Only if the departure is still the one checked above.
+    const res = await tx.journey.updateMany({ where: { id, plannedDeparture: owner.plannedDeparture }, data: { status } });
+    if (res.count === 0) throw new AuthorizationError("Someone else just changed this journey. Reload the page.");
+    const j = await tx.journey.findUniqueOrThrow({ where: { id }, select: { origin: true, destination: true } });
     await audit(tx, { actorId: user.id, action: "journey.status", entityType: "journey", entityId: id, summary: `Journey ${j.origin} → ${j.destination}: ${status}` });
   });
   revalidatePath("/", "layout");
@@ -320,7 +326,7 @@ async function saveTrip(formData: FormData): Promise<string> {
   if (!j) throw new AuthorizationError("This journey no longer exists.");
   await assertExecutiveVisible(user, j.executiveId);
   if (j.status === "CANCELLED") throw new AuthorizationError("This journey is cancelled.");
-  if (when.getTime() < j.plannedDeparture.getTime() - 12 * 3600_000) throw new AuthorizationError("That time is long before the planned departure.");
+  if (when.getTime() < j.plannedDeparture.getTime() - JOURNEY_RECORD_LEAD_HOURS * 3600_000) throw new AuthorizationError("That time is long before the planned departure.");
 
   const departed = kind === "departed" ? when : j.actualDeparture;
   const arrived = kind === "arrived" ? when : j.actualArrival;

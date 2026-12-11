@@ -1,5 +1,6 @@
 // Small, dependency-free UI kit (server-safe: no hooks). Styled after shadcn/ui conventions.
 import Link from "next/link";
+import { Plus } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
 import type { Tone } from "@/lib/labels";
 
@@ -79,10 +80,43 @@ export function Badge({ tone = "neutral", children, className }: { tone?: Tone; 
 }
 
 // ── Page structure ──────────────────────────────────────────
-export function PageHeader({ title, description, actions, back }: { title: string; description?: string; actions?: ReactNode; back?: { href: string; label: string } }) {
+/**
+ * The main "add" action of a page: a small round + at the top right on phones, a full button
+ * with its label from 640 px. The label is always the accessible name.
+ */
+export function AddButton({ href, label, variant = "primary" }: { href: string; label: string; variant?: Variant }) {
   return (
-    <header className="mb-5 flex flex-col gap-3 sm:mb-6 sm:flex-row sm:items-end sm:justify-between">
-      <div className="min-w-0">
+    <Link
+      href={href}
+      title={label}
+      className={cn(
+        "inline-flex size-[44px] items-center justify-center gap-2 rounded-full text-sm font-semibold whitespace-nowrap shadow-sm transition-colors sm:h-11 sm:w-auto sm:rounded-lg sm:px-4 sm:shadow-none",
+        variant === "secondary" ? "border border-line-strong bg-surface text-ink hover:bg-canvas" : "bg-brand-600 text-white hover:bg-brand-700",
+      )}
+    >
+      <Plus className="size-6 shrink-0 sm:size-4" strokeWidth={2.25} aria-hidden="true" />
+      <span className="sr-only sm:not-sr-only">{label}</span>
+    </Link>
+  );
+}
+
+export function PageHeader({
+  title,
+  description,
+  actions,
+  back,
+  add,
+}: {
+  title: string;
+  description?: string;
+  actions?: ReactNode;
+  back?: { href: string; label: string };
+  /** The page's main "add" link: a small + next to the title on phones. */
+  add?: { href: string; label: string } | false | null;
+}) {
+  return (
+    <header className="mb-5 grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-3 sm:mb-6 sm:flex sm:items-end">
+      <div className="min-w-0 sm:mr-auto">
         {back && (
           <Link href={back.href} className="mb-1 inline-flex items-center gap-1 text-sm font-medium text-muted hover:text-ink print:hidden">
             ← {back.label}
@@ -91,7 +125,12 @@ export function PageHeader({ title, description, actions, back }: { title: strin
         <h1 className="text-2xl font-bold tracking-tight sm:text-[1.75rem]">{title}</h1>
         {description && <p className="mt-1 text-sm text-muted sm:text-base">{description}</p>}
       </div>
-      {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
+      {add && (
+        <div className="col-start-2 row-start-1 pt-0.5 sm:order-last sm:pt-0">
+          <AddButton href={add.href} label={add.label} />
+        </div>
+      )}
+      {actions && <div className="col-span-2 flex flex-wrap gap-2 sm:col-span-1">{actions}</div>}
     </header>
   );
 }

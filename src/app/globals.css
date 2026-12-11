@@ -35,6 +35,12 @@
   html {
     -webkit-text-size-adjust: 100%;
   }
+  /* Phones: everything a little smaller (sizes are in rem). Fields stay 16px below. */
+  @media (max-width: 639px) {
+    html {
+      font-size: 93.75%;
+    }
+  }
   body {
     @apply bg-canvas text-ink antialiased;
     font-feature-settings: "cv11", "ss01";
@@ -48,6 +54,16 @@
   select,
   textarea {
     font-size: 16px; /* stops iOS Safari zooming into fields */
+  }
+}
+
+/* Touch screens: a field under 16px makes iOS Safari zoom in. Unlayered, so it also beats a
+   text-sm utility on a field (and the smaller phone root size). */
+@media (pointer: coarse) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]),
+  select,
+  textarea {
+    font-size: 16px;
   }
 }
 

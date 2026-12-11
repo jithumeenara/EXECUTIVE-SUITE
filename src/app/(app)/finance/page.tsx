@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ChevronLeft, ChevronRight, Download, Plus } from "lucide-react";
+import { ChevronLeft, ChevronRight, Download} from "lucide-react";
 import { ButtonLink, Card, CardBody, CardHeader, EmptyState, PageHeader, buttonClass, cn } from "@/components/ui";
 import { QuerySelect } from "@/components/pickers";
 import { MANAGERS, requireUser } from "@/lib/authz";
@@ -37,15 +37,11 @@ export default async function FinancePage({ searchParams }: PageProps<"/finance"
       <PageHeader
         title="Finance"
         description="Advances, expenses and the running balance."
+        add={{ href: `/finance/expenses/new?exec=${executive.id}`, label: "Add expense" }}
         actions={
-          <>
-            <ButtonLink href={`/finance/advances/new?exec=${executive.id}`} variant="secondary">
-              <Plus className="size-4" aria-hidden="true" /> Advance
-            </ButtonLink>
-            <ButtonLink href={`/finance/expenses/new?exec=${executive.id}`}>
-              <Plus className="size-4" aria-hidden="true" /> Expense
-            </ButtonLink>
-          </>
+          <ButtonLink href={`/finance/advances/new?exec=${executive.id}`} variant="secondary" size="sm">
+            Add advance
+          </ButtonLink>
         }
       />
       <div className="mb-4 flex flex-wrap items-center gap-2">

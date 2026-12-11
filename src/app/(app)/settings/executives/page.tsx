@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { Plus } from "lucide-react";
 import { Badge, ButtonLink, Card, EmptyState, PageHeader } from "@/components/ui";
 import { requireUser } from "@/lib/authz";
 import { USER_MANAGERS } from "@/lib/permissions";
@@ -17,11 +16,7 @@ export default async function ExecutivesPage() {
         title="Executives"
         description="The people whose days are planned here."
         back={{ href: "/settings", label: "Settings" }}
-        actions={
-          <ButtonLink href="/settings/executives/new">
-            <Plus className="size-4" aria-hidden="true" /> Add executive
-          </ButtonLink>
-        }
+        add={{ href: "/settings/executives/new", label: "Add executive" }}
       />
       {executives.length === 0 ? (
         <EmptyState title="No executives yet" action={<ButtonLink href="/settings/executives/new">Add executive</ButtonLink>} />

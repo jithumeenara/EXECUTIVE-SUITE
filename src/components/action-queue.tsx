@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { BellRing, CarFront, CheckSquare, CircleCheck, Clock, Mail, OctagonAlert, PlayCircle } from "lucide-react";
 import { Card, CardBody, CardHeader, buttonClass } from "@/components/ui";
+import { QuickActionForm } from "@/components/form";
 import type { QueueItem } from "@/lib/action-queue";
 import { formatTime } from "@/lib/time";
 import { changeProgrammeStatus, confirmProgrammeHeld, extendProgramme } from "@/app/(app)/programmes/actions";
@@ -39,17 +40,17 @@ function Item({ item }: { item: QueueItem }) {
           tone="warning"
           actions={
             <>
-              <form action={changeProgrammeStatus}>
+              <QuickActionForm action={changeProgrammeStatus}>
                 <Hidden values={{ id: p.id, to: "COMPLETED" }} />
                 <button className={buttonClass("primary")}>Completed</button>
-              </form>
+              </QuickActionForm>
               {[15, 30].map((m) => (
-                <form key={m} action={extendProgramme}>
+                <QuickActionForm key={m} action={extendProgramme}>
                   <Hidden values={{ id: p.id, minutes: String(m) }} />
                   <button className={buttonClass("secondary")} aria-label={`Running over: add ${m} minutes to ${p.title}`}>
                     +{m} min
                   </button>
-                </form>
+                </QuickActionForm>
               ))}
             </>
           }
@@ -74,19 +75,19 @@ function Item({ item }: { item: QueueItem }) {
           actions={
             item.late ? (
               <>
-                <form action={confirmProgrammeHeld}>
+                <QuickActionForm action={confirmProgrammeHeld}>
                   <Hidden values={{ id: p.id }} />
                   <button className={buttonClass("primary")}>Yes, it took place</button>
-                </form>
+                </QuickActionForm>
                 <Link href={`/programmes/${p.id}`} className={buttonClass("secondary")} aria-label={`Open ${p.title} to postpone or cancel`}>
                   Postpone / cancel
                 </Link>
               </>
             ) : (
-              <form action={changeProgrammeStatus}>
+              <QuickActionForm action={changeProgrammeStatus}>
                 <Hidden values={{ id: p.id, to: "ONGOING" }} />
                 <button className={buttonClass("primary")}>Mark ongoing</button>
-              </form>
+              </QuickActionForm>
             )
           }
         >

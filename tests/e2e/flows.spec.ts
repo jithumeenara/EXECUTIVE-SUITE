@@ -54,11 +54,37 @@ test.describe("PA", () => {
     await expect(page.getByRole("heading", { level: 1, name: "Playwright test programme" })).toBeVisible();
     await expect(page.getByText("No venue yet")).toBeVisible();
 
-    // Running over: expected end moves, official end stays.
-    await page.getByRole("button", { name: "+30 min" }).click();
-    await expect(page.getByText("Expected to end at 11:30")).toBeVisible();
+    // A programme on a later day: what happened (started, running over) cannot be recorded yet.
+    await expect(page.getByText(/Started and completed can be recorded from/)).toBeVisible();
+    await expect(page.getByRole("button", { name: "+30 min" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Mark ongoing" })).toHaveCount(0);
 
     // Clean up.
+    page.once("dialog", (d) => d.accept());
+    await page.getByRole("button", { name: "Delete programme" }).click();
+    await expect(page).toHaveURL(/\/programmes$/);
+  });
+
+  test("a completed programme cannot be moved to a later day", async ({ page }) => {
+    await page.goto("/programmes/new");
+    await page.getByLabel("Programme title").fill("E2E held on a past day");
+    await page.getByLabel("Official start").fill("2026-03-10T10:00");
+    await page.getByLabel("Official end").fill("2026-03-10T11:00");
+    await page.getByRole("button", { name: "Create programme" }).click();
+    await expect(page.getByRole("heading", { level: 1, name: "E2E held on a past day" })).toBeVisible();
+    const url = page.url();
+    await page.getByRole("button", { name: "Mark ongoing" }).click();
+    await page.getByRole("button", { name: "Mark completed" }).click();
+    await expect(page.getByText("Completed").first()).toBeVisible();
+
+    await page.goto(`${url}/edit`);
+    await page.getByLabel("Official start").fill("2027-01-20T10:00");
+    await page.getByLabel("Official end").fill("2027-01-20T11:00");
+    await page.getByRole("button", { name: "Save changes" }).click();
+    await expect(page.getByRole("alert").filter({ hasText: "cannot be moved to a later day" })).toBeVisible();
+
+    // Clean up (Global Admin, Admin or Primary PA may delete a completed programme).
+    await page.goto(url);
     page.once("dialog", (d) => d.accept());
     await page.getByRole("button", { name: "Delete programme" }).click();
     await expect(page).toHaveURL(/\/programmes$/);

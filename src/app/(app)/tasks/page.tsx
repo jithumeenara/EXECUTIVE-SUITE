@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { Plus } from "lucide-react";
 import { Badge, ButtonLink, Card, Chips, EmptyState, PageHeader, cn } from "@/components/ui";
 import { canManage, requireUser, taskScope } from "@/lib/authz";
 import { prisma } from "@/lib/db";
@@ -66,13 +65,7 @@ export default async function TasksPage({ searchParams }: PageProps<"/tasks">) {
       <PageHeader
         title="Tasks"
         description="Follow-ups for programmes, travel and the office."
-        actions={
-          manage && (
-            <ButtonLink href="/tasks/new">
-              <Plus className="size-4" aria-hidden="true" /> Add task
-            </ButtonLink>
-          )
-        }
+        add={manage && { href: "/tasks/new", label: "Add task" }}
       />
       <Chips items={(Object.keys(FILTERS) as Filter[]).filter((f) => manage || f !== "mine").map((f) => ({ href: href({ show: f }), label: FILTERS[f], active: f === filter }))} />
       <div className="-mt-1 mb-4 flex flex-wrap gap-2">

@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { AlertTriangle, ChevronRight, MapPin, OctagonAlert, Plus } from "lucide-react";
+import { AlertTriangle, ChevronRight, MapPin, OctagonAlert } from "lucide-react";
 import { Badge, ButtonLink, Card, Chips, EmptyState, PageHeader } from "@/components/ui";
 import { canManage, executiveFilter, requireUser } from "@/lib/authz";
 import { prisma } from "@/lib/db";
@@ -77,16 +77,11 @@ export default async function ProgrammesPage({ searchParams }: PageProps<"/progr
       <PageHeader
         title="Programmes"
         description="Official engagements with their times, venues and status."
-        actions={
-          canManage(user) && (
-            <ButtonLink href="/programmes/new">
-              <Plus className="size-4" aria-hidden="true" /> New programme
-            </ButtonLink>
-          )
-        }
+        add={canManage(user) && { href: "/programmes/new", label: "New programme" }}
       />
       <div className="mb-3 flex flex-wrap items-center gap-2">
-      <form role="search" className="min-w-0 flex-1">
+      {/* Phones: the search has a line of its own; the date and PA filters share the next. */}
+      <form role="search" className="w-full min-w-0 sm:w-auto sm:flex-1">
         <input type="hidden" name="view" value={view} />
         {pa && <input type="hidden" name="pa" value={pa} />}
         <label htmlFor="prog-q" className="sr-only">
@@ -133,7 +128,7 @@ export default async function ProgrammesPage({ searchParams }: PageProps<"/progr
                         <Link href={`/programmes/${p.id}`} className="flex items-center gap-3 px-4 py-3 hover:bg-canvas sm:px-5">
                           <div className="w-14 shrink-0 font-bold tabular-nums">{formatTime(p.officialStart)}</div>
                           <div className="min-w-0 flex-1">
-                            <p className="truncate font-semibold">{p.title}</p>
+                            <p className="line-clamp-2 font-semibold leading-snug sm:truncate">{p.title}</p>
                             <p className="flex items-center gap-1 truncate text-sm text-muted">
                               <MapPin className="size-3.5 shrink-0" aria-hidden="true" />
                               {p.venue?.name ?? "No venue"}

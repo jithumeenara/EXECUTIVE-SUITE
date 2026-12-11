@@ -18,6 +18,7 @@ import { readContacts } from "@/lib/programme-contacts";
 import { replaceContacts } from "@/server/programme-contacts";
 import { alertScheduleChange } from "@/server/schedule-alerts";
 import { ON_SCHEDULE } from "@/lib/schedule-alerts";
+import { tooEarly } from "@/lib/programme-timing";
 
 /** A new programme starts as a draft, planned or confirmed; other statuses come from the status table. */
 const CREATE_STATUSES = ["DRAFT", "PLANNED", "CONFIRMED"] as const;
@@ -77,6 +78,15 @@ export async function saveProgramme(_: FormState, formData: FormData): Promise<F
       timesChanged = before.officialStart.getTime() !== data.officialStart.getTime() || before.officialEnd.getTime() !== data.officialEnd.getTime();
       draft = before.status === "DRAFT";
       previous = { officialStart: before.officialStart, officialEnd: before.officialEnd, venueId: before.venueId, executiveId: before.executiveId, status: before.status };
+      // En route, started or completed is a record of what happened: it cannot be moved to a day
+      // that has not come yet (src/lib/programme-timing.ts). Corrections within the day are fine.
+      if (timesChanged && tooEarly(before.status, data.officialStart)) {
+        const label = PROGRAMME_STATUS[before.status].label.toLowerCase();
+        return {
+          error: `This programme is already marked ${label}, so it cannot be moved to a later day. If it did not happen, change its status first.`,
+          fieldErrors: { officialStart: "Keep it on a day that has come." },
+        };
+      }
       // A confirmed programme's time and venue change only with approval (src/lib/change-requests.ts).
       if (timeOrPlaceChanged && isProtected(before.status) && !(await isScheduleApprover(user, before.executiveId))) {
         if (before.executiveId !== data.executiveId) {
@@ -213,11 +223,19 @@ const StatusSchema = z.object({
   note: optionalText(500),
 });
 
-export async function changeProgrammeStatus(formData: FormData) {
-  const user = await authorize();
-  const { id, to, note } = StatusSchema.parse(formObject(formData));
-  await setProgrammeStatus(user, id, to, { note });
+export async function changeProgrammeStatus(_: FormState, formData: FormData): Promise<FormState> {
+  try {
+    const user = await authorize();
+    const parsed = StatusSchema.safeParse(formObject(formData));
+    if (!parsed.success) return zodErrors(parsed.error);
+    const { id, to, note } = parsed.data;
+    const out = await setProgrammeStatus(user, id, to, { note });
+    if (out.result === "unchanged") return { error: `Not changed: it is now ${PROGRAMME_STATUS[out.current].label.toLowerCase()}. Reload the page.` };
+  } catch (err) {
+    return errorState(err);
+  }
   revalidatePath("/", "layout");
+  return { ok: true };
 }
 
 const PostponeSchema = z.object({
@@ -268,12 +286,18 @@ export async function activateProgramme(_: FormState, formData: FormData): Promi
  * Dashboard follow-up: a programme whose time has passed was never marked ongoing.
  * Records that it took place (→ Ongoing → Completed) in one step. Official times stay unchanged.
  */
-export async function confirmProgrammeHeld(formData: FormData) {
-  const user = await authorize();
-  const id = uuid.parse(formData.get("id"));
-  const out = await recordProgrammeHeld(user, id);
-  if (out.result === "unchanged") throw new AuthorizationError(`It is already marked ${PROGRAMME_STATUS[out.current].label}.`);
+export async function confirmProgrammeHeld(_: FormState, formData: FormData): Promise<FormState> {
+  try {
+    const user = await authorize();
+    const id = uuid.safeParse(formData.get("id"));
+    if (!id.success) return { error: "This programme no longer exists." };
+    const out = await recordProgrammeHeld(user, id.data);
+    if (out.result === "unchanged") return { error: `It is already marked ${PROGRAMME_STATUS[out.current].label.toLowerCase()}.` };
+  } catch (err) {
+    return errorState(err);
+  }
   revalidatePath("/", "layout");
+  return { ok: true };
 }
 
 /** "from Fri 11 Dec, 09:00–10:00 (1 h) to Fri 11 Dec, 11:30–12:30 (1 h), venue A → B". */
@@ -458,11 +482,17 @@ export async function withdrawChangeRequest(formData: FormData) {
 const ExtendSchema = z.object({ id: uuid, minutes: z.coerce.number().int().min(5).max(600) });
 
 /** Record that a programme will run over. Official times stay unchanged; expected end moves. */
-export async function extendProgramme(formData: FormData) {
-  const user = await authorize();
-  const { id, minutes } = ExtendSchema.parse(formObject(formData));
-  await extendProgrammeBy(user, id, minutes);
+export async function extendProgramme(_: FormState, formData: FormData): Promise<FormState> {
+  try {
+    const user = await authorize();
+    const parsed = ExtendSchema.safeParse(formObject(formData));
+    if (!parsed.success) return { error: "Choose between 5 and 600 minutes." };
+    await extendProgrammeBy(user, parsed.data.id, parsed.data.minutes);
+  } catch (err) {
+    return errorState(err);
+  }
   revalidatePath("/", "layout");
+  return { ok: true };
 }
 
 export async function clearExtension(formData: FormData) {

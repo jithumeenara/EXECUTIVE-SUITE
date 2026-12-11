@@ -6,6 +6,7 @@ import { MIN_REASON, isProtected } from "@/lib/change-requests";
 import { EXECUTIVE_TRANSITIONS, PROGRAMME_STATUS, PROGRAMME_TRANSITIONS, type ProgrammeStatusValue } from "@/lib/labels";
 import type { Role } from "@/lib/permissions";
 import { addMinutes, formatTime } from "@/lib/time";
+import { tooEarlyMessage } from "@/lib/programme-timing";
 import { describeSlot, isScheduleApprover } from "@/server/change-requests";
 import { executiveIdsFor } from "@/server/visibility";
 import { checkProgrammeSlot } from "@/server/day-plan";
@@ -58,6 +59,9 @@ export async function setProgrammeStatus(
   if (p.status === to) return { result: "unchanged", title: p.title, current: p.status };
   if (!PROGRAMME_TRANSITIONS[p.status].includes(to)) throw new AuthorizationError(`Cannot change from ${PROGRAMME_STATUS[p.status].label} to ${PROGRAMME_STATUS[to].label}.`);
   if (actor.role === "executive" && !EXECUTIVE_TRANSITIONS.includes(to)) throw new AuthorizationError();
+  // En route, started or completed only once its day has come (src/lib/programme-timing.ts).
+  const early = tooEarlyMessage(to, p.officialStart);
+  if (early) throw new AuthorizationError(early);
   if (to === "CANCELLED") throw new AuthorizationError("Give a reason to cancel: use “Cancel programme” on the programme page.");
   if (to === "POSTPONED") {
     // Postponing takes it off the day like a cancellation: always with a reason, and for a
@@ -85,7 +89,8 @@ export async function setProgrammeStatus(
     }
   }
   const changed = await prisma.$transaction(async (tx) => {
-    const res = await tx.programme.updateMany({ where: { id, status: p.status }, data: { status: to, updatedById: actor.id, version: { increment: 1 } } });
+    // The day rule was checked against this start: a programme moved meanwhile is not changed.
+    const res = await tx.programme.updateMany({ where: { id, status: p.status, officialStart: p.officialStart }, data: { status: to, updatedById: actor.id, version: { increment: 1 } } });
     if (res.count === 0) return false; // someone changed it at the same moment: keep theirs
     await tx.programmeStatusEvent.create({ data: { programmeId: id, fromStatus: p.status, toStatus: to, note: via(channel, opts.note), actorId: actor.id } });
     // Postponed, or back on the schedule: the executive and the PAs are told (next 48 hours).
@@ -121,7 +126,7 @@ export async function recordProgrammeHeld(actor: Actor, id: string, opts: { chan
   if (end > new Date()) throw new AuthorizationError("This programme has not ended yet.");
   const note = via(channel, channel === "telegram" ? "Confirmed afterwards" : "Confirmed afterwards from the dashboard");
   const changed = await prisma.$transaction(async (tx) => {
-    const res = await tx.programme.updateMany({ where: { id, status: p.status }, data: { status: "COMPLETED", updatedById: actor.id, version: { increment: 1 } } });
+    const res = await tx.programme.updateMany({ where: { id, status: p.status, officialStart: p.officialStart, officialEnd: p.officialEnd }, data: { status: "COMPLETED", updatedById: actor.id, version: { increment: 1 } } });
     if (res.count === 0) return false;
     await tx.programmeStatusEvent.createMany({
       data: [
@@ -152,6 +157,8 @@ export async function extendProgrammeBy(actor: Actor, id: string, minutes: numbe
   if (!Number.isInteger(minutes) || minutes < 5 || minutes > 600) throw new AuthorizationError("Choose between 5 and 600 minutes.");
   const p = await loadVisible(actor, id);
   if (p.status === "COMPLETED" || p.status === "CANCELLED" || p.status === "POSTPONED") throw new AuthorizationError("This programme has already finished.");
+  const early = tooEarlyMessage("RUNNING_OVER", p.officialStart);
+  if (early) throw new AuthorizationError(early);
   const base = p.expectedEnd && p.expectedEnd > p.officialEnd ? p.expectedEnd : p.officialEnd;
   if (opts.fromEnd && Math.floor(opts.fromEnd.getTime() / 60_000) !== Math.floor(base.getTime() / 60_000)) return { title: p.title, expectedEnd: base, changed: false };
   // An old Telegram question must not reopen a programme someone forgot to close days ago.
@@ -160,7 +167,7 @@ export async function extendProgrammeBy(actor: Actor, id: string, minutes: numbe
   if (expectedEnd.getTime() - p.officialEnd.getTime() > MAX_RUNNING_OVER_MIN * 60_000) throw new AuthorizationError("It is already recorded as running over by many hours. Check the programme and correct its times.");
   await prisma.$transaction(async (tx) => {
     // Only if nobody extended it at the same moment (two people tapping +15 must not add 30).
-    const res = await tx.programme.updateMany({ where: { id, expectedEnd: p.expectedEnd }, data: { expectedEnd, updatedById: actor.id, version: { increment: 1 } } });
+    const res = await tx.programme.updateMany({ where: { id, expectedEnd: p.expectedEnd, officialStart: p.officialStart, officialEnd: p.officialEnd }, data: { expectedEnd, updatedById: actor.id, version: { increment: 1 } } });
     if (res.count === 0) throw new AuthorizationError("Someone else just changed the end time. Check the programme and try again.");
     await tx.programmeStatusEvent.create({ data: { programmeId: id, fromStatus: p.status, toStatus: p.status, actorId: actor.id, note: via(channel, `Running over: +${minutes} min, expected end ${formatTime(expectedEnd)}`) } });
     await audit(tx, { actorId: actor.id, action: "programme.extend", entityType: "programme", entityId: id, summary: `“${p.title}” extended by ${minutes} min (expected end ${formatTime(expectedEnd)})${channel === "telegram" ? " (Telegram)" : ""}` });

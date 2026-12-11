@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { MapPin, Plus } from "lucide-react";
+import { MapPin } from "lucide-react";
 import { ButtonLink, Card, EmptyState, PageHeader } from "@/components/ui";
 import { MANAGERS, requireUser } from "@/lib/authz";
 import { prisma } from "@/lib/db";
@@ -24,11 +24,7 @@ export default async function VenuesPage({ searchParams }: PageProps<"/venues">)
       <PageHeader
         title="Venues"
         description="Places where programmes happen. Map links open Google Maps (free, no API key)."
-        actions={
-          <ButtonLink href="/venues/new">
-            <Plus className="size-4" aria-hidden="true" /> Add venue
-          </ButtonLink>
-        }
+        add={{ href: "/venues/new", label: "Add venue" }}
       />
       <form className="mb-4" role="search">
         <label htmlFor="venue-q" className="sr-only">
