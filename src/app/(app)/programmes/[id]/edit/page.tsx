@@ -9,6 +9,7 @@ import { venueOptions } from "@/server/options";
 import { ProgrammeForm } from "../../programme-form";
 import { isProtected } from "@/lib/change-requests";
 import { isScheduleApprover } from "@/server/change-requests";
+import { contactsFor } from "@/server/programme-contacts";
 
 export const metadata: Metadata = { title: "Edit programme" };
 
@@ -19,6 +20,7 @@ export default async function EditProgrammePage({ params }: PageProps<"/programm
   const visible = await visibleExecutiveIds(user);
   if (!p || (visible && !visible.includes(p.executiveId))) notFound();
   const [executives, venues] = await Promise.all([listVisibleExecutives(user, { includeInactive: true }), venueOptions()]);
+  const contacts = (await contactsFor([p.id])).get(p.id) ?? [];
   const approvalNeeded = isProtected(p.status) && !(await isScheduleApprover(user, p.executiveId));
   return (
     <div className="mx-auto max-w-2xl">
@@ -39,8 +41,7 @@ export default async function EditProgrammePage({ params }: PageProps<"/programm
               officialStart: toInputDateTime(p.officialStart),
               officialEnd: toInputDateTime(p.officialEnd),
               status: p.status,
-              organiserName: p.organiserName ?? "",
-              organiserPhone: p.organiserPhone ?? "",
+              contacts: contacts.map((c) => ({ name: c.name, role: c.role ?? "", phone: c.phone ?? "", ...(c.phoneUnreadable ? { keepId: c.id } : {}) })),
               description: p.description ?? "",
               notes: p.notes ?? "",
             }}

@@ -52,8 +52,7 @@ export default async function NewProgrammePage({ searchParams }: PageProps<"/pro
                     officialStart: toInputDateTime(fromInvitation.eventStart),
                     officialEnd: toInputDateTime(fromInvitation.eventEnd ?? (fromInvitation.eventStart ? addMinutes(fromInvitation.eventStart, 60) : null)),
                     status: "PLANNED",
-                    organiserName: inviter(fromInvitation).slice(0, 120),
-                    organiserPhone: fromInvitation.contactPhone ?? "",
+                    contacts: [{ name: inviter(fromInvitation).slice(0, 120), role: "Organiser", phone: fromInvitation.contactPhone ?? "" }],
                     description: [fromInvitation.place && !fromInvitation.venueId ? `Place: ${fromInvitation.place}` : null, fromInvitation.reference ? `Invitation ref. ${fromInvitation.reference}` : null].filter(Boolean).join("\n"),
                     notes: fromInvitation.notes ?? "",
                   }
@@ -64,8 +63,7 @@ export default async function NewProgrammePage({ searchParams }: PageProps<"/pro
                     officialStart: date ? `${date}T10:00` : "",
                     officialEnd: date ? `${date}T11:00` : "",
                     status: "PLANNED",
-                    organiserName: "",
-                    organiserPhone: "",
+                    contacts: [],
                     description: "",
                     notes: "",
                   }

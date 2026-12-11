@@ -1,11 +1,16 @@
+import { connection } from "next/server";
 import { NextResponse, type NextRequest } from "next/server";
+import { audit } from "@/lib/audit";
 import { MANAGERS, assertExecutiveVisible, authorize } from "@/lib/authz";
 import { prisma } from "@/lib/db";
 import { toCsv } from "@/lib/csv";
 import { PROGRAMME_STATUS } from "@/lib/labels";
 import { formatTime, istDateKey, istMonthRange } from "@/lib/time";
+import { contactLabel } from "@/lib/programme-contacts";
+import { contactsFor } from "@/server/programme-contacts";
 
 export async function GET(request: NextRequest) {
+  await connection();
   let user;
   try {
     user = await authorize(MANAGERS);
@@ -26,8 +31,9 @@ export async function GET(request: NextRequest) {
     include: { venue: { select: { name: true, district: true } } },
     orderBy: { officialStart: "asc" },
   });
+  const contacts = await contactsFor(rows.map((p) => p.id));
   const csv = toCsv([
-    ["Date", "Start", "End", "Expected end", "Title", "Venue", "District", "Status", "Organiser", "Organiser phone"],
+    ["Date", "Start", "End", "Expected end", "Title", "Venue", "District", "Status", "Contacts"],
     ...rows.map((p) => [
       istDateKey(p.officialStart),
       formatTime(p.officialStart),
@@ -37,10 +43,11 @@ export async function GET(request: NextRequest) {
       p.venue?.name ?? "",
       p.venue?.district ?? "",
       PROGRAMME_STATUS[p.status].label,
-      p.organiserName ?? "",
-      p.organiserPhone ?? "",
+      (contacts.get(p.id) ?? []).map((c) => `${contactLabel(c)}${c.phone ? `: ${c.phone}` : ""}`).join("; "),
     ]),
   ]);
+  // The file holds contact phones, so each download is recorded (who, which month; no phones).
+  await audit(prisma, { actorId: user.id, action: "report.export", entityType: "executive", entityId: exec, summary: `Downloaded the programme list for ${month} (${rows.length} programmes, with contacts)` });
   return new NextResponse(csv, {
     headers: {
       "Content-Type": "text/csv; charset=utf-8",

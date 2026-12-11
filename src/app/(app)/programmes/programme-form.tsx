@@ -1,9 +1,12 @@
 "use client";
 
 import Link from "next/link";
+import { useState } from "react";
 import { ActionForm, FormActions, SelectField, SubmitButton, TextAreaField, TextField } from "@/components/form";
 import { buttonClass } from "@/components/ui";
 import { PROGRAMME_STATUS } from "@/lib/labels";
+import { ATTACHMENT_ACCEPT, ATTACHMENT_MAX_BYTES } from "@/lib/attachment-rules";
+import { ContactFields, type ContactFormValue } from "./contact-fields";
 import { saveProgramme } from "./actions";
 import { SlotCheck } from "./slot-check";
 
@@ -16,8 +19,7 @@ export interface ProgrammeFormValues {
   officialStart: string;
   officialEnd: string;
   status: string;
-  organiserName: string;
-  organiserPhone: string;
+  contacts: ContactFormValue[];
   description: string;
   notes: string;
 }
@@ -47,6 +49,7 @@ export function ProgrammeForm({
   venues: { value: string; label: string }[];
   cancelHref: string;
 }) {
+  const [noticeTooBig, setNoticeTooBig] = useState(false);
   return (
     <ActionForm action={saveProgramme}>
       {values.id && <input type="hidden" name="id" value={values.id} />}
@@ -97,10 +100,30 @@ export function ProgrammeForm({
           hint="Draft = not yet agreed. Confirmed = organisers confirmed the time."
         />
       )}
-      <div className="grid gap-4 sm:grid-cols-2">
-        <TextField label="Organiser" name="organiserName" defaultValue={values.organiserName} />
-        <TextField label="Organiser phone" name="organiserPhone" type="tel" defaultValue={values.organiserPhone} />
-      </div>
+      <ContactFields initial={values.contacts} />
+      {!values.id && (
+        <div>
+          <TextField
+            label="Notice or letter (optional)"
+            name="notice"
+            type="file"
+            accept={ATTACHMENT_ACCEPT}
+            hint="PDF or photo, up to 5 MB. More files can be added on the programme page."
+            className="[&_input]:h-auto [&_input]:py-2 [&_input]:file:mr-3 [&_input]:file:rounded-md [&_input]:file:border-0 [&_input]:file:bg-brand-50 [&_input]:file:px-3 [&_input]:file:py-1.5 [&_input]:file:font-semibold [&_input]:file:text-brand-700"
+            onChange={(e) => {
+              const f = e.currentTarget.files?.[0];
+              const big = Boolean(f && f.size > ATTACHMENT_MAX_BYTES);
+              setNoticeTooBig(big);
+              if (big) e.currentTarget.value = "";
+            }}
+          />
+          {noticeTooBig && (
+            <p role="alert" className="mt-1 text-sm font-medium text-brand-700">
+              That file is larger than 5 MB. Choose a smaller file or a lower-resolution photo.
+            </p>
+          )}
+        </div>
+      )}
       <TextAreaField label="Description" name="description" defaultValue={values.description} />
       <TextAreaField label="Internal notes" name="notes" defaultValue={values.notes} hint="Visible to the office team and the executive." />
       <FormActions>

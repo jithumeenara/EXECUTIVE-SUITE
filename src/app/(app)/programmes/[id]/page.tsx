@@ -67,6 +67,8 @@ import { checkProgrammeSlot } from "@/server/day-plan";
 import { AttachmentForm } from "./attachment-form";
 import { Avatar } from "@/components/avatar";
 import { NO_CONTACT, staffContacts } from "@/server/staff";
+import { contactsFor } from "@/server/programme-contacts";
+import { ContactList } from "@/components/contact-list";
 
 export const metadata: Metadata = { title: "Programme" };
 
@@ -111,6 +113,7 @@ export default async function ProgrammePage({
     .catch(() => null);
   const visible = await visibleExecutiveIds(user);
   if (!p || (visible && !visible.includes(p.executiveId))) notFound();
+  const contacts = (await contactsFor([p.id])).get(p.id) ?? [];
 
   // PAs of this executive: anyone who may see the programme may see them (src/server/staff.ts).
   const paContacts = await staffContacts(p.executive.pas.map((a) => a.user.id));
@@ -680,18 +683,9 @@ export default async function ProgrammePage({
                   )}
                   )
                 </Detail>
-                {p.organiserName && (
-                  <Detail label="Organiser">{p.organiserName}</Detail>
-                )}
-                {p.organiserPhone && (
-                  <Detail label="Organiser phone">
-                    <a
-                      href={`tel:${p.organiserPhone.replace(/\s/g, "")}`}
-                      className="inline-flex items-center gap-1 text-brand-700 hover:underline"
-                    >
-                      <Phone className="size-4" aria-hidden="true" />{" "}
-                      {p.organiserPhone}
-                    </a>
+                {contacts.length > 0 && (
+                  <Detail label="People to contact">
+                    <ContactList contacts={contacts} />
                   </Detail>
                 )}
                 {p.description && (

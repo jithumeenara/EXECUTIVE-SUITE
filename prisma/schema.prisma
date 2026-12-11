@@ -358,8 +358,6 @@ model Programme {
   officialEnd    DateTime
   expectedEnd    DateTime?
   status         ProgrammeStatus @default(PLANNED)
-  organiserName  String?
-  organiserPhone String?
   notes          String?
   /// Optimistic locking: every update must send the version it read.
   version        Int             @default(1)
@@ -374,12 +372,29 @@ model Programme {
   tasks          Task[]
   expenses       Expense[]
   attachments    ProgrammeAttachment[]
+  contacts       ProgrammeContact[]
   changeRequests ProgrammeChangeRequest[]
   invitation     EventInvitation?
 
   @@index([executiveId, officialStart])
   @@index([status])
   @@map("programmes")
+}
+
+/// A person to call about a programme (organiser, venue contact, reception). The phone is sealed
+/// (FIELD.programmeContactPhone); it is shown only to people who may see the programme.
+model ProgrammeContact {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  programmeId String    @db.Uuid
+  programme   Programme @relation(fields: [programmeId], references: [id], onDelete: Cascade)
+  position    Int
+  name        String
+  role        String?
+  phoneSealed String?
+  createdAt   DateTime  @default(now())
+
+  @@unique([programmeId, position])
+  @@map("programme_contacts")
 }
 
 model ProgrammeStatusEvent {

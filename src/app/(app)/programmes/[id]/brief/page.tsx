@@ -14,6 +14,8 @@ import { formatDuration, formatLongDay, formatTime, istDateKey } from "@/lib/tim
 import { changeLog } from "@/server/change-log";
 import { getDayPlan } from "@/server/day-plan";
 import { NO_CONTACT, staffContacts } from "@/server/staff";
+import { contactsFor } from "@/server/programme-contacts";
+import { ContactList } from "@/components/contact-list";
 
 export const metadata: Metadata = { title: "Programme brief" };
 
@@ -61,6 +63,7 @@ export default async function ProgrammeBriefPage({ params }: PageProps<"/program
     .catch(() => null);
   const visible = await visibleExecutiveIds(user);
   if (!p || (visible && !visible.includes(p.executiveId))) notFound();
+  const contacts = (await contactsFor([p.id])).get(p.id) ?? [];
 
   const plan = await getDayPlan(p.executive, istDateKey(p.officialStart));
   const issues = plan.analysis.issues.filter((i) => i.programmeIds.includes(p.id));
@@ -111,7 +114,11 @@ export default async function ProgrammeBriefPage({ params }: PageProps<"/program
                   "No venue entered"
                 )}
               </Detail>
-              {(p.organiserName || p.organiserPhone) && <Detail label="Organiser">{[p.organiserName, p.organiserPhone].filter(Boolean).join(", ")}</Detail>}
+              {contacts.length > 0 && (
+                <Detail label="People to contact">
+                  <ContactList contacts={contacts} />
+                </Detail>
+              )}
               <Detail label="Office contacts">
                 {p.executive.pas.length === 0 ? (
                   "None assigned"

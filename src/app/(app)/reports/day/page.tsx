@@ -15,6 +15,8 @@ import { getDayPlan } from "@/server/day-plan";
 import { segmentPhone } from "@/lib/field-crypto";
 import { RestrictedMark } from "@/components/restricted-mark";
 import { changeLog } from "@/server/change-log";
+import { contactsFor } from "@/server/programme-contacts";
+import { contactLabel } from "@/lib/programme-contacts";
 
 export const metadata: Metadata = { title: "Day report" };
 
@@ -40,6 +42,7 @@ export default async function DayReportPage({ searchParams }: PageProps<"/report
     select: { programmeId: true, toStatus: true, createdAt: true },
     orderBy: { createdAt: "asc" },
   });
+  const contacts = await contactsFor(plan.programmes.map((p) => p.id));
   const changes = await changeLog({ programmeIds: plan.programmes.map((p) => p.id), journeyIds: plan.journeys.map((j) => j.id) });
   const now = new Date();
   const summary = summariseDay(
@@ -104,11 +107,12 @@ export default async function DayReportPage({ searchParams }: PageProps<"/report
                               {it.p.venue.address ? `, ${it.p.venue.address}` : ""}
                             </p>
                           )}
-                          {(it.p.organiserName || it.p.organiserPhone) && (
-                            <p className="text-muted">
-                              Organiser: {[it.p.organiserName, it.p.organiserPhone].filter(Boolean).join(", ")}
+                          {(contacts.get(it.p.id) ?? []).map((c) => (
+                            <p key={c.id} className="text-muted">
+                              Contact: {contactLabel(c)}
+                              {c.phone ? `, ${c.phone}` : ""}
                             </p>
-                          )}
+                          ))}
                           {it.p.expectedEnd && it.p.expectedEnd > it.p.officialEnd && <p className="text-warning-600">Expected to end {formatTime(it.p.expectedEnd)}</p>}
                         </div>
                       </li>

@@ -82,9 +82,30 @@ async function moveDemoDayToToday() {
   console.log(`Moved the demo day ${days > 0 ? "forward" : "back"} ${Math.abs(days)} day(s) to ${todayKey()}.`);
 }
 
+/** People to call before arriving (demo names and numbers; phones sealed like every other phone). */
+async function addDemoContacts() {
+  const executive = await prisma.executive.findFirst({ where: { name: DEMO_EXECUTIVE }, select: { id: true } });
+  if (!executive) return;
+  const demo: Record<string, { name: string; role: string; phone: string }[]> = {
+    "Fisheries harbour visit": [
+      { name: "Harbour Engineer (demo)", role: "Organiser", phone: "+91 90000 00011" },
+      { name: "Gate reception", role: "Venue contact", phone: "0474 2000011" },
+    ],
+    "Public meeting": [{ name: "Ward Councillor (demo)", role: "Organiser", phone: "+91 90000 00012" }],
+  };
+  for (const [title, people] of Object.entries(demo)) {
+    const p = await prisma.programme.findFirst({ where: { executiveId: executive.id, title }, orderBy: { createdAt: "asc" }, select: { id: true, _count: { select: { contacts: true } } } });
+    if (!p || p._count.contacts > 0) continue;
+    await prisma.programmeContact.createMany({
+      data: people.map((c, position) => ({ programmeId: p.id, position, name: c.name, role: c.role, phoneSealed: sealField(c.phone, FIELD.programmeContactPhone) })),
+    });
+  }
+}
+
 async function main() {
   if (await prisma.user.findUnique({ where: { email: "admin@demo.local" } })) {
     await moveDemoDayToToday();
+    await addDemoContacts();
     if (await prisma.user.findUnique({ where: { email: "globaladmin@demo.local" } })) {
       console.log("Demo data already present.");
       return;
@@ -141,6 +162,7 @@ async function main() {
   const p3 = await programme("Public meeting", today, "13:00", "14:00", vadakara.id, "PLANNED");
   const p4 = await programme("District development meeting", tomorrow, "10:30", "12:00", collectorate.id);
   await programme("Press interaction", tomorrow, "15:00", "15:30", null, "DRAFT");
+  await addDemoContacts();
 
   await prisma.journey.create({
     data: {

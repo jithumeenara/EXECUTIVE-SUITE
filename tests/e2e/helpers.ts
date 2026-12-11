@@ -65,3 +65,13 @@ export async function waitForMail(to: string, since: number): Promise<string> {
   }
   throw new Error(`No mail for ${to}`);
 }
+
+/** A value from the environment or the project's .env file (for tests that read the database). */
+export function envValue(name: string): string {
+  if (process.env[name]) return process.env[name]!;
+  const line = readFileSync(join(process.cwd(), ".env"), "utf8")
+    .split(/\r?\n/)
+    .find((l) => l.startsWith(`${name}=`));
+  if (!line) throw new Error(`${name} is not set`);
+  return line.slice(name.length + 1).replace(/^["']|["']$/g, "");
+}

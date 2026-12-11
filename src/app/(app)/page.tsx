@@ -18,6 +18,8 @@ import { ActionQueue } from "@/components/action-queue";
 import { Countdown } from "@/components/countdown";
 import { LiveRefresh } from "@/components/live-refresh";
 import { segmentPhone } from "@/lib/field-crypto";
+import { contactsFor } from "@/server/programme-contacts";
+import { ContactList } from "@/components/contact-list";
 import { expiringDocuments } from "@/lib/fleet";
 import { approvableExecutiveIds } from "@/server/change-requests";
 import { staffContacts } from "@/server/staff";
@@ -107,6 +109,8 @@ export default async function DashboardPage({ searchParams }: PageProps<"/">) {
   const current = active.find((p) => p.start <= now && effectiveEnd(p) > now && p.status !== "COMPLETED");
   const next = active.find((p) => p.start > now);
   const nextGap = next ? plan.analysis.gaps.find((g) => g.toId === next.id) : undefined;
+  // People to call for the programme on the card and, while one is running, for the next one.
+  const cardContacts = await contactsFor([current?.id, next?.id].filter((v): v is string => Boolean(v)));
   const monthTotal = monthStatus.reduce((s, r) => s + r._count, 0);
   // Schedule changes this user may approve (not their own requests).
   const approvable = manage ? await approvableExecutiveIds(user) : [];
@@ -253,6 +257,16 @@ export default async function DashboardPage({ searchParams }: PageProps<"/">) {
                     Leave by {formatTime(nextGap.leaveBy)} for {active.find((p) => p.id === nextGap.toId)?.title}
                   </p>
                 )}
+                {[current, next].map((p, i) => {
+                  const list = p ? cardContacts.get(p.id) : undefined;
+                  if (!p || !list?.length) return null;
+                  return (
+                    <div key={p.id} className="mt-3 border-t border-line pt-3">
+                      <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted">{current && i === 1 ? `Contacts for next: ${p.title}` : "Contacts"}</p>
+                      <ContactList contacts={list} showNumbers={false} />
+                    </div>
+                  );
+                })}
               </CardBody>
             </Card>
           )}

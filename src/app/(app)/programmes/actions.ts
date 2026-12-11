@@ -7,13 +7,15 @@ import { prisma } from "@/lib/db";
 import { audit } from "@/lib/audit";
 import { AuthorizationError, MANAGERS, assertExecutiveVisible, authorize } from "@/lib/authz";
 import { extendProgrammeBy, recordProgrammeHeld, setProgrammeStatus } from "@/server/programme-status";
-import { enumOf, errorState, formObject, istDateTime, optionalText, optionalUuid, phone, requiredText, uuid, zodErrors, type FormState } from "@/lib/forms";
+import { enumOf, errorState, formObject, istDateTime, optionalText, optionalUuid, requiredText, uuid, zodErrors, type FormState } from "@/lib/forms";
 import { PROGRAMME_STATUS, PROGRAMME_STATUSES, PROGRAMME_TRANSITIONS, type ProgrammeStatusValue } from "@/lib/labels";
 import { ATTACHMENTS_PER_PROGRAMME, formatBytes } from "@/lib/attachment-rules";
 import { UploadRejected, prepareUpload, removeStoredFile, storeFile } from "@/server/attachments";
 import { checkProgrammeSlot } from "@/server/day-plan";
 import { MAX_REASON, MIN_REASON, fromStored, isProtected, sameOfficial, toStored, type OfficialFields } from "@/lib/change-requests";
 import { approverIds, describeSlot, isScheduleApprover } from "@/server/change-requests";
+import { readContacts } from "@/lib/programme-contacts";
+import { replaceContacts } from "@/server/programme-contacts";
 
 /** A new programme starts as a draft, planned or confirmed; other statuses come from the status table. */
 const CREATE_STATUSES = ["DRAFT", "PLANNED", "CONFIRMED"] as const;
@@ -29,8 +31,6 @@ const ProgrammeSchema = z
     officialEnd: istDateTime("End"),
     /** Only on create; an update never changes the status (status buttons do that). */
     status: enumOf(CREATE_STATUSES, "status").optional(),
-    organiserName: optionalText(120),
-    organiserPhone: phone,
     description: optionalText(4000),
     notes: optionalText(4000),
     invitationId: optionalUuid,
@@ -40,12 +40,22 @@ const ProgrammeSchema = z
 
 export async function saveProgramme(_: FormState, formData: FormData): Promise<FormState> {
   let id: string;
+  let storedKey: string | null = null;
   try {
     const user = await authorize(MANAGERS);
     const parsed = ProgrammeSchema.safeParse(formObject(formData));
-    if (!parsed.success) return zodErrors(parsed.error);
+    const contactsRead = readContacts(formData);
+    // Both sets of errors at once, so nobody has to submit twice.
+    if (!parsed.success || "fieldErrors" in contactsRead) {
+      const base = parsed.success ? { error: "Check the contact details.", fieldErrors: {} } : zodErrors(parsed.error);
+      return { ...base, fieldErrors: { ...base.fieldErrors, ...("fieldErrors" in contactsRead ? contactsRead.fieldErrors : {}) } };
+    }
+    const { contacts } = contactsRead;
     const { id: existingId, version, status, invitationId, ...data } = parsed.data;
     await assertExecutiveVisible(user, data.executiveId);
+    // A notice can come with a new programme (more files are added on the programme page).
+    const noticeFile = existingId ? null : formData.get("notice");
+    const withNotice = noticeFile instanceof File && noticeFile.size > 0 ? noticeFile : null;
     let timeOrPlaceChanged = true;
     let timesChanged = false;
     // The clash check is skipped only for a draft: the stored status on update, the chosen one on create.
@@ -102,6 +112,12 @@ export async function saveProgramme(_: FormState, formData: FormData): Promise<F
       }
     }
 
+    // The notice is checked and stored last, when nothing else can refuse the save; the file is
+    // removed again below if the transaction fails.
+    const notice = withNotice ? await prepareUpload(withNotice) : null;
+    if (notice) storedKey = await storeFile(notice);
+    const noticeKey = storedKey;
+
     id = await prisma.$transaction(async (tx) => {
       if (existingId) {
         // Optimistic locking: only update if nobody else changed it since the form was opened.
@@ -113,6 +129,7 @@ export async function saveProgramme(_: FormState, formData: FormData): Promise<F
           data: { ...saved, ...(timesChanged && !approval ? { expectedEnd: null } : {}), updatedById: user.id, version: { increment: 1 } },
         });
         if (res.count === 0) throw new AuthorizationError("Someone else changed this programme while you were editing. Reload the page and try again.");
+        const contactChange = await replaceContacts(tx, existingId, contacts);
         if (approval) {
           const proposed: OfficialFields = { officialStart: data.officialStart, officialEnd: data.officialEnd, venueId: data.venueId };
           await tx.programmeChangeRequest.updateMany({
@@ -129,12 +146,26 @@ export async function saveProgramme(_: FormState, formData: FormData): Promise<F
           });
           await audit(tx, { actorId: user.id, action: "programme.change.request", entityType: "programme", entityId: existingId, summary: `Asked to move “${data.title}” ${change}. Reason: ${approval.reason}`, data: { requestId: request.id } });
         }
-        await audit(tx, { actorId: user.id, action: "programme.update", entityType: "programme", entityId: existingId, summary: `Updated “${data.title}”${approval ? " (new time or venue sent for approval)" : ""}${override && !approval ? ` despite a clash: ${override.reason}` : ""}`, data: { officialStart: saved.officialStart.toISOString(), officialEnd: saved.officialEnd.toISOString(), venueId: saved.venueId, ...(override ? { clashOverride: override } : {}) } });
+        await audit(tx, { actorId: user.id, action: "programme.update", entityType: "programme", entityId: existingId, summary: `Updated “${data.title}”${approval ? " (new time or venue sent for approval)" : ""}${override && !approval ? ` despite a clash: ${override.reason}` : ""}${contactChange.changed ? `; ${contactChange.summary}` : ""}`, data: { officialStart: saved.officialStart.toISOString(), officialEnd: saved.officialEnd.toISOString(), venueId: saved.venueId, contacts: contactChange.rows, ...(override ? { clashOverride: override } : {}) } });
         return existingId;
       }
       const initial = status ?? "PLANNED";
       const p = await tx.programme.create({ data: { ...data, status: initial, createdById: user.id, updatedById: user.id } });
       await tx.programmeStatusEvent.create({ data: { programmeId: p.id, fromStatus: null, toStatus: initial, actorId: user.id, note: "Created" } });
+      const contactChange = await replaceContacts(tx, p.id, contacts);
+      if (notice && noticeKey) {
+        const a = await tx.programmeAttachment.create({
+          data: { programmeId: p.id, fileName: notice.fileName, contentType: notice.contentType, sizeBytes: notice.bytes.length, sha256: notice.sha256, storageKey: noticeKey, uploadedById: user.id },
+        });
+        await audit(tx, {
+          actorId: user.id,
+          action: "attachment.upload",
+          entityType: "programme",
+          entityId: p.id,
+          summary: `Attached “${notice.fileName}” (${formatBytes(notice.bytes.length)}) to “${data.title}”`,
+          data: { attachmentId: a.id, sha256: notice.sha256, contentType: notice.contentType },
+        });
+      }
       if (invitationId) {
         // Made from an accepted invitation of the same executive that has no programme yet.
         const linked = await tx.eventInvitation.updateMany({
@@ -144,10 +175,13 @@ export async function saveProgramme(_: FormState, formData: FormData): Promise<F
         if (linked.count === 0) throw new AuthorizationError("This invitation is not accepted, belongs to another executive or is already on the schedule.");
         await audit(tx, { actorId: user.id, action: "invitation.programme", entityType: "invitation", entityId: invitationId, summary: `Added to the schedule as “${data.title}”` });
       }
-      await audit(tx, { actorId: user.id, action: "programme.create", entityType: "programme", entityId: p.id, summary: `Created “${data.title}”${override ? ` despite a clash: ${override.reason}` : ""}`, ...(override ? { data: { clashOverride: override } } : {}) });
+      await audit(tx, { actorId: user.id, action: "programme.create", entityType: "programme", entityId: p.id, summary: `Created “${data.title}”${override ? ` despite a clash: ${override.reason}` : ""}`, data: { contacts: contactChange.rows, ...(override ? { clashOverride: override } : {}) } });
       return p.id;
     });
+    storedKey = null;
   } catch (err) {
+    if (storedKey) await removeStoredFile(storedKey);
+    if (err instanceof UploadRejected) return { error: err.message, fieldErrors: { notice: err.message } };
     return errorState(err);
   }
   revalidatePath("/", "layout");

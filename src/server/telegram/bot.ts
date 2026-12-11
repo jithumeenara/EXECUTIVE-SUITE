@@ -8,7 +8,7 @@ import { PROGRAMME_STATUS } from "@/lib/labels";
 import { ROLES, type Role } from "@/lib/permissions";
 import { telegramRole } from "./links";
 import { formatLongDay, formatTime, parseISTDateTime, todayKey } from "@/lib/time";
-import { HELP_TEXT, addDays, dayKeyboard, formatDay, monthKeyboard, monthLabel, parseCallback, parseCommand, parseDateText, type Callback, type DayLine, type InlineKeyboard } from "@/lib/telegram-format";
+import { HELP_TEXT, TELEGRAM_MAX, addDays, dayKeyboard, formatDay, monthKeyboard, monthLabel, parseCallback, parseCommand, parseDateText, type Callback, type DayLine, type InlineKeyboard } from "@/lib/telegram-format";
 import { AuthorizationError } from "@/lib/authz-error";
 import { formatDay as formatShortDay } from "@/lib/time";
 import { extendProgrammeBy, recordProgrammeHeld, setProgrammeStatus } from "@/server/programme-status";
@@ -16,6 +16,8 @@ import { getDayPlan } from "@/server/day-plan";
 import { getTwoFactorPolicy } from "@/server/system-settings";
 import { executiveIdsFor } from "@/server/visibility";
 import type { BotAction } from "./api";
+import { appUrl } from "./outbox";
+import { contactLabel } from "@/lib/programme-contacts";
 
 // Telegram bot logic (one update in, a list of replies out). Used by the long-polling worker
 // (scripts/worker.ts) and by the webhook (/api/telegram/webhook). Every update is untrusted:
@@ -137,11 +139,14 @@ export async function nextMessage(user: { id: string; role: Role }, now = new Da
       // Between programmes: the shared rule (gap.leaveBy). Before the day's first one: its planned leg.
       const leave = gap ? gap.leaveBy : (journey?.segments[0]?.departAt ?? null);
       const f = plan.analysis.forecast[next.id];
+      // Names only: phone numbers stay in the app (one tap to call there).
+      const people = await prisma.programmeContact.findMany({ where: { programmeId: next.id }, orderBy: { position: "asc" }, select: { name: true, role: true, phoneSealed: true } });
       line = [
         `${executives.length > 1 || user.role !== "executive" ? `${e.name}\n` : ""}Next: ${next.title}`,
         `${d === 0 ? "Today" : formatShortDay(next.start)}, ${formatTime(next.start)}–${formatTime(effectiveEnd(next))}${next.venueName ? ` · ${next.venueName}` : ""}`,
         gap?.status === "conflict" ? "⚠️ Clash: not enough time to get there." : leave && leave > now ? `Leave by ${formatTime(leave)}.` : null,
         f && f.lateMinutes > 0 ? `Expected to start about ${formatTime(f.start)}.` : null,
+        people.length > 0 ? `📞 ${contactNames(people)}${people.some((c) => c.phoneSealed) ? `\nCall from the app: ${appUrl()}/programmes/${next.id}` : ""}` : null,
       ]
         .filter(Boolean)
         .join("\n");
@@ -149,7 +154,18 @@ export async function nextMessage(user: { id: string; role: Role }, now = new Da
     }
     out.push(line);
   }
-  return out.join("\n\n");
+  const text = out.join("\n\n");
+  return text.length <= TELEGRAM_MAX ? text : `${text.slice(0, TELEGRAM_MAX - 40)}\n… (more in the app)`;
+}
+
+/** "K. Menon (Organiser), Reception +1 more": one line, at most three names, each cut to 60 characters. */
+function contactNames(people: { name: string; role: string | null }[]): string {
+  const one = (c: { name: string; role: string | null }) => {
+    const t = contactLabel(c).replace(/\s+/g, " ").trim();
+    return t.length > 60 ? `${t.slice(0, 59)}…` : t;
+  };
+  const shown = people.slice(0, 3).map(one).join(", ");
+  return people.length > 3 ? `${shown} +${people.length - 3} more` : shown;
 }
 
 const VERB_DONE: Record<"start" | "held" | "done", string> = { start: "marked started", held: "recorded as held", done: "marked completed" };

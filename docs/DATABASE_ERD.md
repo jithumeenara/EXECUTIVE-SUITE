@@ -98,7 +98,8 @@ erDiagram
 | Table | Columns | Notes |
 | --- | --- | --- |
 | `venues` | id, name, address, district, state, lat numeric(9,6), lng numeric(9,6), google_place_id, maps_url, notes, created_by, deleted_at | Duplicate warning on same name + district or within 100 m |
-| `programmes` | id, executive_id, title, date, venue_id, scheduled_start, scheduled_end, expected_end, actual_arrival_at, actual_start_at, actual_end_at, status, assigned_pa_id, accompanying_pa_id, contact_name, contact_phone (encrypted), notes, instructions, sort_key, version, created_by, updated_by, deleted_at | `scheduled_*` = official; only changed via approved change request. `expected_end` moves on extension |
+| `programmes` | id, executive_id, title, date, venue_id, scheduled_start, scheduled_end, expected_end, actual_arrival_at, actual_start_at, actual_end_at, status, assigned_pa_id, accompanying_pa_id, notes, instructions, sort_key, version, created_by, updated_by, deleted_at | `scheduled_*` = official; only changed via approved change request. `expected_end` moves on extension |
+| `programme_contacts` | id, programme_id, position, name, role, phone_sealed (encrypted) | Up to 5 people to call per programme (organiser, venue contact); unique (programme_id, position) |
 | `programme_status_events` | id, programme_id, from_status, to_status, extension_minutes, note, actor_user_id, actor_channel, occurred_at | Append-only |
 | `change_requests` | id, programme_id, requested_by, changes jsonb (`[{field, old, new}]`), reason, status, decided_by, decided_at, decision_note | Applying a request writes the programme + audit log in one transaction |
 | `journeys` | id, executive_id, date, from_programme_id, to_programme_id, required_departure, suggested_departure, expected_arrival, buffer_minutes, status, conflict_severity, version, deleted_at | One per consecutive programme pair |

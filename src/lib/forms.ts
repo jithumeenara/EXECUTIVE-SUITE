@@ -133,7 +133,14 @@ export const phone = z
   .string()
   .optional()
   .transform((v) => ((v ?? "").trim() === "" ? null : (v ?? "").trim()))
-  .pipe(z.string().regex(/^[+\d][\d\s-]{6,18}$/, "Enter a valid phone number.").nullable());
+  // Digits, spaces and dashes, an optional leading "+", and 6 to 15 digits (no other characters, no line breaks).
+  .pipe(
+    z
+      .string()
+      .regex(/^\+?[\d -]{6,20}$/, "Enter a valid phone number.")
+      .refine((v) => /^\d{6,15}$/.test(v.replace(/\D/g, "")), "Enter a valid phone number.")
+      .nullable(),
+  );
 
 export function enumOf<const T extends readonly [string, ...string[]]>(values: T, label: string) {
   return z.enum(values, { error: `Choose a valid ${label}.` });

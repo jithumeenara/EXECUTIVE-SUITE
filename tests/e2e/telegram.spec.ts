@@ -1,9 +1,7 @@
 import { createHmac } from "node:crypto";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { expect, test, type APIRequestContext, type Browser, type Page } from "@playwright/test";
 import pg from "pg";
-import { authFile, demoLogin } from "./helpers";
+import { authFile, demoLogin, envValue } from "./helpers";
 
 // Telegram bot through the webhook, the way Telegram calls it. The bot's first reply comes back
 // in the response body, so no real bot or network is needed. Long polling (npm run worker) runs
@@ -14,15 +12,6 @@ const BOT = "EsTestOfficeBot";
 const FAKE_TOKEN = "123456789:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
 const CHAT = 970_000_000 + Math.floor(Math.random() * 1_000_000);
 const OTHER_CHAT = CHAT + 1;
-
-function envValue(name: string): string {
-  if (process.env[name]) return process.env[name]!;
-  const line = readFileSync(join(process.cwd(), ".env"), "utf8")
-    .split(/\r?\n/)
-    .find((l) => l.startsWith(`${name}=`));
-  if (!line) throw new Error(`${name} is not set`);
-  return line.slice(name.length + 1).replace(/^["']|["']$/g, "");
-}
 
 /** Same derivation as src/server/telegram/webhook-secret.ts. */
 const webhookSecret = () => createHmac("sha256", Buffer.from(envValue("SETTINGS_ENCRYPTION_KEY"), "base64url")).update("telegram-webhook-v1").digest("base64url");
@@ -212,6 +201,8 @@ test.describe("Telegram bot", () => {
       const next = await say(api, "/next", CHAT2);
       expect(next.text).toContain("Next:");
       expect(next.text).not.toContain("E2E Hidden programme");
+      // Contact phones never go to Telegram (the demo programmes have contacts with phones).
+      expect(next.text).not.toMatch(/90000\s?000|2000011/);
 
       // Started → the same status change as the web, recorded as coming from Telegram.
       const started = await tap(api, `p:start:${mine}`, CHAT2);
