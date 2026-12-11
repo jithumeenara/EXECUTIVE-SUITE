@@ -36,7 +36,9 @@ export type QueueItem =
   /** Invitations whose reply to the organisers is due within a few days, or overdue. */
   | { kind: "invitations"; count: number; overdue: number }
   | { kind: "conflicts"; count: number }
-  | { kind: "overdueTasks"; count: number };
+  | { kind: "overdueTasks"; count: number }
+  /** Driver licences and vehicle papers ending within 30 days, or already ended. */
+  | { kind: "documents"; count: number };
 
 /** Confirm a pending driver up to this long before pickup. */
 export const PICKUP_CONFIRM_WINDOW_MIN = 180;
@@ -57,6 +59,8 @@ export function buildActionQueue(input: {
   pendingApprovals?: number;
   /** Invitations whose reply is due soon (and how many are overdue). */
   invitationReplies?: { due: number; overdue: number };
+  /** Driver and vehicle documents to renew (office staff only). */
+  documents?: number;
   now: Date;
   /** Pickups and conflicts are for PAs and administrators; executives see their own programme questions. */
   canManage: boolean;
@@ -64,7 +68,8 @@ export function buildActionQueue(input: {
   const { now } = input;
   const timed: Extract<QueueItem, { at: Date }>[] = [];
 
-  for (const p of input.programmes) {
+  // Marking what happened is office work; the executive's Today stays free of it.
+  for (const p of input.canManage ? input.programmes : []) {
     const end = effectiveEnd(p);
     if (p.status === "ONGOING" && end <= now) timed.push({ kind: "finish", at: end, programme: p, endedAt: end });
     else if (NOT_STARTED.includes(p.status) && p.start <= now) timed.push({ kind: "start", at: p.start, programme: p, late: end <= now });
@@ -87,5 +92,6 @@ export function buildActionQueue(input: {
   if (input.canManage && (input.invitationReplies?.due ?? 0) > 0) items.push({ kind: "invitations", count: input.invitationReplies!.due, overdue: input.invitationReplies!.overdue });
   if (input.canManage && input.criticalConflicts > 0) items.push({ kind: "conflicts", count: input.criticalConflicts });
   if (input.overdueTasks > 0) items.push({ kind: "overdueTasks", count: input.overdueTasks });
+  if (input.canManage && (input.documents ?? 0) > 0) items.push({ kind: "documents", count: input.documents! });
   return items;
 }

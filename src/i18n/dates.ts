@@ -21,3 +21,5 @@ export const monthName = (year: number, month: number, l: Locale) => f(l, "month
 export const weekdayShort = (d: Date, l: Locale) => f(l, "wd", { timeZone: TZ, weekday: "short" }).format(d);
 /** Monday-first short weekday names. */
 export const weekdayNames = (l: Locale) => Array.from({ length: 7 }, (_, i) => f(l, "wdu", { timeZone: "UTC", weekday: "short" }).format(new Date(Date.UTC(2024, 0, 1 + i))));
+/** "11 Dec 2026" */
+export const shortDate = (d: Date, l: Locale) => f(l, "sd", { timeZone: TZ, day: "numeric", month: "short", year: "numeric" }).format(d);

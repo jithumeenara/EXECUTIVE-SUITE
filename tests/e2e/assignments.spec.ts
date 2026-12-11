@@ -66,7 +66,7 @@ test.describe("PA assignment", () => {
     await setBackup(page, name, true);
     try {
       await pa.goto("/");
-      await expect(pa.getByText("Coastal safety review").first()).toBeVisible();
+      await expect(pa.getByRole("link", { name: "Coastal safety review" }).first()).toBeVisible();
       await pa.goto(programmeUrl);
       await expect(pa.getByRole("heading", { level: 1, name: "Coastal safety review" })).toBeVisible();
       await expect(pa.getByText(new RegExp(`${name}`)).first()).toBeVisible(); // listed under PAs

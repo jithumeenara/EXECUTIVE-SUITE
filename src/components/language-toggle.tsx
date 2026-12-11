@@ -34,10 +34,10 @@ export function LanguageToggle({ className, compact = false }: { className?: str
               });
             }}
             className={cn(
-              "grid h-9 place-items-center rounded-md transition-colors",
-              compact ? "min-w-8 px-1.5" : "min-w-9 px-2",
+              "grid h-9 place-items-center rounded-md transition-colors pointer-coarse:h-[44px]",
+              compact ? "min-w-8 px-1.5 pointer-coarse:min-w-[40px]" : "min-w-9 px-2",
               locale === l ? "font-bold text-ink" : "font-medium text-muted hover:text-ink",
-              l === "ml" && "text-base leading-none",
+              l === "ml" && "text-[1.0625rem] leading-none",
             )}
           >
             {l === "en" ? "EN" : "മ"}

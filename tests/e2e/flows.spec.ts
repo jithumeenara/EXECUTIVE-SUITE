@@ -27,7 +27,7 @@ test.describe("PA", () => {
 
   test("dashboard shows the Kerala conflict", async ({ page }) => {
     await page.goto("/");
-    await expect(page.getByText("Coastal safety review").first()).toBeVisible();
+    await expect(page.getByRole("link", { name: "Coastal safety review" }).first()).toBeVisible();
     // Alerts are one line; tapping one opens what to do.
     const alert = page.getByText("Can't reach “Public meeting” on time (8 h late)").first();
     await expect(alert).toBeVisible();
@@ -40,7 +40,7 @@ test.describe("PA", () => {
   test("calendar in Malayalam: alerts under the calendar, one line each", async ({ page, context }) => {
     await context.addCookies([{ name: "es-lang", value: "ml", domain: "localhost", path: "/" }]);
     await page.goto("/calendar");
-    await expect(page.getByRole("heading", { name: "കലണ്ടർ", level: 1 })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "ഷെഡ്യൂൾ", level: 1 })).toBeVisible();
     await expect(page.getByText("“Public meeting” സമയത്ത് എത്തില്ല (8 മണിക്കൂർ വൈകും)").first()).toBeVisible();
     await expect(page.getByText("സമയം കുറവ്").first()).toBeVisible();
     // No sideways scrolling on a phone-width screen.
@@ -133,14 +133,14 @@ test.describe("Executive", () => {
 
   test("sees own schedule but not finance", async ({ page }) => {
     await page.goto("/");
-    await expect(page.getByText("Coastal safety review").first()).toBeVisible();
+    await expect(page.getByRole("link", { name: "Coastal safety review" }).first()).toBeVisible();
     await page.goto("/finance");
     await expect(page).toHaveURL(/\/\?denied=1/);
   });
 
   test("has no edit buttons on a programme", async ({ page }) => {
     await page.goto("/programmes");
-    await page.getByText("Coastal safety review").first().click();
+    await page.getByRole("link", { name: "Coastal safety review" }).first().click();
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("Coastal safety review");
     await expect(page.getByRole("link", { name: "Edit" })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Delete programme" })).toHaveCount(0);

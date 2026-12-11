@@ -112,7 +112,7 @@ test.describe("programme change approval", () => {
       await primary.goto("/notifications");
       await expect(primary.getByText(`Change to approve: ${title}`).first()).toBeVisible();
       await primary.goto("/");
-      await expect(primary.getByText(/schedule changes? waits? for your approval/)).toBeVisible();
+      await expect(primary.getByText(/Schedule changes to approve: \d+/)).toBeVisible();
       await primary.goto("/programmes/requests");
       await expect(primary.getByRole("link", { name: title })).toBeVisible();
       await primary.goto(programmeUrl);

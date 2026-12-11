@@ -26,14 +26,33 @@ function Bell({ unread, active }: { unread: number; active: boolean }) {
       href="/notifications"
       aria-label={label}
       aria-current={active ? "page" : undefined}
-      className={cn("relative grid size-10 shrink-0 place-items-center rounded-full", active ? "bg-brand-50 text-brand-700" : "text-ink-soft hover:bg-canvas")}
+      className={cn("relative grid size-10 shrink-0 place-items-center rounded-full pointer-coarse:size-[44px]", active ? "bg-brand-50 text-brand-700" : "text-ink-soft hover:bg-canvas")}
     >
       <BellIcon className="size-5" aria-hidden="true" strokeWidth={1.9} />
       {unread > 0 && (
-        <span className="absolute -right-0.5 -top-0.5 grid h-5 min-w-5 place-items-center rounded-full bg-brand-600 px-1 text-[11px] font-bold leading-none text-white">
+        <span className="absolute -right-1 -top-1 grid h-5 min-w-5 place-items-center rounded-full bg-brand-600 px-1 text-[11px] font-bold leading-none text-white">
           {unread > 99 ? "99+" : unread}
         </span>
       )}
+    </Link>
+  );
+}
+
+const COLS: Record<number, string> = { 3: "grid-cols-3", 4: "grid-cols-4", 5: "grid-cols-5" };
+
+function SideLink({ href, active, icon, label, small = false }: { href: string; active: boolean; icon: React.ReactNode; label: string; small?: boolean }) {
+  return (
+    <Link
+      href={href}
+      aria-current={active ? "page" : undefined}
+      className={cn(
+        "flex items-center gap-3 rounded-xl px-3 font-medium transition-colors",
+        small ? "h-9 text-sm" : "h-11 text-[15px]",
+        active ? "bg-brand-50 font-semibold text-brand-700" : small ? "text-muted hover:bg-canvas hover:text-ink" : "text-ink-soft hover:bg-canvas",
+      )}
+    >
+      {icon}
+      {label}
     </Link>
   );
 }
@@ -43,6 +62,7 @@ export function AppNav({ userId, name, role, orgName, unread = 0, photoVersion =
   const t = useT();
   const items = navFor(role);
   const primary = items.filter((i) => i.primary);
+  const secondary = items.filter((i) => !i.primary);
   const moreActive = !primary.some((i) => isActive(pathname, i.href));
   // In Settings the side bar swaps the main menu for the Settings menu (with a way back).
   const inSettings = isSettingsPath(pathname);
@@ -99,24 +119,25 @@ export function AppNav({ userId, name, role, orgName, unread = 0, photoVersion =
             ))}
           </nav>
         ) : (
-          <nav aria-label={t.nav.main} className="flex-1 space-y-1 overflow-y-auto px-3">
-            {items.map((item) => {
-              const active = isActive(pathname, item.href);
-              return (
-                <Link
-                  key={item.key}
-                  href={item.href}
-                  aria-current={active ? "page" : undefined}
-                  className={cn(
-                    "flex h-11 items-center gap-3 rounded-lg px-3 text-[15px] font-medium transition-colors",
-                    active ? "bg-brand-50 font-semibold text-brand-700" : "text-ink-soft hover:bg-canvas",
-                  )}
-                >
-                  <NavIcon name={item.key} />
-                  {t.nav[item.key]}
-                </Link>
-              );
-            })}
+          <nav aria-label={t.nav.main} className="flex-1 overflow-y-auto px-3">
+            {/* The main places first, the rest under a quiet "More" heading. */}
+            <ul className="space-y-1">
+              {primary.map((item) => (
+                <li key={item.key}>
+                  <SideLink href={item.href} active={isActive(pathname, item.href)} icon={<NavIcon name={item.key} />} label={t.nav[item.key]} />
+                </li>
+              ))}
+            </ul>
+            <p id="side-more" className="px-3 pb-1 pt-6 text-xs font-semibold uppercase tracking-wider text-muted">
+              {t.nav.more}
+            </p>
+            <ul className="space-y-0.5" aria-labelledby="side-more">
+              {secondary.map((item) => (
+                <li key={item.key}>
+                  <SideLink small href={item.href} active={isActive(pathname, item.href)} icon={<NavIcon name={item.key} className="size-[18px]" />} label={t.nav[item.key]} />
+                </li>
+              ))}
+            </ul>
           </nav>
         )}
         <div className="border-t border-line p-3">
@@ -146,7 +167,7 @@ export function AppNav({ userId, name, role, orgName, unread = 0, photoVersion =
         <div className="flex shrink-0 items-center gap-0.5">
           <LanguageToggle compact className="mr-0.5" />
           <Bell unread={unread} active={isActive(pathname, "/notifications")} />
-          <Link href="/settings" aria-label={t.common.yourAccount} className="rounded-full">
+          <Link href="/settings" aria-label={t.common.yourAccount} className="grid size-[44px] place-items-center rounded-full">
             <Avatar userId={userId} name={name} photoVersion={photoVersion} />
           </Link>
         </div>
@@ -157,14 +178,17 @@ export function AppNav({ userId, name, role, orgName, unread = 0, photoVersion =
         aria-label={t.nav.main}
         className="print:hidden fixed inset-x-0 bottom-0 z-40 border-t border-line bg-surface/95 pb-[env(safe-area-inset-bottom)] backdrop-blur lg:hidden"
       >
-        <ul className="mx-auto grid max-w-2xl grid-cols-5">
+        <ul className={cn("mx-auto grid max-w-2xl", COLS[primary.length + 1] ?? "grid-cols-5")}>
           {[...primary.map((i) => ({ key: i.key, href: i.href, label: t.nav[i.key], active: isActive(pathname, i.href) })),
             { key: "more" as const, href: "/more", label: t.nav.more, active: moreActive }].map((item) => (
             <li key={item.key}>
               <Link
                 href={item.href}
                 aria-current={item.active ? "page" : undefined}
-                className={cn("flex h-16 flex-col items-center justify-center gap-1 text-[11px] font-semibold", item.active ? "text-brand-600" : "text-muted")}
+                className={cn(
+                  "flex h-16 flex-col items-center justify-center gap-1 text-xs font-semibold transition-[color,transform] duration-150 ease-out active:scale-[0.96] motion-reduce:transform-none",
+                  item.active ? "text-brand-600" : "text-muted",
+                )}
               >
                 <NavIcon name={item.key} className="size-[22px]" />
                 {item.label}

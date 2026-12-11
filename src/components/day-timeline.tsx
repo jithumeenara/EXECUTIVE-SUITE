@@ -30,55 +30,60 @@ export async function DayTimeline({ plan, canManage, now = new Date() }: { plan:
   const t = dictionaryFor(locale);
 
   return (
-    <ol className="relative space-y-2">
-      {programmes.map((p) => {
+    // A rail with one dot per programme: time on the left, the programme on the right, and the
+    // travel to the next one as a single line under it. Flat rows, no box inside a box.
+    <ol>
+      {programmes.map((p, i) => {
         const end = effectiveEnd({ officialEnd: p.officialEnd, expectedEnd: p.expectedEnd });
         const extended = p.expectedEnd && p.expectedEnd > p.officialEnd;
         const inactive = p.status === "CANCELLED" || p.status === "POSTPONED";
         const live = !inactive && p.officialStart <= now && end > now;
+        const done = p.status === "COMPLETED";
         const gap = analysis.gaps.find((g) => g.fromId === p.id);
         const next = gap ? programmes.find((x) => x.id === gap.toId) : undefined;
+        const last = i === programmes.length - 1;
         const st = PROGRAMME_STATUS[p.status];
         const map = p.venue ? mapsUrl(p.venue) : null;
         // Delay carried forward from earlier stops (official times unchanged).
         const forecast = analysis.forecast[p.id];
         const late = forecast && forecast.lateMinutes > 0 && NOT_STARTED.includes(p.status) ? forecast : null;
         return (
-          <li key={p.id}>
-            <div
-              className={cn(
-                "flex gap-3 rounded-xl border p-3 sm:gap-4 sm:p-4",
-                live ? "border-brand-200 bg-brand-50" : "border-line bg-surface",
-                inactive && "opacity-60",
-              )}
-            >
-              <div className="w-14 shrink-0 text-right sm:w-16">
-                <div className={cn("font-bold tabular-nums", live && "text-brand-700")}>{formatTime(p.officialStart)}</div>
-                <div className={cn("text-xs tabular-nums", extended ? "font-semibold text-brand-700" : "text-muted")}>
-                  {formatTime(end)}
-                  {extended && <span className="sr-only"> {t.timeline.extended}</span>}
-                </div>
+          <li key={p.id} className="grid grid-cols-[3.25rem_1.25rem_minmax(0,1fr)] gap-x-2 sm:grid-cols-[3.75rem_1.5rem_minmax(0,1fr)] sm:gap-x-3">
+            <div className={cn("pt-3 text-right", inactive && "opacity-60")}>
+              <div className={cn("text-[15px] font-bold leading-5 tabular-nums", live && "text-brand-700")}>{formatTime(p.officialStart)}</div>
+              <div className={cn("text-xs leading-5 tabular-nums", extended ? "font-semibold text-brand-700" : "text-muted")}>
+                {formatTime(end)}
+                {extended && <span className="sr-only"> {t.timeline.extended}</span>}
               </div>
-              <div className="min-w-0 flex-1">
+            </div>
+            <div className="relative flex justify-center" aria-hidden="true">
+              {programmes.length > 1 && <span className={cn("absolute w-px bg-line-strong", i === 0 ? "top-4" : "top-0", last ? "h-4" : "bottom-0")} />}
+              <span
+                className={cn(
+                  "relative mt-[0.95rem] size-3 rounded-full ring-4 ring-surface",
+                  live ? "bg-brand-600" : done ? "bg-success-600" : inactive ? "bg-line-strong" : "border-2 border-ink-soft bg-surface",
+                )}
+              />
+            </div>
+            <div className={cn("min-w-0", last ? "pb-1" : "pb-4")}>
+              <div className={cn("rounded-xl px-3 py-2.5", live && "bg-brand-50", inactive && "opacity-60")}>
                 <div className="flex flex-wrap items-start justify-between gap-x-2 gap-y-1">
-                  <Link href={`/programmes/${p.id}`} className={cn("font-semibold hover:underline", inactive && "line-through")}>
+                  <Link href={`/programmes/${p.id}`} className={cn("min-w-0 font-semibold leading-snug hover:underline", inactive && "line-through")}>
                     {p.title}
                   </Link>
-                  <span className="flex flex-wrap gap-1">
-                    {late && <Badge tone="warning">{fmt(t.timeline.lateBy, { time: durationText(late.lateMinutes, locale) })}</Badge>}
-                    <Badge tone={st.tone}>{t.status[p.status]}</Badge>
-                  </span>
+                  {/* Only statuses worth noticing; "Planned" is the normal case. The delay shows as "Expected about …". */}
+                  {p.status !== "PLANNED" && <Badge tone={st.tone}>{t.status[p.status]}</Badge>}
                 </div>
                 <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted">
                   {p.venue ? (
-                    <span className="inline-flex items-center gap-1">
-                      <MapPin className="size-3.5 text-brand-600" aria-hidden="true" />
+                    <span className="inline-flex min-w-0 items-center gap-1">
+                      <MapPin className="size-3.5 shrink-0 text-brand-600" aria-hidden="true" />
                       {map ? (
-                        <a href={map} target="_blank" rel="noreferrer" className="hover:underline">
+                        <a href={map} target="_blank" rel="noreferrer" className="truncate hover:underline">
                           {p.venue.name}
                         </a>
                       ) : (
-                        p.venue.name
+                        <span className="truncate">{p.venue.name}</span>
                       )}
                     </span>
                   ) : (
@@ -87,13 +92,13 @@ export async function DayTimeline({ plan, canManage, now = new Date() }: { plan:
                   {extended && <span className="font-medium text-brand-700">{fmt(t.timeline.runningOver, { time: formatTime(p.officialEnd) })}</span>}
                   {late && (
                     <span className="font-medium text-warning-600">
-                      {fmt(t.timeline.expected, { from: formatTime(late.start), to: formatTime(late.end) })}
+                      {fmt(t.timeline.expected, { from: formatTime(late.start), to: formatTime(late.end) })} · {fmt(t.timeline.lateBy, { time: durationText(late.lateMinutes, locale) })}
                     </span>
                   )}
                 </div>
               </div>
+              {gap && next && <GapRow gap={gap} fromId={p.id} toId={next.id} canManage={canManage} t={t} locale={locale} />}
             </div>
-            {gap && next && <GapRow gap={gap} fromId={p.id} toId={next.id} canManage={canManage} t={t} locale={locale} />}
           </li>
         );
       })}
@@ -116,17 +121,18 @@ function GapRow({ gap, fromId, toId, canManage, t, locale }: { gap: Gap; fromId:
       ? { href: `/travel/new?from=${fromId}&to=${toId}`, label: t.timeline.planTravel }
       : null;
   return (
-    <details className={cn("group ml-[4.25rem] mt-2 rounded-lg border text-sm sm:ml-20", s.cls)}>
+    <details className={cn("group mt-2 rounded-xl border text-sm", s.cls)}>
       <summary className={cn(SUMMARY, "flex min-h-10 items-center gap-2 px-3 py-1.5")}>
         <span className="shrink-0" aria-hidden="true">
           {s.icon}
         </span>
-        <span className="min-w-0 flex-1 truncate">
+        {/* Leave-by first: it is what the PA acts on. Two lines at most, never cut mid-word. */}
+        <span className="line-clamp-2 min-w-0 flex-1">
           <span className="font-semibold">{t.timeline[s.label]}</span>
-          <span className="font-medium"> · {travel}</span>
           {leave && <span className="font-semibold"> · {leave}</span>}
+          <span className="font-medium"> · {travel}</span>
         </span>
-        <ChevronDown className="size-4 shrink-0 transition-transform group-open:rotate-180" aria-hidden="true" />
+        <ChevronDown className="size-4 shrink-0 transition-transform duration-200 ease-out group-open:rotate-180 motion-reduce:transition-none" aria-hidden="true" />
       </summary>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-current/10 px-3 py-2">
         <span className="inline-flex items-center gap-1">
@@ -148,7 +154,19 @@ function GapRow({ gap, fromId, toId, canManage, t, locale }: { gap: Gap; fromId:
  * Alerts: each is one line (its title); tap to open what to do. Worded in the chosen language
  * from the issue's facts (src/lib/issue-text.ts). Clashes first.
  */
-export async function IssueList({ issues, limit, expanded = false }: { issues: Issue[]; limit?: number; /** Printed sheets: every alert open, titles not cut. */ expanded?: boolean }) {
+export async function IssueList({
+  issues,
+  limit,
+  expanded = false,
+  moreHref,
+}: {
+  issues: Issue[];
+  limit?: number;
+  /** Printed sheets: every alert open, titles not cut. */
+  expanded?: boolean;
+  /** Where "+ n more" leads (the day's full list). */
+  moreHref?: string;
+}) {
   if (issues.length === 0) return null;
   const locale = await getLocale();
   const t = dictionaryFor(locale);
@@ -161,18 +179,28 @@ export async function IssueList({ issues, limit, expanded = false }: { issues: I
         const critical = i.severity === "critical";
         return (
           <li key={`${i.kind}-${idx}`}>
-            <details open={expanded || undefined} className={cn("group rounded-lg border text-sm", critical ? "border-brand-100 bg-brand-50 text-brand-700" : "border-warning-50 bg-warning-50 text-warning-600")}>
+            <details open={expanded || undefined} className={cn("group rounded-xl border text-sm", critical ? "border-brand-100 bg-brand-50 text-brand-700" : "border-warning-50 bg-warning-50 text-warning-600")}>
               <summary className={cn(SUMMARY, "flex min-h-11 items-center gap-2.5 px-3 py-2")}>
                 {critical ? <OctagonAlert className="size-4 shrink-0" aria-hidden="true" /> : <AlertTriangle className="size-4 shrink-0" aria-hidden="true" />}
-                <span className={cn("min-w-0 flex-1 font-semibold", !expanded && "truncate")}>{text.title}</span>
-                <ChevronDown className="size-4 shrink-0 transition-transform group-open:rotate-180" aria-hidden="true" />
+                <span className={cn("min-w-0 flex-1 font-semibold", !expanded && "line-clamp-2")}>{text.title}</span>
+                <ChevronDown className="size-4 shrink-0 transition-transform duration-200 ease-out group-open:rotate-180 motion-reduce:transition-none" aria-hidden="true" />
               </summary>
               <p className="border-t border-current/10 px-3 py-2 pl-[2.375rem] leading-relaxed text-ink-soft">{text.detail}</p>
             </details>
           </li>
         );
       })}
-      {limit && issues.length > limit && <li className="px-1 text-sm text-muted">{fmt(t.alerts.more, { count: issues.length - limit })}</li>}
+      {limit && issues.length > limit && (
+        <li className="px-1 text-sm">
+          {moreHref ? (
+            <Link href={moreHref} className="font-semibold text-brand-700 hover:underline">
+              {fmt(t.alerts.more, { count: issues.length - limit })}
+            </Link>
+          ) : (
+            <span className="text-muted">{fmt(t.alerts.more, { count: issues.length - limit })}</span>
+          )}
+        </li>
+      )}
     </ul>
   );
 }

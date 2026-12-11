@@ -14,8 +14,10 @@ type Size = "sm" | "md";
 
 export function buttonClass(variant: Variant = "primary", size: Size = "md", extra?: string) {
   return cn(
-    "inline-flex items-center justify-center gap-2 rounded-lg font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-60 whitespace-nowrap",
-    size === "md" ? "h-11 px-4 text-sm" : "h-9 px-3 text-sm",
+    // A short press (scale 0.97, 150 ms ease-out) tells the person the tap was heard; none with reduced motion.
+    "inline-flex items-center justify-center gap-2 rounded-xl font-semibold whitespace-nowrap transition-[color,background-color,border-color,transform] duration-150 ease-out active:scale-[0.97] motion-reduce:transform-none disabled:cursor-not-allowed disabled:opacity-60 disabled:active:scale-100",
+    // Phones scale rem down (globals.css), so touch screens get a fixed 44 px minimum height.
+    size === "md" ? "h-11 px-4 text-sm pointer-coarse:min-h-[44px]" : "h-9 px-3 text-sm pointer-coarse:min-h-[44px]",
     variant === "primary" && "bg-brand-600 text-white hover:bg-brand-700",
     variant === "secondary" && "border border-line-strong bg-surface text-ink hover:bg-canvas",
     variant === "ghost" && "text-ink-soft hover:bg-canvas",
@@ -36,7 +38,7 @@ export function ButtonLink({
 // ── Surfaces ────────────────────────────────────────────────
 export function Card({ className, children, ...props }: ComponentProps<"section">) {
   return (
-    <section className={cn("min-w-0 rounded-card border border-line bg-surface shadow-card", className)} {...props}>
+    <section className={cn("min-w-0 rounded-card border border-line/80 bg-surface shadow-card", className)} {...props}>
       {children}
     </section>
   );
@@ -44,7 +46,7 @@ export function Card({ className, children, ...props }: ComponentProps<"section"
 
 export function CardHeader({ title, icon, action, description }: { title: string; icon?: ReactNode; action?: ReactNode; description?: string }) {
   return (
-    <div className="flex items-start justify-between gap-3 px-4 pt-4 sm:px-5 sm:pt-5">
+    <div className="flex min-h-12 items-center justify-between gap-3 px-4 pt-4 sm:px-5 sm:pt-5">
       <div className="flex min-w-0 items-center gap-2.5">
         {icon && <span className="text-ink-soft [&>svg]:size-5">{icon}</span>}
         <div className="min-w-0">
@@ -90,7 +92,7 @@ export function AddButton({ href, label, variant = "primary" }: { href: string; 
       href={href}
       title={label}
       className={cn(
-        "inline-flex size-[44px] items-center justify-center gap-2 rounded-full text-sm font-semibold whitespace-nowrap shadow-sm transition-colors sm:h-11 sm:w-auto sm:rounded-lg sm:px-4 sm:shadow-none",
+        "inline-flex size-[44px] shrink-0 items-center justify-center gap-2 rounded-full text-sm font-semibold whitespace-nowrap shadow-sm transition-[background-color,transform] duration-150 ease-out active:scale-[0.97] motion-reduce:transform-none sm:h-11 sm:w-auto sm:rounded-xl sm:px-4 sm:shadow-none",
         variant === "secondary" ? "border border-line-strong bg-surface text-ink hover:bg-canvas" : "bg-brand-600 text-white hover:bg-brand-700",
       )}
     >

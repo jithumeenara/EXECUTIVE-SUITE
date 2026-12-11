@@ -1,13 +1,13 @@
 import type { Role } from "@/lib/permissions";
 
-export type NavKey = "home" | "calendar" | "programmes" | "invitations" | "travel" | "tasks" | "venues" | "finance" | "reports" | "settings";
+export type NavKey = "home" | "calendar" | "staff" | "finance" | "programmes" | "invitations" | "travel" | "tasks" | "venues" | "reports" | "settings";
 
 /** The label is the dictionary word `t.nav[key]` (EN / മ). */
 export interface NavItem {
   key: NavKey;
   href: string;
   roles: Role[];
-  /** Shown in the phone/tablet bottom bar (others go under "More"). */
+  /** The main places (phone bottom bar, top of the side bar): Today · Schedule · Staff · Money. Others are under "More". */
   primary?: boolean;
 }
 
@@ -17,12 +17,13 @@ const MANAGERS: Role[] = ["superadmin", "admin", "pa"];
 export const NAV_ITEMS: NavItem[] = [
   { key: "home", href: "/", roles: ALL, primary: true },
   { key: "calendar", href: "/calendar", roles: ALL, primary: true },
-  { key: "programmes", href: "/programmes", roles: ALL, primary: true },
-  { key: "travel", href: "/travel", roles: ALL, primary: true },
+  { key: "staff", href: "/staff", roles: MANAGERS, primary: true },
+  { key: "finance", href: "/finance", roles: MANAGERS, primary: true },
+  { key: "programmes", href: "/programmes", roles: ALL },
+  { key: "travel", href: "/travel", roles: ALL },
   { key: "tasks", href: "/tasks", roles: ALL },
   { key: "invitations", href: "/invitations", roles: ALL },
   { key: "venues", href: "/venues", roles: MANAGERS },
-  { key: "finance", href: "/finance", roles: MANAGERS },
   { key: "reports", href: "/reports", roles: MANAGERS },
   { key: "settings", href: "/settings", roles: ALL },
 ];

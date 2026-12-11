@@ -57,8 +57,8 @@ test.describe("invitation register", () => {
 
       // 2. The dashboard asks about the overdue reply.
       await page.goto("/");
-      await expect(page.getByText(/invitations? needs? a reply soon/)).toBeVisible();
-      await expect(page.getByText(/past the reply-by date/)).toBeVisible();
+      await expect(page.getByText(/Invitations to answer: \d+/)).toBeVisible();
+      await expect(page.getByText(/past the reply date/)).toBeVisible();
 
       // 3. Decline with a regret, then mark the regret as sent.
       await page.goto(clashUrl);

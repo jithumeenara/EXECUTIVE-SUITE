@@ -99,8 +99,7 @@ test.describe("drivers and vehicles", () => {
       const admin = await browser.newContext({ baseURL: BASE, storageState: authFile("admin") });
       const ap = await admin.newPage();
       await ap.goto("/");
-      const renew = ap.locator("section").filter({ has: ap.getByRole("heading", { name: "Documents to renew" }) });
-      await expect(renew).toBeVisible();
+      await expect(ap.getByText(/Documents to renew: (?:[2-9]|\d{2,})/)).toBeVisible();
       await admin.close();
 
       // The executive cannot open the lists.

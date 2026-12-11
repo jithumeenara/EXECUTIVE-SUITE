@@ -15,7 +15,7 @@ test.describe("offline view of today", () => {
     await page.getByLabel("Password").fill(password);
     await page.getByRole("button", { name: "Sign in" }).click();
     await expect(page.getByRole("heading", { level: 1 })).toContainText(/Good (morning|afternoon|evening)/);
-    await expect(page.getByText("Coastal safety review").first()).toBeVisible();
+    await expect(page.getByRole("link", { name: "Coastal safety review" }).first()).toBeVisible();
 
     // The saved copy: today's programmes, no phone numbers.
     const saved = await page.waitForFunction(() => localStorage.getItem("es.offlineDay.v1"));

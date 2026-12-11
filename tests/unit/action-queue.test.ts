@@ -65,7 +65,7 @@ describe("buildActionQueue", () => {
     expect(q.map((i) => i.kind)).toEqual(["finish", "start", "pickup", "conflicts", "overdueTasks"]);
   });
 
-  it("executives see only their own programme questions and tasks", () => {
+  it("executives see only their own tasks (marking what happened is office work)", () => {
     const q = buildActionQueue({
       ...base,
       canManage: false,
@@ -75,7 +75,7 @@ describe("buildActionQueue", () => {
       criticalConflicts: 1,
       overdueTasks: 1,
     });
-    expect(q.map((i) => i.kind)).toEqual(["finish", "overdueTasks"]);
+    expect(q.map((i) => i.kind)).toEqual(["overdueTasks"]);
   });
 
   it("lists changes waiting for approval before conflicts, for office staff only", () => {

@@ -20,7 +20,8 @@ test.describe("Dashboard", () => {
     const heading = page.getByRole("heading", { level: 1, name: title });
     const saveAnyway = page.getByRole("checkbox", { name: /Save anyway/ });
     await expect(heading.or(saveAnyway)).toBeVisible();
-    if (await saveAnyway.isVisible()) {
+    // Only when the save was refused (still on the form): the live slot check can show the box briefly.
+    if (/\/programmes\/new/.test(page.url()) && (await saveAnyway.isVisible())) {
       await saveAnyway.check();
       await page.getByLabel("Reason", { exact: true }).fill("E2E test slot, clash intended");
       await page.getByRole("button", { name: "Create programme" }).click();
@@ -29,7 +30,7 @@ test.describe("Dashboard", () => {
     const programmeUrl = page.url();
 
     await page.goto("/");
-    const card = page.locator("section").filter({ has: page.getByRole("heading", { name: "Needs attention" }) });
+    const card = page.locator("section").filter({ has: page.getByRole("heading", { name: "Needs you" }) });
     const row = card.getByRole("listitem").filter({ hasText: title });
     await expect(row).toContainText("take place?");
     await row.getByRole("button", { name: "Yes, it took place" }).click();
@@ -216,7 +217,7 @@ test.describe("Programme list and venues", () => {
 
     const today = new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
     await page.goto(`/programmes?date=${today}`);
-    await expect(page.getByText("Coastal safety review").first()).toBeVisible();
+    await expect(page.getByRole("link", { name: "Coastal safety review" }).first()).toBeVisible();
     await expect(page.getByRole("link", { name: "Show all" })).toBeVisible();
 
     await page.goto("/venues?q=Varkala");

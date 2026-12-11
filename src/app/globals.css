@@ -27,8 +27,8 @@
   --color-info-50: #edf3f9;
   --color-info-600: #2e5c8a;
 
-  --radius-card: 0.875rem;
-  --shadow-card: 0 1px 2px rgb(16 24 40 / 0.04), 0 1px 3px rgb(16 24 40 / 0.06);
+  --radius-card: 1rem;
+  --shadow-card: 0 1px 2px rgb(16 24 40 / 0.04), 0 2px 8px -2px rgb(16 24 40 / 0.05);
 }
 
 @layer base {
@@ -83,6 +83,11 @@ html:has(dialog[open]) {
 }
 
 /* Malayalam chosen (EN / മ): the whole page in Anek Malayalam, so both scripts match. */
+/* Letter-spacing pulls Malayalam letters apart: none for the small uppercase labels. */
+[lang="ml"] .tracking-wide,
+[lang="ml"] .tracking-wider {
+  letter-spacing: 0;
+}
 [lang="ml"] {
   font-family: var(--font-ml), var(--font-inter), ui-sans-serif, system-ui, sans-serif;
 }
