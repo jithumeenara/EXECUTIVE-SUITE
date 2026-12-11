@@ -4,7 +4,7 @@ import { authFile, freshIp, strongPassword, openAddUser } from "./helpers";
 // PA assignment decides what a PA can see. An unassigned PA must not reach another
 // executive's programmes through pages, direct links or the CSV endpoint.
 
-const BASE = "http://localhost:3000";
+const BASE = process.env.E2E_BASE_URL!;
 
 async function setBackup(admin: Page, paLabel: string, on: boolean) {
   await admin.goto("/settings/executives");

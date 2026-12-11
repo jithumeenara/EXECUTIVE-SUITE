@@ -56,12 +56,42 @@ export type IssueKind =
 
 export type Severity = "critical" | "warning";
 
+/**
+ * The numbers behind an issue, so screens can word it in either language (src/lib/issue-text.ts).
+ * a = the earlier programme's title, b = the later one's; times are instants, durations minutes.
+ */
+export interface IssueFacts {
+  a?: string;
+  b?: string;
+  /** Minutes: travel, time between the two, minutes late, buffer, spare time, overlap. */
+  travel?: number;
+  available?: number;
+  late?: number;
+  buffer?: number;
+  spare?: number;
+  overlap?: number;
+  /** Times. */
+  leaveBy?: Date | null;
+  aEnd?: Date;
+  bStart?: Date;
+  depart?: Date;
+  arrive?: Date;
+  arriveBy?: Date;
+  expected?: Date;
+  /** Travel time is an estimate (no journey planned yet). */
+  estimate?: boolean;
+  /** Even leaving when the earlier programme starts is too late: only moving the later one helps. */
+  moveOnly?: boolean;
+}
+
 export interface Issue {
   kind: IssueKind;
   severity: Severity;
   programmeIds: string[];
+  /** English text for logs, form errors and the API; screens use issueText(issue, locale). */
   message: string;
   suggestion?: string;
+  facts: IssueFacts;
 }
 
 /**
@@ -152,6 +182,7 @@ export function analyseDay(all: PlanProgramme[], journeys: PlanJourney[], buffer
         programmeIds: [p.id],
         message: `“${p.title}” has no venue, so travel to and from it cannot be checked.`,
         suggestion: "Add a venue to the programme.",
+        facts: { a: p.title },
       });
     }
   }
@@ -181,6 +212,7 @@ export function analyseDay(all: PlanProgramme[], journeys: PlanJourney[], buffer
         programmeIds: [a.id, b.id],
         message: `“${a.title}” ends at ${hhmm(aEnd)} but “${b.title}” starts at ${hhmm(b.start)}: they overlap by ${dur(-available)}.`,
         suggestion: "Ask the organisers to shorten or move one programme.",
+        facts: { a: a.title, b: b.title, aEnd, bStart: b.start, overlap: -available },
       });
     }
 
@@ -193,6 +225,7 @@ export function analyseDay(all: PlanProgramme[], journeys: PlanJourney[], buffer
           programmeIds: [a.id, b.id],
           message: `No travel planned from “${a.title}” to “${b.title}” (${dur(available)} between them).`,
           suggestion: "Plan the journey so travel time can be checked.",
+          facts: { a: a.title, b: b.title, available },
         });
       }
     } else {
@@ -200,12 +233,16 @@ export function analyseDay(all: PlanProgramme[], journeys: PlanJourney[], buffer
       latestDeparture = new Date(b.start.getTime() - (travel + bufferMinutes) * MS_MIN);
       if (available >= 0 && available - travel < 0) {
         status = "conflict";
+        // Leaving "by" a time before the earlier programme even starts is no advice: then only
+        // moving the later programme helps.
+        const moveOnly = latestDeparture <= a.start;
         issues.push({
           kind: "IMPOSSIBLE_TRAVEL",
           severity: "critical",
           programmeIds: [a.id, b.id],
           message: `Travel to “${b.title}” needs ${about}${dur(travel)}${est} but there is only ${dur(available)}. The executive would arrive about ${dur(travel - available)} late.`,
-          suggestion: `Leave “${a.title}” by ${hhmm(latestDeparture)}, or ask to move “${b.title}”.${confirm}`,
+          suggestion: moveOnly ? `Ask to move “${b.title}”.${confirm}` : `Leave “${a.title}” by ${hhmm(latestDeparture)}, or ask to move “${b.title}”.${confirm}`,
+          facts: { a: a.title, b: b.title, travel, available, late: travel - available, leaveBy: latestDeparture, estimate: !!estimate, moveOnly },
         });
       } else if (available >= 0 && slack < 0) {
         status = status === "conflict" ? status : "tight";
@@ -218,6 +255,7 @@ export function analyseDay(all: PlanProgramme[], journeys: PlanJourney[], buffer
               ? `No spare time before “${b.title}” (buffer is ${dur(bufferMinutes)}${estimate ? `; travel ${about}${dur(travel)}${est}` : ""}).`
               : `Only ${dur(available - travel)} spare before “${b.title}” (buffer is ${dur(bufferMinutes)}${estimate ? `; travel ${about}${dur(travel)}${est}` : ""}).`,
           suggestion: `Leave “${a.title}” by ${hhmm(latestDeparture)} to keep the buffer.${confirm}`,
+          facts: { a: a.title, b: b.title, travel, spare: available - travel, buffer: bufferMinutes, leaveBy: latestDeparture, estimate: !!estimate },
         });
       } else if (estimate && available >= 0) {
         // Enough time on the estimate, but no car or ticket is arranged yet.
@@ -227,6 +265,7 @@ export function analyseDay(all: PlanProgramme[], journeys: PlanJourney[], buffer
           programmeIds: [a.id, b.id],
           message: `No travel planned from “${a.title}” to “${b.title}”. Travel takes ${about}${dur(travel)}${est}.`,
           suggestion: `Leave “${a.title}” by ${hhmm(latestDeparture)}.${confirm}`,
+          facts: { a: a.title, b: b.title, travel, leaveBy: latestDeparture, estimate: true },
         });
       }
     }
@@ -239,6 +278,7 @@ export function analyseDay(all: PlanProgramme[], journeys: PlanJourney[], buffer
           programmeIds: [a.id, b.id],
           message: `The journey leaves at ${hhmm(journey.departAt)}, before “${a.title}” ends (${hhmm(aEnd)}).`,
           suggestion: "Check the departure time or the programme end time.",
+          facts: { a: a.title, depart: journey.departAt, aEnd },
         });
       }
       const mustArriveBy = new Date(b.start.getTime() - bufferMinutes * MS_MIN);
@@ -249,6 +289,7 @@ export function analyseDay(all: PlanProgramme[], journeys: PlanJourney[], buffer
           programmeIds: [a.id, b.id],
           message: `Planned arrival ${hhmm(journey.arriveAt)} is after ${hhmm(mustArriveBy)} (start ${hhmm(b.start)} minus ${dur(bufferMinutes)} buffer).`,
           suggestion: "Leave earlier or change the travel plan.",
+          facts: { b: b.title, arrive: journey.arriveAt, arriveBy: mustArriveBy, bStart: b.start, buffer: bufferMinutes },
         });
         if (journey.arriveAt > b.start) status = "conflict";
         else if (status === "ok") status = "tight";
@@ -295,6 +336,7 @@ export function analyseDay(all: PlanProgramme[], journeys: PlanJourney[], buffer
           programmeIds: [causeId, p.id],
           message: `“${p.title}” would start about ${dur(late)} late (about ${hhmm(start)} instead of ${hhmm(p.start)}) because of the delay from “${cause?.title ?? "an earlier programme"}”.`,
           suggestion: `Tell the organisers of “${p.title}”, or shorten an earlier stop. Official times stay as they are.`,
+          facts: { a: cause?.title, b: p.title, late, expected: start, bStart: p.start },
         });
       }
     }

@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import pg from "pg";
 import { authFile, demoLogin, envValue } from "./helpers";
 
-const BASE = "http://localhost:3000";
+const BASE = process.env.E2E_BASE_URL!;
 const BOT = "EsTestOfficeBot";
 const FAKE_TOKEN = "123456789:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
 

@@ -11,7 +11,9 @@ async function main() {
   // Only a database on this machine (the dev or test database), never a remote one.
   const host = (() => {
     try {
-      return new URL(process.env.DATABASE_URL ?? "").hostname;
+      const u = new URL(process.env.DATABASE_URL ?? "");
+      // pg also reads ?host= and similar options, which hostname does not show: refuse any.
+      return u.search === "" ? u.hostname : "";
     } catch {
       return "";
     }

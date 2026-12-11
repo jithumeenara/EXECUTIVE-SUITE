@@ -34,7 +34,8 @@ export async function acceptInvitation(_: FormState, formData: FormData): Promis
   const tokenHash = hashInviteToken(token);
   const now = new Date();
 
-  const claimed = await prisma.invitation.updateMany({ where: { tokenHash, acceptedAt: null, revokedAt: null, expiresAt: { gt: now } }, data: { acceptedAt: now } });
+  // Never a Global Administrator by invitation (there is only one; old invitations are void).
+  const claimed = await prisma.invitation.updateMany({ where: { tokenHash, acceptedAt: null, revokedAt: null, expiresAt: { gt: now }, role: { not: "superadmin" } }, data: { acceptedAt: now } });
   if (claimed.count !== 1) return { error: INVALID };
   const inv = await prisma.invitation.findUniqueOrThrow({ where: { tokenHash } });
   const release = () => prisma.invitation.update({ where: { id: inv.id }, data: { acceptedAt: null } });

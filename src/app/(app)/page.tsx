@@ -3,6 +3,7 @@ import Link from "next/link";
 import { CalendarClock, CheckSquare, Layers, MapPinned, OctagonAlert, UserRound } from "lucide-react";
 import { AddButton, Alert, Badge, ButtonLink, Card, CardBody, CardHeader, EmptyState, StatCard, buttonClass } from "@/components/ui";
 import { DayTimeline, IssueList } from "@/components/day-timeline";
+import { getDictionary } from "@/i18n/server";
 import { QuerySelect } from "@/components/pickers";
 import { TaskToggle } from "@/app/(app)/tasks/task-toggle";
 import { SwipeRow } from "@/app/(app)/tasks/swipe-row";
@@ -38,7 +39,7 @@ function greeting() {
 }
 
 export default async function DashboardPage({ searchParams }: PageProps<"/">) {
-  const user = await requireUser();
+  const [user, t] = await Promise.all([requireUser(), getDictionary()]);
   const sp = await searchParams;
   const manage = canManage(user);
   const { executive, executives } = await resolveExecutive(user, sp.exec);
@@ -332,10 +333,10 @@ export default async function DashboardPage({ searchParams }: PageProps<"/">) {
             </Card>
           )}
           <Card>
-            <CardHeader title="Alerts" icon={<OctagonAlert />} />
+            <CardHeader title={t.alerts.title} icon={<OctagonAlert />} />
             <CardBody>
               {plan.analysis.issues.length === 0 ? (
-                <p className="text-sm text-muted">No conflicts or warnings for today.</p>
+                <p className="text-sm text-muted">{t.alerts.none}</p>
               ) : (
                 <IssueList issues={plan.analysis.issues} limit={4} />
               )}

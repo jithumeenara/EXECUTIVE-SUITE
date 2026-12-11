@@ -5,7 +5,7 @@ import pg from "pg";
 import sharp from "sharp";
 import { authFile } from "./helpers";
 
-const BASE = "http://localhost:3000";
+const BASE = process.env.E2E_BASE_URL!;
 const PA_PHONE = "+91 98950 11122";
 
 function databaseUrl(): string {

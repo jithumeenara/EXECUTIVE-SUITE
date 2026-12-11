@@ -50,7 +50,7 @@ test.describe("delay propagation", () => {
       await page.goto(`/travel?date=${DAY}`);
       await expect(page.getByText("Late by 15 min")).toBeVisible();
       await expect(page.getByText("Late by 5 min")).toBeVisible();
-      await expect(page.getByText(`“E2E Delay third ${id}” would start about 5 min late`).first()).toBeVisible();
+      await expect(page.getByText(`“E2E Delay third ${id}” may start 5 min late`).first()).toBeVisible();
     } finally {
       for (const url of urls) {
         await page.goto(url);

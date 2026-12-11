@@ -28,8 +28,24 @@ test.describe("PA", () => {
   test("dashboard shows the Kerala conflict", async ({ page }) => {
     await page.goto("/");
     await expect(page.getByText("Coastal safety review").first()).toBeVisible();
-    await expect(page.getByText("would arrive about 8 h late").first()).toBeVisible();
+    // Alerts are one line; tapping one opens what to do.
+    const alert = page.getByText("Can't reach “Public meeting” on time (8 h late)").first();
+    await expect(alert).toBeVisible();
+    await expect(page.getByText("Ask to move “Public meeting”.").first()).toBeHidden();
+    await alert.click();
+    await expect(page.getByText(/Travel takes 9 h, but there is only 1 h between them\. Ask to move “Public meeting”\./).first()).toBeVisible();
     await expect(page.getByText("Tight").first()).toBeVisible();
+  });
+
+  test("calendar in Malayalam: alerts under the calendar, one line each", async ({ page, context }) => {
+    await context.addCookies([{ name: "es-lang", value: "ml", domain: "localhost", path: "/" }]);
+    await page.goto("/calendar");
+    await expect(page.getByRole("heading", { name: "കലണ്ടർ", level: 1 })).toBeVisible();
+    await expect(page.getByText("“Public meeting” സമയത്ത് എത്തില്ല (8 മണിക്കൂർ വൈകും)").first()).toBeVisible();
+    await expect(page.getByText("സമയം കുറവ്").first()).toBeVisible();
+    // No sideways scrolling on a phone-width screen.
+    await page.setViewportSize({ width: 390, height: 844 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   });
 
   test("travel day plan flags impossible travel", async ({ page }) => {

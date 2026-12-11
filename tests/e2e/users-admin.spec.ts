@@ -1,7 +1,7 @@
 import { expect, test, type Browser, type Page } from "@playwright/test";
 import { authFile, demoLogin, freshIp, openAddUser, strongPassword } from "./helpers";
 
-const BASE = "http://localhost:3000";
+const BASE = process.env.E2E_BASE_URL!;
 
 async function addUser(page: Page, name: string, email: string, role: string, password: string) {
   await page.goto("/settings/users");
@@ -12,6 +12,9 @@ async function addUser(page: Page, name: string, email: string, role: string, pa
   await create.getByLabel("Temporary password").fill(password);
   await create.getByRole("button", { name: "Create account", exact: true }).click();
   await expect(page).toHaveURL(/\/settings\/users\/[^/?]+$/);
+  // Let the new page finish loading before typing into it (the redirect can still be streaming).
+  await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
+  await page.waitForLoadState("networkidle");
   return page.url();
 }
 

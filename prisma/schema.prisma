@@ -20,6 +20,9 @@ model User {
   createdAt        DateTime    @default(now())
   updatedAt        DateTime    @updatedAt
   twoFactorEnabled Boolean?    @default(false)
+  /// Language for the app, Telegram messages and alerts: "en" or "ml" (src/i18n).
+  locale           String      @default("en") @db.VarChar(5)
+  /// Only one non-deleted "superadmin" (partial unique index one_global_admin, migration 20261211150000).
   role             String?
   banned           Boolean?    @default(false)
   banReason        String?

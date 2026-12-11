@@ -46,7 +46,7 @@ test.describe("Dashboard", () => {
   });
 
   test("live-refresh marker needs a session and changes when something is saved", async ({ page, playwright }) => {
-    const anon = await playwright.request.newContext({ baseURL: "http://localhost:3000", storageState: { cookies: [], origins: [] } });
+    const anon = await playwright.request.newContext({ baseURL: process.env.E2E_BASE_URL!, storageState: { cookies: [], origins: [] } });
     expect((await anon.get("/api/live", { maxRedirects: 0 })).status()).toBe(307); // no cookie: sent to login
     const forged = await anon.get("/api/live", { maxRedirects: 0, headers: { cookie: "better-auth.session_token=forged.value" } });
     expect(forged.status()).toBe(401); // cookie present but not a real session
@@ -100,7 +100,7 @@ test.describe("Pickup board", () => {
     await expect(moved).toBeVisible();
 
     // The executive sees the card in their notifications.
-    const exec = await browser.newContext({ baseURL: "http://localhost:3000", storageState: authFile("executive") });
+    const exec = await browser.newContext({ baseURL: process.env.E2E_BASE_URL!, storageState: authFile("executive") });
     const ep = await exec.newPage();
     await ep.goto("/notifications");
     await expect(ep.getByText("Your car is here").first()).toBeVisible();
@@ -117,7 +117,7 @@ test.describe("Pickup board", () => {
   });
 
   test("executives cannot open the board", async ({ browser }) => {
-    const exec = await browser.newContext({ baseURL: "http://localhost:3000", storageState: authFile("executive") });
+    const exec = await browser.newContext({ baseURL: process.env.E2E_BASE_URL!, storageState: authFile("executive") });
     const ep = await exec.newPage();
     await ep.goto("/travel/pickups");
     await expect(ep).not.toHaveURL(/\/travel\/pickups/);
@@ -166,7 +166,7 @@ test.describe("Tasks", () => {
 
 test.describe("Day report", () => {
   test("PAs see the printable schedule and summary; executives cannot open it", async ({ browser }) => {
-    const pa = await browser.newContext({ baseURL: "http://localhost:3000", storageState: authFile("pa") });
+    const pa = await browser.newContext({ baseURL: process.env.E2E_BASE_URL!, storageState: authFile("pa") });
     const p = await pa.newPage();
     await p.goto("/reports/day");
     await expect(p.getByRole("heading", { name: "Daily schedule" })).toBeVisible();
@@ -174,7 +174,7 @@ test.describe("Day report", () => {
     await expect(p.getByRole("button", { name: "Print" })).toBeVisible();
     await pa.close();
 
-    const ex = await browser.newContext({ baseURL: "http://localhost:3000", storageState: authFile("executive") });
+    const ex = await browser.newContext({ baseURL: process.env.E2E_BASE_URL!, storageState: authFile("executive") });
     const e = await ex.newPage();
     await e.goto("/reports/day");
     await expect(e).not.toHaveURL(/\/reports\/day/);
@@ -184,7 +184,7 @@ test.describe("Day report", () => {
 
 test.describe("Audit log", () => {
   test("search, export (recorded) and access limits", async ({ browser }) => {
-    const admin = await browser.newContext({ baseURL: "http://localhost:3000", storageState: authFile("superadmin") });
+    const admin = await browser.newContext({ baseURL: process.env.E2E_BASE_URL!, storageState: authFile("superadmin") });
     const a = await admin.newPage();
     const res = await a.request.get("/api/audit/export?type=task");
     expect(res.status()).toBe(200);
@@ -197,7 +197,7 @@ test.describe("Audit log", () => {
     await expect(a.getByLabel("Type")).toHaveValue("");
     await admin.close();
 
-    const pa = await browser.newContext({ baseURL: "http://localhost:3000", storageState: authFile("pa") });
+    const pa = await browser.newContext({ baseURL: process.env.E2E_BASE_URL!, storageState: authFile("pa") });
     const p = await pa.newPage();
     expect((await p.request.get("/api/audit/export", { maxRedirects: 0 })).status()).toBe(403);
     await pa.close();

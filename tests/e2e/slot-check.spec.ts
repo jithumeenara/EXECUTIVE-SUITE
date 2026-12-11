@@ -60,10 +60,10 @@ test.describe("checking a programme time before saving", () => {
       await page.getByRole("button", { name: "Create programme" }).click();
       await expect(page).toHaveURL(/\/programmes\/[0-9a-f-]{36}$/);
       created.push(new URL(page.url()).pathname);
-      await expect(page.getByText(/would arrive about .* late/).first()).toBeVisible();
+      await expect(page.getByText(/Can't reach “E2E noon \d+” on time \(.* late\)/).first()).toBeVisible();
 
       // 5. The reason is in the audit log.
-      const admin = await browser.newContext({ baseURL: "http://localhost:3000", storageState: authFile("admin") });
+      const admin = await browser.newContext({ baseURL: process.env.E2E_BASE_URL!, storageState: authFile("admin") });
       const ap = await admin.newPage();
       await ap.goto(`/settings/audit?q=${encodeURIComponent(second)}`);
       await expect(ap.getByText(/despite a clash: Organisers fixed the time/)).toBeVisible();
@@ -74,7 +74,7 @@ test.describe("checking a programme time before saving", () => {
   });
 
   test("the slot check is for office staff only", async ({ browser }) => {
-    const ctx = await browser.newContext({ baseURL: "http://localhost:3000", storageState: authFile("executive") });
+    const ctx = await browser.newContext({ baseURL: process.env.E2E_BASE_URL!, storageState: authFile("executive") });
     const res = await ctx.request.get(`/api/programmes/check?executiveId=00000000-0000-7000-8000-000000000000&start=${DAY}T09:00&end=${DAY}T10:00`);
     expect(res.status()).toBe(403);
     await ctx.close();

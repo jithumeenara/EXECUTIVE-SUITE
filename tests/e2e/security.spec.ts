@@ -1,11 +1,12 @@
 import { expect, test, type Browser, type Page } from "@playwright/test";
-import { authFile, demoLogin, freshIp, strongPassword, totp, waitForMail, openAddUser, openInvite } from "./helpers";
+import pg from "pg";
+import { authFile, demoLogin, envValue, freshIp, strongPassword, totp, waitForMail, openAddUser, openInvite } from "./helpers";
 
 // Sign-in security, end to end: invitations, two-step verification (TOTP, the same codes
 // Google / Microsoft Authenticator show), the organisation 2FA policy, administrator 2FA reset,
 // account lockout and password reset by email (development outbox in .dev/mail).
 
-const BASE = "http://localhost:3000";
+const BASE = process.env.E2E_BASE_URL!;
 const ORIGIN = { origin: BASE };
 
 /** A signed-out browser with its own client address (keeps the per-address rate limit out of the way). */
@@ -31,12 +32,28 @@ async function blockAccount(admin: Page, name: string) {
   await expect(admin.getByRole("link", { name: new RegExp(name) })).toContainText("Blocked");
 }
 
-async function setPolicy(page: Page, label: string) {
-  await page.goto("/settings/system");
-  const security = page.locator("section").filter({ has: page.getByRole("heading", { name: "Sign-in security" }) });
-  await security.getByLabel("Require two-step verification for").selectOption({ label });
-  await security.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(security.getByText("Saved.")).toBeVisible();
+/**
+ * The 2FA policy written straight into System configuration, as the demo Global Administrator (so
+ * the settings guard puts the old value back after the run). The page itself refuses, because
+ * that account has no two-step verification (checked in the test).
+ */
+async function setPolicyInDb(policy: "staff" | "off") {
+  const url = envValue("DATABASE_URL");
+  const u = new URL(url);
+  if (!["localhost", "127.0.0.1"].includes(u.hostname) || u.search !== "") throw new Error("setPolicyInDb runs only against a local database");
+  const db = new pg.Client({ connectionString: url });
+  await db.connect();
+  try {
+    const { rows } = await db.query(`SELECT id FROM "user" WHERE email = $1`, [demoLogin("superadmin").email]);
+    if (!rows[0]) throw new Error("The demo Global Administrator is missing: run npm run db:seed");
+    await db.query(
+      `INSERT INTO system_settings (key, value, secret, "updatedById", "updatedAt") VALUES ('security.require2fa', $1, false, $2, now() AT TIME ZONE 'UTC')
+       ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, "updatedById" = EXCLUDED."updatedById", "updatedAt" = now() AT TIME ZONE 'UTC'`,
+      [policy, rows[0].id],
+    );
+  } finally {
+    await db.end();
+  }
 }
 
 test.describe("Sign-in security", () => {
@@ -49,12 +66,13 @@ test.describe("Sign-in security", () => {
     const email = `e2e-mfa-${id}@test.local`;
     const password = strongPassword();
 
-    // 1. The Global Administrator invites a second Global Administrator.
+    // 1. The Global Administrator invites an Admin (Lead PA). (There is only one Global Administrator.)
     await page.goto("/settings/users");
     const invite = await openInvite(page);
     await invite.getByLabel("Full name").fill(name);
     await invite.getByLabel("Email").fill(email);
-    await invite.getByLabel("Role").selectOption({ label: "Global Administrator" });
+    await expect(invite.getByLabel("Role").locator("option", { hasText: "Global Administrator" })).toHaveCount(0);
+    await invite.getByLabel("Role").selectOption({ label: "Admin (Lead PA)" });
     await invite.getByRole("button", { name: "Create invitation link" }).click();
     const link = (await page.getByTestId("invite-link").textContent())?.trim() ?? "";
     expect(link).toMatch(/\/invite\/[A-Za-z0-9_-]{43}$/);
@@ -94,8 +112,14 @@ test.describe("Sign-in security", () => {
     await expect(me.getByRole("button", { name: "Download as text file" })).toBeVisible();
     await me.getByRole("button", { name: "I have saved them" }).click();
 
-    // 4. Require two-step verification for administrators and PAs.
-    await setPolicy(me, "Administrators and PAs");
+    // 4. Require two-step verification for administrators and PAs. The demo Global Administrator
+    // has no two-step verification, so the page refuses; the test then sets the policy directly.
+    await page.goto("/settings/system");
+    const security = page.locator("section").filter({ has: page.getByRole("heading", { name: "Sign-in security" }) });
+    await security.getByLabel("Require two-step verification for").selectOption({ label: "Administrators and PAs" });
+    await security.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(security.getByText("Set it up for yourself first.")).toBeVisible();
+    await setPolicyInDb("staff");
     try {
       // A PA without two-step verification cannot use the app until they set it up.
       const pa = await browser.newContext({ baseURL: BASE, storageState: authFile("pa") });
@@ -112,7 +136,7 @@ test.describe("Sign-in security", () => {
       expect(res.status()).toBe(403);
       expect(await res.text()).toContain("required for your role");
     } finally {
-      await setPolicy(me, "Nobody: each user decides");
+      await setPolicyInDb("off");
     }
     await invited.ctx.close();
 

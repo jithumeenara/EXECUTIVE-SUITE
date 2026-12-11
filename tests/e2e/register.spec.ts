@@ -6,7 +6,7 @@ import { authFile } from "./helpers";
 
 // Invitation register, programme brief, and the day report's change log and "Restricted" marking.
 
-const BASE = "http://localhost:3000";
+const BASE = process.env.E2E_BASE_URL!;
 const FUTURE_DAY = "2027-03-11";
 
 function databaseUrl(): string {

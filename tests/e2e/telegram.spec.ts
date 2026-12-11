@@ -7,7 +7,7 @@ import { authFile, demoLogin, envValue } from "./helpers";
 // in the response body, so no real bot or network is needed. Long polling (npm run worker) runs
 // the same handler.
 
-const BASE = "http://localhost:3000";
+const BASE = process.env.E2E_BASE_URL!;
 const BOT = "EsTestOfficeBot";
 const FAKE_TOKEN = "123456789:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
 const CHAT = 970_000_000 + Math.floor(Math.random() * 1_000_000);

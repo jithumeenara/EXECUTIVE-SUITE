@@ -2,12 +2,16 @@ import type { Metadata } from "next";
 import { AuthCard } from "./auth-card";
 import { LoginForm } from "./login-form";
 import { ClearOfflineDay } from "@/components/offline-day";
+import { getDictionary } from "@/i18n/server";
 
-export const metadata: Metadata = { title: "Sign in" };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: (await getDictionary()).login.title };
+}
 
-export default function LoginPage() {
+export default async function LoginPage() {
+  const t = await getDictionary();
   return (
-    <AuthCard title="Sign in" subtitle="Use the account your administrator created for you.">
+    <AuthCard title={t.login.title} subtitle={t.login.subtitle}>
       <ClearOfflineDay />
       <LoginForm />
     </AuthCard>

@@ -5,7 +5,7 @@ import { ArrowLeft, Bell as BellIcon } from "lucide-react";
 import { usePathname } from "next/navigation";
 import { Logo } from "@/components/logo";
 import { cn } from "@/components/ui";
-import { ROLE_LABELS, type Role } from "@/lib/permissions";
+import type { Role } from "@/lib/permissions";
 import { isActive, navFor } from "./nav-items";
 import { NavIcon } from "./nav-icon";
 import { isSettingsPath, settingsFor } from "./settings-items";
@@ -13,10 +13,14 @@ import { SettingsIcon } from "./settings-icon";
 import { Avatar } from "@/components/avatar";
 import { clearOfflineDay } from "@/components/offline-day";
 import { signOutAction } from "@/app/actions/auth";
+import { LanguageToggle } from "@/components/language-toggle";
+import { useT } from "@/i18n/client";
+import { fmt } from "@/i18n";
 
 
 function Bell({ unread, active }: { unread: number; active: boolean }) {
-  const label = unread ? `Notifications, ${unread} unread` : "Notifications";
+  const t = useT();
+  const label = unread ? fmt(t.common.notificationsUnread, { count: unread }) : t.common.notifications;
   return (
     <Link
       href="/notifications"
@@ -36,6 +40,7 @@ function Bell({ unread, active }: { unread: number; active: boolean }) {
 
 export function AppNav({ userId, name, role, orgName, unread = 0, photoVersion = null, editExecutives = false }: { userId: string; name: string; role: Role; orgName: string; unread?: number; photoVersion?: number | null; editExecutives?: boolean }) {
   const pathname = usePathname();
+  const t = useT();
   const items = navFor(role);
   const primary = items.filter((i) => i.primary);
   const moreActive = !primary.some((i) => isActive(pathname, i.href));
@@ -47,25 +52,25 @@ export function AppNav({ userId, name, role, orgName, unread = 0, photoVersion =
       {/* Desktop and tablet-landscape sidebar (≥1024 px) */}
       <aside className="print:hidden fixed inset-y-0 left-0 z-40 hidden w-64 flex-col border-r border-line bg-surface lg:flex">
         <div className="flex items-start justify-between gap-2 px-5 pb-6 pt-6">
-          <Link href="/" aria-label="Executive Suite home" className="min-w-0">
+          <Link href="/" aria-label={t.common.appHome} className="min-w-0">
             <Logo subtitle={orgName} />
           </Link>
           <Bell unread={unread} active={isActive(pathname, "/notifications")} />
         </div>
         {inSettings ? (
-          <nav aria-label="Settings" className="flex-1 overflow-y-auto px-3">
+          <nav aria-label={t.settingsMenu.title} className="flex-1 overflow-y-auto px-3">
             <Link href="/" className="mb-3 flex h-10 items-center gap-2 rounded-lg px-3 text-sm font-medium text-muted hover:bg-canvas hover:text-ink">
               <ArrowLeft className="size-4" aria-hidden="true" />
-              Back to the app
+              {t.common.backToApp}
             </Link>
             <Link
               href="/settings"
               aria-current={pathname === "/settings" ? "page" : undefined}
               className={cn("mb-2 block rounded-lg px-3 py-1.5 text-lg font-bold tracking-tight", pathname === "/settings" ? "text-brand-700" : "text-ink hover:bg-canvas")}
             >
-              Settings
+              {t.settingsMenu.title}
             </Link>
-            {settingsFor(role, { editExecutives }).map((group) => (
+            {settingsFor(role, { editExecutives }, t.settingsMenu).map((group) => (
               <div key={group.id} className="mb-4">
                 <p id={`side-settings-${group.id}`} className="px-3 pb-1 pt-2 text-xs font-semibold uppercase tracking-wider text-muted">
                   {group.title}
@@ -94,7 +99,7 @@ export function AppNav({ userId, name, role, orgName, unread = 0, photoVersion =
             ))}
           </nav>
         ) : (
-          <nav aria-label="Main" className="flex-1 space-y-1 overflow-y-auto px-3">
+          <nav aria-label={t.nav.main} className="flex-1 space-y-1 overflow-y-auto px-3">
             {items.map((item) => {
               const active = isActive(pathname, item.href);
               return (
@@ -108,7 +113,7 @@ export function AppNav({ userId, name, role, orgName, unread = 0, photoVersion =
                   )}
                 >
                   <NavIcon name={item.key} />
-                  {item.label}
+                  {t.nav[item.key]}
                 </Link>
               );
             })}
@@ -119,25 +124,29 @@ export function AppNav({ userId, name, role, orgName, unread = 0, photoVersion =
             <Avatar userId={userId} name={name} photoVersion={photoVersion} />
             <div className="min-w-0 flex-1">
               <div className="truncate text-sm font-semibold">{name}</div>
-              <div className="truncate text-xs text-muted">{ROLE_LABELS[role]}</div>
+              <div className="truncate text-xs text-muted">{t.roles[role]}</div>
             </div>
           </div>
-          <form action={signOutAction} onSubmit={() => clearOfflineDay()}>
-            <button type="submit" className="mt-1 h-10 w-full rounded-lg text-left text-sm font-medium text-muted hover:bg-canvas hover:text-ink px-3">
-              Sign out
-            </button>
-          </form>
+          <div className="mt-1 flex items-center justify-between gap-2 px-1">
+            <form action={signOutAction} onSubmit={() => clearOfflineDay()}>
+              <button type="submit" className="h-10 rounded-lg px-2 text-left text-sm font-medium text-muted hover:bg-canvas hover:text-ink">
+                {t.common.signOut}
+              </button>
+            </form>
+            <LanguageToggle />
+          </div>
         </div>
       </aside>
 
       {/* Phone and tablet-portrait top bar */}
-      <header className="print:hidden sticky top-0 z-30 flex h-14 items-center justify-between border-b border-line bg-surface/95 px-4 backdrop-blur pt-[env(safe-area-inset-top)] lg:hidden">
-        <Link href="/" aria-label="Executive Suite home">
+      <header className="print:hidden sticky top-0 z-30 flex h-14 items-center justify-between gap-2 border-b border-line bg-surface/95 px-4 backdrop-blur pt-[env(safe-area-inset-top)] lg:hidden">
+        <Link href="/" aria-label={t.common.appHome} className="min-w-0">
           <Logo subtitle={orgName} />
         </Link>
-        <div className="flex items-center gap-1">
+        <div className="flex shrink-0 items-center gap-0.5">
+          <LanguageToggle compact className="mr-0.5" />
           <Bell unread={unread} active={isActive(pathname, "/notifications")} />
-          <Link href="/settings" aria-label="Your account" className="rounded-full">
+          <Link href="/settings" aria-label={t.common.yourAccount} className="rounded-full">
             <Avatar userId={userId} name={name} photoVersion={photoVersion} />
           </Link>
         </div>
@@ -145,12 +154,12 @@ export function AppNav({ userId, name, role, orgName, unread = 0, photoVersion =
 
       {/* Phone and tablet-portrait bottom navigation */}
       <nav
-        aria-label="Main"
+        aria-label={t.nav.main}
         className="print:hidden fixed inset-x-0 bottom-0 z-40 border-t border-line bg-surface/95 pb-[env(safe-area-inset-bottom)] backdrop-blur lg:hidden"
       >
         <ul className="mx-auto grid max-w-2xl grid-cols-5">
-          {[...primary.map((i) => ({ key: i.key, href: i.href, label: i.key === "home" ? "Home" : i.label, active: isActive(pathname, i.href) })),
-            { key: "more" as const, href: "/more", label: "More", active: moreActive }].map((item) => (
+          {[...primary.map((i) => ({ key: i.key, href: i.href, label: t.nav[i.key], active: isActive(pathname, i.href) })),
+            { key: "more" as const, href: "/more", label: t.nav.more, active: moreActive }].map((item) => (
             <li key={item.key}>
               <Link
                 href={item.href}

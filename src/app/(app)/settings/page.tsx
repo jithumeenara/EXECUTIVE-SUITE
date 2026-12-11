@@ -7,19 +7,22 @@ import { settingsFor, type SettingsKey } from "@/components/shell/settings-items
 import { SettingsIcon } from "@/components/shell/settings-icon";
 import { requireUser } from "@/lib/authz";
 import { prisma } from "@/lib/db";
-import { ROLE_LABELS } from "@/lib/permissions";
+import { LanguageToggle } from "@/components/language-toggle";
+import { getDictionary } from "@/i18n/server";
 import { isTwoFactorRequired } from "@/lib/two-factor-policy";
 import { getSecret, getSetting, getTwoFactorPolicy } from "@/server/system-settings";
 import { NO_CONTACT, staffContacts } from "@/server/staff";
 
-export const metadata: Metadata = { title: "Settings" };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: (await getDictionary()).settingsMenu.title };
+}
 
 /**
  * Settings home: who is signed in, then every settings section as a list (one row each, the same
  * menu as the desktop side bar). On a phone this is the way into each section.
  */
 export default async function SettingsPage() {
-  const user = await requireUser();
+  const [user, t] = await Promise.all([requireUser(), getDictionary()]);
   const [policy, contacts, telegram, botUsername, botToken] = await Promise.all([
     getTwoFactorPolicy(),
     staffContacts([user.id]),
@@ -32,13 +35,13 @@ export default async function SettingsPage() {
 
   // A short status next to a row, so the list itself shows what needs attention.
   const status: Partial<Record<SettingsKey, React.ReactNode>> = {
-    security: user.twoFactorEnabled ? <Badge tone="success">Two-step on</Badge> : <Badge tone={twoFactorRequired ? "danger" : "warning"}>Two-step off</Badge>,
-    telegram: telegram ? <Badge tone="success">Linked</Badge> : <Badge>{botUsername && botToken ? "Not linked" : "Not set up"}</Badge>,
+    security: user.twoFactorEnabled ? <Badge tone="success">{t.settingsMenu.twoStepOn}</Badge> : <Badge tone={twoFactorRequired ? "danger" : "warning"}>{t.settingsMenu.twoStepOff}</Badge>,
+    telegram: telegram ? <Badge tone="success">{t.settingsMenu.linked}</Badge> : <Badge>{botUsername && botToken ? t.settingsMenu.notLinked : t.settingsMenu.notSetUp}</Badge>,
   };
 
   return (
     <div className="mx-auto max-w-3xl">
-      <PageHeader title="Settings" />
+      <PageHeader title={t.settingsMenu.title} />
       <Card className="mb-6">
         <Link href="/settings/profile" className="flex items-center gap-4 p-4 hover:bg-canvas sm:p-5">
           <Avatar userId={user.id} name={user.name} photoVersion={contact.photoVersion} size="lg" className="size-16" />
@@ -46,15 +49,26 @@ export default async function SettingsPage() {
             <span className="block truncate text-lg font-bold">{user.name}</span>
             <span className="block truncate text-sm text-muted">{user.email}</span>
             <span className="mt-1.5 inline-block">
-              <Badge tone="info">{ROLE_LABELS[user.role]}</Badge>
+              <Badge tone="info">{t.roles[user.role]}</Badge>
             </span>
           </span>
           <ChevronRight className="size-5 shrink-0 text-muted" aria-hidden="true" />
         </Link>
       </Card>
 
+      {/* EN / മ: also here, so it is easy to find on a phone. */}
+      <Card className="mb-6">
+        <div className="flex items-center justify-between gap-4 p-4 sm:px-5">
+          <span className="min-w-0">
+            <span className="block font-semibold">{t.lang.label}</span>
+            <span className="block text-sm text-muted">{t.lang.hint}</span>
+          </span>
+          <LanguageToggle />
+        </div>
+      </Card>
+
       <div className="space-y-6">
-        {settingsFor(user.role, { editExecutives: user.canEditExecutives }).map((group) => (
+        {settingsFor(user.role, { editExecutives: user.canEditExecutives }, t.settingsMenu).map((group) => (
           <section key={group.id} aria-labelledby={`settings-group-${group.id}`}>
             <h2 id={`settings-group-${group.id}`} className="mb-2 px-1 text-xs font-semibold uppercase tracking-wider text-muted">
               {group.title}

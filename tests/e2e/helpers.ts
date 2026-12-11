@@ -11,7 +11,7 @@ export function demoLogin(role: DemoRole): { email: string; password: string } {
   return all[role];
 }
 
-export const authFile = (role: DemoRole) => join(process.cwd(), ".dev", "auth", `${role}.json`);
+export const authFile = (role: DemoRole) => join(process.cwd(), ".dev", "auth-e2e", `${role}.json`);
 
 /** Phone, tablet portrait, tablet landscape, desktop (definition of done). */
 export const WIDTHS = [

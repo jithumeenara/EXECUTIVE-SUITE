@@ -5,17 +5,19 @@ import { Card, PageHeader } from "@/components/ui";
 import { NavIcon } from "@/components/shell/nav-icon";
 import { navFor } from "@/components/shell/nav-items";
 import { requireUser } from "@/lib/authz";
-import { ROLE_LABELS } from "@/lib/permissions";
 import { signOutAction } from "@/app/actions/auth";
+import { getDictionary } from "@/i18n/server";
 
-export const metadata: Metadata = { title: "More" };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: (await getDictionary()).nav.more };
+}
 
 export default async function MorePage() {
-  const user = await requireUser();
+  const [user, t] = await Promise.all([requireUser(), getDictionary()]);
   const items = navFor(user.role).filter((i) => !i.primary);
   return (
     <>
-      <PageHeader title="More" description={`${user.name} · ${ROLE_LABELS[user.role]}`} />
+      <PageHeader title={t.nav.more} description={`${user.name} · ${t.roles[user.role]}`} />
       <Card>
         <ul className="divide-y divide-line">
           {items.map((i) => (
@@ -24,7 +26,7 @@ export default async function MorePage() {
                 <span className="grid size-9 place-items-center rounded-lg bg-brand-50 text-brand-600">
                   <NavIcon name={i.key} />
                 </span>
-                <span className="flex-1">{i.label}</span>
+                <span className="flex-1">{t.nav[i.key]}</span>
                 <ChevronRight className="size-5 text-muted" aria-hidden="true" />
               </Link>
             </li>
@@ -33,7 +35,7 @@ export default async function MorePage() {
       </Card>
       <form action={signOutAction} className="mt-4">
         <button type="submit" className="h-12 w-full rounded-card border border-line bg-surface font-semibold text-brand-700 hover:bg-brand-50">
-          Sign out
+          {t.common.signOut}
         </button>
       </form>
     </>

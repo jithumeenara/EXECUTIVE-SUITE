@@ -18,6 +18,8 @@ const pageCsp = {
 const fileCsp = { key: "Content-Security-Policy", value: "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox" };
 
 const nextConfig: NextConfig = {
+  // The e2e test server builds into its own folder (.next-e2e) so it can run beside `npm run dev`.
+  distDir: process.env.NEXT_DIST_DIR || ".next",
   cacheComponents: true,
   partialPrefetching: true,
   poweredByHeader: false,

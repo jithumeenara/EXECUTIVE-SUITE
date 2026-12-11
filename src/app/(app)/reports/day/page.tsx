@@ -88,7 +88,7 @@ export default async function DayReportPage({ searchParams }: PageProps<"/report
               <p className="text-sm text-muted">Nothing scheduled.</p>
             ) : (
               <>
-                <IssueList issues={plan.analysis.issues} />
+                <IssueList issues={plan.analysis.issues} expanded />
                 <ol className="divide-y divide-line">
                   {items.map((it) =>
                     it.kind === "programme" ? (

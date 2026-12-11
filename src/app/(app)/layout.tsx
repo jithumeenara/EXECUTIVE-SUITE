@@ -6,6 +6,7 @@ import { requireUser } from "@/lib/authz";
 import { prisma } from "@/lib/db";
 import { getOrganisationName } from "@/server/system-settings";
 import { staffContacts } from "@/server/staff";
+import { LanguageProvider } from "@/i18n/provider";
 
 // The shell (layout frame) is static and loads instantly; the navigation needs the
 // signed-in user, so it streams in behind its own Suspense boundary.
@@ -13,10 +14,17 @@ export default function AppLayout({ children }: LayoutProps<"/">) {
   return (
     <div className="min-h-dvh lg:pl-64 print:pl-0">
       <Suspense fallback={<NavFallback />}>
-        <Navigation />
+        <LanguageProvider>
+          <Navigation />
+        </LanguageProvider>
       </Suspense>
       <OfflineBanner />
-      <main className="pb-safe-nav mx-auto w-full max-w-7xl px-4 pt-5 sm:px-6 lg:px-8 lg:pt-8">{children}</main>
+      <main className="pb-safe-nav mx-auto w-full max-w-7xl px-4 pt-5 sm:px-6 lg:px-8 lg:pt-8">
+        {/* The words for the chosen language (EN / മ) reach every page and client component. */}
+        <Suspense>
+          <LanguageProvider>{children}</LanguageProvider>
+        </Suspense>
+      </main>
     </div>
   );
 }

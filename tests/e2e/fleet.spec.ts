@@ -4,7 +4,7 @@ import { expect, test } from "@playwright/test";
 import pg from "pg";
 import { authFile } from "./helpers";
 
-const BASE = "http://localhost:3000";
+const BASE = process.env.E2E_BASE_URL!;
 /** "YYYY-MM-DDTHH:mm" in India time, as the datetime fields expect. */
 const ist = (d: Date) => new Date(d.getTime() + 330 * 60_000).toISOString().slice(0, 16);
 /** "YYYY-MM-DD" in India time, `days` from today. */

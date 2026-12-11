@@ -4,7 +4,8 @@ import { useState } from "react";
 import { ActionForm, SelectField, SubmitButton, TextField, useFormCtx } from "@/components/form";
 import { buttonClass } from "@/components/ui";
 import { ROLE_HINTS, ROLE_LABELS, type Role } from "@/lib/permissions";
-import { createInvitation, createUser, deleteUser, resetUserPassword, resetUserTwoFactor, saveStaffPhone, setAccountLimits, setExecutiveGrant, updateUserRole } from "../actions";
+import { useT } from "@/i18n/client";
+import { createInvitation, createUser, deleteUser, editUser, handOverGlobalAdmin, resetUserPassword, resetUserTwoFactor, saveStaffPhone, setAccountLimits, setExecutiveGrant, updateUserRole } from "../actions";
 
 const options = (roles: Role[]) => roles.map((r) => ({ value: r, label: ROLE_LABELS[r] }));
 const hint = (roles: Role[]) => roles.map((r) => `${ROLE_LABELS[r]}: ${ROLE_HINTS[r]}`).join(" ");
@@ -18,6 +19,34 @@ export function CreateUserForm({ roles }: { roles: Role[] }) {
       <SelectField label="Role" name="role" defaultValue="pa" options={options(roles)} hint={hint(roles)} />
       <TextField label="Temporary password" name="password" type="password" required minLength={12} autoComplete="new-password" hint="At least 12 characters. Ask them to change it after first sign-in." />
       <SubmitButton>Create account</SubmitButton>
+    </ActionForm>
+  );
+}
+
+/**
+ * Edit popup on Users and roles: name, phone and (when this administrator may give it) the role.
+ * `roles` empty: the role is shown but cannot be changed here.
+ */
+export function EditUserForm({ userId, name, phone, role, roles }: { userId: string; name: string; phone: string; role: Role; roles: Role[] }) {
+  const t = useT();
+  const canRole = roles.includes(role);
+  return (
+    <ActionForm action={editUser}>
+      <input type="hidden" name="userId" value={userId} />
+      {/* What this form showed: the server writes only what was changed here. */}
+      <input type="hidden" name="nameWas" value={name} />
+      <input type="hidden" name="phoneWas" value={phone} />
+      {canRole && <input type="hidden" name="roleWas" value={role} />}
+      <TextField label="Full name" name="name" defaultValue={name} required autoComplete="off" />
+      <TextField label={t.users.phone} name="phone" type="tel" defaultValue={phone} autoComplete="off" hint="Stored encrypted. Leave empty to remove." />
+      {canRole ? (
+        <SelectField label={t.users.role} name="role" defaultValue={role} options={options(roles)} hint="Changing the role signs them out." />
+      ) : (
+        <p className="text-sm text-muted">
+          {t.users.role}: <span className="font-semibold text-ink">{t.roles[role]}</span>
+        </p>
+      )}
+      <SubmitButton>{t.common.save}</SubmitButton>
     </ActionForm>
   );
 }
@@ -115,6 +144,20 @@ export function DeleteUserForm({ userId, name }: { userId: string; name: string 
       </p>
       <TextField label="Your password (to confirm)" name="adminPassword" type="password" required autoComplete="current-password" />
       <SubmitButton variant="danger">Delete {name}</SubmitButton>
+    </ActionForm>
+  );
+}
+
+/** Global Administrator: give the role to this person (there is only one Global Administrator). */
+export function HandOverForm({ userId, name }: { userId: string; name: string }) {
+  return (
+    <ActionForm action={handOverGlobalAdmin}>
+      <input type="hidden" name="userId" value={userId} />
+      <p className="text-sm text-muted">
+        There is only one Global Administrator. {name} becomes the Global Administrator and you become Admin (Lead PA). You are both signed out and sign in again with the new role.
+      </p>
+      <TextField label="Your password (to confirm)" name="adminPassword" type="password" required autoComplete="current-password" />
+      <SubmitButton variant="danger">Make {name} Global Administrator</SubmitButton>
     </ActionForm>
   );
 }

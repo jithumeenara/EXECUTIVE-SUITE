@@ -52,14 +52,18 @@ export const USER_MANAGERS: Role[] = ["superadmin", "admin"];
 /** System configuration: the Global Administrator only (enforced by requireUser/authorize). */
 export const SYSTEM_ADMIN_ROLES: Role[] = ["superadmin"];
 
-/** Which roles this user may give to an account (and which accounts they may change). */
+/**
+ * Which roles this user may give to an account. There is only ONE Global Administrator: that role
+ * is never given here, only handed over (Settings → Users → a person → Make Global Administrator).
+ */
 export function assignableRoles(actor: Role): Role[] {
-  if (actor === "superadmin") return [...ROLES];
+  if (actor === "superadmin") return ["admin", "pa", "executive"];
   if (actor === "admin") return ["pa", "executive"];
   return [];
 }
 
 /** True when `actor` may change an account that currently has `target` role. */
 export function canManageAccount(actor: Role, target: string | null | undefined): boolean {
+  if (actor === "superadmin") return (ROLES as readonly string[]).includes(target ?? "");
   return (assignableRoles(actor) as string[]).includes(target ?? "");
 }

@@ -5,11 +5,14 @@ import Link from "next/link";
 import { authClient } from "@/lib/auth-client";
 import { safeNext } from "@/lib/safe-next";
 import { Alert, buttonClass } from "@/components/ui";
+import { useLocale, useT } from "@/i18n/client";
 
 const input =
   "block h-12 w-full rounded-lg border border-line-strong bg-surface px-3 text-ink focus:border-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-100";
 
 export function LoginForm() {
+  const t = useT();
+  const locale = useLocale();
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
 
@@ -28,12 +31,13 @@ export function LoginForm() {
       setPending(false);
       setError(
         error.status === 423
-          ? (error.message ?? "Too many wrong passwords. Sign-in for this account is locked for 15 minutes.")
+          ? // The server's English message names the exact time the lock ends.
+            locale === "en" && error.message ? error.message : t.login.locked
           : error.status === 429
-            ? "Too many attempts. Please wait a minute and try again."
+            ? t.login.tooMany
             : !error.status || error.status >= 500
-              ? "Sign-in is not available right now. Try again in a minute; if it keeps happening, tell the administrator."
-              : "Email or password is incorrect.",
+              ? t.login.serverDown
+              : t.login.wrong,
       );
       return;
     }
@@ -46,27 +50,27 @@ export function LoginForm() {
       {error && <Alert tone="danger">{error}</Alert>}
       <div className="space-y-1.5">
         <label htmlFor="email" className="block text-sm font-semibold text-ink-soft">
-          Email
+          {t.login.email}
         </label>
         <input id="email" name="email" type="email" autoComplete="username" required className={input} />
       </div>
       <div className="space-y-1.5">
         <label htmlFor="password" className="block text-sm font-semibold text-ink-soft">
-          Password
+          {t.login.password}
         </label>
         <input id="password" name="password" type="password" autoComplete="current-password" required className={input} />
       </div>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <label className="flex items-center gap-2 text-sm text-ink-soft">
           <input type="checkbox" name="remember" defaultChecked className="size-4 accent-brand-600" />
-          Keep me signed in on this device
+          {t.login.remember}
         </label>
         <Link href="/login/forgot" className="text-sm font-semibold text-brand-700 hover:underline">
-          Forgot password?
+          {t.login.forgot}
         </Link>
       </div>
       <button type="submit" disabled={pending} className={buttonClass("primary", "md", "h-12 w-full text-base")}>
-        {pending ? "Signing in…" : "Sign in"}
+        {pending ? t.login.submitting : t.login.submit}
       </button>
     </form>
   );

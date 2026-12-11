@@ -1,0 +1,52 @@
+// The end-to-end tests use their OWN database (executive_suite_e2e) and their own dev server
+// (port 3100, build folder .next-e2e), so test runs never touch the data people enter by hand
+// in the development database, and manual testing never breaks the tests.
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
+export const E2E_PORT = 3100;
+export const E2E_BASE = `http://localhost:${E2E_PORT}`;
+export const E2E_DB = "executive_suite_e2e";
+
+function envFile(name) {
+  const line = readFileSync(join(process.cwd(), ".env"), "utf8")
+    .split(/\r?\n/)
+    .find((l) => l.startsWith(`${name}=`));
+  if (!line) throw new Error(`${name} is not set in .env`);
+  return line.slice(name.length + 1).replace(/^["']|["']$/g, "");
+}
+
+/**
+ * Refuses anything but a plain local PostgreSQL URL. `pg` also honours ?host= and similar query
+ * options (which `new URL().hostname` does not show), so any query string is refused too.
+ */
+export function assertLocal(url) {
+  const u = new URL(url);
+  if (!["localhost", "127.0.0.1"].includes(u.hostname) || u.search !== "") throw new Error("The e2e scripts work only with a local database URL without options");
+  return u;
+}
+
+/** The development URL with the database name swapped for the test database (local only). */
+function testUrl(url) {
+  const u = assertLocal(url);
+  if (u.pathname === `/${E2E_DB}`) throw new Error("The development database must not be the e2e database");
+  u.pathname = `/${E2E_DB}`;
+  return u.toString();
+}
+
+/** Environment for the test server, the test runner and the seed/migrate scripts. */
+export function e2eEnv() {
+  return {
+    DATABASE_URL: testUrl(envFile("DATABASE_URL")),
+    DATABASE_MIGRATE_URL: testUrl(envFile("DATABASE_MIGRATE_URL")),
+    BETTER_AUTH_URL: E2E_BASE,
+    NEXT_DIST_DIR: ".next-e2e",
+    // Uploaded notices and photos of the test database live apart from the development ones.
+    UPLOAD_DIR: join(process.cwd(), ".dev", "uploads-e2e"),
+    PORT: String(E2E_PORT),
+  };
+}
+
+export function devUrls() {
+  return { app: envFile("DATABASE_URL"), owner: envFile("DATABASE_MIGRATE_URL") };
+}

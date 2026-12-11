@@ -4,7 +4,7 @@ import { authFile, freshIp, strongPassword, openAddUser } from "./helpers";
 // A confirmed programme's time, venue or cancellation needs the Primary PA (or Lead PA):
 // a backup PA's change becomes a request, and nothing moves until it is approved.
 
-const BASE = "http://localhost:3000";
+const BASE = process.env.E2E_BASE_URL!;
 const DAY = "2027-02-10";
 
 async function setBackup(admin: Page, paLabel: string, on: boolean) {

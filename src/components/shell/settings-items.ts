@@ -1,4 +1,5 @@
 import { SYSTEM_ADMIN_ROLES, USER_MANAGERS, type Role } from "@/lib/permissions";
+import { en, type Dictionary } from "@/i18n/dictionaries/en";
 
 export type SettingsKey = "profile" | "security" | "telegram" | "executives" | "users" | "audit" | "system";
 
@@ -20,26 +21,26 @@ export interface SettingsGroup {
  * their own account first, then the office's administration, then the system itself.
  * Only a convenience: every page checks the role again on the server.
  */
-export function settingsFor(role: Role, opts: { editExecutives?: boolean } = {}): SettingsGroup[] {
+export function settingsFor(role: Role, opts: { editExecutives?: boolean } = {}, t: Dictionary["settingsMenu"] = en.settingsMenu): SettingsGroup[] {
   const groups: SettingsGroup[] = [
     {
       id: "account",
-      title: "Your account",
+      title: t.groupAccount,
       items: [
-        { key: "profile", href: "/settings/profile", label: "Profile", desc: "Name, photo and phone" },
-        { key: "security", href: "/settings/security", label: "Sign-in and security", desc: "Password, two-step verification, signed-in devices" },
-        { key: "telegram", href: "/settings/telegram", label: "Telegram", desc: "Your schedule and alerts in Telegram" },
+        { key: "profile", href: "/settings/profile", label: t.profile, desc: t.profileDesc },
+        { key: "security", href: "/settings/security", label: t.security, desc: t.securityDesc },
+        { key: "telegram", href: "/settings/telegram", label: t.telegram, desc: t.telegramDesc },
       ],
     },
   ];
   if (USER_MANAGERS.includes(role)) {
     groups.push({
       id: "admin",
-      title: "Administration",
+      title: t.groupAdmin,
       items: [
-        { key: "users", href: "/settings/users", label: "Users and roles", desc: role === "superadmin" ? "All accounts, roles, invitations" : "PA and Executive accounts, invitations" },
-        { key: "executives", href: "/settings/executives", label: "Executives", desc: "Who the schedule is for, their PAs, travel buffer" },
-        { key: "audit", href: "/settings/audit", label: "Audit log", desc: "Every change, who made it and when" },
+        { key: "users", href: "/settings/users", label: t.users, desc: role === "superadmin" ? t.usersDescAll : t.usersDescAdmin },
+        { key: "executives", href: "/settings/executives", label: t.executives, desc: t.executivesDesc },
+        { key: "audit", href: "/settings/audit", label: t.audit, desc: t.auditDesc },
       ],
     });
   }
@@ -47,15 +48,15 @@ export function settingsFor(role: Role, opts: { editExecutives?: boolean } = {})
     // A PA a Global Administrator allowed to edit executive details.
     groups.push({
       id: "admin",
-      title: "Administration",
-      items: [{ key: "executives", href: "/settings/executives", label: "Executives", desc: "Details of the executives you look after" }],
+      title: t.groupAdmin,
+      items: [{ key: "executives", href: "/settings/executives", label: t.executives, desc: t.executivesDescOwn }],
     });
   }
   if (SYSTEM_ADMIN_ROLES.includes(role)) {
     groups.push({
       id: "system",
-      title: "System",
-      items: [{ key: "system", href: "/settings/system", label: "System configuration", desc: "Organisation, Telegram bot, email, reminders, security policy" }],
+      title: t.groupSystem,
+      items: [{ key: "system", href: "/settings/system", label: t.system, desc: t.systemDesc }],
     });
   }
   return groups;

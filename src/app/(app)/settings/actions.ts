@@ -13,7 +13,7 @@ import { audit } from "@/lib/audit";
 import { AuthorizationError, MANAGERS, SYSTEM_ADMINS, assertExecutiveVisible, authorize, type CurrentUser } from "@/lib/authz";
 import { DELETED_EMAIL_DOMAIN, assertNotLastGlobalAdmin, deleteAccount, giveBackCreate, lockAccountChanges, takeCreate } from "@/server/accounts";
 import { enumOf, errorState, formObject, optionalText, phone, requiredText, uuid, zodErrors, type FormState } from "@/lib/forms";
-import { ROLES, ROLE_LABELS, USER_MANAGERS, assignableRoles, canManageAccount } from "@/lib/permissions";
+import { ROLES, ROLE_LABELS, USER_MANAGERS, assignableRoles, canManageAccount, type Role } from "@/lib/permissions";
 import { FIELD, openField, sealField } from "@/lib/field-crypto";
 import { UploadRejected, removeStoredFile, storeFile } from "@/server/attachments";
 import { prepareStaffPhoto } from "@/server/staff";
@@ -285,37 +285,129 @@ export async function updateUserRole(_: FormState, formData: FormData): Promise<
     const parsed = z.object({ userId, role: enumOf(ROLES, "role") }).safeParse(formObject(formData));
     if (!parsed.success) return zodErrors(parsed.error);
     const target = await manageableTarget(actor, parsed.data.userId);
-    if (!assignableRoles(actor.role).includes(parsed.data.role)) return { error: "You cannot give this role.", fieldErrors: { role: "Not allowed for your role." } };
-    if (target.role === "executive" && parsed.data.role !== "executive") {
-      const linked = await prisma.executive.findUnique({ where: { userId: target.id }, select: { id: true } });
-      if (linked) return { error: "This account is linked to an executive profile. Unlink it first (Settings → Executives)." };
-    }
-    const newRole = parsed.data.role;
+    const refused = await roleChangeRefused(actor, target, parsed.data.role);
+    if (refused) return refused;
     await prisma.$transaction(async (tx) => {
       await lockAccountChanges(tx);
-      if (newRole !== "superadmin") await assertNotLastGlobalAdmin(tx, target.id, "This is the last Global Administrator. Make someone else Global Administrator first.");
-      await tx.user.update({ where: { id: target.id }, data: { role: newRole } });
-      // Extra rights do not follow a person into the Executive role.
-      if (newRole === "executive") {
-        const dropped = await tx.accessGrant.deleteMany({ where: { userId: target.id } });
-        if (dropped.count > 0) await audit(tx, { actorId: actor.id, action: "user.grant", entityType: "user", entityId: target.id, summary: `${target.name}: may no longer change executive details (role changed)` });
-      }
+      await recheckTarget(tx, actor, target);
+      await writeRole(tx, actor, target, parsed.data.role);
     });
-    // PA assignments belong to the PA role: they must not keep giving access under another role.
-    if (target.role === "pa" && parsed.data.role !== "pa") {
-      await prisma.$transaction(async (tx) => {
-        const res = await tx.executiveAssignment.deleteMany({ where: { userId: target.id } });
-        if (res.count > 0) await audit(tx, { actorId: actor.id, action: "executive.pas", entityType: "user", entityId: target.id, summary: `${target.name} removed as PA from ${res.count} executive(s) (role changed)` });
-      });
-    }
-    await auth.api.revokeUserSessions({ body: { userId: target.id }, headers: await headers() });
-    await dropTelegramLink(target.id, "role changed", actor.id);
-    await audit(prisma, { actorId: actor.id, action: "user.role", entityType: "user", entityId: target.id, summary: `Role of ${target.name} changed to ${ROLE_LABELS[parsed.data.role]}; signed out everywhere` });
+    await afterRoleChange(actor, target);
   } catch (err) {
     return errorState(err);
   }
   revalidatePath("/settings/users");
   return { ok: true, message: "Role updated. The user was signed out and gets the new role at next sign-in." };
+}
+
+/** Why this role may not be given (null: it may). */
+async function roleChangeRefused(actor: CurrentUser, target: { id: string; role: string | null }, role: Role): Promise<FormState | null> {
+  if (!assignableRoles(actor.role).includes(role)) return { error: "You cannot give this role.", fieldErrors: { role: "Not allowed for your role." } };
+  if (target.role === "executive" && role !== "executive") {
+    const linked = await prisma.executive.findUnique({ where: { userId: target.id }, select: { id: true } });
+    if (linked) return { error: "This account is linked to an executive profile. Unlink it first (Settings → Executives).", fieldErrors: { role: "Linked to an executive profile." } };
+  }
+  return null;
+}
+
+/**
+ * Under lockAccountChanges: the target still exists, the actor may still change it (a hand-over may
+ * have happened), and its role is still the one the checks before the lock were made with.
+ */
+async function recheckTarget(tx: Tx, actor: CurrentUser, target: { id: string; role: string | null }) {
+  const [me, t] = await Promise.all([
+    tx.user.findUnique({ where: { id: actor.id }, select: { role: true, banned: true, deletedAt: true } }),
+    tx.user.findUnique({ where: { id: target.id }, select: { role: true, name: true, deletedAt: true } }),
+  ]);
+  if (!me || me.banned || me.deletedAt || me.role !== actor.role) throw new AuthorizationError("Your role changed. Reload the page.");
+  if (!t || t.deletedAt || !canManageAccount(me.role as Role, t.role)) throw new AuthorizationError("Only a Global Administrator can change this account.");
+  if (t.role !== target.role) throw new AuthorizationError("This account was just changed by someone else. Reload the page and try again.");
+  return t;
+}
+
+/** Inside the locked transaction: the new role, and the rights that belonged to the old one go. */
+async function writeRole(tx: Tx, actor: CurrentUser, target: { id: string; name: string; role: string | null }, newRole: Role) {
+  if (newRole !== "superadmin") await assertNotLastGlobalAdmin(tx, target.id, "This is the last Global Administrator. Make someone else Global Administrator first.");
+  await tx.user.update({ where: { id: target.id }, data: { role: newRole } });
+  // Extra rights do not follow a person into the Executive role.
+  if (newRole === "executive") {
+    const dropped = await tx.accessGrant.deleteMany({ where: { userId: target.id } });
+    if (dropped.count > 0) await audit(tx, { actorId: actor.id, action: "user.grant", entityType: "user", entityId: target.id, summary: `${target.name}: may no longer change executive details (role changed)` });
+  }
+  // PA assignments belong to the PA role: they must not keep giving access under another role.
+  if (target.role === "pa" && newRole !== "pa") {
+    const res = await tx.executiveAssignment.deleteMany({ where: { userId: target.id } });
+    if (res.count > 0) await audit(tx, { actorId: actor.id, action: "executive.pas", entityType: "user", entityId: target.id, summary: `${target.name} removed as PA from ${res.count} executive(s) (role changed)` });
+  }
+  await audit(tx, { actorId: actor.id, action: "user.role", entityType: "user", entityId: target.id, summary: `Role of ${target.name} changed to ${ROLE_LABELS[newRole]}; signed out everywhere` });
+}
+
+/** After the commit (the audit row is already written inside it): signed out everywhere, Telegram link ends. */
+async function afterRoleChange(actor: CurrentUser, target: { id: string; name: string }) {
+  await auth.api.revokeUserSessions({ body: { userId: target.id }, headers: await headers() });
+  await dropTelegramLink(target.id, "role changed", actor.id);
+}
+
+// ── Edit a person (popup on Users and roles): name, phone and role in one form ──
+// The form also sends what it showed (nameWas, phoneWas, roleWas). Only the fields this person
+// changed are written, and a field someone else changed since the page was shown is refused, so an
+// old page never quietly undoes another administrator's change.
+export async function editUser(_: FormState, formData: FormData): Promise<FormState> {
+  try {
+    const actor = await authorize(USER_MANAGERS);
+    const parsed = z
+      .object({
+        userId,
+        name: requiredText("Name", 120),
+        nameWas: z.string().max(200),
+        phone,
+        phoneWas: phone,
+        role: enumOf(ROLES, "role").optional(),
+        roleWas: enumOf(ROLES, "role").optional(),
+      })
+      .safeParse(formObject(formData));
+    if (!parsed.success) return zodErrors(parsed.error);
+    const d = parsed.data;
+    const target = await manageableTarget(actor, d.userId);
+    const wantsName = d.name !== d.nameWas.trim();
+    const wantsPhone = formData.has("phone") && d.phone !== d.phoneWas;
+    const newRole = d.role && d.roleWas && d.role !== d.roleWas ? d.role : null;
+    if (newRole) {
+      if (d.roleWas !== target.role) return { error: "This account was just changed by someone else. Reload the page and try again." };
+      const refused = await roleChangeRefused(actor, target, newRole);
+      if (refused) return refused;
+    }
+    const STALE = "This account was just changed by someone else. Reload the page and try again.";
+    const changed = await prisma.$transaction(async (tx) => {
+      await lockAccountChanges(tx);
+      const now = await recheckTarget(tx, actor, target);
+      if (wantsName && now.name.trim() !== d.nameWas.trim()) throw new AuthorizationError(STALE);
+      if (wantsPhone) {
+        const before = await tx.staffProfile.findUnique({ where: { userId: target.id }, select: { phoneSealed: true } });
+        if ((openField(before?.phoneSealed, FIELD.userPhone) ?? null) !== d.phoneWas) throw new AuthorizationError(STALE);
+      }
+      if (wantsName) await tx.user.update({ where: { id: target.id }, data: { name: d.name } });
+      const phoneChanged = wantsPhone ? await writeStaffPhone(tx, target.id, d.phone) : false;
+      if (newRole) await writeRole(tx, actor, target, newRole);
+      if (wantsName || phoneChanged) {
+        // The audit log never holds the number itself.
+        await audit(tx, {
+          actorId: actor.id,
+          action: "user.edit",
+          entityType: "user",
+          entityId: target.id,
+          summary: `Edited ${target.name}${wantsName ? ` (name: ${d.name})` : ""}${phoneChanged ? "; phone changed" : ""}`,
+          data: { nameChanged: wantsName, phoneChanged },
+        });
+      }
+      return wantsName || phoneChanged || !!newRole;
+    });
+    if (newRole) await afterRoleChange(actor, target);
+    revalidatePath("/", "layout");
+    return { ok: true, message: !changed ? "No change." : newRole ? "Saved. They were signed out and get the new role at next sign-in." : "Saved." };
+  } catch (err) {
+    return errorState(err);
+  }
 }
 
 export async function resetUserPassword(_: FormState, formData: FormData): Promise<FormState> {
@@ -574,6 +666,51 @@ export async function deleteUser(_: FormState, formData: FormData): Promise<Form
   }
   revalidatePath("/", "layout");
   redirect("/settings/users?deleted=1");
+}
+
+// ── Hand over the Global Administrator role (there is only one) ──
+// The Global Administrator gives the role to an active Admin (Lead PA) or PA and becomes Admin
+// (Lead PA) themselves. Own password again; both are signed out everywhere and their Telegram
+// links end (as on any role change).
+export async function handOverGlobalAdmin(_: FormState, formData: FormData): Promise<FormState> {
+  try {
+    const actor = await authorize(SYSTEM_ADMINS);
+    const parsed = z.object({ userId, adminPassword: z.string().min(1, "Enter your password.").max(128) }).safeParse(formObject(formData));
+    if (!parsed.success) return zodErrors(parsed.error);
+    const target = await manageableTarget(actor, parsed.data.userId);
+    if (target.role !== "admin" && target.role !== "pa") return { error: "Only an Admin (Lead PA) or a PA can become the Global Administrator." };
+    const check = await confirmOwnPassword(actor, parsed.data.adminPassword);
+    if (check !== "ok") return { error: PASSWORD_MESSAGES[check], fieldErrors: { adminPassword: PASSWORD_MESSAGES[check] } };
+    await prisma.$transaction(async (tx) => {
+      await lockAccountChanges(tx);
+      // Read both again under the lock: a parallel hand-over, block or delete wins only once.
+      const [me, them] = await Promise.all([
+        tx.user.findUnique({ where: { id: actor.id }, select: { role: true, banned: true, deletedAt: true } }),
+        tx.user.findUnique({ where: { id: target.id }, select: { name: true, role: true, banned: true, deletedAt: true } }),
+      ]);
+      if (!me || me.role !== "superadmin" || me.banned || me.deletedAt) throw new AuthorizationError("You are no longer the Global Administrator.");
+      if (!them || them.deletedAt || them.banned || (them.role !== "admin" && them.role !== "pa")) throw new AuthorizationError("This account cannot become the Global Administrator now.");
+      // Demote first: the database allows only one Global Administrator (one_global_admin index).
+      await tx.user.update({ where: { id: actor.id }, data: { role: "admin" } });
+      await tx.user.update({ where: { id: target.id }, data: { role: "superadmin" } });
+      // PA assignments belong to the PA role; the Global Administrator sees every executive anyway.
+      const pas = them.role === "pa" ? await tx.executiveAssignment.deleteMany({ where: { userId: target.id } }) : { count: 0 };
+      // Admin limits and extra rights do not travel with the role.
+      const limits = await tx.accountLimit.deleteMany({ where: { userId: target.id } });
+      const grants = await tx.accessGrant.deleteMany({ where: { userId: target.id } });
+      // Both sign in again with their new role.
+      await tx.session.deleteMany({ where: { userId: { in: [actor.id, target.id] } } });
+      await dropTelegramLink(target.id, "role changed", actor.id, tx);
+      await dropTelegramLink(actor.id, "role changed", actor.id, tx);
+      await audit(tx, { actorId: actor.id, action: "user.handover", entityType: "user", entityId: target.id, summary: `${actor.name} handed the Global Administrator role to ${them.name} and is now Admin (Lead PA, no account limits); both signed out everywhere${pas.count ? `; removed as PA from ${pas.count} executive(s)` : ""}${limits.count ? "; Admin limits removed" : ""}${grants.count ? "; extra permissions removed" : ""}` });
+    });
+    // Clear this browser's session cookie too (the rows are gone; this ends the 60-second cookie cache).
+    await auth.api.signOut({ headers: await headers() }).catch(() => {});
+  } catch (err) {
+    return errorState(err);
+  }
+  revalidatePath("/", "layout");
+  redirect("/login");
 }
 
 // ── Limits for an Admin (Lead PA): set by a Global Administrator ──

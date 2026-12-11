@@ -27,7 +27,9 @@ describe("account-changing endpoints need a fresh session", () => {
 
 describe("role hierarchy", () => {
   it("Global Admin manages every role", () => {
-    expect(assignableRoles("superadmin")).toEqual(["superadmin", "admin", "pa", "executive"]);
+    // Only one Global Administrator: the role is handed over, never given.
+    expect(assignableRoles("superadmin")).toEqual(["admin", "pa", "executive"]);
+    expect(canManageAccount("superadmin", "superadmin")).toBe(true);
     expect(canManageAccount("superadmin", "admin")).toBe(true);
   });
   it("Admin (Lead PA) manages only PA and Executive accounts", () => {

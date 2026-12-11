@@ -1,24 +1,33 @@
 import Link from "next/link";
-import { AlertTriangle, Car, CheckCircle2, CircleHelp, MapPin, OctagonAlert } from "lucide-react";
+import { AlertTriangle, Car, CheckCircle2, ChevronDown, CircleHelp, MapPin, OctagonAlert } from "lucide-react";
 import { Badge, cn } from "@/components/ui";
 import type { DayPlan } from "@/server/day-plan";
 import type { Gap, Issue } from "@/lib/conflicts";
 import { effectiveEnd } from "@/lib/conflicts";
 import { PROGRAMME_STATUS, mapsUrl } from "@/lib/labels";
-import { formatDuration, formatTime } from "@/lib/time";
+import { formatTime } from "@/lib/time";
+import { durationText, issueText } from "@/lib/issue-text";
+import { fmt, type Locale } from "@/i18n";
+import { dictionaryFor, getLocale } from "@/i18n/server";
+import type { Dictionary } from "@/i18n/dictionaries/en";
 
-const gapStyle: Record<Gap["status"], { cls: string; icon: React.ReactNode; label: string }> = {
-  ok: { cls: "border-success-50 bg-success-50 text-success-600", icon: <CheckCircle2 className="size-4" />, label: "On time" },
-  tight: { cls: "border-warning-50 bg-warning-50 text-warning-600", icon: <AlertTriangle className="size-4" />, label: "Tight" },
-  conflict: { cls: "border-brand-100 bg-brand-50 text-brand-700", icon: <OctagonAlert className="size-4" />, label: "Conflict" },
-  unknown: { cls: "border-line bg-canvas text-ink-soft", icon: <CircleHelp className="size-4" />, label: "Travel not planned" },
+const gapStyle: Record<Gap["status"], { cls: string; icon: React.ReactNode; label: keyof Dictionary["timeline"] }> = {
+  ok: { cls: "border-success-50 bg-success-50 text-success-600", icon: <CheckCircle2 className="size-4" />, label: "onTime" },
+  tight: { cls: "border-warning-50 bg-warning-50 text-warning-600", icon: <AlertTriangle className="size-4" />, label: "tight" },
+  conflict: { cls: "border-brand-100 bg-brand-50 text-brand-700", icon: <OctagonAlert className="size-4" />, label: "conflict" },
+  unknown: { cls: "border-line bg-canvas text-ink-soft", icon: <CircleHelp className="size-4" />, label: "unknown" },
 };
+
+/** Hides the browser's own marker on <summary> (a chevron is drawn instead). */
+const SUMMARY = "cursor-pointer list-none [&::-webkit-details-marker]:hidden";
 
 const NOT_STARTED = ["DRAFT", "PLANNED", "CONFIRMED", "EN_ROUTE"];
 
-export function DayTimeline({ plan, canManage, now = new Date() }: { plan: DayPlan; canManage: boolean; now?: Date }) {
+export async function DayTimeline({ plan, canManage, now = new Date() }: { plan: DayPlan; canManage: boolean; now?: Date }) {
   const { programmes, analysis } = plan;
   if (programmes.length === 0) return null;
+  const locale = await getLocale();
+  const t = dictionaryFor(locale);
 
   return (
     <ol className="relative space-y-2">
@@ -47,7 +56,7 @@ export function DayTimeline({ plan, canManage, now = new Date() }: { plan: DayPl
                 <div className={cn("font-bold tabular-nums", live && "text-brand-700")}>{formatTime(p.officialStart)}</div>
                 <div className={cn("text-xs tabular-nums", extended ? "font-semibold text-brand-700" : "text-muted")}>
                   {formatTime(end)}
-                  {extended && <span className="sr-only"> (extended)</span>}
+                  {extended && <span className="sr-only"> {t.timeline.extended}</span>}
                 </div>
               </div>
               <div className="min-w-0 flex-1">
@@ -56,8 +65,8 @@ export function DayTimeline({ plan, canManage, now = new Date() }: { plan: DayPl
                     {p.title}
                   </Link>
                   <span className="flex flex-wrap gap-1">
-                    {late && <Badge tone="warning">Late by {formatDuration(late.lateMinutes)}</Badge>}
-                    <Badge tone={st.tone}>{st.label}</Badge>
+                    {late && <Badge tone="warning">{fmt(t.timeline.lateBy, { time: durationText(late.lateMinutes, locale) })}</Badge>}
+                    <Badge tone={st.tone}>{t.status[p.status]}</Badge>
                   </span>
                 </div>
                 <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted">
@@ -73,18 +82,18 @@ export function DayTimeline({ plan, canManage, now = new Date() }: { plan: DayPl
                       )}
                     </span>
                   ) : (
-                    <span className="font-medium text-warning-600">No venue</span>
+                    <span className="font-medium text-warning-600">{t.timeline.noVenue}</span>
                   )}
-                  {extended && <span className="font-medium text-brand-700">Running over (official end {formatTime(p.officialEnd)})</span>}
+                  {extended && <span className="font-medium text-brand-700">{fmt(t.timeline.runningOver, { time: formatTime(p.officialEnd) })}</span>}
                   {late && (
                     <span className="font-medium text-warning-600">
-                      Expected about {formatTime(late.start)}–{formatTime(late.end)}
+                      {fmt(t.timeline.expected, { from: formatTime(late.start), to: formatTime(late.end) })}
                     </span>
                   )}
                 </div>
               </div>
             </div>
-            {gap && next && <GapRow gap={gap} fromId={p.id} toId={next.id} canManage={canManage} />}
+            {gap && next && <GapRow gap={gap} fromId={p.id} toId={next.id} canManage={canManage} t={t} locale={locale} />}
           </li>
         );
       })}
@@ -92,62 +101,78 @@ export function DayTimeline({ plan, canManage, now = new Date() }: { plan: DayPl
   );
 }
 
-function GapRow({ gap, fromId, toId, canManage }: { gap: Gap; fromId: string; toId: string; canManage: boolean }) {
+/**
+ * The travel between two programmes: one line (status, travel time, leave-by); tap to open the
+ * rest (free time or overlap, and the journey link).
+ */
+function GapRow({ gap, fromId, toId, canManage, t, locale }: { gap: Gap; fromId: string; toId: string; canManage: boolean; t: Dictionary; locale: Locale }) {
   const s = gapStyle[gap.status];
+  const d = (m: number) => durationText(m, locale);
+  const travel = gap.travelMinutes === null ? t.timeline.travelUnknown : gap.travelMinutes === 0 ? t.timeline.sameVenue : fmt(t.timeline.travel, { time: d(gap.travelMinutes) });
+  const leave = gap.leaveBy && gap.travelMinutes !== 0 ? fmt(t.timeline.leaveBy, { time: formatTime(gap.leaveBy) }) : null;
+  const link = gap.journeyId
+    ? { href: `/travel/${gap.journeyId}`, label: t.timeline.viewJourney }
+    : canManage && gap.travelMinutes !== 0
+      ? { href: `/travel/new?from=${fromId}&to=${toId}`, label: t.timeline.planTravel }
+      : null;
   return (
-    <div className="ml-[4.25rem] mt-2 sm:ml-20">
-      <div className={cn("flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border px-3 py-2 text-sm", s.cls)}>
-        <span className="inline-flex items-center gap-1.5 font-semibold">
+    <details className={cn("group ml-[4.25rem] mt-2 rounded-lg border text-sm sm:ml-20", s.cls)}>
+      <summary className={cn(SUMMARY, "flex min-h-10 items-center gap-2 px-3 py-1.5")}>
+        <span className="shrink-0" aria-hidden="true">
           {s.icon}
-          {s.label}
         </span>
+        <span className="min-w-0 flex-1 truncate">
+          <span className="font-semibold">{t.timeline[s.label]}</span>
+          <span className="font-medium"> · {travel}</span>
+          {leave && <span className="font-semibold"> · {leave}</span>}
+        </span>
+        <ChevronDown className="size-4 shrink-0 transition-transform group-open:rotate-180" aria-hidden="true" />
+      </summary>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-current/10 px-3 py-2">
         <span className="inline-flex items-center gap-1">
           <Car className="size-4" aria-hidden="true" />
-          {gap.travelMinutes === null ? "Travel time unknown" : gap.travelMinutes === 0 ? "Same venue" : `Travel ${formatDuration(gap.travelMinutes)}`}
+          {travel}
         </span>
-        <span>{gap.availableMinutes >= 0 ? `${formatDuration(gap.availableMinutes)} free` : `Overlap ${formatDuration(-gap.availableMinutes)}`}</span>
-        {gap.leaveBy && gap.travelMinutes !== 0 && <span className="font-semibold">Leave by {formatTime(gap.leaveBy)}</span>}
-        <span className="ml-auto">
-          {gap.journeyId ? (
-            <Link href={`/travel/${gap.journeyId}`} className="font-semibold underline-offset-2 hover:underline">
-              View journey
-            </Link>
-          ) : (
-            canManage &&
-            gap.travelMinutes !== 0 && (
-              <Link href={`/travel/new?from=${fromId}&to=${toId}`} className="font-semibold underline-offset-2 hover:underline">
-                Plan travel
-              </Link>
-            )
-          )}
-        </span>
+        <span>{gap.availableMinutes >= 0 ? fmt(t.timeline.free, { time: d(gap.availableMinutes) }) : fmt(t.timeline.overlap, { time: d(-gap.availableMinutes) })}</span>
+        {link && (
+          <Link href={link.href} className="ml-auto font-semibold underline underline-offset-2">
+            {link.label}
+          </Link>
+        )}
       </div>
-    </div>
+    </details>
   );
 }
 
-export function IssueList({ issues, limit }: { issues: Issue[]; limit?: number }) {
+/**
+ * Alerts: each is one line (its title); tap to open what to do. Worded in the chosen language
+ * from the issue's facts (src/lib/issue-text.ts). Clashes first.
+ */
+export async function IssueList({ issues, limit, expanded = false }: { issues: Issue[]; limit?: number; /** Printed sheets: every alert open, titles not cut. */ expanded?: boolean }) {
   if (issues.length === 0) return null;
+  const locale = await getLocale();
+  const t = dictionaryFor(locale);
   const sorted = [...issues].sort((a, b) => (a.severity === b.severity ? 0 : a.severity === "critical" ? -1 : 1));
   const shown = limit ? sorted.slice(0, limit) : sorted;
   return (
     <ul className="space-y-2">
-      {shown.map((i, idx) => (
-        <li
-          key={`${i.kind}-${idx}`}
-          className={cn(
-            "flex gap-3 rounded-lg border px-3 py-2.5 text-sm",
-            i.severity === "critical" ? "border-brand-100 bg-brand-50 text-brand-700" : "border-warning-50 bg-warning-50 text-warning-600",
-          )}
-        >
-          {i.severity === "critical" ? <OctagonAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" /> : <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />}
-          <div>
-            <p className="font-semibold">{i.message}</p>
-            {i.suggestion && <p className="mt-0.5 opacity-90">{i.suggestion}</p>}
-          </div>
-        </li>
-      ))}
-      {limit && issues.length > limit && <li className="text-sm text-muted">+ {issues.length - limit} more</li>}
+      {shown.map((i, idx) => {
+        const text = issueText(i, locale);
+        const critical = i.severity === "critical";
+        return (
+          <li key={`${i.kind}-${idx}`}>
+            <details open={expanded || undefined} className={cn("group rounded-lg border text-sm", critical ? "border-brand-100 bg-brand-50 text-brand-700" : "border-warning-50 bg-warning-50 text-warning-600")}>
+              <summary className={cn(SUMMARY, "flex min-h-11 items-center gap-2.5 px-3 py-2")}>
+                {critical ? <OctagonAlert className="size-4 shrink-0" aria-hidden="true" /> : <AlertTriangle className="size-4 shrink-0" aria-hidden="true" />}
+                <span className={cn("min-w-0 flex-1 font-semibold", !expanded && "truncate")}>{text.title}</span>
+                <ChevronDown className="size-4 shrink-0 transition-transform group-open:rotate-180" aria-hidden="true" />
+              </summary>
+              <p className="border-t border-current/10 px-3 py-2 pl-[2.375rem] leading-relaxed text-ink-soft">{text.detail}</p>
+            </details>
+          </li>
+        );
+      })}
+      {limit && issues.length > limit && <li className="px-1 text-sm text-muted">{fmt(t.alerts.more, { count: issues.length - limit })}</li>}
     </ul>
   );
 }

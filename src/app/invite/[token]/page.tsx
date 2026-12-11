@@ -26,7 +26,7 @@ export default function InvitePage({ params }: PageProps<"/invite/[token]">) {
 async function Invite({ params }: { params: PageProps<"/invite/[token]">["params"] }) {
   const { token } = await params;
   const inv = isInviteTokenShape(token) ? await prisma.invitation.findUnique({ where: { tokenHash: hashInviteToken(token) } }) : null;
-  const valid = inv && !inv.acceptedAt && !inv.revokedAt && inv.expiresAt > new Date() && (ROLES as readonly string[]).includes(inv.role);
+  const valid = inv && !inv.acceptedAt && !inv.revokedAt && inv.expiresAt > new Date() && (ROLES as readonly string[]).includes(inv.role) && inv.role !== "superadmin";
   if (!valid) {
     return (
       <div className="space-y-4">

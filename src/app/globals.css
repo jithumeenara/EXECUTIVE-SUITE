@@ -3,7 +3,7 @@
 /* Executive Suite design tokens (master plan §15).
    Light, calm surfaces; charcoal text; one restrained red accent for actions and "now". */
 @theme {
-  --font-sans: var(--font-inter), ui-sans-serif, system-ui, "Segoe UI", Roboto, "Noto Sans", sans-serif;
+  --font-sans: var(--font-inter), var(--font-ml), ui-sans-serif, system-ui, "Segoe UI", Roboto, "Noto Sans", sans-serif;
 
   --color-canvas: #f6f7f9;
   --color-surface: #ffffff;
@@ -80,4 +80,9 @@
 /* The page behind an open popup (<dialog>) does not scroll. */
 html:has(dialog[open]) {
   overflow: hidden;
+}
+
+/* Malayalam chosen (EN / മ): the whole page in Anek Malayalam, so both scripts match. */
+[lang="ml"] {
+  font-family: var(--font-ml), var(--font-inter), ui-sans-serif, system-ui, sans-serif;
 }

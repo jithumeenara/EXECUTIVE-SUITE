@@ -8,12 +8,12 @@ import { prisma } from "@/lib/db";
 import { ROLE_LABELS, USER_MANAGERS, assignableRoles, canManageAccount, type Role } from "@/lib/permissions";
 import { formatDateTime } from "@/lib/time";
 import { adminUnlinkTelegram, setUserBlocked } from "../../actions";
-import { DeleteUserForm, ExecutiveGrantForm, LimitsForm, ResetPasswordForm, ResetTwoFactorForm, RoleForm, StaffPhoneForm } from "../user-forms";
+import { DeleteUserForm, ExecutiveGrantForm, HandOverForm, LimitsForm, ResetPasswordForm, ResetTwoFactorForm, RoleForm, StaffPhoneForm } from "../user-forms";
 import { limitUse, remaining } from "@/server/accounts";
 import { StaffPhotoForm } from "../../staff-photo-form";
 import { Avatar } from "@/components/avatar";
 import { DialogButton } from "@/components/dialog";
-import { Trash2 } from "lucide-react";
+import { Crown, Trash2 } from "lucide-react";
 import { NO_CONTACT, staffContacts } from "@/server/staff";
 
 export const metadata: Metadata = { title: "User" };
@@ -125,6 +125,13 @@ export default async function UserPage({ params }: PageProps<"/settings/users/[i
                 ) : (
                   <p className="basis-full text-sm text-muted">You have used all the deletions you may make. Ask a Global Administrator to raise your limit, or block the account instead.</p>
                 )}
+              </div>
+            )}
+            {editable && globalAdmin && !u.banned && (u.role === "admin" || u.role === "pa") && (
+              <div className="mt-4 border-t border-line pt-4">
+                <DialogButton label="Make Global Administrator" title={`Hand over to ${u.name}?`} description="There can be only one Global Administrator." icon={<Crown className="size-4" aria-hidden="true" />} variant="secondary" size="sm">
+                  <HandOverForm userId={u.id} name={u.name} />
+                </DialogButton>
               </div>
             )}
           </CardBody>

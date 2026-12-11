@@ -90,7 +90,7 @@ export default async function ProgrammeBriefPage({ params }: PageProps<"/program
       <RestrictedMark name={user.name} at={now} />
 
       <div className="space-y-5">
-        {issues.length > 0 && <IssueList issues={issues} />}
+        {issues.length > 0 && <IssueList issues={issues} expanded />}
         <Card className="print:break-inside-avoid">
           <CardHeader title="At a glance" action={<Badge tone={st.tone}>{st.label}</Badge>} />
           <CardBody>
