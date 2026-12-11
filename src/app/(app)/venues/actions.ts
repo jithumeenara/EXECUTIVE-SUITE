@@ -6,7 +6,9 @@ import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { audit } from "@/lib/audit";
 import { MANAGERS, authorize } from "@/lib/authz";
-import { allowLookup, coordinatesFromMapsLink } from "@/server/maps-link";
+import { AuthorizationError } from "@/lib/authz-error";
+import { allowLookup, coordinatesFromMapsLink, type MapsErrorCode } from "@/server/maps-link";
+import { isFollowableHost, type Confidence, type CoordinateSource } from "@/lib/maps-link";
 import { errorState, formObject, optionalText, phone, requiredText, zodErrors, type FormState } from "@/lib/forms";
 
 const coord = (min: number, max: number, label: string) =>
@@ -84,29 +86,60 @@ export async function deleteVenue(formData: FormData) {
   redirect("/venues");
 }
 
+/** What the venue form gets back from a Google Maps link (no secrets, no raw replies). */
+export type MapsLookup =
+  | {
+      ok: true;
+      lat: string;
+      lng: string;
+      source: CoordinateSource;
+      confidence: Confidence;
+      /** Where the link led, only when it is a Google address (shown as a link). */
+      resolvedUrl: string | null;
+      name: string | null;
+      address: string | null;
+      note: string | null;
+    }
+  | { ok: false; code: MapsErrorCode | "RATE_LIMITED" | "FORBIDDEN" | "UNEXPECTED"; error: string; place: string | null };
+
 /**
- * Venue form: the position from a pasted Google Maps link (full or maps.app.goo.gl short link).
- * Reads only; nothing is saved until the form is.
+ * Venue form: the position from a pasted Google Maps link (full or short: share.google,
+ * maps.app.goo.gl, goo.gl/maps) or plain coordinates. Reads only; nothing is saved until the form is.
  */
-export async function findMapsCoordinates(link: unknown): Promise<{ lat: string; lng: string; name: string | null; note: string | null } | { error: string }> {
+export async function findMapsCoordinates(link: unknown): Promise<MapsLookup> {
   try {
     const user = await authorize(MANAGERS);
-    if (!allowLookup(user.id)) return { error: "Too many look-ups in a minute. Wait a moment, or enter the numbers yourself." };
-    const parsed = z.string().trim().min(1, "Paste a Google Maps link first.").max(2000, "This link is too long.").safeParse(link);
-    if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Paste a Google Maps link first." };
+    if (!allowLookup(user.id)) return { ok: false, code: "RATE_LIMITED", error: "Too many look-ups in a minute. Wait a moment, or enter the numbers yourself.", place: null };
+    const parsed = z.string().trim().min(1, "Paste a Google Maps link or the coordinates first.").max(2000, "This link is too long.").safeParse(link);
+    if (!parsed.success) return { ok: false, code: "INVALID_URL", error: parsed.error.issues[0]?.message ?? "Paste a Google Maps link or the coordinates first.", place: null };
     const r = await coordinatesFromMapsLink(parsed.data);
-    if (!r.ok) return { error: r.error };
+    if (!r.ok) return { ok: false, code: r.code, error: r.error, place: r.place };
+    let shown: string | null = null;
+    try {
+      const u = new URL(r.resolvedUrl);
+      if (u.protocol === "https:" && isFollowableHost(u.hostname)) shown = u.href;
+    } catch {
+      /* not shown */
+    }
     return {
-      lat: String(r.position.lat),
-      lng: String(r.position.lng),
+      ok: true,
+      lat: String(r.latitude),
+      lng: String(r.longitude),
+      source: r.source,
+      confidence: r.confidence,
+      resolvedUrl: shown,
       name: r.name,
+      address: r.address,
       note: r.outsideIndia
         ? "This point is outside India. Check that it is the right link."
-        : r.position.approx
+        : r.source === "map_centre"
           ? "This link has no pin, only the centre of the map view, so it may be off. Drop a pin in Google Maps and share that link if you can."
-          : null,
+          : r.source === "place_search"
+            ? "Found by Google from the place name or address in the link. Check it is the right place."
+            : null,
     };
   } catch (err) {
-    return { error: errorState(err).error ?? "Something went wrong. Please try again." };
+    const e = errorState(err);
+    return { ok: false, code: err instanceof AuthorizationError ? "FORBIDDEN" : "UNEXPECTED", error: e.error ?? "Something went wrong. Please try again.", place: null };
   }
 }

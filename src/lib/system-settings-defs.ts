@@ -140,9 +140,11 @@ export const SETTING_SECTIONS: SettingSection[] = [
   {
     id: "maps",
     title: "Google Maps Platform",
-    description: "API key for travel-time estimates (Routes API).",
-    status: "Not needed now: map and directions links work without a key.",
-    fields: [{ key: "maps.apiKey", label: "API key", kind: "secret", max: 200, hint: "Restrict the key to your server's IP address in Google Cloud. Stored encrypted." }],
+    description: "API key for looking up venues from Google Maps links that name a place but carry no position (Places API (New): Place Details and Text Search). Google bills these calls to your Cloud account.",
+    status: "Optional: links with a dropped pin or coordinates work without a key; map and directions links never need one.",
+    fields: [{ key: "maps.apiKey", label: "API key", kind: "secret", max: 200, hint: "Enable only Places API (New) for this key, restrict it to your server's IP address and set a daily quota in Google Cloud. Stored encrypted; never sent to browsers." },
+      { key: "maps.dailyLimit", label: "Look-ups per day (whole office)", kind: "text", max: 4, hint: "Most Google look-ups the app makes in a day with this key. Empty = 100.", pattern: { regex: "^\\d{1,4}$", message: "Enter a whole number, e.g. 100." } },
+    ],
   },
   {
     id: "train",

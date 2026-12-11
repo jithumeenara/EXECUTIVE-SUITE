@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { coordsFromMapsText, inIndia, isFollowableHost, parseMapsLink, placeNameFromMapsText } from "@/lib/maps-link";
+import { consentTarget, coordsFromMapsText, coordsFromPlainText, inIndia, isFollowableHost, parseMapsLink, placeIdFromMapsText, placeNameFromMapsText, placeQueryFromMapsText } from "@/lib/maps-link";
 
 describe("Google Maps links", () => {
   it("accepts Google Maps and Google short links only", () => {
@@ -7,6 +7,8 @@ describe("Google Maps links", () => {
     expect(parseMapsLink("https://maps.app.goo.gl/AbCdEf123")?.short).toBe(true);
     expect(parseMapsLink("maps.google.co.in/?q=8.7,76.7")?.short).toBe(false);
     expect(parseMapsLink("https://goo.gl/maps/xyz")?.short).toBe(true);
+    expect(parseMapsLink("https://share.google/0aL9hHyr20XuRR96B")?.short).toBe(true);
+    expect(parseMapsLink("https://share.google.evil.example/x")).toBeNull();
     // Not maps, other sites, look-alikes, credentials or ports.
     expect(parseMapsLink("https://goo.gl/abc")).toBeNull();
     expect(parseMapsLink("https://www.google.com/search?q=x")).toBeNull();
@@ -23,14 +25,14 @@ describe("Google Maps links", () => {
 
   it("reads the dropped pin before the map centre", () => {
     const url = "https://www.google.com/maps/place/Varkala+Municipal+Hall/@8.7300,76.7000,17z/data=!3m1!4b1!4m6!3m5!1s0x0:0x0!8m2!3d8.7379!4d76.7163";
-    expect(coordsFromMapsText(url)).toEqual({ lat: 8.7379, lng: 76.7163, approx: false });
+    expect(coordsFromMapsText(url)).toMatchObject({ lat: 8.7379, lng: 76.7163, approx: false });
   });
 
   it("reads query and search forms", () => {
     expect(coordsFromMapsText("https://www.google.com/maps/search/?api=1&query=8.8932,76.6141")).toMatchObject({ lat: 8.8932, lng: 76.6141, approx: false });
     expect(coordsFromMapsText("https://maps.google.com/?q=8.8932,76.6141&z=15")).toMatchObject({ lat: 8.8932, lng: 76.6141, approx: false });
     expect(coordsFromMapsText("https://www.google.com/maps/search/8.8932,+76.6141?entry=tts")).toMatchObject({ lat: 8.8932, lng: 76.6141, approx: false });
-    expect(coordsFromMapsText("https://www.google.com/maps/@11.6,75.58,14z")).toEqual({ lat: 11.6, lng: 75.58, approx: true });
+    expect(coordsFromMapsText("https://www.google.com/maps/@11.6,75.58,14z")).toMatchObject({ lat: 11.6, lng: 75.58, approx: true });
     expect(coordsFromMapsText("https://www.google.com/maps/dir/?api=1&destination=8.9,76.6")).toMatchObject({ lat: 8.9, lng: 76.6 });
     // A directions link never gives its start (or the map view) as the place.
     expect(coordsFromMapsText("https://www.google.com/maps/dir/8.7,76.7/Vadakara/@9.5,76.1,8z")).toBeNull();
@@ -55,5 +57,46 @@ describe("Google Maps links", () => {
   it("checks the point is in India", () => {
     expect(inIndia({ lat: 8.7379, lng: 76.7163 })).toBe(true);
     expect(inIndia({ lat: 51.5, lng: -0.12 })).toBe(false);
+  });
+
+  it("finds a Place ID in the forms Google uses", () => {
+    const id = "ChIJN1t_tDeuEmsRUsoyG83frY4";
+    expect(placeIdFromMapsText(`https://www.google.com/maps/search/?api=1&query=Technopark&query_place_id=${id}`)).toBe(id);
+    expect(placeIdFromMapsText(`https://www.google.com/maps/place/?q=place_id:${id}`)).toBe(id);
+    expect(placeIdFromMapsText(`https://www.google.com/maps/place/?q=place_id%3A${id}`)).toBe(id);
+    expect(placeIdFromMapsText("https://www.google.com/maps/@8.7,76.7,14z")).toBeNull();
+    expect(placeIdFromMapsText("https://www.google.com/maps/search/?query_place_id=short")).toBeNull();
+  });
+
+  it("reads the place or address a link names, never bare numbers", () => {
+    expect(placeQueryFromMapsText("https://www.google.com/search?q=map+of+Vizhinjam+Harbour+Rd,+Keralam+695521&kgmid=/g/1")).toBe("Vizhinjam Harbour Rd, Keralam 695521");
+    expect(placeQueryFromMapsText("https://www.google.com/maps/place/Kollam+Beach/@8.87,76.59,17z")).toBe("Kollam Beach");
+    expect(placeQueryFromMapsText("https://www.google.com/maps/search/Technopark+Trivandrum")).toBe("Technopark Trivandrum");
+    expect(placeQueryFromMapsText("https://maps.google.com/?q=Varkala+Cliff")).toBe("Varkala Cliff");
+    expect(placeQueryFromMapsText("https://maps.google.com/?q=8.7,76.7")).toBeNull();
+    expect(placeQueryFromMapsText("https://www.google.com/search?q=map+of+\u202eevil")).not.toContain("\u202e");
+    expect(placeQueryFromMapsText("not a link")).toBeNull();
+  });
+
+  it("reads plain coordinates as Google Maps shows them", () => {
+    expect(coordsFromPlainText("8.7379, 76.7163")).toMatchObject({ lat: 8.7379, lng: 76.7163, kind: "query" });
+    expect(coordsFromPlainText(`8°44'16.4"N 76°42'58.7"E`)).toMatchObject({ lat: expect.closeTo(8.73789, 4), lng: expect.closeTo(76.71631, 4) });
+    expect(coordsFromPlainText(`76°42'58.7"E, 8°44'16.4"N`)).toMatchObject({ lat: expect.closeTo(8.73789, 4) });
+    expect(coordsFromPlainText(`33°51'54.5"S 151°12'35.6"E`)).toMatchObject({ lat: expect.closeTo(-33.8651, 3) });
+    for (const bad of ["8.7379", "near 8.7, 76.7", "91, 76", `8°74'16"N 76°42'58"E`, `8°44'16"N 9°42'58"N`, "1".repeat(100)]) expect(coordsFromPlainText(bad), bad).toBeNull();
+  });
+
+  it("says which kind of position a link holds", () => {
+    expect(coordsFromMapsText("https://www.google.com/maps/place/X/@8.1,76.1,15z/data=!3d8.2!4d76.2")?.kind).toBe("pin");
+    expect(coordsFromMapsText("https://maps.google.com/?q=8.2,76.2")?.kind).toBe("query");
+    expect(coordsFromMapsText("https://maps.google.com/?ll=8.2,76.2")).toMatchObject({ kind: "centre", approx: true });
+  });
+
+  it("reads a consent page's link only from Google's consent host", () => {
+    const target = encodeURIComponent("https://www.google.com/maps?q=8.1,76.1");
+    expect(consentTarget(new URL(`https://consent.google.com/m?continue=${target}`))?.hostname).toBe("www.google.com");
+    expect(consentTarget(new URL(`https://consent.evil.example/m?continue=${target}`))).toBeNull();
+    expect(consentTarget(new URL(`https://consent.google.com/m?continue=${encodeURIComponent("https://evil.example/maps")}`))).toBeNull();
+    expect(consentTarget(new URL(`http://consent.google.com/m?continue=${target}`))).toBeNull();
   });
 });
