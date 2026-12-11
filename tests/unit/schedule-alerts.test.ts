@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { AT_RISK_MIN_LATE, atRiskKey, atRiskProgrammes, isNearTerm, oneLine } from "@/lib/schedule-alerts";
+import { AT_RISK_MIN_LATE, atRiskKey, atRiskProgrammes, escalationKey, isNearTerm, oneLine, taskReminderKey, tasksDueSoon, unmarkedProgrammes } from "@/lib/schedule-alerts";
 import { agoText, workerState } from "@/lib/worker-status";
 
 const NOW = new Date("2026-12-11T04:30:00Z"); // 10:00 IST
@@ -67,5 +67,44 @@ describe("oneLine", () => {
   it("keeps titles to one plain line (no fake lines or links in Telegram)", () => {
     expect(oneLine("Visit\nhttps://evil.example")).toBe("Visit https://evil.example");
     expect(oneLine("A\u2028B\u202EC  \t D")).toBe("A B C D");
+  });
+});
+
+describe("escalation of unmarked programmes", () => {
+  it("from 30 minutes after the start, up to 2 hours, only if nobody marked it", () => {
+    const list = [
+      { id: "a", start: at(-29), status: "CONFIRMED" },
+      { id: "b", start: at(-30), status: "CONFIRMED" },
+      { id: "c", start: at(-60), status: "ONGOING" },
+      { id: "d", start: at(-60), status: "DRAFT" },
+      { id: "e", start: at(-3 * 60), status: "PLANNED" },
+      { id: "f", start: at(-90), status: "EN_ROUTE" },
+    ];
+    expect(unmarkedProgrammes(list, NOW).map((p) => p.id)).toEqual(["b", "f"]);
+    expect(escalationKey({ id: "b", start: at(-30) })).not.toBe(escalationKey({ id: "b", start: at(-20) }));
+  });
+
+  it("counts from the forecast start while an earlier programme runs over", () => {
+    const list = [
+      // Official start 60 min ago, but the previous programme ran over: expected 20 min ago.
+      { id: "late", start: at(-60), expectedStart: at(-20), status: "CONFIRMED" },
+      // Expected 40 min ago: escalated.
+      { id: "later", start: at(-3 * 60), expectedStart: at(-40), status: "CONFIRMED" },
+      // A forecast earlier than the official start is ignored.
+      { id: "early", start: at(-35), expectedStart: at(-50), status: "PLANNED" },
+    ];
+    expect(unmarkedProgrammes(list, NOW).map((p) => p.id)).toEqual(["later", "early"]);
+  });
+});
+
+describe("task reminders", () => {
+  it("30 minutes before the due time, for open tasks with an assignee", () => {
+    const t = (id: string, due: number | null, status = "OPEN", assigneeId: string | null = "u") => ({ id, dueAt: due === null ? null : at(due), status, assigneeId });
+    const list = [t("a", 31), t("b", 30), t("c", 0), t("d", -6), t("e", 10, "DONE"), t("f", 10, "OPEN", null), t("g", null)];
+    expect(tasksDueSoon(list, NOW).map((x) => x.id)).toEqual(["b", "c"]);
+    // A new due time is a new reminder.
+    expect(taskReminderKey({ id: "a", dueAt: at(10), assigneeId: "u" })).not.toBe(taskReminderKey({ id: "a", dueAt: at(20), assigneeId: "u" }));
+    // Handed to someone else with the same due time: the new assignee is told too.
+    expect(taskReminderKey({ id: "a", dueAt: at(10), assigneeId: "u" })).not.toBe(taskReminderKey({ id: "a", dueAt: at(10), assigneeId: "v" }));
   });
 });

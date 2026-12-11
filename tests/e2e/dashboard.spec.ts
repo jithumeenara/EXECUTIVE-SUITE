@@ -16,7 +16,16 @@ test.describe("Dashboard", () => {
     await page.getByLabel("Official start").fill(istInput(-150));
     await page.getByLabel("Official end").fill(istInput(-120));
     await page.getByRole("button", { name: "Create programme" }).click();
-    await expect(page.getByRole("heading", { level: 1, name: title })).toBeVisible();
+    // At some hours of the day this slot overlaps the demo programmes: the clash check then asks for a reason.
+    const heading = page.getByRole("heading", { level: 1, name: title });
+    const saveAnyway = page.getByRole("checkbox", { name: /Save anyway/ });
+    await expect(heading.or(saveAnyway)).toBeVisible();
+    if (await saveAnyway.isVisible()) {
+      await saveAnyway.check();
+      await page.getByLabel("Reason", { exact: true }).fill("E2E test slot, clash intended");
+      await page.getByRole("button", { name: "Create programme" }).click();
+    }
+    await expect(heading).toBeVisible();
     const programmeUrl = page.url();
 
     await page.goto("/");

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addDays, dayKeyboard, finishQuestion, formatDay, monthKeyboard, parseCallback, parseCommand, parseDateText, startQuestion, TELEGRAM_MAX } from "@/lib/telegram-format";
+import { addDays, dayKeyboard, finishQuestion, formatDay, monthKeyboard, parseCallback, parseCommand, parseDateText, parseMinutes, pendingExtend, startQuestion, TELEGRAM_MAX } from "@/lib/telegram-format";
 
 const TODAY = "2026-12-11";
 
@@ -131,10 +131,33 @@ describe("programme buttons", () => {
     const q = finishQuestion({ programmeId: ID, title: "Harbour visit", executive: "Hon. Executive", end });
     expect(q.text).toContain("expected to end 12:00");
     const tag = Math.floor(end.getTime() / 60_000).toString(36);
-    expect(q.keyboard.inline_keyboard.flat().map((b) => b.callback_data)).toEqual([`p:done:${ID}`, `p:x15:${ID}:${tag}`, `p:x30:${ID}:${tag}`, `p:x45:${ID}:${tag}`]);
+    expect(q.keyboard.inline_keyboard.flat().map((b) => b.callback_data)).toEqual([`p:done:${ID}`, `p:x15:${ID}:${tag}`, `p:x30:${ID}:${tag}`, `p:x45:${ID}:${tag}`, `p:xoth:${ID}:${tag}`]);
     // The end shown travels with the button, so a second answer does not extend again.
     expect(parseCallback(`p:x15:${ID}:${tag}`)).toEqual({ kind: "programme", verb: "x15", programmeId: ID, fromEnd: end });
     // Every button fits Telegram's 64-byte callback limit.
     for (const b of q.keyboard.inline_keyboard.flat()) expect(new TextEncoder().encode(b.callback_data).length).toBeLessThanOrEqual(64);
+  });
+});
+
+describe("typed running-over minutes", () => {
+  it("reads plain minute counts only", () => {
+    expect(parseMinutes("20")).toBe(20);
+    expect(parseMinutes(" +25 min ")).toBe(25);
+    expect(parseMinutes("90 minutes")).toBe(90);
+    expect(parseMinutes("twenty")).toBeNull();
+    expect(parseMinutes("20; DROP")).toBeNull();
+    expect(parseMinutes("1000")).toBeNull();
+  });
+
+  it("knows when the chat waits for minutes, and for which programme and end", () => {
+    const ID = "0193b3c0-0000-7000-8000-000000000001";
+    const end = new Date("2026-12-11T06:30:00Z");
+    const tag = Math.floor(end.getTime() / 60_000).toString(36);
+    expect(pendingExtend(`x:${ID}:${tag}`)).toEqual({ programmeId: ID, fromEnd: end });
+    expect(pendingExtend("2026-12")).toBeNull();
+    expect(pendingExtend(`x:not-a-uuid:${tag}`)).toBeNull();
+    expect(pendingExtend(null)).toBeNull();
+    // A tag that is not a real time is refused (no "first answer counts" check could run on it).
+    expect(pendingExtend(`x:${ID}:zzzzzzzzzz`)).toBeNull();
   });
 });

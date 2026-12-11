@@ -139,6 +139,8 @@ export async function recordProgrammeHeld(actor: Actor, id: string, opts: { chan
 
 /** The most a programme can be recorded as running over, in total. */
 export const MAX_RUNNING_OVER_MIN = 12 * 60;
+/** A Telegram "running over" answer is taken only up to this long after the expected end. */
+const TELEGRAM_EXTEND_WITHIN_HOURS = 12;
 
 /**
  * Running over: the expected end moves; official times never change. `fromEnd`: the end the person
@@ -152,6 +154,8 @@ export async function extendProgrammeBy(actor: Actor, id: string, minutes: numbe
   if (p.status === "COMPLETED" || p.status === "CANCELLED" || p.status === "POSTPONED") throw new AuthorizationError("This programme has already finished.");
   const base = p.expectedEnd && p.expectedEnd > p.officialEnd ? p.expectedEnd : p.officialEnd;
   if (opts.fromEnd && Math.floor(opts.fromEnd.getTime() / 60_000) !== Math.floor(base.getTime() / 60_000)) return { title: p.title, expectedEnd: base, changed: false };
+  // An old Telegram question must not reopen a programme someone forgot to close days ago.
+  if (channel === "telegram" && Date.now() - base.getTime() > TELEGRAM_EXTEND_WITHIN_HOURS * 3600_000) throw new AuthorizationError("This question is too old. Open the programme in the app and record the end time there.");
   const expectedEnd = addMinutes(base, minutes);
   if (expectedEnd.getTime() - p.officialEnd.getTime() > MAX_RUNNING_OVER_MIN * 60_000) throw new AuthorizationError("It is already recorded as running over by many hours. Check the programme and correct its times.");
   await prisma.$transaction(async (tx) => {

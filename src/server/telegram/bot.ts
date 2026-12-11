@@ -8,7 +8,7 @@ import { PROGRAMME_STATUS } from "@/lib/labels";
 import { ROLES, type Role } from "@/lib/permissions";
 import { telegramRole } from "./links";
 import { formatLongDay, formatTime, parseISTDateTime, todayKey } from "@/lib/time";
-import { HELP_TEXT, TELEGRAM_MAX, addDays, dayKeyboard, formatDay, monthKeyboard, monthLabel, parseCallback, parseCommand, parseDateText, type Callback, type DayLine, type InlineKeyboard } from "@/lib/telegram-format";
+import { EXTEND_MAX, EXTEND_MIN, HELP_TEXT, TELEGRAM_MAX, addDays, parseMinutes, pendingExtend, dayKeyboard, formatDay, monthKeyboard, monthLabel, parseCallback, parseCommand, parseDateText, type Callback, type DayLine, type InlineKeyboard } from "@/lib/telegram-format";
 import { AuthorizationError } from "@/lib/authz-error";
 import { formatDay as formatShortDay } from "@/lib/time";
 import { extendProgrammeBy, recordProgrammeHeld, setProgrammeStatus } from "@/server/programme-status";
@@ -18,6 +18,7 @@ import { executiveIdsFor } from "@/server/visibility";
 import type { BotAction } from "./api";
 import { appUrl } from "./outbox";
 import { contactLabel } from "@/lib/programme-contacts";
+import { oneLine } from "@/lib/schedule-alerts";
 
 // Telegram bot logic (one update in, a list of replies out). Used by the long-polling worker
 // (scripts/worker.ts) and by the webhook (/api/telegram/webhook). Every update is untrusted:
@@ -25,7 +26,7 @@ import { contactLabel } from "@/lib/programme-contacts";
 // again on every request, exactly as in the web app.
 
 export const LINK_CODE_MINUTES = 10;
-/** How long a chosen month waits for a typed date. */
+/** How long a chosen month (or an "Other…" tap) waits for the next typed message. */
 const PENDING_MINUTES = 15;
 const RATE_PER_MINUTE = 30;
 
@@ -118,6 +119,15 @@ export async function dayMessage(user: { id: string; role: Role }, dateKey: stri
   return formatDay(label, sections);
 }
 
+/** A programme this person may see and that can still run over (for the "Other…" prompt); null otherwise. */
+async function runningProgramme(user: { id: string; role: Role }, id: string): Promise<{ title: string } | null> {
+  const ids = await executiveIdsFor(user);
+  return prisma.programme.findFirst({
+    where: { id, status: { notIn: ["COMPLETED", "CANCELLED", "POSTPONED"] }, ...(ids === null ? {} : { executiveId: { in: ids } }) },
+    select: { title: true },
+  });
+}
+
 /** The next programme (today, else the next day that has one within a week) for each executive this person may see. */
 export async function nextMessage(user: { id: string; role: Role }, now = new Date()): Promise<string> {
   const ids = await executiveIdsFor(user);
@@ -176,10 +186,12 @@ async function programmeButton(user: Linked["user"], choice: Extract<Callback, {
   try {
     if (choice.verb === "x15" || choice.verb === "x30" || choice.verb === "x45") {
       const minutes = Number(choice.verb.slice(1));
-      const r = await extendProgrammeBy(user, choice.programmeId, minutes, { channel: "telegram", fromEnd: choice.fromEnd ?? undefined });
+      if (!choice.fromEnd) return [{ method: "answerCallbackQuery", params: { callback_query_id: callbackId, text: "That button is no longer valid." } }];
+      const r = await extendProgrammeBy(user, choice.programmeId, minutes, { channel: "telegram", fromEnd: choice.fromEnd });
       if (!r.changed) return [edit(chatId, messageId, `ℹ️ “${r.title}” was already updated: expected to end ${formatTime(r.expectedEnd)}. Nothing changed.`), { method: "answerCallbackQuery", params: { callback_query_id: callbackId, text: "Already done." } }];
       return [edit(chatId, messageId, `⏱ “${r.title}” runs over: +${minutes} min, expected to end ${formatTime(r.expectedEnd)} (${user.name}, ${at}).`), { method: "answerCallbackQuery", params: { callback_query_id: callbackId, text: "Saved." } }];
     }
+    if (choice.verb === "xoth") return [{ method: "answerCallbackQuery", params: { callback_query_id: callbackId } }]; // handled in handleUpdate
     const r =
       choice.verb === "held"
         ? await recordProgrammeHeld(user, choice.programmeId, { channel: "telegram" })
@@ -196,6 +208,10 @@ async function programmeButton(user: Linked["user"], choice: Extract<Callback, {
 const send = (chatId: string, text: string, reply_markup?: InlineKeyboard): BotAction => ({ method: "sendMessage", params: { chat_id: chatId, text, reply_markup, link_preview_options: { is_disabled: true } } });
 const edit = (chatId: string, messageId: number, text: string, reply_markup?: InlineKeyboard): BotAction => ({ method: "editMessageText", params: { chat_id: chatId, message_id: messageId, text, reply_markup } });
 
+/**
+ * What the chat waits for next, kept in pendingMonth (expires after PENDING_MINUTES): a month
+ * "YYYY-MM" after "Which month?", or "x:<programme>:<end tag>" after "Other…" (minutes to add).
+ */
 async function setPending(linkId: string, month: string | null) {
   await prisma.telegramLink.update({ where: { id: linkId }, data: { pendingMonth: month, pendingAt: month ? new Date() : null } });
 }
@@ -216,6 +232,15 @@ export async function handleUpdate(raw: unknown): Promise<BotAction[]> {
     const choice = parseCallback(cb.data);
     const messageId = cb.message.message_id;
     if (!choice) return [{ method: "answerCallbackQuery", params: { callback_query_id: cb.id, text: "That button is no longer valid. Type schedule." } }];
+    if (choice.kind === "programme" && choice.verb === "xoth") {
+      // The minutes come as the next message; the end tag keeps "only the first answer counts".
+      // Checked now too, so the prompt can name the programme and a stale button says so at once.
+      if (!choice.fromEnd) return [{ method: "answerCallbackQuery", params: { callback_query_id: cb.id, text: "That button is no longer valid." } }];
+      const target = await runningProgramme(who.user, choice.programmeId);
+      if (!target) return [{ method: "answerCallbackQuery", params: { callback_query_id: cb.id, text: "This programme has finished or is no longer yours to update.", show_alert: true } }];
+      await setPending(who.linkId, `x:${choice.programmeId}:${Math.floor(choice.fromEnd.getTime() / 60_000).toString(36)}`);
+      return [send(chatId, `⏱ “${oneLine(target.title).slice(0, 80)}”: how many more minutes? Type a number from ${EXTEND_MIN} to ${EXTEND_MAX}, for example 20.`), answer];
+    }
     if (choice.kind === "programme") return programmeButton(who.user, choice, chatId, messageId, cb.id);
     if (choice.kind === "months") {
       await setPending(who.linkId, null);
@@ -265,6 +290,9 @@ export async function handleUpdate(raw: unknown): Promise<BotAction[]> {
   const who = await linkedUser(chatId, telegramUserId);
   if ("refuse" in who) return [send(chatId, who.refuse)];
   const today = todayKey();
+  const extend = pendingExtend(who.pendingMonth);
+  // A waiting "Other…" lasts for the very next message only: a later number must never be taken as minutes.
+  if (extend) await setPending(who.linkId, null);
 
   switch (command.kind) {
     case "unlink":
@@ -285,7 +313,20 @@ export async function handleUpdate(raw: unknown): Promise<BotAction[]> {
     case "next":
       return [send(chatId, await nextMessage(who.user))];
     case "text": {
-      const date = parseDateText(command.text, today, who.pendingMonth);
+      if (extend) {
+        const minutes = parseMinutes(command.text);
+        if (minutes === null || minutes < EXTEND_MIN || minutes > EXTEND_MAX) return [send(chatId, `Not saved: that is not a number of minutes from ${EXTEND_MIN} to ${EXTEND_MAX}. Tap “Other…” again to try once more.`)];
+        try {
+          const r = await extendProgrammeBy(who.user, extend.programmeId, minutes, { channel: "telegram", fromEnd: extend.fromEnd });
+          if (!r.changed) return [send(chatId, `ℹ️ “${r.title}” was already updated: expected to end ${formatTime(r.expectedEnd)}. Nothing changed.`)];
+          return [send(chatId, `⏱ “${r.title}” runs over: +${minutes} min, expected to end ${formatTime(r.expectedEnd)} (${who.user.name}, ${formatTime(new Date())}).`)];
+        } catch (err) {
+          if (!(err instanceof AuthorizationError)) console.error("Telegram extend failed:", err instanceof Error ? err.message : err);
+          return [send(chatId, err instanceof AuthorizationError ? err.message : "Could not save. Open the app and try there.")];
+        }
+      }
+      const month = who.pendingMonth && /^\d{4}-\d{2}$/.test(who.pendingMonth) ? who.pendingMonth : null;
+      const date = parseDateText(command.text, today, month);
       if (!date) return [send(chatId, `Sorry, I did not understand that.\n\n${HELP_TEXT}`)];
       if (who.pendingMonth) await setPending(who.linkId, null);
       return [send(chatId, await dayMessage(who.user, date))];

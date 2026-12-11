@@ -12,7 +12,7 @@ import { handleUpdate } from "@/server/telegram/bot";
 import { forwardNotifications } from "@/server/telegram/outbox";
 import { runReminders } from "@/server/reminders";
 import { beat } from "@/server/worker-status";
-import { runAtRiskAlerts } from "@/server/schedule-alerts";
+import { runAtRiskAlerts, runEscalations, runTaskReminders } from "@/server/schedule-alerts";
 
 let stopping = false;
 const startedAt = new Date();
@@ -89,22 +89,34 @@ async function outboxLoop() {
 }
 
 async function reminderLoop() {
-  while (!stopping) {
-    try {
-      const token = await botToken().catch(() => null);
-      const { sent, failed } = await runReminders(token);
-      if (sent.length > 0) {
+  // Each job runs on its own: one failing job does not stop the others.
+  const jobs: [string, () => Promise<string | null>][] = [
+    [
+      "Reminders",
+      async () => {
+        const token = await botToken().catch(() => null);
+        const { sent, failed } = await runReminders(token);
         const counts = sent.reduce<Record<string, number>>((acc, r) => ({ ...acc, [r.kind]: (acc[r.kind] ?? 0) + 1 }), {});
-        log(`Reminders sent: ${Object.entries(counts).map(([k, n]) => `${k} ${n}`).join(", ")}.`);
+        const parts = [sent.length > 0 ? `sent ${Object.entries(counts).map(([k, n]) => `${k} ${n}`).join(", ")}` : null, failed > 0 ? `${failed} could not be sent` : null].filter(Boolean);
+        return parts.length > 0 ? parts.join("; ") : null;
+      },
+    ],
+    ["At-risk alerts", async () => ((n) => (n > 0 ? `${n} notification(s)` : null))(await runAtRiskAlerts())],
+    ["Unmarked programmes escalated", async () => ((n) => (n > 0 ? `${n} notification(s)` : null))(await runEscalations())],
+    ["Task reminders", async () => ((n) => (n > 0 ? `${n}` : null))(await runTaskReminders())],
+  ];
+  while (!stopping) {
+    let ok = true;
+    for (const [name, job] of jobs) {
+      try {
+        const done = await job();
+        if (done) log(`${name}: ${done}.`);
+      } catch (err) {
+        ok = false;
+        log(`${name} error:`, err instanceof Error ? err.message : err);
       }
-      if (failed > 0) log(`${failed} reminder(s) could not be sent.`);
-      const atRisk = await runAtRiskAlerts();
-      if (atRisk > 0) log(`At-risk alerts: ${atRisk} notification(s).`);
-      remindersOkAt = new Date();
-    } catch (err) {
-      remindersOkAt = null;
-      log("Reminder error:", err instanceof Error ? err.message : err);
     }
+    remindersOkAt = ok ? new Date() : null;
     // Run near the start of each minute.
     await sleep(60_000 - (Date.now() % 60_000) + 500);
   }

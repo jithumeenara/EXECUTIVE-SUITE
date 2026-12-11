@@ -5,7 +5,7 @@
 //   npm run reminders:check -- --at "2026-12-11 06:35"   (IST)
 import "dotenv/config";
 import { previewReminders } from "@/server/reminders";
-import { previewAtRisk } from "@/server/schedule-alerts";
+import { previewAtRisk, previewEscalationsAndTasks } from "@/server/schedule-alerts";
 import { prisma } from "@/lib/db";
 
 function parseAt(argv: string[]): Date {
@@ -31,6 +31,9 @@ async function main() {
   }
   for (const r of await previewAtRisk(at)) {
     console.log(`- at-risk   → ${r.executive}${r.alreadySent ? " (already sent)" : ""}: May be late: ${r.title}, ${r.text}`);
+  }
+  for (const r of await previewEscalationsAndTasks(at)) {
+    console.log(`- ${r.kind.padEnd(9)} →${r.alreadySent ? " (already sent)" : ""} ${r.text}`);
   }
 }
 

@@ -31,7 +31,9 @@ export function LoginForm() {
           ? (error.message ?? "Too many wrong passwords. Sign-in for this account is locked for 15 minutes.")
           : error.status === 429
             ? "Too many attempts. Please wait a minute and try again."
-            : "Email or password is incorrect.",
+            : !error.status || error.status >= 500
+              ? "Sign-in is not available right now (a server problem, not your password). Try again in a minute; if it keeps happening, tell the administrator."
+              : "Email or password is incorrect.",
       );
       return;
     }

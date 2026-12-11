@@ -85,7 +85,8 @@ function validDate(y: number, m: number, d: number): string | null {
 }
 
 /** Buttons on a programme question: start (→ ongoing), held (took place), done (→ completed), x15/x30/x45 (running over). */
-export const PROGRAMME_VERBS = ["start", "held", "done", "x15", "x30", "x45"] as const;
+/** "xoth": running over by another number of minutes, typed as the next message. */
+export const PROGRAMME_VERBS = ["start", "held", "done", "x15", "x30", "x45", "xoth"] as const;
 export type ProgrammeVerb = (typeof PROGRAMME_VERBS)[number];
 
 export type Callback =
@@ -106,8 +107,7 @@ export function parseCallback(data: string | undefined): Callback | null {
   if (p) {
     if (!(PROGRAMME_VERBS as readonly string[]).includes(p[1]) || !UUID.test(p[2])) return null;
     if (p[3] && !p[1].startsWith("x")) return null; // only the running-over buttons carry an end
-    const minutes = p[3] ? parseInt(p[3], 36) : NaN;
-    return { kind: "programme", verb: p[1] as ProgrammeVerb, programmeId: p[2], fromEnd: Number.isFinite(minutes) ? new Date(minutes * 60_000) : null };
+    return { kind: "programme", verb: p[1] as ProgrammeVerb, programmeId: p[2], fromEnd: endFromTag(p[3]) };
   }
   m = /^d:(\d{4})-(\d{2})-(\d{2})$/.exec(data);
   if (m) {
@@ -254,7 +254,31 @@ export function finishQuestion(q: { programmeId: string; title: string; executiv
         [button("✅ Completed", "done", q.programmeId)],
         // The running-over buttons carry the end shown here, so only the first answer moves it.
         [button("+15 min", "x15", q.programmeId, q.end), button("+30 min", "x30", q.programmeId, q.end), button("+45 min", "x45", q.programmeId, q.end)],
+        [button("Other…", "xoth", q.programmeId, q.end)],
       ],
     },
   };
+}
+
+/** Running over by a typed number of minutes: "20", "+20", "20 min". Null if not a plain number. */
+export const EXTEND_MIN = 5;
+export const EXTEND_MAX = 240;
+export function parseMinutes(text: string): number | null {
+  const m = /^\s*\+?\s*(\d{1,3})\s*(m|min|mins|minute|minutes)?\s*$/i.exec(text);
+  return m ? Number(m[1]) : null;
+}
+
+/** What the chat is waiting for: "x:<programme id>:<end tag>" after "Other…". */
+export function pendingExtend(pending: string | null): { programmeId: string; fromEnd: Date } | null {
+  const m = /^x:([0-9a-f-]{36}):([0-9a-z]{1,10})$/.exec(pending ?? "");
+  if (!m || !UUID.test(m[1])) return null;
+  const fromEnd = endFromTag(m[2]);
+  return fromEnd ? { programmeId: m[1], fromEnd } : null;
+}
+
+/** The end a question showed, from its tag (minutes since 1970 in base 36); null if it is not a real time. */
+export function endFromTag(tag: string | undefined): Date | null {
+  if (!tag) return null;
+  const d = new Date(parseInt(tag, 36) * 60_000);
+  return Number.isNaN(d.getTime()) ? null : d;
 }

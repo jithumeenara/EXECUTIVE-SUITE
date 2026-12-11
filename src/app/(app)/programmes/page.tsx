@@ -6,7 +6,7 @@ import { canManage, executiveFilter, requireUser } from "@/lib/authz";
 import { prisma } from "@/lib/db";
 import { PROGRAMME_STATUS } from "@/lib/labels";
 import { addDaysKey, formatLongDay, formatTime, istDateKey, istDayRange, parseDateKey, todayKey } from "@/lib/time";
-import { DateJump } from "@/components/pickers";
+import { DateJump, QuerySelect } from "@/components/pickers";
 import { getDayPlan } from "@/server/day-plan";
 import type { Prisma } from "@/generated/prisma/client";
 
@@ -25,10 +25,19 @@ export default async function ProgrammesPage({ searchParams }: PageProps<"/progr
   const q = typeof sp.q === "string" ? sp.q.trim().slice(0, 80) : "";
   const today = istDayRange(todayKey());
   const scope = await executiveFilter(user);
+  // Lead PA and Global Admin can narrow the list to the executives of one PA (a PA sees only theirs anyway).
+  const paOptions =
+    user.role === "admin" || user.role === "superadmin"
+      ? (await prisma.user.findMany({ where: { role: "pa", paAssignments: { some: {} } }, select: { id: true, name: true }, orderBy: { name: "asc" } })).map((u) => ({ value: u.id, label: u.name }))
+      : [];
+  const pa = typeof sp.pa === "string" && paOptions.some((o) => o.value === sp.pa) ? sp.pa : "";
+  const paScope: Prisma.ProgrammeWhereInput = pa ? { executive: { pas: { some: { userId: pa } } } } : {};
+  const keep = `${q ? `&q=${encodeURIComponent(q)}` : ""}${pa ? `&pa=${encodeURIComponent(pa)}` : ""}`;
 
   const checkEnd = istDayRange(addDaysKey(todayKey(), CHECK_DAYS)).start;
-  const where: Prisma.ProgrammeWhereInput = day ? { ...scope, officialStart: { gte: istDayRange(day).start, lt: istDayRange(day).end } } : {
+  const where: Prisma.ProgrammeWhereInput = day ? { ...scope, ...paScope, officialStart: { gte: istDayRange(day).start, lt: istDayRange(day).end } } : {
     ...scope,
+    ...paScope,
     ...(q ? { OR: [{ title: { contains: q, mode: "insensitive" } }, { venue: { name: { contains: q, mode: "insensitive" } } }] } : {}),
     ...(view === "upcoming" ? { officialStart: { gte: today.start }, status: { notIn: ["CANCELLED", "POSTPONED"] } } : {}),
     ...(view === "today" ? { officialStart: { gte: today.start, lt: today.end } } : {}),
@@ -79,6 +88,7 @@ export default async function ProgrammesPage({ searchParams }: PageProps<"/progr
       <div className="mb-3 flex flex-wrap items-center gap-2">
       <form role="search" className="min-w-0 flex-1">
         <input type="hidden" name="view" value={view} />
+        {pa && <input type="hidden" name="pa" value={pa} />}
         <label htmlFor="prog-q" className="sr-only">
           Search programmes
         </label>
@@ -91,12 +101,13 @@ export default async function ProgrammesPage({ searchParams }: PageProps<"/progr
         />
       </form>
         <DateJump value={day} />
+        {paOptions.length > 0 && <QuerySelect param="pa" value={pa} label="PA" options={[{ value: "", label: "All PAs" }, ...paOptions]} />}
       </div>
-      <Chips items={(Object.keys(VIEWS) as View[]).map((v) => ({ href: `/programmes?view=${v}${q ? `&q=${encodeURIComponent(q)}` : ""}`, label: VIEWS[v], active: !day && v === view }))} />
+      <Chips items={(Object.keys(VIEWS) as View[]).map((v) => ({ href: `/programmes?view=${v}${keep}`, label: VIEWS[v], active: !day && v === view }))} />
       {day && (
         <p className="mb-4 text-sm">
           Showing {formatLongDay(istDayRange(day).start)}.{" "}
-          <Link href={`/programmes?view=${view}`} className="font-semibold text-brand-700 hover:underline">
+          <Link href={`/programmes?view=${view}${keep}`} className="font-semibold text-brand-700 hover:underline">
             Show all
           </Link>
         </p>
@@ -104,7 +115,7 @@ export default async function ProgrammesPage({ searchParams }: PageProps<"/progr
 
       {listed.length === 0 ? (
         <EmptyState
-          title="No programmes here"
+          title={pa || q ? "No programmes match your filters" : "No programmes here"}
           description={view === "conflicts" && !day ? `No travel conflicts in the next ${CHECK_DAYS} days.` : view === "upcoming" ? "Nothing scheduled from today onwards." : undefined}
           action={canManage(user) && <ButtonLink href="/programmes/new">New programme</ButtonLink>}
         />

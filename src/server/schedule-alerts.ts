@@ -1,7 +1,7 @@
 import "server-only";
 import { prisma } from "@/lib/db";
 import type { Tx } from "@/lib/audit";
-import { atRiskKey, atRiskProgrammes, isNearTerm, oneLine } from "@/lib/schedule-alerts";
+import { ESCALATE_LOOKBACK_HOURS, TASK_REMINDER_MIN, atRiskKey, atRiskProgrammes, escalationKey, isNearTerm, oneLine, taskReminderKey, tasksDueSoon, unmarkedProgrammes } from "@/lib/schedule-alerts";
 import { analyseDay } from "@/lib/conflicts";
 import { istMinuteOfDay } from "@/lib/reminders";
 import { addDaysKey, formatDuration, formatTime, istDateKey } from "@/lib/time";
@@ -35,7 +35,6 @@ export async function alertScheduleChange(
   },
 ) {
   if (!change.always && !isNearTerm(change.starts)) return 0;
-  const notBanned = { OR: [{ banned: false }, { banned: null }] };
   const [executive, pas] = await Promise.all([
     tx.executive.findUnique({ where: { id: change.executiveId }, select: { user: { select: { id: true, role: true, banned: true } } } }),
     tx.executiveAssignment.findMany({ where: { executiveId: change.executiveId, user: { role: "pa", ...notBanned } }, select: { userId: true } }),
@@ -99,13 +98,17 @@ function riskDays(now: Date) {
   return [istDateKey(now), ...(istMinuteOfDay(now) >= 20 * 60 ? [addDaysKey(istDateKey(now), 1)] : [])];
 }
 
+/** The day's clash analysis and forecast without drafts: a tentative draft must not make others late. */
+async function firmAnalysis(e: { id: string; defaultBufferMinutes: number }, day: string) {
+  const plan = await getDayPlan(e, day);
+  return analyseDay(plan.planProgrammes.filter((p) => p.status !== "DRAFT"), plan.planJourneys, e.defaultBufferMinutes, plan.estimates);
+}
+
 /** At-risk programmes from a forecast without drafts: a tentative draft must not make others "late". */
 async function firmRisks(e: { id: string; defaultBufferMinutes: number }, now: Date) {
   const out = [];
   for (const day of riskDays(now)) {
-    const plan = await getDayPlan(e, day);
-    const firm = analyseDay(plan.planProgrammes.filter((p) => p.status !== "DRAFT"), plan.planJourneys, e.defaultBufferMinutes, plan.estimates);
-    out.push(...atRiskProgrammes(firm, now));
+    out.push(...atRiskProgrammes(await firmAnalysis(e, day), now));
   }
   return out;
 }
@@ -121,4 +124,127 @@ export async function previewAtRisk(now: Date) {
     }
   }
   return out;
+}
+
+const UNMARKED: ("PLANNED" | "CONFIRMED" | "EN_ROUTE")[] = ["PLANNED", "CONFIRMED", "EN_ROUTE"];
+const notBanned = { OR: [{ banned: false }, { banned: null }] };
+
+/**
+ * Programmes nobody marked as started, with the forecast start (running over and travel carried
+ * from earlier programmes). Shared by the worker job and the dry run, so both list the same.
+ */
+async function unmarkedNow(now: Date) {
+  const rows = await prisma.programme.findMany({
+    where: { status: { in: UNMARKED }, officialStart: { gte: new Date(now.getTime() - ESCALATE_LOOKBACK_HOURS * 3600_000), lte: now }, executive: { active: true } },
+    select: { id: true, title: true, officialStart: true, status: true, executiveId: true, executive: { select: { name: true, defaultBufferMinutes: true } } },
+  });
+  const expected = new Map<string, Date>();
+  const days = new Map<string, { id: string; defaultBufferMinutes: number; day: string }>();
+  for (const r of rows) {
+    const day = istDateKey(r.officialStart);
+    days.set(`${r.executiveId}:${day}`, { id: r.executiveId, defaultBufferMinutes: r.executive.defaultBufferMinutes, day });
+  }
+  for (const d of days.values()) {
+    try {
+      const analysis = await firmAnalysis(d, d.day);
+      for (const [id, f] of Object.entries(analysis.forecast)) expected.set(id, f.start);
+    } catch (err) {
+      // Without a forecast the official start is used: an alert too early beats none.
+      console.error("Forecast failed for one executive day:", err instanceof Error ? err.message : err);
+    }
+  }
+  return unmarkedProgrammes(rows.map((r) => ({ ...r, start: r.officialStart, expectedStart: expected.get(r.id) ?? null })), now);
+}
+
+/**
+ * Worker job (every minute): a programme nobody marked as started 30 minutes after its (forecast)
+ * start goes to the Lead PAs (Admin) and the executive's Primary PA, once per programme slot.
+ * Nothing changes by itself: they open it and record what happened.
+ */
+export async function runEscalations(now = new Date()): Promise<number> {
+  const due = await unmarkedNow(now);
+  if (due.length === 0) return 0;
+  const leads = await prisma.user.findMany({ where: { role: "admin", ...notBanned }, select: { id: true } });
+  let sent = 0;
+  for (const p of due) {
+    try {
+      sent += await prisma.$transaction(async (tx) => {
+        // Checked again here: someone may have marked it a moment ago.
+        const still = await tx.programme.count({ where: { id: p.id, status: { in: UNMARKED }, officialStart: p.officialStart } });
+        if (still === 0) return 0;
+        const claimed = await tx.reminderLog.createMany({ data: [{ key: escalationKey(p) }], skipDuplicates: true });
+        if (claimed.count === 0) return 0;
+        const primary = await tx.executiveAssignment.findMany({ where: { executiveId: p.executiveId, role: "PRIMARY", user: { role: "pa", ...notBanned } }, select: { userId: true } });
+        const to = [...new Set([...leads.map((u) => u.id), ...primary.map((a) => a.userId)])];
+        if (to.length === 0) return 0;
+        const late = p.expectedStart && p.expectedStart > p.officialStart ? ` (expected about ${formatTime(p.expectedStart)} after the earlier delay)` : "";
+        await tx.notification.createMany({
+          data: to.map((userId) => ({
+            userId,
+            kind: "programme.unmarked",
+            severity: "warning",
+            title: oneLine(`Not marked: ${p.title}`).slice(0, 250),
+            body: `${p.executive.name}: it was due to start at ${formatTime(p.officialStart)}${late}, and nobody has marked it started, held or cancelled. Check with the team on the ground and record what happened.`,
+            href: `/programmes/${p.id}`,
+          })),
+        });
+        return to.length;
+      });
+    } catch (err) {
+      console.error("Escalation failed for one programme:", err instanceof Error ? err.message : err);
+    }
+  }
+  return sent;
+}
+
+/** Tasks to remind about now (not done, assignee not blocked). Shared by the worker job and the dry run. */
+async function tasksNow(now: Date) {
+  const rows = await prisma.task.findMany({
+    where: { status: { not: "DONE" }, assigneeId: { not: null }, dueAt: { gt: new Date(now.getTime() - 5 * 60_000), lte: new Date(now.getTime() + TASK_REMINDER_MIN * 60_000) }, assignee: notBanned },
+    select: { id: true, title: true, dueAt: true, status: true, assigneeId: true, priority: true },
+  });
+  return tasksDueSoon(rows, now).map((t) => ({ ...t, dueAt: t.dueAt!, assigneeId: t.assigneeId! }));
+}
+
+/**
+ * Worker job (every minute): the assignee hears about a task 30 minutes before it is due, once per
+ * due time and assignee. The title of the alert carries only the time (it is forwarded to Telegram);
+ * the task's own words stay in the app.
+ */
+export async function runTaskReminders(now = new Date()): Promise<number> {
+  let sent = 0;
+  for (const t of await tasksNow(now)) {
+    try {
+      sent += await prisma.$transaction(async (tx) => {
+        const claimed = await tx.reminderLog.createMany({ data: [{ key: taskReminderKey(t) }], skipDuplicates: true });
+        if (claimed.count === 0) return 0;
+        await tx.notification.create({
+          data: {
+            userId: t.assigneeId,
+            kind: "task.due",
+            severity: t.priority === "HIGH" ? "warning" : "info",
+            title: `Task due at ${formatTime(t.dueAt)}`,
+            body: `${oneLine(t.title).slice(0, 200)}. Open your tasks to mark it done.`,
+            href: "/tasks",
+          },
+        });
+        return 1;
+      });
+    } catch (err) {
+      console.error("Task reminder failed:", err instanceof Error ? err.message : err);
+    }
+  }
+  return sent;
+}
+
+/** Dry run: escalations and task reminders that would go out at `now` (nothing is written). */
+export async function previewEscalationsAndTasks(now: Date) {
+  const unmarked = await unmarkedNow(now);
+  const due = await tasksNow(now);
+  const keys = [...unmarked.map(escalationKey), ...due.map(taskReminderKey)];
+  const done = new Set((await prisma.reminderLog.findMany({ where: { key: { in: keys } }, select: { key: true } })).map((r) => r.key));
+  return [
+    ...unmarked.map((p) => ({ kind: "escalate", text: `Not marked: ${p.title} (due ${formatTime(p.officialStart)}${p.expectedStart && p.expectedStart > p.officialStart ? `, expected ${formatTime(p.expectedStart)}` : ""})`, alreadySent: done.has(escalationKey(p)) })),
+    ...due.map((t) => ({ kind: "task", text: `Task due ${formatTime(t.dueAt)}: ${t.title}`, alreadySent: done.has(taskReminderKey(t)) })),
+  ];
 }

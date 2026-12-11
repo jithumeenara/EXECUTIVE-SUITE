@@ -220,7 +220,11 @@ test.describe("Telegram bot", () => {
       expect(again.text).toContain("is already ongoing. Nothing changed.");
 
       // Running over: the expected end moves, the official end never does.
-      const over = await tap(api, `p:x15:${mine}`, CHAT2);
+      // A running-over button without the end it showed is refused (every real one carries it).
+      expect((await tap(api, `p:x15:${mine}`, CHAT2)).text).toContain("no longer valid");
+      // The test inserts times without a zone, so the stored official end is 11:00 UTC.
+      const firstTag = Math.floor(new Date(`${day}T11:00:00Z`).getTime() / 60_000).toString(36);
+      const over = await tap(api, `p:x15:${mine}:${firstTag}`, CHAT2);
       expect(over.text).toContain("runs over: +15 min");
       const r1 = await row();
       expect(new Date(r1.expectedEnd).getTime() - new Date(r1.officialEnd).getTime()).toBe(15 * 60_000);
@@ -230,6 +234,26 @@ test.describe("Telegram bot", () => {
       const stale = await tap(api, `p:x30:${mine}:${staleTag}`, CHAT2);
       expect(stale.text).toContain("was already updated");
       expect(new Date((await row()).expectedEnd).getTime()).toBe(new Date(r1.expectedEnd).getTime());
+
+      // "Other…": the next message gives the minutes; only the first answer to that question counts.
+      // The test inserts times without a zone, so the stored end after +15 is 11:15 UTC.
+      const currentTag = Math.floor(new Date(`${day}T11:15:00Z`).getTime() / 60_000).toString(36);
+      const ask = (await tap(api, `p:xoth:${mine}:${currentTag}`, CHAT2)).text;
+      expect(ask).toContain("how many more minutes?");
+      expect(ask).toContain("E2E Telegram"); // the prompt names the programme
+      // Anything but a number ends the wait: a later number is never taken as minutes.
+      expect((await say(api, "twenty", CHAT2)).text).toContain("Not saved");
+      await say(api, "20", CHAT2);
+      await tap(api, `p:xoth:${mine}:${currentTag}`, CHAT2);
+      await say(api, "today", CHAT2);
+      await say(api, "15", CHAT2);
+      expect(new Date((await row()).expectedEnd).getTime()).toBe(new Date(r1.expectedEnd).getTime());
+      await tap(api, `p:xoth:${mine}:${currentTag}`, CHAT2);
+      expect((await say(api, "20", CHAT2)).text).toContain("runs over: +20 min");
+      expect(new Date((await row()).expectedEnd).getTime()).toBe(new Date(r1.expectedEnd).getTime() + 20 * 60_000);
+      await tap(api, `p:xoth:${mine}:${currentTag}`, CHAT2);
+      expect((await say(api, "30", CHAT2)).text).toContain("was already updated");
+      expect(new Date((await row()).expectedEnd).getTime()).toBe(new Date(r1.expectedEnd).getTime() + 20 * 60_000);
 
       const done = await tap(api, `p:done:${mine}`, CHAT2);
       expect(done.text).toContain("marked completed");

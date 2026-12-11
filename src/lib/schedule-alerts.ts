@@ -63,3 +63,44 @@ export function atRiskProgrammes(
 /** Once per programme slot and delay step: 10–39 min late is step 0, 40–69 step 1, and so on. */
 export const atRiskKey = (r: Pick<AtRisk, "id" | "start" | "lateMinutes">) =>
   `atrisk:${r.id}:${r.start.toISOString()}:${Math.floor((r.lateMinutes - AT_RISK_MIN_LATE) / AT_RISK_STEP_MIN)}`;
+
+/** Minutes after the official start before an unmarked programme goes to the Lead PA. */
+export const ESCALATE_AFTER_MIN = 30;
+/**
+ * Escalated only within this many hours after the (forecast) start: after a worker outage, older
+ * ones are not sent in a pile. The dashboard still shows every unmarked programme.
+ */
+export const ESCALATE_WITHIN_HOURS = 2;
+/** How far back the worker looks for official starts (a forecast start can be hours after the official one). */
+export const ESCALATE_LOOKBACK_HOURS = 12;
+
+/**
+ * Programmes whose start passed ESCALATE_AFTER_MIN ago and that nobody marked as started
+ * (still planned, confirmed or en route). Drafts, cancelled and postponed ones are never escalated.
+ * The clock runs from the forecast start (`expectedStart`) when it is later than the official one:
+ * while the previous programme is recorded as running over, the next one is not "unmarked" yet.
+ */
+export function unmarkedProgrammes<T extends { id: string; start: Date; status: string; expectedStart?: Date | null }>(programmes: T[], now = new Date()): T[] {
+  return programmes.filter((p) => {
+    const from = p.expectedStart && p.expectedStart > p.start ? p.expectedStart : p.start;
+    const since = now.getTime() - from.getTime();
+    return ["PLANNED", "CONFIRMED", "EN_ROUTE"].includes(p.status) && since >= ESCALATE_AFTER_MIN * 60_000 && since <= ESCALATE_WITHIN_HOURS * 3600_000;
+  });
+}
+
+export const escalationKey = (p: { id: string; start: Date }) => `escalate:${p.id}:${p.start.toISOString()}`;
+
+/** A task reminder goes to the assignee this many minutes before it is due. */
+export const TASK_REMINDER_MIN = 30;
+
+/** Due within the next TASK_REMINDER_MIN minutes (or just now), not done, with someone to tell. */
+export function tasksDueSoon<T extends { dueAt: Date | null; status: string; assigneeId: string | null }>(tasks: T[], now = new Date()): T[] {
+  return tasks.filter((t) => {
+    if (!t.dueAt || !t.assigneeId || t.status === "DONE") return false;
+    const until = t.dueAt.getTime() - now.getTime();
+    return until <= TASK_REMINDER_MIN * 60_000 && until > -5 * 60_000;
+  });
+}
+
+/** Once per task, due time and assignee: a task handed to someone else is told to them too. */
+export const taskReminderKey = (t: { id: string; dueAt: Date; assigneeId: string }) => `task:${t.id}:${t.dueAt.toISOString()}:${t.assigneeId}`;

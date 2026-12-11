@@ -169,7 +169,7 @@ model TelegramLink {
   chatId         String    @unique
   telegramUserId String
   username       String?
-  /// "schedule" flow: the month chosen, waiting for a typed date.
+  /// What the chat waits for next: a month "YYYY-MM" (typed date) or "x:<programme>:<end tag>" after "Other…" (typed minutes).
   pendingMonth   String?
   pendingAt      DateTime?
   linkedAt       DateTime  @default(now())
