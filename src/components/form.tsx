@@ -20,6 +20,7 @@ export function ActionForm({
   className,
   id,
   resetOnSuccess,
+  closeOnSuccess,
 }: {
   action: Action;
   children: ReactNode;
@@ -27,12 +28,16 @@ export function ActionForm({
   id?: string;
   /** Clear the fields after a successful save (used for secrets such as API keys). */
   resetOnSuccess?: boolean;
+  /** Inside a popup: close it (and clear an "add" form) after a successful save. */
+  closeOnSuccess?: boolean;
 }) {
   const [state, formAction, pending] = useActionState(action, {});
   const formRef = useRef<HTMLFormElement>(null);
   useEffect(() => {
-    if (resetOnSuccess && state.ok) formRef.current?.reset();
-  }, [resetOnSuccess, state]);
+    if (!state.ok) return;
+    if (resetOnSuccess) formRef.current?.reset();
+    if (closeOnSuccess) formRef.current?.closest("dialog")?.close();
+  }, [resetOnSuccess, closeOnSuccess, state]);
   return (
     <FormCtx value={{ state, pending }}>
       <form

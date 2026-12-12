@@ -12,7 +12,7 @@ import { prisma } from "@/lib/db";
 import { audit } from "@/lib/audit";
 import { AuthorizationError, MANAGERS, SYSTEM_ADMINS, assertExecutiveVisible, authorize, type CurrentUser } from "@/lib/authz";
 import { DELETED_EMAIL_DOMAIN, assertNotLastGlobalAdmin, deleteAccount, giveBackCreate, lockAccountChanges, takeCreate } from "@/server/accounts";
-import { enumOf, errorState, formObject, optionalText, phone, requiredText, uuid, zodErrors, type FormState } from "@/lib/forms";
+import { enumOf, errorState, formObject, optionalText, optionalUuid, phone, requiredText, uuid, zodErrors, type FormState } from "@/lib/forms";
 import { ROLES, ROLE_LABELS, USER_MANAGERS, assignableRoles, canManageAccount, type Role } from "@/lib/permissions";
 import { FIELD, openField, sealField } from "@/lib/field-crypto";
 import { UploadRejected, removeStoredFile, storeFile } from "@/server/attachments";
@@ -416,8 +416,8 @@ export async function editUser(_: FormState, formData: FormData): Promise<FormSt
         nameWas: z.string().max(200),
         phone,
         phoneWas: phone,
-        designation: optionalText(60),
-        designationWas: optionalText(200),
+        categoryId: optionalUuid,
+        categoryWas: optionalUuid,
         role: enumOf(ROLES, "role").optional(),
         roleWas: enumOf(ROLES, "role").optional(),
       })
@@ -427,7 +427,9 @@ export async function editUser(_: FormState, formData: FormData): Promise<FormSt
     const target = await manageableTarget(actor, d.userId);
     const wantsName = d.name !== d.nameWas.trim();
     const wantsPhone = formData.has("phone") && d.phone !== d.phoneWas;
-    const wantsDesignation = formData.has("designation") && d.designation !== d.designationWas;
+    const wantsCategory = formData.has("categoryId") && d.categoryId !== d.categoryWas;
+    const newCategory = wantsCategory && d.categoryId ? await prisma.staffCategory.findUnique({ where: { id: d.categoryId }, select: { name: true } }) : null;
+    if (wantsCategory && d.categoryId && !newCategory) return { error: "Choose a category from the list.", fieldErrors: { categoryId: "Choose a category from the list." } };
     const newRole = d.role && d.roleWas && d.role !== d.roleWas ? d.role : null;
     if (newRole) {
       if (d.roleWas !== target.role) return { error: "This account was just changed by someone else. Reload the page and try again." };
@@ -443,26 +445,28 @@ export async function editUser(_: FormState, formData: FormData): Promise<FormSt
         const before = await tx.staffProfile.findUnique({ where: { userId: target.id }, select: { phoneSealed: true } });
         if ((openField(before?.phoneSealed, FIELD.userPhone) ?? null) !== d.phoneWas) throw new AuthorizationError(STALE);
       }
-      if (wantsDesignation) {
-        const before = await tx.staffProfile.findUnique({ where: { userId: target.id }, select: { designation: true } });
-        if ((before?.designation ?? null) !== d.designationWas) throw new AuthorizationError(STALE);
-        await tx.staffProfile.upsert({ where: { userId: target.id }, create: { userId: target.id, designation: d.designation }, update: { designation: d.designation } });
+      if (wantsCategory) {
+        const before = await tx.staffProfile.findUnique({ where: { userId: target.id }, select: { categoryId: true } });
+        if ((before?.categoryId ?? null) !== d.categoryWas) throw new AuthorizationError(STALE);
+        await tx.staffProfile.upsert({ where: { userId: target.id }, create: { userId: target.id, categoryId: d.categoryId }, update: { categoryId: d.categoryId } });
       }
       if (wantsName) await tx.user.update({ where: { id: target.id }, data: { name: d.name } });
       const phoneChanged = wantsPhone ? await writeStaffPhone(tx, target.id, d.phone) : false;
       if (newRole) await writeRole(tx, actor, target, newRole);
-      if (wantsName || phoneChanged || wantsDesignation) {
+      // An executive is not on the Staff list: no category (it would block removing the category unseen).
+      if ((newRole ?? target.role) === "executive") await tx.staffProfile.updateMany({ where: { userId: target.id, categoryId: { not: null } }, data: { categoryId: null } });
+      if (wantsName || phoneChanged || wantsCategory) {
         // The audit log never holds the number itself.
         await audit(tx, {
           actorId: actor.id,
           action: "user.edit",
           entityType: "user",
           entityId: target.id,
-          summary: `Edited ${target.name}${wantsName ? ` (name: ${d.name})` : ""}${phoneChanged ? "; phone changed" : ""}${wantsDesignation ? `; designation: ${d.designation ?? "none"}` : ""}`,
-          data: { nameChanged: wantsName, phoneChanged, designationChanged: wantsDesignation },
+          summary: `Edited ${target.name}${wantsName ? ` (name: ${d.name})` : ""}${phoneChanged ? "; phone changed" : ""}${wantsCategory ? `; category: ${newCategory?.name ?? "none"}` : ""}`,
+          data: { nameChanged: wantsName, phoneChanged, categoryChanged: wantsCategory },
         });
       }
-      return wantsName || phoneChanged || wantsDesignation || !!newRole;
+      return wantsName || phoneChanged || wantsCategory || !!newRole;
     });
     if (newRole) await afterRoleChange(actor, target);
     revalidatePath("/", "layout");

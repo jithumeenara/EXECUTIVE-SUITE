@@ -1,4 +1,4 @@
-import { Building2, CalendarDays, CheckSquare, ChartColumn, House, Layers, Mail, MapPinned, Settings, Wallet, Ellipsis, UsersRound } from "lucide-react";
+import { Building2, CalendarDays, CheckSquare, ChartColumn, House, IdCard, Layers, Mail, MapPinned, Settings, Wallet, Ellipsis } from "lucide-react";
 import type { NavKey } from "./nav-items";
 
 const ICONS = {
@@ -10,8 +10,8 @@ const ICONS = {
   tasks: CheckSquare,
   venues: Building2,
   finance: Wallet,
-  staff: UsersRound,
   reports: ChartColumn,
+  staff: IdCard,
   settings: Settings,
   more: Ellipsis,
 } as const;

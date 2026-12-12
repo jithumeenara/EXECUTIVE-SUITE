@@ -334,12 +334,13 @@ test.describe("Telegram bot", () => {
       expect(start.reply_markup?.keyboard?.[0]?.[0]?.request_contact).toBe(true);
 
       // The office adds a relief driver with this number (one form for staff without a login).
-      await page.goto("/staff/new");
+      await page.goto("/settings/staff/new");
+      await page.locator("label").filter({ hasText: /^Driver$/ }).click();
       await page.getByLabel("Name").fill(name);
       await page.getByLabel("Phone").fill(`+91 ${number.slice(0, 5)} ${number.slice(5)}`);
       await page.getByText("Relief driver", { exact: true }).click();
       await page.getByRole("button", { name: "Add staff" }).click();
-      await expect(page).toHaveURL(/\/staff$/);
+      await expect(page).toHaveURL(/\/settings\/staff$/);
       const row = page.getByRole("listitem").filter({ hasText: name });
       await expect(row.getByText("Relief", { exact: true })).toBeVisible();
       await expect(row.getByText("Telegram", { exact: true })).toHaveCount(0);
@@ -365,7 +366,7 @@ test.describe("Telegram bot", () => {
       await expect(page.getByText(/Telegram linked on/)).toBeVisible();
       await page.getByLabel("Phone").fill(`+91 9${digits.slice(1)}7`);
       await page.getByRole("button", { name: "Save" }).click();
-      await expect(page).toHaveURL(/\/staff$/);
+      await expect(page).toHaveURL(/\/settings\/staff$/);
       expect((await db.query(`SELECT 1 FROM driver_telegram_links WHERE "driverId" = $1`, [driverId])).rowCount).toBe(0);
       expect((await say(api, "today", base + 3)).text).toContain("This chat is not linked");
 

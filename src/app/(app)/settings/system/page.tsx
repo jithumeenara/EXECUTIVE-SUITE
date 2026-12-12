@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Activity, BellRing, Bot, Building2, Car, Mail, Map as MapIcon, Plane, ShieldCheck, TrainFront } from "lucide-react";
+import { Activity, BellRing, Bot, Building2, Car, IdCard, Mail, Map as MapIcon, Plane, ShieldCheck, TrainFront } from "lucide-react";
 import { Alert, Badge, Card, CardBody, CardHeader, PageHeader } from "@/components/ui";
 import { SYSTEM_ADMINS, requireUser } from "@/lib/authz";
 import { settingsKey } from "@/lib/secret-box";
@@ -9,6 +9,9 @@ import { getSettingViews } from "@/server/system-settings";
 import { workerStatus } from "@/server/worker-status";
 import { agoText } from "@/lib/worker-status";
 import { SettingsSectionForm, TelegramCheckForm } from "./system-forms";
+import { StaffCategories } from "./categories-form";
+import { prisma } from "@/lib/db";
+import { getDictionary } from "@/i18n/server";
 
 export const metadata: Metadata = { title: "System configuration" };
 
@@ -43,7 +46,12 @@ function keyReady() {
 
 export default async function SystemSettingsPage() {
   await requireUser(SYSTEM_ADMINS);
-  const [views, worker] = await Promise.all([getSettingViews(), workerStatus()]);
+  const k = (await getDictionary()).staffCategories;
+  const [views, worker, categories] = await Promise.all([
+    getSettingViews(),
+    workerStatus(),
+    prisma.staffCategory.findMany({ orderBy: [{ drives: "desc" }, { name: "asc" }], include: { _count: { select: { drivers: true, profiles: true } } } }),
+  ]);
   const now = worker.now;
   const saved = Object.fromEntries(
     Object.entries(views).map(([k, v]) => [k, { ...v, updatedLabel: v.updatedAt ? `on ${formatDateTime(new Date(v.updatedAt))}${v.updatedBy ? ` by ${v.updatedBy}` : ""}` : undefined }]),
@@ -67,7 +75,7 @@ export default async function SystemSettingsPage() {
       )}
       <nav aria-label="Sections on this page" className="-mx-4 mb-5 overflow-x-auto px-4 sm:mx-0 sm:px-0">
         <ul className="flex gap-2 pb-1 sm:flex-wrap">
-          {[{ id: "worker", title: "Worker" }, ...groups.flatMap((g) => g.sections)].map((sec) => (
+          {[{ id: "worker", title: "Worker" }, { id: "staff-categories", title: k.title }, ...groups.flatMap((g) => g.sections)].map((sec) => (
             <li key={sec.id} className="shrink-0">
               <a href={`#section-${sec.id}`} className="inline-flex h-9 items-center rounded-full border border-line bg-surface px-3.5 text-sm font-medium text-ink-soft hover:border-brand-600 hover:text-brand-700">
                 {sec.title}
@@ -94,6 +102,14 @@ export default async function SystemSettingsPage() {
               {worker.beatAt ? `Last seen ${agoText(worker.beatAt, now)}. ` : ""}Reminders, Telegram alerts and the bot are paused until it runs again. Start it on the server with npm run worker (or restart its service).
             </Alert>
           )}
+        </CardBody>
+      </Card>
+      <Card className="mb-8 scroll-mt-20" id="section-staff-categories">
+        <CardHeader title={k.title} description={k.desc} icon={<IdCard />} action={<Badge>{categories.length}</Badge>} />
+        <CardBody>
+          <StaffCategories
+            rows={categories.map((c) => ({ id: c.id, name: c.name, nameMl: c.nameMl, licenceLabel: c.licenceLabel, licenceLabelMl: c.licenceLabelMl, drives: c.drives, people: c._count.drivers + c._count.profiles }))}
+          />
         </CardBody>
       </Card>
       <div className="space-y-8">

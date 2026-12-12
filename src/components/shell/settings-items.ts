@@ -1,7 +1,7 @@
 import { SYSTEM_ADMIN_ROLES, USER_MANAGERS, type Role } from "@/lib/permissions";
 import { en, type Dictionary } from "@/i18n/dictionaries/en";
 
-export type SettingsKey = "profile" | "security" | "telegram" | "executives" | "users" | "audit" | "system";
+export type SettingsKey = "profile" | "security" | "telegram" | "executives" | "users" | "staff" | "audit" | "system";
 
 export interface SettingsItem {
   key: SettingsKey;
@@ -39,6 +39,7 @@ export function settingsFor(role: Role, opts: { editExecutives?: boolean } = {},
       title: t.groupAdmin,
       items: [
         { key: "users", href: "/settings/users", label: t.users, desc: role === "superadmin" ? t.usersDescAll : t.usersDescAdmin },
+        { key: "staff", href: "/settings/staff", label: t.staff, desc: t.staffDesc },
         { key: "executives", href: "/settings/executives", label: t.executives, desc: t.executivesDesc },
         { key: "audit", href: "/settings/audit", label: t.audit, desc: t.auditDesc },
       ],

@@ -3,6 +3,7 @@ import Link from "next/link";
 import { Car, Plus, UserRound } from "lucide-react";
 import { Badge, ButtonLink, Card, CardBody, CardHeader, PageHeader } from "@/components/ui";
 import { MANAGERS, requireUser } from "@/lib/authz";
+import { USER_MANAGERS } from "@/lib/permissions";
 import { prisma } from "@/lib/db";
 import { FIELD, maskPhone, openField } from "@/lib/field-crypto";
 import { VEHICLE_DOCUMENTS } from "@/lib/fleet";
@@ -11,7 +12,9 @@ import { ExpiryBadge } from "./expiry-badge";
 export const metadata: Metadata = { title: "Drivers & vehicles" };
 
 export default async function FleetPage() {
-  await requireUser(MANAGERS);
+  const user = await requireUser(MANAGERS);
+  // Staff (drivers included) are added and edited in Settings → Staff by administrators only.
+  const staffAdmin = USER_MANAGERS.includes(user.role);
   const [drivers, vehicles] = await Promise.all([
     prisma.driver.findMany({ where: { isDriver: true }, orderBy: [{ active: "desc" }, { name: "asc" }], include: { _count: { select: { segments: true } } } }),
     prisma.vehicle.findMany({ orderBy: [{ active: "desc" }, { registration: "asc" }], include: { defaultDriver: { select: { name: true } }, _count: { select: { segments: true } } } }),
@@ -27,9 +30,11 @@ export default async function FleetPage() {
             icon={<UserRound />}
             description={`${drivers.filter((d) => d.active).length} active`}
             action={
-              <ButtonLink href="/staff/new" variant="secondary" size="sm">
-                <Plus className="size-4" aria-hidden="true" /> Add driver
-              </ButtonLink>
+              staffAdmin && (
+                <ButtonLink href="/settings/staff/new?category=driver" variant="secondary" size="sm">
+                  <Plus className="size-4" aria-hidden="true" /> Add driver
+                </ButtonLink>
+              )
             }
           />
           <CardBody>
@@ -40,9 +45,13 @@ export default async function FleetPage() {
                 {drivers.map((d) => (
                   <li key={d.id} className="py-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <Link href={`/staff/${d.id}`} className="font-semibold hover:underline">
-                        {d.name}
-                      </Link>
+                      {staffAdmin ? (
+                        <Link href={`/settings/staff/${d.id}`} className="font-semibold hover:underline">
+                          {d.name}
+                        </Link>
+                      ) : (
+                        <span className="font-semibold">{d.name}</span>
+                      )}
                       {!d.active && <Badge>Inactive</Badge>}
                     </div>
                     <p className="text-sm text-muted">

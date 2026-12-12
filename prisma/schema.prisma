@@ -74,8 +74,9 @@ model StaffProfile {
   phoneSealed    String?
   photoKey       String?   @unique
   photoUpdatedAt DateTime?
-  /// What they do in the office, e.g. "Secretary" (the role label is shown when empty).
-  designation    String?   @db.VarChar(60)
+  /// Staff category (Settings → System configuration → Staff categories); none: the role is shown.
+  categoryId     String?        @db.Uuid
+  category       StaffCategory? @relation(fields: [categoryId], references: [id], onDelete: Restrict)
   updatedAt      DateTime  @updatedAt
 
   @@map("staff_profiles")
@@ -577,9 +578,10 @@ enum DriverKind {
 model Driver {
   id                  String     @id @default(uuid(7)) @db.Uuid
   name                String
-  /// What they do, e.g. "Gunman"; empty for a driver ("Driver" is shown).
-  designation         String?    @db.VarChar(60)
-  /// Drives the executive (listed for journeys, licence fields). False: other staff without a login.
+  /// Staff category (Driver, Gunman, …): decides the licence fields and whether they drive.
+  categoryId          String?        @db.Uuid
+  category            StaffCategory? @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  /// Copied from the category's "drives" flag: listed as a driver for journeys and vehicles.
   isDriver            Boolean    @default(true)
   /// The executive's own driver, or a relief driver for days the personal driver is away.
   kind                DriverKind @default(PERSONAL)
@@ -597,6 +599,25 @@ model Driver {
 
   @@index([active, name])
   @@map("drivers")
+}
+
+/// Kinds of staff the Global Administrator keeps in System configuration (Driver, Gunman, PA…).
+/// A licence name (e.g. "Arms licence") makes the staff form ask for a licence number and date;
+/// "drives" puts the person in the driver lists for journeys and vehicles.
+model StaffCategory {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  name           String   @unique @db.VarChar(40)
+  nameMl         String?  @db.VarChar(60)
+  licenceLabel   String?  @db.VarChar(40)
+  licenceLabelMl String?  @db.VarChar(60)
+  drives         Boolean  @default(false)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  drivers  Driver[]
+  profiles StaffProfile[]
+
+  @@map("staff_categories")
 }
 
 /// Cars the office uses, with document expiry dates (insurance, fitness, PUC, permit).

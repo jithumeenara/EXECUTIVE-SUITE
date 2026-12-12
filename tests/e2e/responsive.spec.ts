@@ -27,9 +27,8 @@ const PAGES: { path: string; role: "pa" | "superadmin" }[] = [
     "/settings/security",
     "/settings/telegram",
     "/more",
-    "/staff",
   ].map((path) => ({ path, role: "pa" as const })),
-  ...["/settings/system", "/settings/users", "/settings/audit"].map((path) => ({
+  ...["/settings/system", "/settings/users", "/settings/audit", "/settings/staff", "/settings/staff/new"].map((path) => ({
     path,
     role: "superadmin" as const,
   })),

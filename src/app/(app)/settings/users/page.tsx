@@ -15,7 +15,8 @@ import { limitUse, remaining } from "@/server/accounts";
 import { cn } from "@/components/ui";
 import { CreateUserForm, DeleteUserForm, EditUserForm, InviteForm } from "./user-forms";
 import { fmt } from "@/i18n";
-import { getDictionary } from "@/i18n/server";
+import { getDictionary, getLocale } from "@/i18n/server";
+import { staffCategories } from "@/server/staff-categories";
 
 export async function generateMetadata(): Promise<Metadata> {
   return { title: (await getDictionary()).users.title };
@@ -49,6 +50,7 @@ export default async function UsersPage({ searchParams }: PageProps<"/settings/u
   const users = found.sort((a, b) => rank(a.role) - rank(b.role) || a.name.localeCompare(b.name));
   const contacts = await staffContacts(users.map((u) => u.id));
   const roles = assignableRoles(me.role);
+  const categories = (await staffCategories(await getLocale())).map((c) => ({ value: c.id, label: c.label }));
   const canCreate = !limits || remaining(limits.createLimit, limits.created) !== 0;
   const canDeleteAny = !limits || remaining(limits.deleteLimit, limits.deleted) !== 0;
   const countOf = (r: Role | null) => (r ? (counts.find((c) => c.role === r)?._count ?? 0) : counts.reduce((s, c) => s + c._count, 0));
@@ -228,7 +230,7 @@ export default async function UsersPage({ searchParams }: PageProps<"/settings/u
                             size="sm"
                             className="size-10 shrink-0 px-0"
                           >
-                            <EditUserForm userId={u.id} name={u.name} phone={phone ?? ""} designation={contacts.get(u.id)?.designation ?? ""} role={role} roles={roles} />
+                            <EditUserForm userId={u.id} name={u.name} phone={phone ?? ""} categoryId={contacts.get(u.id)?.categoryId ?? ""} categories={categories} role={role} roles={roles} />
                           </DialogButton>
                         )}
                         {manageable && canDeleteAny ? (

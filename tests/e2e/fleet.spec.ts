@@ -34,15 +34,22 @@ test.describe("drivers and vehicles", () => {
     let journeyUrl = "";
 
     try {
-      // Driver: licence ends in 10 days.
+      // Driver: licence ends in 10 days. Staff (drivers too) are added by an administrator in
+      // Settings → Staff; the old address leads there. A PA cannot add them.
       await page.goto("/travel/fleet/drivers/new");
-      await page.getByLabel("Name").fill(driverName);
-      await page.getByLabel("Phone").fill("98470 12345");
-      await page.getByLabel("Driving licence number").fill("KL07 2020 7766554");
-      await page.getByLabel("Licence valid until").fill(istDay(10));
-      await page.getByRole("button", { name: "Add staff" }).click();
-      // Drivers are added under Staff now; the old address leads there.
-      await expect(page).toHaveURL(/\/staff$/);
+      await expect(page).not.toHaveURL(/\/settings\/staff\/new/);
+      const lead = await browser.newContext({ baseURL: BASE, storageState: authFile("admin") });
+      const lp = await lead.newPage();
+      await lp.goto("/travel/fleet/drivers/new");
+      await expect(lp).toHaveURL(/\/settings\/staff\/new$/);
+      await lp.locator("label").filter({ hasText: /^Driver$/ }).click();
+      await lp.getByLabel("Name").fill(driverName);
+      await lp.getByLabel("Phone").fill("98470 12345");
+      await lp.getByLabel("Driving licence number").fill("KL07 2020 7766554");
+      await lp.getByLabel("Driving licence valid until").fill(istDay(10));
+      await lp.getByRole("button", { name: "Add staff" }).click();
+      await expect(lp).toHaveURL(/\/settings\/staff$/);
+      await lead.close();
       await page.goto("/travel/fleet");
       const drivers = page.locator("section").filter({ has: page.getByRole("heading", { name: "Drivers" }) });
       const driverRow = drivers.locator("li").filter({ hasText: driverName });

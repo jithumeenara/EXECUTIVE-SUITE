@@ -23,7 +23,7 @@ describe("expiringDocuments", () => {
   it("lists expired and soon documents, soonest first, and skips inactive ones", () => {
     const list = expiringDocuments(
       [
-        { id: "d1", name: "Rahim", active: true, licenceExpiry: d("2027-01-05") },
+        { id: "d1", name: "Rahim", active: true, licenceExpiry: d("2027-01-05"), licence: "Driving licence" },
         { id: "d2", name: "Old driver", active: false, licenceExpiry: d("2020-01-01") },
       ],
       [vehicle, { ...vehicle, id: "v2", registration: "KL 01 X 1", active: false }],

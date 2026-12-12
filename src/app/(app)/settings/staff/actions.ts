@@ -5,27 +5,23 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { audit } from "@/lib/audit";
-import { MANAGERS, authorize, visibleExecutiveIds, type CurrentUser } from "@/lib/authz";
+import { authorize } from "@/lib/authz";
+import { USER_MANAGERS } from "@/lib/permissions";
 import { FIELD, openField, sealField } from "@/lib/field-crypto";
 import { enumOf, errorState, formObject, optionalDate, optionalText, optionalUuid, phone, requiredText, zodErrors, type FormState } from "@/lib/forms";
 
-// Staff without a login (drivers, relief drivers, other helpers): one form for adding and editing.
-// They serve the whole office, as drivers always have. Phone and licence numbers are stored
-// encrypted and never written to the audit log. A Telegram link (made when they share their own
-// number with the bot) ends when the number changes or they stop working here.
-
-/** A PA who looks after no executive yet sees no staff, so may not change any either. */
-async function noExecutives(user: CurrentUser): Promise<boolean> {
-  const ids = await visibleExecutiveIds(user);
-  return ids !== null && ids.length === 0;
-}
+// Settings → Staff: staff without a login (drivers, gunmen, assistants…), added and edited by the
+// Global Administrator and Admins (Lead PA). The category decides the rest: a licence number and
+// date when it has a licence name, personal/relief and the driver lists when it drives.
+// Phone and licence numbers are stored encrypted and never written to the audit log. A Telegram
+// link (made when they share their own number with the bot) ends when the number changes or they
+// stop working here.
 
 const StaffSchema = z.object({
   id: optionalUuid,
+  categoryId: z.uuid("Choose a category."),
   name: requiredText("Name", 120),
   phone,
-  work: enumOf(["driver", "other"] as const, "work"),
-  designation: optionalText(60),
   kind: enumOf(["PERSONAL", "RELIEF"] as const, "driver type").optional(),
   licenceNumber: optionalText(30),
   licenceExpiry: optionalDate("Licence valid until"),
@@ -40,69 +36,74 @@ const StaffSchema = z.object({
 
 export async function saveStaffMember(_: FormState, formData: FormData): Promise<FormState> {
   try {
-    const user = await authorize(MANAGERS);
-    if (await noExecutives(user)) return { error: "You are not assigned to an executive yet." };
+    const user = await authorize(USER_MANAGERS);
     const parsed = StaffSchema.safeParse(formObject(formData));
     if (!parsed.success) return zodErrors(parsed.error);
     const v = parsed.data;
-    const isDriver = v.work === "driver";
-    if (!isDriver && !v.designation) return { error: "Enter what they do.", fieldErrors: { designation: "Enter a designation, e.g. Gunman." } };
-    // Licence details belong to drivers only; other staff keep none.
-    const data = {
-      name: v.name,
-      phoneSealed: sealField(v.phone, FIELD.driverPhone),
-      isDriver,
-      designation: v.designation,
-      kind: isDriver ? (v.kind ?? "PERSONAL") : "PERSONAL",
-      licenceNumberSealed: isDriver ? sealField(v.licenceNumber, FIELD.driverLicence) : null,
-      licenceExpiry: isDriver ? v.licenceExpiry : null,
-      notes: v.notes,
-      // A new person is active; the box is shown only when editing.
-      active: v.id ? v.active : true,
-    } as const;
     await prisma.$transaction(async (tx) => {
+      // The category is read under a share lock: a change to it (drives, licence) waits for this
+      // save, and this save sees a change that came first, so "isDriver" never drifts from it.
+      const [category] = await tx.$queryRaw<{ id: string; name: string; licenceLabel: string | null; drives: boolean }[]>`
+        SELECT id, name, "licenceLabel", drives FROM staff_categories WHERE id = ${v.categoryId}::uuid FOR SHARE`;
+      if (!category) throw new Error("category");
+      const hasLicence = Boolean(category.licenceLabel);
+      const data = {
+        name: v.name,
+        categoryId: category.id,
+        isDriver: category.drives,
+        phoneSealed: sealField(v.phone, FIELD.driverPhone),
+        kind: category.drives ? (v.kind ?? "PERSONAL") : "PERSONAL",
+        // Licence details only for a category with a licence; others keep none.
+        licenceNumberSealed: hasLicence ? sealField(v.licenceNumber, FIELD.driverLicence) : null,
+        licenceExpiry: hasLicence ? v.licenceExpiry : null,
+        notes: v.notes,
+        // A new person is active; the box is shown only when editing.
+        active: v.id ? v.active : true,
+      } as const;
       if (!v.id) {
         const d = await tx.driver.create({ data });
-        await audit(tx, { actorId: user.id, action: "driver.create", entityType: "driver", entityId: d.id, summary: `Added ${isDriver ? "driver" : "staff member"} ${data.name}` });
+        await audit(tx, { actorId: user.id, action: "driver.create", entityType: "driver", entityId: d.id, summary: `Added ${category.name} ${data.name}` });
         return;
       }
-      const before = await tx.driver.findUnique({ where: { id: v.id }, include: { telegramLink: { select: { id: true } } } });
+      const before = await tx.driver.findUnique({ where: { id: v.id }, include: { telegramLink: { select: { id: true } }, category: { select: { name: true } } } });
       if (!before) throw new Error("missing");
       if (v.shownAt !== before.updatedAt.toISOString()) throw new Error("stale");
       await tx.driver.update({ where: { id: v.id }, data });
       // Someone who no longer drives (or works here) is no longer any vehicle's usual driver.
-      if (!data.active || !isDriver) await tx.vehicle.updateMany({ where: { defaultDriverId: v.id }, data: { defaultDriverId: null } });
+      if (!data.active || !data.isDriver) await tx.vehicle.updateMany({ where: { defaultDriverId: v.id }, data: { defaultDriverId: null } });
       const phoneChanged = openField(before.phoneSealed, FIELD.driverPhone) !== (v.phone ?? null);
       // The Telegram link was proven with the old number: a new number (or leaving) ends it.
       const endLink = Boolean(before.telegramLink) && (phoneChanged || !data.active);
       if (endLink) await tx.driverTelegramLink.deleteMany({ where: { driverId: v.id } });
+      const hadLicence = Boolean(before.licenceNumberSealed || before.licenceExpiry);
       const changed = [
         before.name !== data.name && "name",
         phoneChanged && "phone",
-        before.isDriver !== isDriver && (isDriver ? "now a driver" : "no longer a driver"),
-        (before.designation ?? null) !== (data.designation ?? null) && "designation",
-        isDriver && before.kind !== data.kind && (data.kind === "RELIEF" ? "relief driver" : "personal driver"),
-        isDriver && openField(before.licenceNumberSealed, FIELD.driverLicence) !== (v.licenceNumber ?? null) && "licence number",
-        before.licenceExpiry?.getTime() !== data.licenceExpiry?.getTime() && "licence date",
+        before.categoryId !== data.categoryId && `category: ${category.name}`,
+        data.isDriver && before.kind !== data.kind && (data.kind === "RELIEF" ? "relief driver" : "personal driver"),
+        // The new category has no licence: say the old licence details were removed.
+        !hasLicence && hadLicence && "licence details removed",
+        hasLicence && openField(before.licenceNumberSealed, FIELD.driverLicence) !== (v.licenceNumber ?? null) && "licence number",
+        hasLicence && before.licenceExpiry?.getTime() !== data.licenceExpiry?.getTime() && "licence date",
         before.active !== data.active && (data.active ? "made active" : "made inactive"),
         endLink && "Telegram link ended",
       ].filter(Boolean);
       await audit(tx, { actorId: user.id, action: "driver.update", entityType: "driver", entityId: v.id, summary: `Updated ${data.name}${changed.length ? ` (${changed.join(", ")})` : ""}` });
     });
   } catch (err) {
+    if (err instanceof Error && err.message === "category") return { error: "Choose a category.", fieldErrors: { categoryId: "Choose a category." } };
     if (err instanceof Error && err.message === "missing") return { error: "This person is no longer on the list." };
     if (err instanceof Error && err.message === "stale") return { error: "Someone changed this person while you were editing. Reload the page and try again." };
     return errorState(err);
   }
   revalidatePath("/", "layout");
-  redirect("/staff");
+  redirect("/settings/staff");
 }
 
-/** Office staff end a staff member's Telegram link (lost phone, left the job). */
+/** Ends a staff member's Telegram link (lost phone, left the job). */
 export async function endStaffTelegram(_: FormState, formData: FormData): Promise<FormState> {
   try {
-    const user = await authorize(MANAGERS);
-    if (await noExecutives(user)) return { error: "You are not assigned to an executive yet." };
+    const user = await authorize(USER_MANAGERS);
     const parsed = z.object({ id: z.uuid() }).safeParse(formObject(formData));
     if (!parsed.success) return { error: "Choose a valid person." };
     const done = await prisma.$transaction(async (tx) => {

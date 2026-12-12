@@ -1,19 +1,21 @@
-// Staff: everyone who works with the executive in one list: office staff (with or without a login)
-// and drivers (personal first, then relief). A row shows only what is there (designation, relief,
-// licence date, a Telegram mark when linked); the whole row opens the person, the round buttons call.
-// A PA sees the people on their own executives only.
+// Settings → Staff (Global Administrator and Admin / Lead PA): everyone who works with the executive
+// in one list: office staff (with or without a login) and drivers (personal first, then relief).
+// A row shows only what is there (category, relief, licence date, a Telegram mark when linked);
+// the whole row opens the person, the round buttons call. The category list itself is kept in
+// System configuration.
 import type { Metadata } from "next";
 import Link from "next/link";
 import { MessageCircle, Phone, Send } from "lucide-react";
 import { PageHeader, cn } from "@/components/ui";
 import { Avatar } from "@/components/avatar";
-import { MANAGERS, requireUser, visibleExecutiveIds } from "@/lib/authz";
+import { requireUser } from "@/lib/authz";
 import { prisma } from "@/lib/db";
 import { USER_MANAGERS } from "@/lib/permissions";
 import { FIELD, openField } from "@/lib/field-crypto";
 import { telHref, whatsAppHref } from "@/lib/programme-contacts";
 import { todayKey, parseDateKey } from "@/lib/time";
 import { staffContacts } from "@/server/staff";
+import { CATEGORY_SELECT, categoryView } from "@/server/staff-categories";
 import { fmt } from "@/i18n";
 import { getDictionary, getLocale } from "@/i18n/server";
 import { shortDate } from "@/i18n/dates";
@@ -26,42 +28,31 @@ export async function generateMetadata(): Promise<Metadata> {
 const OFFICE_ROLES = ["superadmin", "admin", "pa"];
 const DAY = 86_400_000;
 
-export default async function StaffPage({ searchParams }: PageProps<"/staff">) {
-  const [user, t, locale] = await Promise.all([requireUser(MANAGERS), getDictionary(), getLocale()]);
+export default async function StaffPage({ searchParams }: PageProps<"/settings/staff">) {
+  const [user, t, locale] = await Promise.all([requireUser(USER_MANAGERS), getDictionary(), getLocale()]);
   const s = t.staff;
   const showFormer = (await searchParams).former === "1";
-  const execIds = await visibleExecutiveIds(user);
-  const userAdmin = USER_MANAGERS.includes(user.role);
-  // Office staff: everyone for administrators (blocked accounts marked); for a PA, the PAs on the
-  // executives they look after, never blocked or deleted accounts.
-  const people = await prisma.user.findMany({
-    where: {
-      deletedAt: null,
-      role: { in: OFFICE_ROLES },
-      ...(userAdmin ? {} : { banned: { not: true } }),
-      ...(execIds === null ? {} : { OR: [{ id: user.id }, { role: "pa", paAssignments: { some: { executiveId: { in: execIds } } } }] }),
-    },
-    select: {
-      id: true,
-      name: true,
-      role: true,
-      banned: true,
-      telegramLink: { select: { id: true } },
-      staffProfile: { select: { designation: true } },
-      paAssignments: { where: execIds === null ? {} : { executiveId: { in: execIds } }, select: { role: true, executive: { select: { name: true } } } },
-    },
-    orderBy: { name: "asc" },
-  });
+  const [people, noLogin] = await Promise.all([
+    prisma.user.findMany({
+      where: { deletedAt: null, role: { in: OFFICE_ROLES } },
+      select: {
+        id: true,
+        name: true,
+        role: true,
+        banned: true,
+        telegramLink: { select: { id: true } },
+        staffProfile: { select: { category: { select: CATEGORY_SELECT } } },
+        paAssignments: { select: { role: true, executive: { select: { name: true } } } },
+      },
+      orderBy: { name: "asc" },
+    }),
+    prisma.driver.findMany({
+      orderBy: [{ kind: "asc" }, { name: "asc" }],
+      select: { id: true, name: true, phoneSealed: true, licenceExpiry: true, isDriver: true, kind: true, active: true, telegramLink: { select: { id: true } }, category: { select: CATEGORY_SELECT } },
+    }),
+  ]);
   const contacts = await staffContacts(people.map((p) => p.id));
-  // Staff without a login (drivers and other helpers) serve the whole office; a PA with no
-  // executive yet sees none (as everywhere else).
-  const noLogin =
-    execIds !== null && execIds.length === 0
-      ? []
-      : await prisma.driver.findMany({
-          orderBy: [{ kind: "asc" }, { name: "asc" }],
-          select: { id: true, name: true, phoneSealed: true, licenceExpiry: true, isDriver: true, designation: true, kind: true, active: true, telegramLink: { select: { id: true } } },
-        });
+  const label = (c: Parameters<typeof categoryView>[0] | null | undefined) => (c ? categoryView(c, locale).label : null);
   const current = noLogin.filter((d) => d.active);
   const former = noLogin.filter((d) => !d.active);
   const drivers = current.filter((d) => d.isDriver);
@@ -69,12 +60,26 @@ export default async function StaffPage({ searchParams }: PageProps<"/staff">) {
   const officeCount = people.length + helpers.length;
   const today = parseDateKey(todayKey())!;
   const count = (n: number) => (n === 1 ? s.countOne : fmt(s.count, { count: n }));
+  type Cat = Parameters<typeof categoryView>[0] | null | undefined;
+  // Several driving categories (e.g. Driver, Senior driver): drivers show theirs too.
+  const drivingKinds = new Set(drivers.map((d) => d.category?.name ?? "")).size > 1;
+  const licenceTag = (date: Date | null, c: Cat) => {
+    if (!date) return null;
+    const licence = (c && categoryView(c, locale).licence) || s.licence;
+    const left = date.getTime() - today.getTime();
+    const expired = left < 0;
+    return (
+      <Tag key="licence" tone={expired ? "danger" : left <= 30 * DAY ? "warning" : undefined}>
+        {fmt(expired ? s.licenceExpired : s.licenceEnds, { licence, date: shortDate(date, locale) })}
+      </Tag>
+    );
+  };
 
   return (
-    <>
-      <PageHeader title={s.title} description={s.desc} add={{ href: "/staff/new", label: s.addStaff }} />
+    <div className="mx-auto max-w-3xl">
+      <PageHeader title={s.title} description={s.desc} back={{ href: "/settings", label: t.settingsMenu.title }} add={{ href: "/settings/staff/new", label: s.addStaff }} />
 
-      <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-2 [&>*]:min-w-0">
+      <div className="space-y-6">
         <Group title={s.people} count={count(officeCount)} id="staff-people">
           {officeCount === 0 ? (
             <Empty>{s.noPeople}</Empty>
@@ -88,11 +93,11 @@ export default async function StaffPage({ searchParams }: PageProps<"/staff">) {
                 return (
                   <Row
                     key={p.id}
-                    href={userAdmin ? `/settings/users/${p.id}` : null}
+                    href={`/settings/users/${p.id}`}
                     avatar={<Avatar userId={p.id} name={p.name} photoVersion={c?.photoVersion} />}
                     name={p.name}
                     tags={[
-                      <Tag key="what">{c?.designation || (t.roles[p.role as keyof typeof t.roles] ?? p.role)}</Tag>,
+                      <Tag key="what">{label(p.staffProfile?.category) ?? (t.roles[p.role as keyof typeof t.roles] ?? p.role)}</Tag>,
                       p.banned && (
                         <Tag key="blocked" tone="danger">
                           {t.users.blocked}
@@ -109,10 +114,10 @@ export default async function StaffPage({ searchParams }: PageProps<"/staff">) {
               {helpers.map((h) => (
                 <Row
                   key={h.id}
-                  href={`/staff/${h.id}`}
+                  href={`/settings/staff/${h.id}`}
                   avatar={<Avatar userId={h.id} name={h.name} />}
                   name={h.name}
-                  tags={[<Tag key="what">{h.designation || s.otherStaff}</Tag>]}
+                  tags={[<Tag key="what">{label(h.category) ?? s.otherStaff}</Tag>, licenceTag(h.licenceExpiry, h.category)]}
                   telegram={Boolean(h.telegramLink)}
                   phone={openField(h.phoneSealed, FIELD.driverPhone)}
                   s={s}
@@ -127,67 +132,62 @@ export default async function StaffPage({ searchParams }: PageProps<"/staff">) {
             <Empty>{s.noDrivers}</Empty>
           ) : (
             <ul className="divide-y divide-line">
-              {drivers.map((d) => {
-                const left = d.licenceExpiry ? d.licenceExpiry.getTime() - today.getTime() : null;
-                const expired = left !== null && left < 0;
-                const soon = left !== null && !expired && left <= 30 * DAY;
-                return (
-                  <Row
-                    key={d.id}
-                    href={`/staff/${d.id}`}
-                    avatar={<Avatar userId={d.id} name={d.name} />}
-                    name={d.name}
-                    tags={[
-                      d.designation && <Tag key="what">{d.designation}</Tag>,
-                      d.kind === "RELIEF" && (
-                        <Tag key="relief" tone="strong">
-                          {s.reliefTag}
-                        </Tag>
-                      ),
-                      d.licenceExpiry && (
-                        <Tag key="licence" tone={expired ? "danger" : soon ? "warning" : undefined}>
-                          {fmt(expired ? s.licenceExpired : s.licenceEnds, { date: shortDate(d.licenceExpiry, locale) })}
-                        </Tag>
-                      ),
-                    ]}
-                    telegram={Boolean(d.telegramLink)}
-                    phone={openField(d.phoneSealed, FIELD.driverPhone)}
-                    s={s}
-                  />
-                );
-              })}
+              {drivers.map((d) => (
+                <Row
+                  key={d.id}
+                  href={`/settings/staff/${d.id}`}
+                  avatar={<Avatar userId={d.id} name={d.name} />}
+                  name={d.name}
+                  tags={[
+                    drivingKinds && <Tag key="what">{label(d.category) ?? s.otherStaff}</Tag>,
+                    d.kind === "RELIEF" && (
+                      <Tag key="relief" tone="strong">
+                        {s.reliefTag}
+                      </Tag>
+                    ),
+                    licenceTag(d.licenceExpiry, d.category),
+                  ]}
+                  telegram={Boolean(d.telegramLink)}
+                  phone={openField(d.phoneSealed, FIELD.driverPhone)}
+                  s={s}
+                />
+              ))}
             </ul>
           )}
         </Group>
 
-        {former.length > 0 && (
-          <div className="lg:col-span-2">
-            {showFormer ? (
-              <Group
-                title={s.former}
-                count={count(former.length)}
-                id="staff-former"
-                after={
-                  <Link href="/staff" className="mt-2 inline-flex min-h-11 items-center text-sm font-semibold text-muted underline-offset-2 hover:text-ink hover:underline">
-                    {s.hideFormer}
-                  </Link>
-                }
-              >
-                <ul className="divide-y divide-line">
-                  {former.map((f) => (
-                    <Row key={f.id} href={`/staff/${f.id}`} avatar={<Avatar userId={f.id} name={f.name} />} name={f.name} tags={[<Tag key="what">{f.designation || (f.isDriver ? s.driver : s.otherStaff)}</Tag>]} telegram={false} phone={null} s={s} />
-                  ))}
-                </ul>
-              </Group>
-            ) : (
-              <Link href="/staff?former=1" className="inline-flex min-h-11 items-center text-sm font-semibold text-muted underline-offset-2 hover:text-ink hover:underline">
-                {fmt(s.showFormer, { count: former.length })}
-              </Link>
-            )}
-          </div>
+        {former.length > 0 &&
+          (showFormer ? (
+            <Group
+              title={s.former}
+              count={count(former.length)}
+              id="staff-former"
+              after={
+                <Link href="/settings/staff" className="mt-2 inline-flex min-h-11 items-center text-sm font-semibold text-muted underline-offset-2 hover:text-ink hover:underline">
+                  {s.hideFormer}
+                </Link>
+              }
+            >
+              <ul className="divide-y divide-line">
+                {former.map((f) => (
+                  <Row key={f.id} href={`/settings/staff/${f.id}`} avatar={<Avatar userId={f.id} name={f.name} />} name={f.name} tags={[<Tag key="what">{label(f.category) ?? s.otherStaff}</Tag>]} telegram={false} phone={null} s={s} />
+                ))}
+              </ul>
+            </Group>
+          ) : (
+            <Link href="/settings/staff?former=1" className="inline-flex min-h-11 items-center text-sm font-semibold text-muted underline-offset-2 hover:text-ink hover:underline">
+              {fmt(s.showFormer, { count: former.length })}
+            </Link>
+          ))}
+        {user.role === "superadmin" && (
+          <p className="text-sm text-muted">
+            <Link href="/settings/system#section-staff-categories" className="font-semibold text-ink underline-offset-2 hover:underline">
+              {s.manageCategories}
+            </Link>
+          </p>
         )}
       </div>
-    </>
+    </div>
   );
 }
 

@@ -37,6 +37,14 @@ const nextConfig: NextConfig = {
       },
     },
   },
+  // Old addresses of pages that moved: Staff is now in Settings (drivers included).
+  async redirects() {
+    return [
+      { source: "/staff", destination: "/settings/staff", permanent: true },
+      { source: "/staff/:path*", destination: "/settings/staff/:path*", permanent: true },
+      { source: "/travel/fleet/drivers/:path*", destination: "/settings/staff/:path*", permanent: true },
+    ];
+  },
   async headers() {
     return [
       { source: "/:path*", headers: securityHeaders },

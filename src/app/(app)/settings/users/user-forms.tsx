@@ -27,7 +27,23 @@ export function CreateUserForm({ roles }: { roles: Role[] }) {
  * Edit popup on Users and roles: name, phone and (when this administrator may give it) the role.
  * `roles` empty: the role is shown but cannot be changed here.
  */
-export function EditUserForm({ userId, name, phone, designation, role, roles }: { userId: string; name: string; phone: string; designation: string; role: Role; roles: Role[] }) {
+export function EditUserForm({
+  userId,
+  name,
+  phone,
+  categoryId,
+  categories,
+  role,
+  roles,
+}: {
+  userId: string;
+  name: string;
+  phone: string;
+  categoryId: string;
+  categories: { value: string; label: string }[];
+  role: Role;
+  roles: Role[];
+}) {
   const t = useT();
   const canRole = roles.includes(role);
   return (
@@ -36,11 +52,11 @@ export function EditUserForm({ userId, name, phone, designation, role, roles }: 
       {/* What this form showed: the server writes only what was changed here. */}
       <input type="hidden" name="nameWas" value={name} />
       <input type="hidden" name="phoneWas" value={phone} />
-      <input type="hidden" name="designationWas" value={designation} />
+      <input type="hidden" name="categoryWas" value={categoryId} />
       {canRole && <input type="hidden" name="roleWas" value={role} />}
       <TextField label={t.staff.name} name="name" defaultValue={name} required autoComplete="off" />
       <TextField label={t.users.phone} name="phone" type="tel" defaultValue={phone} autoComplete="off" hint={t.users.phoneHint} />
-      <TextField label={t.staff.designation} name="designation" defaultValue={designation} maxLength={60} autoComplete="off" hint={t.users.designationHint} />
+      <SelectField label={t.staff.category} name="categoryId" defaultValue={categoryId} options={categories} placeholder="—" hint={t.users.categoryHint} />
       {canRole ? (
         <SelectField label={t.users.role} name="role" defaultValue={role} options={options(roles)} hint={t.users.roleHint} />
       ) : (

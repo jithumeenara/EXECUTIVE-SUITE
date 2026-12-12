@@ -41,7 +41,7 @@ export interface ExpiringDocument {
 
 /** Documents that have expired or expire within 30 days, soonest first. Inactive entries are skipped. */
 export function expiringDocuments(
-  drivers: { id: string; name: string; active: boolean; licenceExpiry: Date | null }[],
+  drivers: { id: string; name: string; active: boolean; licenceExpiry: Date | null; licence?: string | null }[],
   vehicles: ({ id: string; registration: string; active: boolean } & Record<VehicleDocField, Date | null>)[],
   todayKey: string,
 ): ExpiringDocument[] {
@@ -50,7 +50,7 @@ export function expiringDocuments(
     const state = expiryState(date, todayKey);
     if (date && (state === "expired" || state === "soon")) out.push({ owner, document, date, days: daysUntil(date, todayKey), state, href });
   };
-  for (const d of drivers) if (d.active) add(d.name, "Driving licence", d.licenceExpiry, `/staff/${d.id}`);
+  for (const d of drivers) if (d.active) add(d.name, d.licence ?? "Licence", d.licenceExpiry, `/settings/staff/${d.id}`);
   for (const v of vehicles) if (v.active) for (const doc of VEHICLE_DOCUMENTS) add(v.registration, doc.label, v[doc.field], `/travel/fleet/vehicles/${v.id}`);
   return out.sort((a, b) => a.days - b.days);
 }
