@@ -104,6 +104,35 @@ describe("analyseDay — other rules", () => {
   });
 });
 
+// A trip that is not the one between two neighbours: to the first programme, home after the last, or on its own.
+describe("analyseDay — trips outside the gaps", () => {
+  const trip = (from: string | null, to: string | null, depart: string, arrive: string): PlanJourney => ({ ...journey("t", "", "", depart, arrive), fromProgrammeId: from, toProgrammeId: to });
+  const found = (programmes: PlanProgramme[], ...trips: PlanJourney[]) => analyseDay(programmes, trips, 15).issues.map((i) => `${i.kind} ${i.severity} ${i.programmeIds.join()}`);
+
+  it("says when the trip to the first programme arrives after it starts, or eats the buffer", () => {
+    expect(found([varkala], trip(null, "p1", "08:00", "09:45"))).toEqual(["LATE_ARRIVAL critical p1"]);
+    expect(found([varkala], trip(null, "p1", "08:00", "08:50"))).toEqual(["LATE_ARRIVAL warning p1"]);
+    expect(found([varkala], trip(null, "p1", "08:00", "08:45"))).toEqual([]);
+  });
+
+  it("says when the trip home leaves before the last programme ends, also when it runs over", () => {
+    expect(found([varkala], trip("p1", null, "09:50", "12:00"))).toEqual(["EARLY_DEPARTURE warning p1"]);
+    expect(found([varkala], trip("p1", null, "10:00", "12:00"))).toEqual([]);
+    expect(found([{ ...varkala, expectedEnd: at("10:30") }], trip("p1", null, "10:00", "12:00"))).toEqual(["EARLY_DEPARTURE warning p1"]);
+  });
+
+  it("warns about a trip with no link that goes on during a programme, without blocking", () => {
+    expect(found([varkala], trip(null, null, "08:30", "09:30"))).toEqual(["LATE_ARRIVAL warning p1"]);
+    expect(found([varkala], trip(null, null, "09:30", "11:00"))).toEqual(["EARLY_DEPARTURE warning p1"]);
+    expect(found([varkala], trip(null, null, "07:00", "09:00"), trip(null, null, "10:00", "11:00"))).toEqual([]);
+  });
+
+  it("counts a trip between two neighbours once, and leaves cancelled programmes alone", () => {
+    expect(found([varkala, neendakara], journey("j", "p1", "p2", "10:00", "10:40"))).toEqual([]);
+    expect(found([{ ...varkala, status: "CANCELLED" }], trip(null, "p1", "08:00", "09:45"))).toEqual([]);
+  });
+});
+
 describe("journeyTravelMinutes", () => {
   it("spans first departure to last arrival of the segments", () => {
     expect(

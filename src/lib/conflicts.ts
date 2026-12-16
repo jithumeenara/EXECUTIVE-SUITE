@@ -180,6 +180,27 @@ export function analyseDay(all: PlanProgramme[], journeys: PlanJourney[], buffer
   const issues: Issue[] = [];
   const gaps: Gap[] = [];
 
+  const lateArrival = (j: PlanJourney, b: PlanProgramme, programmeIds: string[], severity?: Severity) => {
+    const arriveBy = new Date(b.start.getTime() - bufferMinutes * MS_MIN);
+    issues.push({
+      kind: "LATE_ARRIVAL",
+      severity: severity ?? (j.arriveAt > b.start ? "critical" : "warning"),
+      programmeIds,
+      message: `Planned arrival ${hhmm(j.arriveAt)} is after ${hhmm(arriveBy)} (start ${hhmm(b.start)} minus ${dur(bufferMinutes)} buffer).`,
+      suggestion: "Leave earlier or change the travel plan.",
+      facts: { b: b.title, arrive: j.arriveAt, arriveBy, bStart: b.start, buffer: bufferMinutes },
+    });
+  };
+  const earlyDeparture = (j: PlanJourney, a: PlanProgramme, programmeIds: string[]) =>
+    issues.push({
+      kind: "EARLY_DEPARTURE",
+      severity: "warning",
+      programmeIds,
+      message: `The journey leaves at ${hhmm(j.departAt)}, before “${a.title}” ends (${hhmm(effectiveEnd(a))}).`,
+      suggestion: "Check the departure time or the programme end time.",
+      facts: { a: a.title, depart: j.departAt, aEnd: effectiveEnd(a) },
+    });
+
   for (const p of programmes) {
     if (!p.venueId) {
       issues.push({
@@ -297,26 +318,10 @@ export function analyseDay(all: PlanProgramme[], journeys: PlanJourney[], buffer
     }
 
     if (journey) {
-      if (journey.departAt < aEnd && available >= 0) {
-        issues.push({
-          kind: "EARLY_DEPARTURE",
-          severity: "warning",
-          programmeIds: [a.id, b.id],
-          message: `The journey leaves at ${hhmm(journey.departAt)}, before “${a.title}” ends (${hhmm(aEnd)}).`,
-          suggestion: "Check the departure time or the programme end time.",
-          facts: { a: a.title, depart: journey.departAt, aEnd },
-        });
-      }
+      if (journey.departAt < aEnd && available >= 0) earlyDeparture(journey, a, [a.id, b.id]);
       const mustArriveBy = new Date(b.start.getTime() - bufferMinutes * MS_MIN);
       if (journey.arriveAt > mustArriveBy && status !== "conflict") {
-        issues.push({
-          kind: "LATE_ARRIVAL",
-          severity: journey.arriveAt > b.start ? "critical" : "warning",
-          programmeIds: [a.id, b.id],
-          message: `Planned arrival ${hhmm(journey.arriveAt)} is after ${hhmm(mustArriveBy)} (start ${hhmm(b.start)} minus ${dur(bufferMinutes)} buffer).`,
-          suggestion: "Leave earlier or change the travel plan.",
-          facts: { b: b.title, arrive: journey.arriveAt, arriveBy: mustArriveBy, bStart: b.start, buffer: bufferMinutes },
-        });
+        lateArrival(journey, b, [a.id, b.id]);
         if (journey.arriveAt > b.start) status = "conflict";
         else if (status === "ok") status = "tight";
       }
@@ -336,6 +341,23 @@ export function analyseDay(all: PlanProgramme[], journeys: PlanJourney[], buffer
       journeyId: journey?.id ?? null,
       estimate,
     });
+  }
+
+  // Trips outside the gaps: to the first programme, home after the last, past one in between, or with
+  // no link at all. Without a link nobody said the executive must be there, so that only warns.
+  const between = new Set(gaps.map((g) => g.journeyId));
+  for (const j of journeys) {
+    if (between.has(j.id)) continue;
+    for (const p of programmes) {
+      if (p.id === j.toProgrammeId) {
+        if (j.arriveAt.getTime() > p.start.getTime() - bufferMinutes * MS_MIN) lateArrival(j, p, [p.id]);
+      } else if (p.id === j.fromProgrammeId) {
+        if (j.departAt < effectiveEnd(p)) earlyDeparture(j, p, [p.id]);
+      } else if (j.departAt < effectiveEnd(p) && j.arriveAt > p.start) {
+        if (j.departAt <= p.start) lateArrival(j, p, [p.id], "warning");
+        else earlyDeparture(j, p, [p.id]);
+      }
+    }
   }
 
   // Delay propagation. Unknown travel counts as 0 minutes, so only known delays are carried.

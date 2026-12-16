@@ -94,8 +94,13 @@ export async function checkProgrammeSlot(
   ]);
   const ids = [...others.map((p) => p.id), ...(slot.id ? [slot.id] : [])];
   const journeys = await prisma.journey.findMany({
-    where: { executiveId: executive.id, status: { not: "CANCELLED" }, OR: [{ fromProgrammeId: { in: ids } }, { toProgrammeId: { in: ids } }] },
-    include: { segments: true },
+    where: {
+      executiveId: executive.id,
+      status: { not: "CANCELLED" },
+      // Trips of these programmes, and any other trip going on at that time.
+      OR: [{ fromProgrammeId: { in: ids } }, { toProgrammeId: { in: ids } }, { plannedDeparture: { lt: slot.end }, plannedArrival: { gt: slot.start } }],
+    },
+    include: { segments: { orderBy: { position: "asc" } } },
   });
 
   const all = [

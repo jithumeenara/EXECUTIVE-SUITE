@@ -27,6 +27,8 @@ None known (16 Dec 2026).
 - A trip that should have left late in the evening but was not marked by midnight is no longer shown to
   a staff login that sees "today" only (`journeyAllowed`, `src/lib/staff-access.ts`). The office still
   sees it. One that has left stays visible until it arrives.
+- An overnight trip that is linked to no programme is listed and checked only on the day it leaves, not
+  on the day it arrives (`getDayPlan`). Linking it to the programme shows it on both.
 - `npm audit` lists `effect`, which comes in with Prisma's command line tool, not with the running app.
   Wait for a Prisma 7 release that updates it; never `npm audit fix --force`.
 - The browser test "asks about a programme whose time has passed" fails between about 12:00 and 13:30

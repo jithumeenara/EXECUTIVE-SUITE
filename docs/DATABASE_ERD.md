@@ -1,6 +1,6 @@
 # Executive Suite — Database ERD and Table Specification
 
-Companion to [EXECUTIVE_SUITE_MASTER_PROJECT_PLAN.md](EXECUTIVE_SUITE_MASTER_PROJECT_PLAN.md) §18. Target: PostgreSQL 18, Prisma 7 (pinned `^7`). Planning document; no schema has been created yet.
+Companion to [EXECUTIVE_SUITE_MASTER_PROJECT_PLAN.md](EXECUTIVE_SUITE_MASTER_PROJECT_PLAN.md) §18. Target: PostgreSQL 18, Prisma 7 (pinned `^7`). Plan of 10 Dec 2026. The database as built has 41 tables and is defined in [schema.prisma](../prisma/schema.prisma); differences: money is whole paise (integer), drivers and helpers are one staff table with categories, and there are tables for staff logins, own travel times, tea breaks, reminders already sent and account limits. See the [status of 16 Dec 2026](EXECUTIVE_SUITE_MASTER_PROJECT_PLAN.md#status-on-16-december-2026).
 
 ## Conventions
 

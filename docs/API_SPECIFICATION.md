@@ -1,6 +1,22 @@
 # Executive Suite — API Specification (Plan)
 
-Companion to [EXECUTIVE_SUITE_MASTER_PROJECT_PLAN.md](EXECUTIVE_SUITE_MASTER_PROJECT_PLAN.md) §19. Planning document; nothing is implemented yet.
+Companion to [EXECUTIVE_SUITE_MASTER_PROJECT_PLAN.md](EXECUTIVE_SUITE_MASTER_PROJECT_PLAN.md) §19. Plan of 10 Dec 2026 for the REST interface, which waits for the Android app. See the [status of 16 Dec 2026](EXECUTIVE_SUITE_MASTER_PROJECT_PLAN.md#status-on-16-december-2026).
+
+## What is built (16 Dec 2026)
+
+The screens use Next.js Server Actions: `actions.ts` files beside each page (programmes, travel, tasks, money, venues, invitations, notifications, settings, staff, system configuration). Each one checks the role, the executive and the input on the server, and writes the audit log. Only these addresses are Route Handlers:
+
+| Method | Path | Who | What |
+| --- | --- | --- | --- |
+| GET, POST | `/api/auth/*` | Sign-in | Better Auth; its admin and self-edit paths are closed |
+| GET | `/api/live` | Signed in | Tells an open page that something changed |
+| GET | `/api/programmes/check` | Office | Does this time fit? Green, amber, red or not known |
+| GET | `/api/attachments/[id]` | Who may see the programme | A programme's file |
+| GET | `/api/users/[id]/photo` | Signed in, by access | Profile photo |
+| GET | `/api/finance/export`, `/api/reports/programmes` | Office | CSV |
+| GET | `/api/audit/export` | Global Admin, Admin | CSV of the audit log |
+| POST | `/api/telegram/webhook` | Telegram, secret header | Bot messages and buttons |
+| GET | `/api/health` | Monitor | "ok" or "error", nothing else |
 
 ## 1. Design rules
 

@@ -88,7 +88,7 @@ export default async function TravelPage({ searchParams }: PageProps<"/travel">)
             }
           />
           <CardBody className="space-y-4">
-            {plan.programmes.length === 0 ? (
+            {plan.programmes.length === 0 && plan.journeys.length === 0 ? (
               <p className="py-6 text-center text-sm text-muted">No programmes on this day.</p>
             ) : (
               <>

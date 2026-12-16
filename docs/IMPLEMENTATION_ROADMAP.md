@@ -2,7 +2,7 @@
 
 Companion to [EXECUTIVE_SUITE_MASTER_PROJECT_PLAN.md](EXECUTIVE_SUITE_MASTER_PROJECT_PLAN.md) §31 and §33. Page-level progress is tracked in [EXECUTIVE_SUITE_PAGE_TRACKER.xlsx](EXECUTIVE_SUITE_PAGE_TRACKER.xlsx).
 
-Durations are estimates for one beginner developer working with Claude Code, re-estimated at the end of Phase 0. **No phase starts before written approval of this plan.**
+Durations are estimates for one beginner developer working with Claude Code, re-estimated at the end of Phase 0. **No phase starts before written approval of this plan.** The basic version was approved and built from 10 Dec 2026; see the [status of 16 Dec 2026](EXECUTIVE_SUITE_MASTER_PROJECT_PLAN.md#status-on-16-december-2026) and the tracker for what is done.
 
 ```mermaid
 flowchart LR

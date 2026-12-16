@@ -1,6 +1,6 @@
 # Executive Suite — Security Plan
 
-Companion to [EXECUTIVE_SUITE_MASTER_PROJECT_PLAN.md](EXECUTIVE_SUITE_MASTER_PROJECT_PLAN.md) §24–25. Reference standard: OWASP ASVS 5.0.0, Level 2. No system can be guaranteed free of vulnerabilities; this plan makes security **measurable** and **repeatable**.
+Companion to [EXECUTIVE_SUITE_MASTER_PROJECT_PLAN.md](EXECUTIVE_SUITE_MASTER_PROJECT_PLAN.md) §24–25. Reference standard: OWASP ASVS 5.0.0, Level 2. No system can be guaranteed free of vulnerabilities; this plan makes security **measurable** and **repeatable**. Since 11 Dec 2026 every step is reviewed for security and attacked on a local test server before it is pushed; server, backup and monitoring items wait for the server. See the [status of 16 Dec 2026](EXECUTIVE_SUITE_MASTER_PROJECT_PLAN.md#status-on-16-december-2026).
 
 ## 1. Assets and trust boundaries
 

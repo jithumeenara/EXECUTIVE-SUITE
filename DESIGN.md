@@ -68,6 +68,7 @@ always a word or an icon. No hex values or Tailwind palette colours in component
 | `ActionForm` + `TextField`, `TextAreaField`, `SelectField`, `FormActions` | label above, hint or error below, values kept after an error |
 | `QuickActionForm` | one-tap status buttons; a refusal shows under the button |
 | `DialogButton` | native `<dialog>`: from the bottom on phones, 32rem in the middle from 640px |
+| `DaySheet` | one day: date, one green, amber or red line, then the list. Call buttons are the icon alone under 640px |
 | `GapEditor` | in the travel row between two programmes: km, hours and tea break in one popup |
 | `Skeleton` | while loading |
 

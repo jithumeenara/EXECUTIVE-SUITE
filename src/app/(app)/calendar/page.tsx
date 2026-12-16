@@ -1,22 +1,22 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { CalendarDays, CheckCircle2, ChevronLeft, ChevronRight, OctagonAlert } from "lucide-react";
-import { Badge, Card, CardBody, EmptyState, PageHeader, cn } from "@/components/ui";
+import { ChevronLeft, ChevronRight, OctagonAlert } from "lucide-react";
+import { Badge, Card, CardBody, CardHeader, EmptyState, PageHeader, cn } from "@/components/ui";
 import { HourGrid, type GridDay } from "@/components/hour-grid";
-import { DayTimeline, IssueList } from "@/components/day-timeline";
+import { DaySheet } from "@/components/day-sheet";
 import { QuerySelect } from "@/components/pickers";
 import { EVERYONE, canManage, requireUser } from "@/lib/authz";
 import { isStaffUser } from "@/server/staff-view";
 import { StaffDays } from "../_staff/days";
 import { prisma } from "@/lib/db";
-import { effectiveEnd, type Issue } from "@/lib/conflicts";
+import { effectiveEnd } from "@/lib/conflicts";
 import { addDaysKey, formatTime, istDateKey, istDayRange, istMonthRange, parseDateKey, todayKey } from "@/lib/time";
 import { resolveExecutive } from "@/server/executives";
 import { getDayPlan } from "@/server/day-plan";
 import { venueOptions } from "@/server/options";
 import { quickStart } from "@/lib/quick-add";
 import { QuickAdd } from "../programmes/quick-add";
-import { fmt, type Locale } from "@/i18n";
+import { fmt } from "@/i18n";
 import { getDictionary, getLocale } from "@/i18n/server";
 import { longDay, monthName, shortDay, weekdayNames, weekdayShort } from "@/i18n/dates";
 import type { Dictionary } from "@/i18n/dictionaries/en";
@@ -54,6 +54,8 @@ function NavButtons({ prev, next, todayHref, todayLabel, prevLabel, nextLabel }:
   );
 }
 
+const DAY_STEP = "grid size-[44px] place-items-center rounded-full border border-line text-ink-soft transition-colors hover:bg-canvas hover:text-ink";
+
 /** Month / Week / Day as one segmented switch. */
 function ViewSwitch({ items }: { items: { href: string; label: string; active: boolean }[] }) {
   return (
@@ -72,52 +74,6 @@ function ViewSwitch({ items }: { items: { href: string; label: string; active: b
         </Link>
       ))}
     </nav>
-  );
-}
-
-/** The day's alerts, in the space under the calendar: one line each, tap to open. */
-function AlertsCard({ issues, title, t }: { issues: Issue[]; title: string; t: Dictionary }) {
-  const critical = issues.filter((i) => i.severity === "critical").length;
-  return (
-    <Card>
-      <div className="flex items-center justify-between gap-3 px-4 pt-4 sm:px-5">
-        <h2 className="flex min-w-0 items-center gap-2 text-base font-semibold">
-          <OctagonAlert className="size-5 shrink-0 text-ink-soft" aria-hidden="true" />
-          <span className="truncate">{title}</span>
-        </h2>
-        {issues.length > 0 && <Badge tone={critical ? "danger" : "warning"}>{issues.length}</Badge>}
-      </div>
-      <CardBody>
-        {issues.length === 0 ? (
-          <p className="flex items-center gap-2 rounded-lg bg-success-50 px-3 py-2.5 text-sm font-semibold text-success-600">
-            <CheckCircle2 className="size-4 shrink-0" aria-hidden="true" />
-            {t.alerts.none}
-          </p>
-        ) : (
-          <IssueList issues={issues} />
-        )}
-      </CardBody>
-    </Card>
-  );
-}
-
-/** The selected day, with a date tile (number + weekday) at the top. */
-function DayCard({ date, locale, t, children, action, total }: { date: string; locale: Locale; t: Dictionary; children: React.ReactNode; action?: React.ReactNode; total: number }) {
-  const d = istDayRange(date).start;
-  return (
-    <Card>
-      <div className="flex items-center gap-3 px-4 pt-4 sm:px-5 sm:pt-5">
-        <div className="grid size-14 shrink-0 place-items-center rounded-2xl bg-brand-50 text-brand-700">
-          <span className="text-2xl font-bold leading-none tabular-nums">{Number(date.slice(8))}</span>
-        </div>
-        <div className="min-w-0 flex-1">
-          <h2 className="truncate text-base font-semibold">{longDay(d, locale)}</h2>
-          <p className="text-sm text-muted">{count(total, t.calendar)}</p>
-        </div>
-        {action}
-      </div>
-      <CardBody>{children}</CardBody>
-    </Card>
   );
 }
 
@@ -175,18 +131,6 @@ export default async function CalendarPage({ searchParams }: PageProps<"/calenda
   const link = (params: string, v: View = view) => `/calendar?view=${v}&${params}${execQs}`;
   const gridDay = (key: string, p: typeof plan): GridDay => ({ key, label: shortDay(istDayRange(key).start, locale), analysis: p.analysis, journeys: p.planJourneys, isToday: key === today });
   const monthTitle = monthName(month.year, month.month, locale);
-  const dayShort = shortDay(istDayRange(date).start, locale);
-  const total = plan.analysis.programmes.length;
-
-  const timeline =
-    plan.programmes.length === 0 ? (
-      <div className="flex flex-col items-center gap-2 py-8 text-center text-sm text-muted">
-        <CalendarDays className="size-8 text-line-strong" aria-hidden="true" />
-        {c.nothing}
-      </div>
-    ) : (
-      <DayTimeline plan={plan} canManage={manage} />
-    );
 
   return (
     <>
@@ -255,23 +199,19 @@ export default async function CalendarPage({ searchParams }: PageProps<"/calenda
                 </nav>
               </CardBody>
             </Card>
-            {plan.programmes.length > 0 && <AlertsCard issues={plan.analysis.issues} title={fmt(c.alertsFor, { day: dayShort })} t={t} />}
           </div>
 
           <div className="lg:col-span-2">
-            <DayCard
+            <DaySheet
+              plan={plan}
               date={date}
-              locale={locale}
-              t={t}
-              total={total}
-              action={
+              canManage={manage}
+              nav={
                 <Link href={link(`date=${date}`, "day")} className="shrink-0 text-sm font-semibold text-brand-700 hover:underline">
                   {c.dayView} →
                 </Link>
               }
-            >
-              {timeline}
-            </DayCard>
+            />
           </div>
         </div>
       )}
@@ -359,32 +299,39 @@ export default async function CalendarPage({ searchParams }: PageProps<"/calenda
       )}
 
       {view === "day" && (
+        // The list is the day; the hour grid is a second look at it, where there is room beside it.
         <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-5 [&>*]:min-w-0">
-          <div className="space-y-5 lg:col-span-3">
-            <Card>
-              <div className="flex items-center justify-between gap-2 px-4 pt-4 sm:px-5 sm:pt-5">
-                <h2 className="min-w-0 truncate text-lg font-bold tracking-tight">{longDay(istDayRange(date).start, locale)}</h2>
-                <NavButtons
-                  prev={link(`date=${addDaysKey(date, -1)}`)}
-                  next={link(`date=${addDaysKey(date, 1)}`)}
-                  todayHref={link(`date=${today}`)}
-                  todayLabel={c.today}
-                  prevLabel={c.prevDay}
-                  nextLabel={c.nextDay}
-                />
-              </div>
-              <CardBody>
-                <HourGrid days={[gridDay(date, plan)]} />
-                <p className="mt-3 text-xs text-muted">{c.legend}</p>
-              </CardBody>
-            </Card>
-            {plan.programmes.length > 0 && <AlertsCard issues={plan.analysis.issues} title={fmt(c.alertsFor, { day: dayShort })} t={t} />}
+          <div className="lg:col-span-3">
+            <DaySheet
+              plan={plan}
+              date={date}
+              canManage={manage}
+              today={
+                date !== today && (
+                  <Link href={link(`date=${today}`)} className="inline-flex min-h-6 items-center font-semibold text-brand-700 hover:underline">
+                    {c.today}
+                  </Link>
+                )
+              }
+              nav={
+                <div className="flex shrink-0 gap-1">
+                  <Link href={link(`date=${addDaysKey(date, -1)}`)} className={DAY_STEP} aria-label={c.prevDay}>
+                    <ChevronLeft className="size-5" aria-hidden="true" />
+                  </Link>
+                  <Link href={link(`date=${addDaysKey(date, 1)}`)} className={DAY_STEP} aria-label={c.nextDay}>
+                    <ChevronRight className="size-5" aria-hidden="true" />
+                  </Link>
+                </div>
+              }
+            />
           </div>
-          <div className="lg:col-span-2">
-            <DayCard date={date} locale={locale} t={t} total={total}>
-              {timeline}
-            </DayCard>
-          </div>
+          <Card className="hidden lg:col-span-2 lg:block">
+            <CardHeader title={c.hours} />
+            <CardBody className="pt-3">
+              <HourGrid days={[gridDay(date, plan)]} hourPx={40} />
+              <p className="mt-3 text-xs text-muted">{c.legend}</p>
+            </CardBody>
+          </Card>
         </div>
       )}
     </>

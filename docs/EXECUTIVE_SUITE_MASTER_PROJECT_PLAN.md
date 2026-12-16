@@ -1,11 +1,39 @@
 # Executive Suite — Master Project Plan
 
-> **Living copy:** exported on 10 Dec 2026 from the Claude Doc "Executive Suite — Master Project Plan" (https://claude.ai/artifact/Qh7FYy4ZjxxHvcZgva482k). Malayalam overview page: https://claude.ai/artifact/Uuu6DXCaZn5BCsmJ6KfqBm ([local copy](EXECUTIVE_SUITE_PLAN_MALAYALAM.html)). Companion files: [DATABASE_ERD.md](DATABASE_ERD.md), [API_SPECIFICATION.md](API_SPECIFICATION.md), [SECURITY_PLAN.md](SECURITY_PLAN.md), [IMPLEMENTATION_ROADMAP.md](IMPLEMENTATION_ROADMAP.md), [API_COST_ESTIMATE.md](API_COST_ESTIMATE.md), [EXECUTIVE_SUITE_PAGE_TRACKER.xlsx](EXECUTIVE_SUITE_PAGE_TRACKER.xlsx).
+> **Living copy:** exported on 10 Dec 2026 (status and language updated 16 Dec 2026) from the Claude Doc "Executive Suite — Master Project Plan" (https://claude.ai/artifact/Qh7FYy4ZjxxHvcZgva482k). Malayalam report page: https://claude.ai/artifact/Uuu6DXCaZn5BCsmJ6KfqBm ([local copy](EXECUTIVE_SUITE_PLAN_MALAYALAM.html)). Companion files: [DATABASE_ERD.md](DATABASE_ERD.md), [API_SPECIFICATION.md](API_SPECIFICATION.md), [SECURITY_PLAN.md](SECURITY_PLAN.md), [IMPLEMENTATION_ROADMAP.md](IMPLEMENTATION_ROADMAP.md), [API_COST_ESTIMATE.md](API_COST_ESTIMATE.md), [EXECUTIVE_SUITE_PAGE_TRACKER.xlsx](EXECUTIVE_SUITE_PAGE_TRACKER.xlsx).
 
 
 Executive Daily Schedule, Programme Monitoring and Smart Journey Coordination System
 
 Dec 10, 2026 · @Jithu ACSRT L R
+
+## Status on 16 December 2026
+
+The daily work of the app runs on the office computer: schedule, travel, pickups, tasks, money, reports, Telegram and staff logins. It is not yet on an internet server. 187 of 253 planned features are done, on 116 pages and sub-pages. The [Malayalam report](https://claude.ai/artifact/Uuu6DXCaZn5BCsmJ6KfqBm) shows how it works, and the Excel tracker lists every feature.
+
+Sections 1 to 33 are the plan of 10 December. Where the app was built differently, this table is the one to follow.
+
+| Subject | Plan of 10 December | As built |
+| --- | --- | --- |
+| Language | English only | English and Malayalam, chosen by each person |
+| Roles | Admin, Primary, Backup, Assigned and Accompanying PA, Executive, Viewer | Global Admin (one person), Admin (Lead PA), PA, Executive, Staff. Primary and Backup are set per executive |
+| Staff and drivers | Driver details typed on each pickup | One staff list with categories and licences; optional login with permissions set by the Global Admin |
+| Menu | Separate dashboard, calendar and planner | Today, Schedule, Travel, Tasks; the rest under More |
+| Adding a programme | Full form | Popup with five fields and an instant green, amber or red answer; full form still available |
+| Travel time | Google Routes API in Phase 2 | Office's own km or time, planned trips, earlier trips, then distance. Routes API waits for the Google Maps key |
+| Tea breaks | Not planned | Set between two programmes and counted in the leave-by time |
+| Server interface | REST under `/api/v1` | Server Actions plus a few routes for files, exports, the live check and Telegram. REST waits for the Android app |
+| Background jobs | pg-boss | Own worker every minute; each message is claimed once in PostgreSQL |
+| Screen components | shadcn/ui | Own components in the same style |
+| Money | `numeric(12,2)` | Whole paise, still never floating point |
+
+Still open before daily use outside the office:
+
+- Server, HTTPS and encrypted backups with one restore drill
+- Five real days run in parallel by the PA team
+- Staff on a programme, Confirm tomorrow, and the day sheet with buttons for drivers on Telegram
+- Money per staff member, receipts and month lock
+- The remaining forms in Malayalam
 
 ## 1. Executive Summary
 
@@ -63,7 +91,7 @@ Requirement IDs are reused in the Excel tracker and the roadmap.
 
 ## 4. User Roles and Permissions
 
-Roles are checked on the server for every request; hiding a button in the browser is never the security control.
+The roles below are the plan; the five roles as built are in the status table at the top. Roles are checked on the server for every request; hiding a button in the browser is never the security control.
 
 | Role | Who | Main abilities |
 | --- | --- | --- |
@@ -358,7 +386,7 @@ Navigation: bottom bar on phones; on tablets a collapsible icon rail (portrait) 
 
 All text colours meet 4.5:1 contrast on white. A dark theme is optional later; tokens make it a theme switch rather than a redesign.
 
-**Typography:** Inter; the app interface, Telegram messages and reports are in English only, with Noto Sans Malayalam kept as a fallback so Malayalam names or notes typed by users still display correctly; sizes 12 (caption), 14 (table/body small), 16 (body), 18 (card title), 20, 24 (page title), 30 (dashboard figure); weights 400/500/600; tabular numbers for times and money.
+**Typography:** Inter; the app interface, Telegram messages and reports are in English or Malayalam, as each person chooses (EN | മ); Malayalam text uses Anek Malayalam; sizes 12 (caption), 14 (table/body small), 16 (body), 18 (card title), 20, 24 (page title), 30 (dashboard figure); weights 400/500/600; tabular numbers for times and money.
 
 **Spacing and shape:** 4 px base scale (4, 8, 12, 16, 24, 32, 48); card padding 16 (mobile) / 24 (desktop); radius 8 px (cards, inputs), 6 px (chips); 1 px borders; one subtle shadow level for overlays only.
 
@@ -824,7 +852,7 @@ Durations assume one beginner developer working part-time with Claude Code, and 
 - [ ] Does the Executive use Android or iPhone (affects Web Push and the Phase 4 app)?
 - [ ] Should the Executive always see driver phone numbers, or only after "Driver Arrived"?
 - [ ] Finance rules: are receipts mandatory, who approves expenses, and when does the monthly cycle start?
-- [ ] Decided 10 Dec 2026: the web app is English only; Malayalam is considered only for the future AI voice assistant.
+- [ ] Decided 11 Dec 2026: the app is in English and Malayalam, switched with one tap. This replaces the English-only decision of 10 Dec 2026.
 - [ ] How long must programme, finance and location records be kept?
 - [ ] Is the organisation GST-registered (affects reverse charge on foreign services)?
 - [ ] Existing calendars or spreadsheets to import?

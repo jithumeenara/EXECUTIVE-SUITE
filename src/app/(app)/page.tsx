@@ -308,7 +308,7 @@ export default async function TodayPage({ searchParams }: PageProps<"/">) {
                 </Link>
               }
             />
-            <CardBody className="pt-2">{plan.programmes.length === 0 ? <p className="py-6 text-center text-sm text-muted">{t.today.noProgrammes}</p> : <DayTimeline plan={plan} canManage={manage} />}</CardBody>
+            <CardBody className="pt-2">{plan.programmes.length === 0 && plan.journeys.length === 0 ? <p className="py-6 text-center text-sm text-muted">{t.today.noProgrammes}</p> : <DayTimeline plan={plan} canManage={manage} />}</CardBody>
           </Card>
         </div>
       </div>

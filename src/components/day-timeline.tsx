@@ -7,7 +7,9 @@ import { effectiveEnd } from "@/lib/conflicts";
 import { PROGRAMME_STATUS, directionsUrl, mapsUrl } from "@/lib/labels";
 import { placePair } from "@/lib/day-gap";
 import { GapEditor } from "@/app/(app)/programmes/gap-editor";
-import { formatTime } from "@/lib/time";
+import { formatTime, istDateKey } from "@/lib/time";
+import { shortDay } from "@/i18n/dates";
+import { JourneyCars, hasCar } from "@/components/journey-cars";
 import { durationText, issueText } from "@/lib/issue-text";
 import { fmt, type Locale } from "@/i18n";
 import { dictionaryFor, getLocale } from "@/i18n/server";
@@ -27,15 +29,23 @@ const NOT_STARTED = ["DRAFT", "PLANNED", "CONFIRMED", "EN_ROUTE"];
 
 export async function DayTimeline({ plan, canManage, now = new Date() }: { plan: DayPlan; canManage: boolean; now?: Date }) {
   const { programmes, analysis } = plan;
-  if (programmes.length === 0) return null;
+  // Trips between two neighbours are shown in the travel row between them; every other trip (to the
+  // first programme, home after the last) has its own place in the day.
+  const between = new Set(analysis.gaps.map((g) => g.journeyId));
+  const loose = plan.journeys.filter((j) => !between.has(j.id));
+  const entries = [...programmes.map((p) => ({ at: p.officialStart, programme: p, journey: null })), ...loose.map((j) => ({ at: j.actualDeparture ?? j.plannedDeparture, programme: null, journey: j }))].sort((a, b) => a.at.getTime() - b.at.getTime());
+  if (entries.length === 0) return null;
   const locale = await getLocale();
   const t = dictionaryFor(locale);
 
   return (
-    // A rail with one dot per programme: time on the left, the programme on the right, and the
-    // travel to the next one as a single line under it. Flat rows, no box inside a box.
+    // A rail with one dot per programme (a car for a trip): time on the left, the programme on the
+    // right, and the travel to the next one as a single line under it, with its driver. Flat rows, no box inside a box.
     <ol>
-      {programmes.map((p, i) => {
+      {entries.map(({ programme: p, journey }, i) => {
+        const last = i === entries.length - 1;
+        const rail = entries.length > 1 && <span className={cn("absolute w-px bg-line-strong", i === 0 ? "top-4" : "top-0", last ? "h-4" : "bottom-0")} />;
+        if (!p) return <JourneyRow key={journey.id} journey={journey} day={programmes[0]?.officialStart ?? journey.plannedDeparture} rail={rail} last={last} t={t} locale={locale} />;
         const end = effectiveEnd({ officialEnd: p.officialEnd, expectedEnd: p.expectedEnd });
         const extended = p.expectedEnd && p.expectedEnd > p.officialEnd;
         const inactive = p.status === "CANCELLED" || p.status === "POSTPONED";
@@ -43,7 +53,6 @@ export async function DayTimeline({ plan, canManage, now = new Date() }: { plan:
         const done = p.status === "COMPLETED";
         const gap = analysis.gaps.find((g) => g.fromId === p.id);
         const next = gap ? programmes.find((x) => x.id === gap.toId) : undefined;
-        const last = i === programmes.length - 1;
         const st = PROGRAMME_STATUS[p.status];
         const map = p.venue ? mapsUrl(p.venue) : null;
         // Delay carried forward from earlier stops (official times unchanged).
@@ -59,7 +68,7 @@ export async function DayTimeline({ plan, canManage, now = new Date() }: { plan:
               </div>
             </div>
             <div className="relative flex justify-center" aria-hidden="true">
-              {programmes.length > 1 && <span className={cn("absolute w-px bg-line-strong", i === 0 ? "top-4" : "top-0", last ? "h-4" : "bottom-0")} />}
+              {rail}
               <span
                 className={cn(
                   "relative mt-[0.95rem] size-3 rounded-full ring-4 ring-surface",
@@ -101,11 +110,58 @@ export async function DayTimeline({ plan, canManage, now = new Date() }: { plan:
                 </div>
               </div>
               {gap && next && <GapRow gap={gap} from={p} to={next} canManage={canManage} t={t} locale={locale} />}
+              <Cars journey={gap?.journeyId ? plan.journeys.find((j) => j.id === gap.journeyId) : undefined} t={t} />
             </div>
           </li>
         );
       })}
     </ol>
+  );
+}
+
+type DayJourney = DayPlan["journeys"][number];
+
+function Cars({ journey, t }: { journey: DayJourney | undefined; t: Dictionary }) {
+  if (!journey?.segments.some(hasCar)) return null;
+  return (
+    <div className="mt-2 px-3">
+      <JourneyCars journey={journey} t={t} />
+    </div>
+  );
+}
+
+/** A trip that is not between two programmes: to the first one, home after the last, or on its own. */
+function JourneyRow({ journey: j, day, rail, last, t, locale }: { journey: DayJourney; day: Date; rail: React.ReactNode; last: boolean; t: Dictionary; locale: Locale }) {
+  const depart = j.actualDeparture ?? j.plannedDeparture;
+  const arrive = j.actualArrival ?? j.plannedArrival;
+  const under = j.status === "IN_PROGRESS";
+  const how = [...new Set(j.segments.map((s) => [t.staffDay.modes[s.mode], s.reference].filter(Boolean).join(" ")))].join(" + ");
+  // Left the evening before, or arrives after midnight: say which day.
+  const other = (d: Date) => istDateKey(d) !== istDateKey(day) && <div className="text-xs leading-5 text-muted">{shortDay(d, locale)}</div>;
+  return (
+    <li className="grid grid-cols-[3.25rem_1.25rem_minmax(0,1fr)] gap-x-2 sm:grid-cols-[3.75rem_1.5rem_minmax(0,1fr)] sm:gap-x-3">
+      <div className="pt-3 text-right">
+        <div className={cn("text-[15px] font-bold leading-5 tabular-nums", under && "text-brand-700")}>{formatTime(depart)}</div>
+        {other(depart)}
+        <div className="text-xs leading-5 tabular-nums text-muted">{formatTime(arrive)}</div>
+        {istDateKey(arrive) !== istDateKey(depart) && other(arrive)}
+      </div>
+      <div className="relative flex justify-center" aria-hidden="true">
+        {rail}
+        <span className={cn("relative mt-2.5 grid size-5 place-items-center rounded-full bg-surface ring-2 ring-surface", under ? "text-brand-600" : j.status === "COMPLETED" ? "text-success-600" : "text-ink-soft")}>
+          <Car className="size-4" />
+        </span>
+      </div>
+      <div className={cn("min-w-0", last ? "pb-1" : "pb-4")}>
+        <div className="px-3 py-2.5">
+          <Link href={`/travel/${j.id}`} className="break-words font-semibold leading-snug hover:underline">
+            {j.origin} → {j.destination}
+          </Link>
+          <p className="mt-1 text-sm text-muted">{[how, under ? t.staffDay.onWay : j.status === "COMPLETED" ? t.staffDay.done : null].filter(Boolean).join(" · ")}</p>
+        </div>
+        <Cars journey={j} t={t} />
+      </div>
+    </li>
   );
 }
 
