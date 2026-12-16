@@ -1,6 +1,7 @@
 import "server-only";
 import { prisma } from "@/lib/db";
 import { gapKey, isActive, journeyTravelMinutes } from "@/lib/conflicts";
+import { placePair } from "@/lib/day-gap";
 import { estimateTravel, type Point, type TravelEstimate } from "@/lib/travel-estimate";
 
 interface Stop {
@@ -14,7 +15,8 @@ interface Stop {
 const point = (v: Stop["venue"]): Point | null => (v && v.latitude !== null && v.longitude !== null ? { latitude: v.latitude, longitude: v.longitude } : null);
 
 /**
- * Estimates for consecutive programmes that have no journey yet. Earlier trips between the same two
+ * Travel between consecutive programmes that have no journey yet. What the PA typed for the two places
+ * (venue_routes) wins; then earlier trips between the same two
  * venues (either direction) come first; otherwise venue coordinates. Returns {} when nothing is known.
  */
 export async function estimateGaps(stops: Stop[], plannedPairs: Set<string>): Promise<Record<string, TravelEstimate>> {
@@ -28,6 +30,10 @@ export async function estimateGaps(stops: Stop[], plannedPairs: Set<string>): Pr
   }
   if (pairs.length === 0) return {};
 
+  const routes = await prisma.venueRoute.findMany({
+    where: { OR: pairs.map(({ a, b }) => placePair(a.venueId!, b.venueId!)).map(([venueAId, venueBId]) => ({ venueAId, venueBId })) },
+    select: { venueAId: true, venueBId: true, distanceKm: true, minutes: true },
+  });
   const history = await prisma.journey.findMany({
     where: {
       status: { not: "CANCELLED" },
@@ -61,7 +67,9 @@ export async function estimateGaps(stops: Stop[], plannedPairs: Set<string>): Pr
       .slice(0, 5)
       .map((j) => Math.round((j.actualArrival!.getTime() - j.actualDeparture!.getTime()) / 60_000));
     const plannedMinutes = same.slice(0, 5).map((j) => journeyTravelMinutes(j));
-    const e = estimateTravel({ from: point(a.venue), to: point(b.venue), actualMinutes, plannedMinutes });
+    const [x, y] = placePair(a.venueId!, b.venueId!);
+    const own = routes.find((r) => r.venueAId === x && r.venueBId === y) ?? null;
+    const e = estimateTravel({ from: point(a.venue), to: point(b.venue), actualMinutes, plannedMinutes, own });
     if (e) out[gapKey(a.id, b.id)] = e;
   }
   return out;

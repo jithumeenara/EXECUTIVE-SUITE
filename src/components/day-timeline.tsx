@@ -1,10 +1,12 @@
 import Link from "next/link";
-import { AlertTriangle, Car, CheckCircle2, ChevronDown, CircleHelp, MapPin, OctagonAlert } from "lucide-react";
+import { AlertTriangle, Car, CheckCircle2, ChevronDown, CircleHelp, Coffee, MapPin, OctagonAlert } from "lucide-react";
 import { Badge, cn } from "@/components/ui";
 import type { DayPlan } from "@/server/day-plan";
 import type { Gap, Issue } from "@/lib/conflicts";
 import { effectiveEnd } from "@/lib/conflicts";
-import { PROGRAMME_STATUS, mapsUrl } from "@/lib/labels";
+import { PROGRAMME_STATUS, directionsUrl, mapsUrl } from "@/lib/labels";
+import { placePair } from "@/lib/day-gap";
+import { GapEditor } from "@/app/(app)/programmes/gap-editor";
 import { formatTime } from "@/lib/time";
 import { durationText, issueText } from "@/lib/issue-text";
 import { fmt, type Locale } from "@/i18n";
@@ -98,7 +100,7 @@ export async function DayTimeline({ plan, canManage, now = new Date() }: { plan:
                   )}
                 </div>
               </div>
-              {gap && next && <GapRow gap={gap} fromId={p.id} toId={next.id} canManage={canManage} t={t} locale={locale} />}
+              {gap && next && <GapRow gap={gap} from={p} to={next} canManage={canManage} t={t} locale={locale} />}
             </div>
           </li>
         );
@@ -108,10 +110,15 @@ export async function DayTimeline({ plan, canManage, now = new Date() }: { plan:
 }
 
 /**
- * The travel between two programmes: one line (status, travel time, leave-by); tap to open the
- * rest (free time or overlap, and the journey link).
+ * The travel between two programmes: one line (status, travel time, tea break, leave-by); tap to open
+ * the rest (free time or overlap, setting the time, and the journey link).
  */
-function GapRow({ gap, fromId, toId, canManage, t, locale }: { gap: Gap; fromId: string; toId: string; canManage: boolean; t: Dictionary; locale: Locale }) {
+type DayProgramme = DayPlan["programmes"][number];
+type Place = NonNullable<DayProgramme["venue"]>;
+/** For Google Maps directions: the exact point, else the name. */
+const spot = (v: Place) => (v.latitude !== null && v.longitude !== null ? `${v.latitude},${v.longitude}` : [v.name, v.district].filter(Boolean).join(", "));
+
+function GapRow({ gap, from, to, canManage, t, locale }: { gap: Gap; from: DayProgramme; to: DayProgramme; canManage: boolean; t: Dictionary; locale: Locale }) {
   const s = gapStyle[gap.status];
   const d = (m: number) => durationText(m, locale);
   const travel = gap.travelMinutes === null ? t.timeline.travelUnknown : gap.travelMinutes === 0 ? t.timeline.sameVenue : fmt(t.timeline.travel, { time: d(gap.travelMinutes) });
@@ -119,8 +126,12 @@ function GapRow({ gap, fromId, toId, canManage, t, locale }: { gap: Gap; fromId:
   const link = gap.journeyId
     ? { href: `/travel/${gap.journeyId}`, label: t.timeline.viewJourney }
     : canManage && gap.travelMinutes !== 0
-      ? { href: `/travel/new?from=${fromId}&to=${toId}`, label: t.timeline.planTravel }
+      ? { href: `/travel/new?from=${from.id}&to=${to.id}`, label: t.timeline.planTravel }
       : null;
+  const own = gap.estimate?.source === "own" ? gap.estimate : null;
+  const tea = gap.breakMinutes > 0 ? fmt(t.timeline.tea, { time: d(gap.breakMinutes) }) : null;
+  const samePlace = from.venueId !== null && from.venueId === to.venueId;
+  const road = !gap.journeyId && !samePlace && from.venue && to.venue ? { a: from.venue, b: to.venue } : null;
   return (
     <details className={cn("group mt-2 rounded-xl border text-sm", s.cls)}>
       <summary className={cn(SUMMARY, "flex min-h-10 items-center gap-2 px-3 py-1.5")}>
@@ -131,20 +142,51 @@ function GapRow({ gap, fromId, toId, canManage, t, locale }: { gap: Gap; fromId:
         <span className="line-clamp-2 min-w-0 flex-1">
           <span className="font-semibold">{t.timeline[s.label]}</span>
           {leave && <span className="font-semibold"> · {leave}</span>}
-          <span className="font-medium"> · {travel}</span>
+          {/* Opened, the lines below say this. */}
+          <span className="font-medium group-open:hidden">
+            {" · "}
+            {travel}
+            {tea && ` · ${tea}`}
+          </span>
         </span>
         <ChevronDown className="size-4 shrink-0 transition-transform duration-200 ease-out group-open:rotate-180 motion-reduce:transition-none" aria-hidden="true" />
       </summary>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-current/10 px-3 py-2">
-        <span className="inline-flex items-center gap-1">
-          <Car className="size-4" aria-hidden="true" />
-          {travel}
+        <span className="inline-flex min-w-0 items-center gap-1">
+          <Car className="size-4 shrink-0" aria-hidden="true" />
+          <span className="min-w-0">
+            {travel}
+            {own?.roadKm != null && ` · ${fmt(t.timeline.km, { km: own.roadKm })}`}
+            {gap.estimate && ` (${own ? t.timeline.own : t.timeline.estimate})`}
+          </span>
         </span>
+        {tea && (
+          <span className="inline-flex min-w-0 items-center gap-1">
+            <Coffee className="size-4 shrink-0" aria-hidden="true" />
+            <span className="min-w-0 break-words">
+              {tea}
+              {from.breakAfter?.place && ` · ${from.breakAfter.place}`}
+            </span>
+          </span>
+        )}
         <span>{gap.availableMinutes >= 0 ? fmt(t.timeline.free, { time: d(gap.availableMinutes) }) : fmt(t.timeline.overlap, { time: d(-gap.availableMinutes) })}</span>
-        {link && (
-          <Link href={link.href} className="ml-auto font-semibold underline underline-offset-2">
-            {link.label}
-          </Link>
+        {(canManage || link) && (
+          <div className="flex w-full flex-wrap items-center justify-between gap-x-4 gap-y-1 pt-1">
+            {canManage && (
+              <GapEditor
+                from={{ id: from.id, title: from.title }}
+                to={{ id: to.id, title: to.title }}
+                road={road && { places: placePair(road.a.id, road.b.id).join(" "), own: own?.own ?? null, estimate: own ? null : (gap.estimate?.minutes ?? null), mapsHref: directionsUrl(spot(road.a), spot(road.b)) }}
+                note={road || samePlace ? null : gap.journeyId ? "journey" : "noPlace"}
+                tea={from.breakAfter}
+              />
+            )}
+            {link && (
+              <Link href={link.href} className="ml-auto inline-flex min-h-9 items-center font-semibold underline underline-offset-2 pointer-coarse:min-h-[44px]">
+                {link.label}
+              </Link>
+            )}
+          </div>
         )}
       </div>
     </details>

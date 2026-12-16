@@ -10,7 +10,7 @@ export async function getDayPlan(executive: { id: string; defaultBufferMinutes: 
 
   const programmes = await prisma.programme.findMany({
     where: { executiveId: executive.id, officialStart: { gte: start, lt: end } },
-    include: { venue: true },
+    include: { venue: true, breakAfter: { select: { minutes: true, place: true } } },
     orderBy: { officialStart: "asc" },
   });
   const ids = programmes.map((p) => p.id);
@@ -34,6 +34,7 @@ export async function getDayPlan(executive: { id: string; defaultBufferMinutes: 
     venueId: p.venueId,
     venueName: p.venue?.name ?? null,
     status: p.status,
+    breakAfterMinutes: p.breakAfter?.minutes ?? null,
   }));
 
   const planJourneys: PlanJourney[] = journeys.map((j) => {
@@ -74,7 +75,7 @@ export async function checkProgrammeSlot(
   const { start, end } = istDayRange(dateKey);
   const candidateId = slot.id ?? NEW_PROGRAMME_ID;
 
-  const [others, venue] = await Promise.all([
+  const [others, venue, ownBreak] = await Promise.all([
     prisma.programme.findMany({
       where: {
         executiveId: executive.id,
@@ -85,10 +86,11 @@ export async function checkProgrammeSlot(
           { officialStart: { lt: slot.end }, OR: [{ officialEnd: { gt: slot.start } }, { expectedEnd: { gt: slot.start } }] },
         ],
       },
-      include: { venue: true },
+      include: { venue: true, breakAfter: { select: { minutes: true } } },
       orderBy: { officialStart: "asc" },
     }),
     slot.venueId ? prisma.venue.findUnique({ where: { id: slot.venueId } }) : null,
+    slot.id ? prisma.programmeBreak.findUnique({ where: { programmeId: slot.id }, select: { minutes: true } }) : null,
   ]);
   const ids = [...others.map((p) => p.id), ...(slot.id ? [slot.id] : [])];
   const journeys = await prisma.journey.findMany({
@@ -97,8 +99,8 @@ export async function checkProgrammeSlot(
   });
 
   const all = [
-    ...others.map((p) => ({ id: p.id, title: p.title, start: p.officialStart, officialEnd: p.officialEnd, expectedEnd: p.expectedEnd, venueId: p.venueId, venueName: p.venue?.name ?? null, status: p.status, venue: p.venue })),
-    { id: candidateId, title: slot.title || "This programme", start: slot.start, officialEnd: slot.end, expectedEnd: null, venueId: slot.venueId, venueName: venue?.name ?? null, status: "PLANNED" as const, venue },
+    ...others.map((p) => ({ id: p.id, title: p.title, start: p.officialStart, officialEnd: p.officialEnd, expectedEnd: p.expectedEnd, venueId: p.venueId, venueName: p.venue?.name ?? null, status: p.status, venue: p.venue, breakAfterMinutes: p.breakAfter?.minutes ?? null })),
+    { id: candidateId, title: slot.title || "This programme", start: slot.start, officialEnd: slot.end, expectedEnd: null, venueId: slot.venueId, venueName: venue?.name ?? null, status: "PLANNED" as const, venue, breakAfterMinutes: ownBreak?.minutes ?? null },
   ];
   const planJourneys: PlanJourney[] = journeys.map((j) => ({
     id: j.id,

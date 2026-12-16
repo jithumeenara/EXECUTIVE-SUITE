@@ -32,6 +32,8 @@ export function issueText(issue: Pick<Issue, "kind" | "facts">, locale: Locale):
   const t = (x: Date | null | undefined) => (x ? formatTime(x) : "–");
   const a = q(f.a);
   const b = q(f.b);
+  // Same place, so only the tea break takes time.
+  const onlyTea = !f.travel && !!f.brk;
 
   if (locale === "ml") {
     const est = f.estimate ? " യാത്രാസമയം ഏകദേശ കണക്കാണ്; യാത്ര പ്ലാൻ ചെയ്ത് ഉറപ്പാക്കുക." : "";
@@ -39,7 +41,7 @@ export function issueText(issue: Pick<Issue, "kind" | "facts">, locale: Locale):
       case "IMPOSSIBLE_TRAVEL":
         return {
           title: `${b} സമയത്ത് എത്തില്ല (${d(f.late)} വൈകും)`,
-          detail: `യാത്രയ്ക്ക് ${f.estimate ? "ഏകദേശം " : ""}${d(f.travel)} വേണം, ഇടയിൽ ${d(f.available)} മാത്രം. ${f.moveOnly ? `${b} മാറ്റാൻ ആവശ്യപ്പെടുക.` : `${a} ${t(f.leaveBy)}-ന് മുമ്പ് വിടുക, അല്ലെങ്കിൽ ${b} മാറ്റാൻ ആവശ്യപ്പെടുക.`}${est}`,
+          detail: `${onlyTea ? `ചായസമയത്തിന് ${d(f.brk)} വേണം` : `യാത്രയ്ക്ക് ${f.estimate ? "ഏകദേശം " : ""}${d(f.travel)}${f.brk ? `, ചായസമയം ${d(f.brk)}` : ""} വേണം`}, ഇടയിൽ ${d(f.available)} മാത്രം. ${f.moveOnly ? `${b} മാറ്റാൻ ആവശ്യപ്പെടുക.` : `${a} ${t(f.leaveBy)}-ന് മുമ്പ് വിടുക, അല്ലെങ്കിൽ ${b} മാറ്റാൻ ആവശ്യപ്പെടുക.`}${est}`,
         };
       case "OVERLAP":
         return {
@@ -49,14 +51,14 @@ export function issueText(issue: Pick<Issue, "kind" | "facts">, locale: Locale):
       case "TIGHT_BUFFER":
         return {
           title: `${b}-ന് മുമ്പ് സമയം കുറവ്`,
-          detail: `${f.spare ? `${d(f.spare)} മാത്രം ബാക്കി` : "ഒട്ടും സമയം ബാക്കിയില്ല"}; ഇടവേള ${d(f.buffer)} വേണം. ${a} ${t(f.leaveBy)}-ന് വിടുക.${est}`,
+          detail: `${f.spare ? `${d(f.spare)} മാത്രം ബാക്കി` : "ഒട്ടും സമയം ബാക്കിയില്ല"}; ഇടവേള ${d(f.buffer)} വേണം.${f.brk ? ` ചായസമയം ${d(f.brk)} കൂട്ടിയിട്ടുണ്ട്.` : ""} ${a} ${t(f.leaveBy)}-ന് വിടുക.${est}`,
         };
       case "NO_TRAVEL_PLAN":
         return {
           title: `${b}-ലേക്ക് യാത്ര പ്ലാൻ ചെയ്തിട്ടില്ല`,
           detail:
             f.travel !== undefined
-              ? `യാത്രയ്ക്ക് ഏകദേശം ${d(f.travel)}. ${a} ${t(f.leaveBy)}-ന് വിടുക.${est}`
+              ? `യാത്രയ്ക്ക് ഏകദേശം ${d(f.travel)}${f.brk ? `, ചായസമയം ${d(f.brk)}` : ""}. ${a} ${t(f.leaveBy)}-ന് വിടുക.${est}`
               : `${a}, ${b} ഇടയിൽ ${d(f.available)}. യാത്രാസമയം നോക്കാൻ യാത്ര പ്ലാൻ ചെയ്യുക.`,
         };
       case "MISSING_VENUE":
@@ -71,7 +73,7 @@ export function issueText(issue: Pick<Issue, "kind" | "facts">, locale: Locale):
       case "KNOCK_ON_DELAY":
         return {
           title: `${b} ഏകദേശം ${d(f.late)} വൈകി തുടങ്ങും`,
-          detail: `${f.a ? `${a}-ലെ` : "മുമ്പത്തെ പരിപാടിയിലെ"} വൈകൽ കാരണം ${t(f.bStart)}-ന് പകരം ഏകദേശം ${t(f.expected)}-ന്. സംഘാടകരെ അറിയിക്കുക. ഔദ്യോഗിക സമയം മാറില്ല.`,
+          detail: `${f.brk ? "മുമ്പത്തെ വൈകലോ ചായസമയമോ" : `${f.a ? `${a}-ലെ` : "മുമ്പത്തെ പരിപാടിയിലെ"} വൈകൽ`} കാരണം ${t(f.bStart)}-ന് പകരം ഏകദേശം ${t(f.expected)}-ന്. സംഘാടകരെ അറിയിക്കുക. ഔദ്യോഗിക സമയം മാറില്ല.`,
         };
     }
   }
@@ -81,21 +83,21 @@ export function issueText(issue: Pick<Issue, "kind" | "facts">, locale: Locale):
     case "IMPOSSIBLE_TRAVEL":
       return {
         title: `Can't reach ${b} on time (${d(f.late)} late)`,
-        detail: `Travel takes ${f.estimate ? "about " : ""}${d(f.travel)}, but there is only ${d(f.available)} between them. ${f.moveOnly ? `Ask to move ${b}.` : `Leave ${a} by ${t(f.leaveBy)}, or ask to move ${b}.`}${est}`,
+        detail: `${onlyTea ? `The tea break takes ${d(f.brk)}` : `Travel takes ${f.estimate ? "about " : ""}${d(f.travel)}${f.brk ? `, tea break ${d(f.brk)}` : ""}`}, but there is only ${d(f.available)} between them. ${f.moveOnly ? `Ask to move ${b}.` : `Leave ${a} by ${t(f.leaveBy)}, or ask to move ${b}.`}${est}`,
       };
     case "OVERLAP":
       return { title: `${a} and ${b} overlap (${d(f.overlap)})`, detail: `${a} ends at ${t(f.aEnd)}; ${b} starts at ${t(f.bStart)}. Ask the organisers to shorten or move one.` };
     case "TIGHT_BUFFER":
       return {
         title: `Little time before ${b}`,
-        detail: `${f.spare ? `Only ${d(f.spare)} spare` : "No spare time"}; the buffer is ${d(f.buffer)}. Leave ${a} by ${t(f.leaveBy)}.${est}`,
+        detail: `${f.spare ? `Only ${d(f.spare)} spare` : "No spare time"}; the buffer is ${d(f.buffer)}.${f.brk ? ` The tea break (${d(f.brk)}) is counted.` : ""} Leave ${a} by ${t(f.leaveBy)}.${est}`,
       };
     case "NO_TRAVEL_PLAN":
       return {
         title: `No travel planned to ${b}`,
         detail:
           f.travel !== undefined
-            ? `Travel takes about ${d(f.travel)}. Leave ${a} by ${t(f.leaveBy)}.${est}`
+            ? `Travel takes about ${d(f.travel)}${f.brk ? `, tea break ${d(f.brk)}` : ""}. Leave ${a} by ${t(f.leaveBy)}.${est}`
             : `${d(f.available)} between ${a} and ${b}. Plan the journey so travel time can be checked.`,
       };
     case "MISSING_VENUE":
@@ -110,7 +112,7 @@ export function issueText(issue: Pick<Issue, "kind" | "facts">, locale: Locale):
     case "KNOCK_ON_DELAY":
       return {
         title: `${b} may start ${d(f.late)} late`,
-        detail: `Expected about ${t(f.expected)} instead of ${t(f.bStart)}, because of the delay at ${f.a ? a : "an earlier programme"}. Tell the organisers. Official times stay as they are.`,
+        detail: `Expected about ${t(f.expected)} instead of ${t(f.bStart)}, because of the delay ${f.brk ? "or the tea break after" : "at"} ${f.a ? a : "an earlier programme"}. Tell the organisers. Official times stay as they are.`,
       };
   }
 }

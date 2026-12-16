@@ -770,12 +770,14 @@ function gapSummary(g: {
   status: string;
   availableMinutes: number;
   travelMinutes: number | null;
+  breakMinutes: number;
   leaveBy: Date | null;
 }) {
+  const tea = g.breakMinutes ? ` · tea break ${formatDuration(g.breakMinutes)}` : "";
   if (g.travelMinutes === null)
-    return `${formatDuration(Math.max(0, g.availableMinutes))} between programmes, travel not planned`;
-  if (g.travelMinutes === 0) return "Same venue as the other programme";
-  return `Travel ${formatDuration(g.travelMinutes)} · ${g.availableMinutes >= 0 ? `${formatDuration(g.availableMinutes)} free` : "overlap"}${g.leaveBy && g.travelMinutes ? ` · leave by ${formatTime(g.leaveBy)}` : ""}`;
+    return `${formatDuration(Math.max(0, g.availableMinutes))} between programmes, travel not planned${tea}`;
+  if (g.travelMinutes === 0) return `Same venue as the other programme${tea}`;
+  return `Travel ${formatDuration(g.travelMinutes)}${tea} · ${g.availableMinutes >= 0 ? `${formatDuration(g.availableMinutes)} free` : "overlap"}${g.leaveBy && g.travelMinutes ? ` · leave by ${formatTime(g.leaveBy)}` : ""}`;
 }
 
 function TravelLink({

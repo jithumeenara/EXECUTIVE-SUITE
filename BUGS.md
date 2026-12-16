@@ -38,6 +38,11 @@ None known (16 Dec 2026).
 
 ## Fixed
 
+- **16 Dec 2026: Malayalam words could be split in alerts.** The joiners some keyboards type inside a
+  word were taken out of titles in notifications and Telegram. `tests/unit/day-gap.test.ts`.
+- **16 Dec 2026: "Plan journey" showed another executive's programme.** An id in the address was enough
+  to see its place and end time. Only programmes of an executive the person may see are used now.
+  `tests/e2e/day-gap.spec.ts`.
 - **16 Dec 2026: clash check missed some programmes.** One that started the next morning, and a long one
   still going on when a third programme started, were not reported. Both now count, in the popup, the
   full form and the day's alerts. `tests/e2e/quick-add.spec.ts`, `tests/unit/conflicts.test.ts`.

@@ -3,7 +3,7 @@
 // For one executive and one day it looks at programmes in time order and, for each pair of
 // consecutive programmes, compares the time available with the travel time plus a buffer:
 //
-//   previous end (expected end if running over) + travel + buffer  must be ≤  next start
+//   previous end (expected end if running over) + tea break + travel + buffer  must be ≤  next start
 //
 // It then carries delays forward through the day (delay propagation): if a programme runs over,
 // or travel takes longer than the gap, every later programme gets an expected start ("late by N").
@@ -32,6 +32,8 @@ export interface PlanProgramme {
   venueId: string | null;
   venueName: string | null;
   status: PlanStatus;
+  /** A tea break after it, before the next one (minutes). */
+  breakAfterMinutes?: number | null;
 }
 
 export interface PlanJourney {
@@ -65,6 +67,8 @@ export interface IssueFacts {
   b?: string;
   /** Minutes: travel, time between the two, minutes late, buffer, spare time, overlap. */
   travel?: number;
+  /** Tea break between the two, if any. */
+  brk?: number;
   available?: number;
   late?: number;
   buffer?: number;
@@ -113,8 +117,10 @@ export interface Gap {
   /** Minutes between previous (expected) end and next start. Negative = overlap. */
   availableMinutes: number;
   travelMinutes: number | null;
+  /** Tea break between the two (0 = none). */
+  breakMinutes: number;
   bufferMinutes: number;
-  /** available − travel − buffer. Negative means the buffer (or more) is lost. */
+  /** available − break − travel − buffer. Negative means the buffer (or more) is lost. */
   slackMinutes: number | null;
   status: GapStatus;
   /** Latest time to leave the previous venue and still keep the buffer. */
@@ -122,7 +128,7 @@ export interface Gap {
   /** When to leave, as every screen and message shows it: see leaveBy(). Null on a clash with no planned leg. */
   leaveBy: Date | null;
   journeyId: string | null;
-  /** Set when travelMinutes is an estimate because no journey is planned yet. */
+  /** Where travelMinutes comes from when no journey is planned yet: the PA's own figure or an estimate. */
   estimate: TravelEstimate | null;
 }
 
@@ -196,9 +202,13 @@ export function analyseDay(all: PlanProgramme[], journeys: PlanJourney[], buffer
     const sameVenue = a.venueId !== null && a.venueId === b.venueId;
     const estimate = !journey && !sameVenue ? (estimates?.[gapKey(a.id, b.id)] ?? null) : null;
     const travel = journey ? journey.travelMinutes : sameVenue ? 0 : estimate ? estimate.minutes : null;
-    const about = estimate ? "about " : "";
-    const est = estimate ? ` (estimate: ${estimate.detail})` : "";
-    const confirm = estimate ? " Plan the travel to confirm." : "";
+    // The PA's own figure is not a guess: no "about", and nothing to confirm.
+    const guess = estimate !== null && estimate.source !== "own";
+    const about = guess ? "about " : "";
+    const est = guess ? ` (estimate: ${estimate.detail})` : "";
+    const confirm = guess ? " Plan the travel to confirm." : "";
+    const brk = a.breakAfterMinutes ?? 0;
+    const tea = brk ? ` plus a tea break of ${dur(brk)}` : "";
 
     let status: GapStatus = "ok";
     let slack: number | null = null;
@@ -244,9 +254,10 @@ export function analyseDay(all: PlanProgramme[], journeys: PlanJourney[], buffer
         });
       }
     } else {
-      slack = available - travel - bufferMinutes;
-      latestDeparture = new Date(b.start.getTime() - (travel + bufferMinutes) * MS_MIN);
-      if (available >= 0 && available - travel < 0) {
+      const needed = travel + brk;
+      slack = available - needed - bufferMinutes;
+      latestDeparture = new Date(b.start.getTime() - (needed + bufferMinutes) * MS_MIN);
+      if (available >= 0 && available - needed < 0) {
         status = "conflict";
         // Leaving "by" a time before the earlier programme even starts is no advice: then only
         // moving the later programme helps.
@@ -255,9 +266,9 @@ export function analyseDay(all: PlanProgramme[], journeys: PlanJourney[], buffer
           kind: "IMPOSSIBLE_TRAVEL",
           severity: "critical",
           programmeIds: [a.id, b.id],
-          message: `Travel to “${b.title}” needs ${about}${dur(travel)}${est} but there is only ${dur(available)}. The executive would arrive about ${dur(travel - available)} late.`,
+          message: `${travel === 0 ? `The tea break before “${b.title}” needs ${dur(brk)}` : `Travel to “${b.title}” needs ${about}${dur(travel)}${est}${tea}`} but there is only ${dur(available)}. The executive would arrive about ${dur(needed - available)} late.`,
           suggestion: moveOnly ? `Ask to move “${b.title}”.${confirm}` : `Leave “${a.title}” by ${hhmm(latestDeparture)}, or ask to move “${b.title}”.${confirm}`,
-          facts: { a: a.title, b: b.title, travel, available, late: travel - available, leaveBy: latestDeparture, estimate: !!estimate, moveOnly },
+          facts: { a: a.title, b: b.title, travel, brk, available, late: needed - available, leaveBy: latestDeparture, estimate: guess, moveOnly },
         });
       } else if (available >= 0 && slack < 0) {
         status = status === "conflict" ? status : "tight";
@@ -266,21 +277,21 @@ export function analyseDay(all: PlanProgramme[], journeys: PlanJourney[], buffer
           severity: "warning",
           programmeIds: [a.id, b.id],
           message:
-            available === travel
-              ? `No spare time before “${b.title}” (buffer is ${dur(bufferMinutes)}${estimate ? `; travel ${about}${dur(travel)}${est}` : ""}).`
-              : `Only ${dur(available - travel)} spare before “${b.title}” (buffer is ${dur(bufferMinutes)}${estimate ? `; travel ${about}${dur(travel)}${est}` : ""}).`,
+            available === needed
+              ? `No spare time before “${b.title}” (buffer is ${dur(bufferMinutes)}${estimate ? `; travel ${about}${dur(travel)}${est}${tea}` : ""}).`
+              : `Only ${dur(available - needed)} spare before “${b.title}” (buffer is ${dur(bufferMinutes)}${estimate ? `; travel ${about}${dur(travel)}${est}${tea}` : ""}).`,
           suggestion: `Leave “${a.title}” by ${hhmm(latestDeparture)} to keep the buffer.${confirm}`,
-          facts: { a: a.title, b: b.title, travel, spare: available - travel, buffer: bufferMinutes, leaveBy: latestDeparture, estimate: !!estimate },
+          facts: { a: a.title, b: b.title, travel, brk, spare: available - needed, buffer: bufferMinutes, leaveBy: latestDeparture, estimate: guess },
         });
-      } else if (estimate && available >= 0) {
-        // Enough time on the estimate, but no car or ticket is arranged yet.
+      } else if (guess && available >= 0) {
+        // Enough time on the estimate, but nobody has said how long it really takes.
         issues.push({
           kind: "NO_TRAVEL_PLAN",
           severity: "warning",
           programmeIds: [a.id, b.id],
-          message: `No travel planned from “${a.title}” to “${b.title}”. Travel takes ${about}${dur(travel)}${est}.`,
+          message: `No travel planned from “${a.title}” to “${b.title}”. Travel takes ${about}${dur(travel)}${est}${tea}.`,
           suggestion: `Leave “${a.title}” by ${hhmm(latestDeparture)}.${confirm}`,
-          facts: { a: a.title, b: b.title, travel, leaveBy: latestDeparture, estimate: true },
+          facts: { a: a.title, b: b.title, travel, brk, leaveBy: latestDeparture, estimate: true },
         });
       }
     }
@@ -316,6 +327,7 @@ export function analyseDay(all: PlanProgramme[], journeys: PlanJourney[], buffer
       toId: b.id,
       availableMinutes: available,
       travelMinutes: travel,
+      breakMinutes: brk,
       bufferMinutes,
       slackMinutes: slack,
       status,
@@ -336,7 +348,7 @@ export function analyseDay(all: PlanProgramme[], journeys: PlanJourney[], buffer
     const settled = p.status === "ONGOING" || p.status === "COMPLETED";
     if (prev && !settled) {
       const gap = gaps[i - 1];
-      const arrival = new Date(prev.end.getTime() + (gap.travelMinutes ?? 0) * MS_MIN);
+      const arrival = new Date(prev.end.getTime() + ((gap.travelMinutes ?? 0) + gap.breakMinutes) * MS_MIN);
       if (arrival > p.start) {
         start = arrival;
         causeId = prev.causeId ?? prev.id;
@@ -349,9 +361,9 @@ export function analyseDay(all: PlanProgramme[], journeys: PlanJourney[], buffer
           kind: "KNOCK_ON_DELAY",
           severity: "warning",
           programmeIds: [causeId, p.id],
-          message: `“${p.title}” would start about ${dur(late)} late (about ${hhmm(start)} instead of ${hhmm(p.start)}) because of the delay from “${cause?.title ?? "an earlier programme"}”.`,
+          message: `“${p.title}” would start about ${dur(late)} late (about ${hhmm(start)} instead of ${hhmm(p.start)}) because of the delay${gap.breakMinutes ? " or the tea break" : ""} after “${cause?.title ?? "an earlier programme"}”.`,
           suggestion: `Tell the organisers of “${p.title}”, or shorten an earlier stop. Official times stay as they are.`,
-          facts: { a: cause?.title, b: p.title, late, expected: start, bStart: p.start },
+          facts: { a: cause?.title, b: p.title, late, brk: gap.breakMinutes, expected: start, bStart: p.start },
         });
       }
     }

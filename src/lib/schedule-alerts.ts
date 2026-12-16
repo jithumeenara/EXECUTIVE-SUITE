@@ -19,9 +19,12 @@ export function isNearTerm(starts: (Date | null | undefined)[], now = new Date()
  */
 export const ON_SCHEDULE: readonly string[] = ["PLANNED", "CONFIRMED", "EN_ROUTE", "ONGOING"];
 
-/** Titles go into notifications and Telegram as one plain line: no line breaks or control characters. */
+/**
+ * Titles go into notifications and Telegram as one plain line: no line breaks, control characters or
+ * direction marks. The two joiners stay: Malayalam letters need them.
+ */
 export function oneLine(text: string): string {
-  return text.replace(/[\p{Cc}\p{Cf}\u2028\u2029]+/gu, " ").replace(/\s+/g, " ").trim();
+  return text.replace(/(?:[\p{Cc}\u2028\u2029]|(?![\u200c\u200d])\p{Cf})+/gu, " ").replace(/\s+/g, " ").trim();
 }
 
 /** A programme expected to start at least this late is announced as at risk. */

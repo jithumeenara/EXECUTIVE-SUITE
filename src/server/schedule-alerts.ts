@@ -68,7 +68,7 @@ export async function runAtRiskAlerts(now = new Date()): Promise<number> {
     // One executive's problem must not stop the alerts of the others.
     try {
       for (const r of await firmRisks(e, now)) {
-        const why = r.causeTitle ? ` because “${r.causeTitle}” is running over or the travel takes longer` : " (travel takes longer than the time between programmes)";
+        const why = r.causeTitle ? ` because “${r.causeTitle}” is running over, or the travel or a tea break takes longer` : " (the travel or a tea break takes longer than the time between programmes)";
         sent += await prisma.$transaction(async (tx) => {
           // Claimed in the same transaction: if sending fails, the next minute tries again.
           const claimed = await tx.reminderLog.createMany({ data: [{ key: atRiskKey(r) }], skipDuplicates: true });

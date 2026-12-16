@@ -1,6 +1,7 @@
 // Travel-time estimates for gaps that have no travel plan yet. Pure functions (unit-tested).
 //
 // Free sources only, best first:
+//   0. own:      km and/or minutes the PA typed for these two places (src/lib/day-gap.ts); always wins
 //   1. history:  actual times of earlier trips between the same two venues (median of recent ones)
 //   2. plan:     travel times the PA entered for earlier journeys between the same venues
 //   3. distance: straight-line distance × road factor ÷ average speed
@@ -16,7 +17,7 @@ export const AVERAGE_SPEED_KMH = 40;
 /** Getting into the car, parking, walking in: never less than this between two different venues. */
 export const MIN_TRAVEL_MINUTES = 10;
 
-export type EstimateSource = "history" | "plan" | "distance";
+export type EstimateSource = "own" | "history" | "plan" | "distance";
 
 export interface TravelEstimate {
   minutes: number;
@@ -24,7 +25,12 @@ export interface TravelEstimate {
   /** Short explanation for people, e.g. "median of 3 earlier trips" or "about 54 km by road". */
   detail: string;
   roadKm: number | null;
+  /** Exactly what was typed, when source is "own". */
+  own?: { distanceKm: number | null; minutes: number | null };
 }
+
+/** Minutes for a road whose length is known but not its time. */
+export const minutesForKm = (km: number) => Math.max(MIN_TRAVEL_MINUTES, roundUp5((km / AVERAGE_SPEED_KMH) * 60));
 
 export interface Point {
   latitude: number;
@@ -61,7 +67,13 @@ export function estimateTravel(input: {
   actualMinutes?: number[];
   /** Minutes of earlier planned journeys between these venues. */
   plannedMinutes?: number[];
+  /** What the PA typed for these two places. */
+  own?: { distanceKm: number | null; minutes: number | null } | null;
 }): TravelEstimate | null {
+  const own = input.own;
+  if (own && (own.minutes !== null || own.distanceKm !== null)) {
+    return { minutes: own.minutes ?? minutesForKm(own.distanceKm!), source: "own", detail: own.distanceKm === null ? "entered by the office" : `${own.distanceKm} km, entered by the office`, roadKm: own.distanceKm, own: { distanceKm: own.distanceKm, minutes: own.minutes } };
+  }
   const roadKm = input.from && input.to ? Math.round(roadKmBetween(input.from, input.to)) : null;
   const actual = (input.actualMinutes ?? []).filter((m) => m > 0 && m < 24 * 60);
   if (actual.length > 0) {
@@ -72,8 +84,7 @@ export function estimateTravel(input: {
     return { minutes: Math.max(MIN_TRAVEL_MINUTES, roundUp5(median(planned))), source: "plan", detail: planned.length === 1 ? "from an earlier travel plan" : `from ${planned.length} earlier travel plans`, roadKm };
   }
   if (roadKm === null) return null;
-  const minutes = Math.max(MIN_TRAVEL_MINUTES, roundUp5((roadKm / AVERAGE_SPEED_KMH) * 60));
-  return { minutes, source: "distance", detail: `about ${roadKm} km by road at ${AVERAGE_SPEED_KMH} km/h`, roadKm };
+  return { minutes: minutesForKm(roadKm), source: "distance", detail: `about ${roadKm} km by road at ${AVERAGE_SPEED_KMH} km/h`, roadKm };
 }
 
 /** Average speed of a finished trip, or null when it cannot be worked out sensibly. */
