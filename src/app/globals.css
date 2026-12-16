@@ -152,6 +152,33 @@ html:has(dialog[open]) {
   }
 }
 
+/* Alerts (src/components/alert-bar.tsx): the icons shake briefly, rest, and shake again, all the time
+   (asked for by the office; still when the device asks for less motion). Only transform moves. */
+.alert-shake {
+  animation: alert-shake 2.8s ease-in-out infinite;
+}
+@keyframes alert-shake {
+  0%,
+  24%,
+  100% {
+    transform: rotate(0);
+  }
+  4%,
+  12%,
+  20% {
+    transform: rotate(-14deg);
+  }
+  8%,
+  16% {
+    transform: rotate(14deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .alert-shake {
+    animation: none;
+  }
+}
+
 /* Malayalam chosen (EN / മ): the whole page in Anek Malayalam, so both scripts match. */
 /* Letter-spacing pulls Malayalam letters apart: none for the small uppercase labels. */
 [lang="ml"] .tracking-wide,

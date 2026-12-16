@@ -17,7 +17,7 @@ export async function DayPeopleRow({ executiveId, date, empty, canManage }: { ex
   if (people.length === 0 && (empty || !canEdit)) return null;
   const time = (d: Date | null) => (d ? formatTime(d) : "");
   return (
-    <div className="flex items-center gap-2.5 rounded-xl bg-canvas py-1.5 pl-3 pr-1.5 text-sm">
+    <div className="flex items-center gap-2 text-sm">
       <UsersRound className="size-4 shrink-0 text-muted" aria-hidden="true" />
       <div className="min-w-0 flex-1">
         {people.length === 0 ? (

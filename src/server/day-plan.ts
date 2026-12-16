@@ -56,7 +56,7 @@ export async function getDayPlan(executive: { id: string; defaultBufferMinutes: 
     planned,
   );
   const analysis = analyseDay(planProgrammes, planJourneys, executive.defaultBufferMinutes, estimates);
-  return { programmes, journeys, analysis, planJourneys, planProgrammes, estimates };
+  return { programmes, journeys, analysis, planJourneys, planProgrammes, estimates, planned };
 }
 
 export type DayPlan = Awaited<ReturnType<typeof getDayPlan>>;

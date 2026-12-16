@@ -85,7 +85,7 @@ test.describe("the day on one card", () => {
       const main = page.getByRole("main");
       await expect(main.getByText("No clashes. The day works.")).toHaveCount(0);
       await expect(main.locator("summary").filter({ hasText: "1 clash" })).toBeVisible();
-      await expect(main.getByText(`Arrives late at “E2E day first ${run}” (10:45)`)).toBeVisible();
+      await expect(main.locator("summary").getByText(`Arrives late at “E2E day first ${run}” (10:45)`)).toBeVisible();
     } finally {
       await db.query(`UPDATE journey_segments SET "arriveAt" = $2 WHERE "journeyId" = $1`, [ids.out, utc("09:30")]);
     }
@@ -124,7 +124,7 @@ test.describe("the day on one card", () => {
     try {
       await page.goto(`/calendar?view=day&date=${DAY}`);
       const state = page.getByRole("main").locator("summary").filter({ hasText: "1 clash" });
-      const title = page.getByRole("main").getByText(`Can't reach “E2E day second ${run}” on time`);
+      const title = page.getByRole("main").locator("summary").getByText(`Can't reach “E2E day second ${run}” on time`);
       await expect(state).toBeVisible();
       await expect(title).toBeVisible();
       const advice = page.getByRole("main").getByText(/Travel takes 2 h/).first();

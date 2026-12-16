@@ -6,6 +6,7 @@ import type { Role } from "@/lib/permissions";
 import { dailyDue, departureDue, formatClock, istMinuteOfDay, questionDue, reminderKey } from "@/lib/reminders";
 import { finishQuestion, startQuestion, type InlineKeyboard } from "@/lib/telegram-format";
 import { addDaysKey, formatDuration, formatLongDay, formatTime, istDateKey } from "@/lib/time";
+import { getDayConfirmation } from "@/server/day-confirmation";
 import { getDayPlan } from "@/server/day-plan";
 import { getReminderSettings, getTwoFactorPolicy } from "@/server/system-settings";
 import { executiveIdsFor } from "@/server/visibility";
@@ -58,7 +59,11 @@ async function eveningMessage(user: { id: string; role: Role }, date: string, no
     const programmes = plan.programmes.filter((p) => p.status !== "DRAFT");
     const events = await prisma.programmeStatusEvent.findMany({ where: { programmeId: { in: programmes.map((p) => p.id) } }, select: { programmeId: true, toStatus: true, createdAt: true } });
     const s = summariseDay(programmes.map((p) => ({ ...p, events: events.filter((x) => x.programmeId === p.id) })), now);
-    const tomorrow = (await getDayPlan(e, addDaysKey(date, 1))).analysis.programmes.find((p) => p.status !== "DRAFT");
+    const next = addDaysKey(date, 1);
+    const nextPlan = await getDayPlan(e, next);
+    const tomorrow = nextPlan.analysis.programmes.find((p) => p.status !== "DRAFT");
+    // For the office: has tomorrow been looked through?
+    const checked = tomorrow && OFFICE.includes(user.role) ? await getDayConfirmation(e.id, next, nextPlan).catch((err) => (console.error("Day confirmation could not be read:", err instanceof Error ? err.message : err), null)) : null;
     out.push(
       "",
       e.name,
@@ -69,6 +74,7 @@ async function eveningMessage(user: { id: string; role: Role }, date: string, no
       ...s.rows.filter((r) => r.outcome === "upcoming").map((r) => `   Still to come: “${r.title}” (${formatTime(r.officialStart)})`),
       ...s.rows.filter((r) => r.outcome === "missed").map((r) => `   Not marked: “${r.title}” (${formatTime(r.officialStart)})`),
       tomorrow ? `Tomorrow first: ${formatTime(tomorrow.start)} ${tomorrow.title}${tomorrow.venueName ? ` · ${tomorrow.venueName}` : ""}` : "Tomorrow: nothing scheduled.",
+      ...(checked ? [checked.state === "confirmed" ? "Tomorrow is confirmed." : checked.state === "changed" ? "Tomorrow changed after it was confirmed. Please look at it again." : "Tomorrow is not confirmed yet."] : []),
     );
   }
   return out.join("\n").slice(0, 4000);

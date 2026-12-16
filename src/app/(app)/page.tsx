@@ -4,8 +4,9 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { ChevronRight, MapPin, Phone } from "lucide-react";
 import { Alert, Card, CardBody, CardHeader, EmptyState, ButtonLink, buttonClass, cn } from "@/components/ui";
+import { ConfirmDay } from "@/components/day-confirm";
 import { DayPeopleRow } from "@/components/day-people";
-import { DayTimeline, IssueList } from "@/components/day-timeline";
+import { DayTimeline, IssueBar } from "@/components/day-timeline";
 import { QuerySelect } from "@/components/pickers";
 import { ActionQueue } from "@/components/action-queue";
 import { Countdown } from "@/components/countdown";
@@ -28,6 +29,8 @@ import { REPLY_SOON_DAYS } from "@/lib/invitations";
 import type { OfflineDay } from "@/lib/offline-day";
 import { nextProgramme, whereNow, type WhereNow, type WhereProgramme } from "@/lib/where-now";
 import { resolveExecutive } from "@/server/executives";
+import { CONFIRM_FROM_HOUR } from "@/lib/day-confirm";
+import { getDayConfirmation } from "@/server/day-confirmation";
 import { getDayPlan } from "@/server/day-plan";
 import { venueOptions } from "@/server/options";
 import { quickStart } from "@/lib/quick-add";
@@ -127,6 +130,11 @@ export default async function TodayPage({ searchParams }: PageProps<"/">) {
       : [],
     manage ? venueOptions() : [],
   ]);
+  // From the afternoon: has tomorrow been looked through?
+  const tomorrow = addDaysKey(today, 1);
+  const tomorrowPlan = manage && h >= CONFIRM_FROM_HOUR ? await getDayPlan(executive, tomorrow) : null;
+  const tomorrowState = tomorrowPlan && (await getDayConfirmation(executive.id, tomorrow, tomorrowPlan));
+  const confirmation = await getDayConfirmation(executive.id, today, plan);
   const paContacts = await staffContacts(myPas.map((a) => a.user.id));
   const queue = buildActionQueue({
     programmes: active,
@@ -141,6 +149,7 @@ export default async function TodayPage({ searchParams }: PageProps<"/">) {
     pendingApprovals,
     invitationReplies: { due: repliesDue, overdue: repliesOverdue },
     documents,
+    tomorrow: tomorrowPlan && tomorrowState?.fingerprint ? { state: tomorrowState.state, date: tomorrow, programmes: tomorrowPlan.analysis.programmes.filter((p) => p.status !== "DRAFT").length } : null,
     now,
     canManage: manage,
   });
@@ -168,8 +177,9 @@ export default async function TodayPage({ searchParams }: PageProps<"/">) {
     }),
   };
 
+  // Nothing beside the day: it takes the whole width.
+  const wide = user.role !== "executive" && queue.length === 0;
   const lateBy = next ? (plan.analysis.forecast[next.id]?.lateMinutes ?? 0) : 0;
-  const issues = plan.analysis.issues;
 
   return (
     <>
@@ -187,10 +197,10 @@ export default async function TodayPage({ searchParams }: PageProps<"/">) {
         </div>
       )}
 
-      {/* Phones: now → needs you → the day → alerts. Wide screens: now and the day on the left,
-          needs you and alerts on the right (in view while scrolling). Row 1 is as tall as "now". */}
+      {/* Phones: now → needs you → the day with its alerts. Wide screens: now and the day on the left,
+          needs you on the right (in view while scrolling). Row 1 is as tall as "now". */}
       <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-5 lg:grid-rows-[auto_1fr] [&>*]:min-w-0">
-        <div className="order-1 lg:order-none lg:col-span-3">
+        <div className={cn("order-1 lg:order-none", wide ? "lg:col-span-5" : "lg:col-span-3")}>
           {/* Now and next */}
           <Card aria-labelledby="now-title" className="overflow-hidden">
             <div className="px-4 pb-4 pt-4 sm:px-5 sm:pt-5">
@@ -249,8 +259,8 @@ export default async function TodayPage({ searchParams }: PageProps<"/">) {
           </Card>
 
         </div>
-        {/* Right column on wide screens (stays in view): what needs doing, then the alerts. */}
-        <div className="contents lg:sticky lg:top-8 lg:col-span-2 lg:col-start-4 lg:row-span-2 lg:row-start-1 lg:block lg:space-y-5">
+        {/* Right column on wide screens (stays in view): what needs doing. */}
+        <div className={cn("contents lg:sticky lg:top-8 lg:col-span-2 lg:col-start-4 lg:row-span-2 lg:row-start-1 lg:block lg:space-y-5", wide && "lg:hidden")}>
           {user.role === "executive" && (
             <Card className="order-2 lg:order-none">
               <CardHeader title={t.today.yourPa} />
@@ -284,22 +294,8 @@ export default async function TodayPage({ searchParams }: PageProps<"/">) {
           <div className="order-2 lg:order-none">
             <ActionQueue items={queue} exec={executive.id} />
           </div>
-          <Card className="order-4 lg:order-none">
-            <CardHeader title={t.alerts.title} />
-            <CardBody className="pt-2">
-              {issues.length === 0 ? (
-                <p className="flex items-center gap-2 text-sm text-success-600">
-                  <span className="size-2.5 rounded-full bg-success-600" aria-hidden="true" />
-                  {t.alerts.none}
-                </p>
-              ) : (
-                <IssueList issues={issues} limit={5} moreHref={`/calendar?view=day&date=${today}&exec=${executive.id}`} />
-              )}
-            </CardBody>
-          </Card>
-
         </div>
-        <div className="order-3 lg:order-none lg:col-span-3">
+        <div className={cn("order-3 lg:order-none", wide ? "lg:col-span-5" : "lg:col-span-3")}>
           {/* The day in time order; travel between programmes is one line, tap to open. */}
           <Card>
             <CardHeader
@@ -311,8 +307,10 @@ export default async function TodayPage({ searchParams }: PageProps<"/">) {
               }
             />
             <CardBody className="space-y-3 pt-2">
+              <IssueBar issues={plan.analysis.issues} />
               <DayPeopleRow executiveId={executive.id} date={today} empty={nothing} canManage={manage} />
               {nothing ? <p className="py-6 text-center text-sm text-muted">{t.today.noProgrammes}</p> : <DayTimeline plan={plan} canManage={manage} />}
+              <ConfirmDay confirmation={confirmation} executiveId={executive.id} date={today} canManage={manage} clashes={plan.analysis.issues.filter((i) => i.severity === "critical").length} ask={false} />
             </CardBody>
           </Card>
         </div>

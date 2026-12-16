@@ -37,12 +37,14 @@ test.describe("PA", () => {
     await expect(page.getByText("Tight").first()).toBeVisible();
   });
 
-  test("calendar in Malayalam: alerts under the calendar, one line each", async ({ page, context }) => {
+  test("calendar in Malayalam: alerts in one line, all of them with one tap", async ({ page, context }) => {
     await context.addCookies([{ name: "es-lang", value: "ml", domain: "localhost", path: "/" }]);
     await page.goto("/calendar");
     await expect(page.getByRole("heading", { name: "ഷെഡ്യൂൾ", level: 1 })).toBeVisible();
-    await expect(page.getByText("“Public meeting” സമയത്ത് എത്തില്ല (8 മണിക്കൂർ വൈകും)").first()).toBeVisible();
-    await expect(page.getByText("സമയം കുറവ്").first()).toBeVisible();
+    const alerts = page.getByRole("main").locator("details:has(> summary .alert-shake)");
+    await expect(alerts.locator("summary").getByText("“Public meeting” സമയത്ത് എത്തില്ല (8 മണിക്കൂർ വൈകും)")).toBeVisible();
+    await alerts.locator("summary").click();
+    await expect(alerts.getByRole("listitem").getByText("സമയം കുറവ്").first()).toBeVisible();
     // No sideways scrolling on a phone-width screen.
     await page.setViewportSize({ width: 390, height: 844 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);

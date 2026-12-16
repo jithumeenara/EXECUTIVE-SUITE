@@ -48,8 +48,8 @@ test.describe("checking a programme time before saving", () => {
 
       // 3. Same noon slot but at Vadakara (Kozhikode, 7+ hours away): a conflict.
       await page.getByLabel("Venue").selectOption({ label: "Vadakara Town Hall (Kozhikode)" });
-      await expect(panel.getByLabel("Conflict").first()).toBeVisible();
-      await expect(panel.getByText(/needs about \d+ h .*estimate/)).toBeVisible();
+      await expect(panel.locator("summary").filter({ hasText: "1 clash" })).toBeVisible();
+      await expect(panel.getByRole("listitem").getByText(/needs about \d+ h .*estimate/)).toBeVisible();
       await page.getByRole("button", { name: "Create programme" }).click();
       await expect(page.getByText(/This time clashes with the day's plan/)).toBeVisible();
       await expect(page).toHaveURL(/\/programmes\/new$/);

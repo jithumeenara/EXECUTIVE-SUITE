@@ -3,7 +3,7 @@ import { ChangeList } from "@/components/change-list";
 import { notFound } from "next/navigation";
 import { History } from "lucide-react";
 import { Badge, Card, CardBody, CardHeader, Detail, PageHeader } from "@/components/ui";
-import { IssueList } from "@/components/day-timeline";
+import { IssueSheet } from "@/components/day-timeline";
 import { PrintButton } from "@/components/print-button";
 import { RestrictedMark } from "@/components/restricted-mark";
 import { canManage, requireUser, visibleExecutiveIds } from "@/lib/authz";
@@ -90,7 +90,7 @@ export default async function ProgrammeBriefPage({ params }: PageProps<"/program
       <RestrictedMark name={user.name} at={now} />
 
       <div className="space-y-5">
-        {issues.length > 0 && <IssueList issues={issues} expanded />}
+        {issues.length > 0 && <IssueSheet issues={issues} />}
         <Card className="print:break-inside-avoid">
           <CardHeader title="At a glance" action={<Badge tone={st.tone}>{st.label}</Badge>} />
           <CardBody>

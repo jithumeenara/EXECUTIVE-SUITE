@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { AlertTriangle, Car, CheckCircle2, ChevronDown, CircleHelp, Coffee, MapPin, OctagonAlert } from "lucide-react";
+import { AlertBar } from "@/components/alert-bar";
 import { Badge, cn } from "@/components/ui";
 import type { DayPlan } from "@/server/day-plan";
 import type { Gap, Issue } from "@/lib/conflicts";
@@ -15,11 +16,12 @@ import { fmt, type Locale } from "@/i18n";
 import { dictionaryFor, getLocale } from "@/i18n/server";
 import type { Dictionary } from "@/i18n/dictionaries/en";
 
+/** The colour is on the icon and the first words only; the line itself is quiet. */
 const gapStyle: Record<Gap["status"], { cls: string; icon: React.ReactNode; label: keyof Dictionary["timeline"] }> = {
-  ok: { cls: "border-success-50 bg-success-50 text-success-600", icon: <CheckCircle2 className="size-4" />, label: "onTime" },
-  tight: { cls: "border-warning-50 bg-warning-50 text-warning-600", icon: <AlertTriangle className="size-4" />, label: "tight" },
-  conflict: { cls: "border-brand-100 bg-brand-50 text-brand-700", icon: <OctagonAlert className="size-4" />, label: "conflict" },
-  unknown: { cls: "border-line bg-canvas text-ink-soft", icon: <CircleHelp className="size-4" />, label: "unknown" },
+  ok: { cls: "text-success-600", icon: <CheckCircle2 className="size-4" />, label: "onTime" },
+  tight: { cls: "text-warning-600", icon: <AlertTriangle className="size-4" />, label: "tight" },
+  conflict: { cls: "text-brand-700", icon: <OctagonAlert className="size-4" />, label: "conflict" },
+  unknown: { cls: "text-ink-soft", icon: <CircleHelp className="size-4" />, label: "unknown" },
 };
 
 /** Hides the browser's own marker on <summary> (a chevron is drawn instead). */
@@ -189,25 +191,28 @@ function GapRow({ gap, from, to, canManage, t, locale }: { gap: Gap; from: DayPr
   const samePlace = from.venueId !== null && from.venueId === to.venueId;
   const road = !gap.journeyId && !samePlace && from.venue && to.venue ? { a: from.venue, b: to.venue } : null;
   return (
-    <details className={cn("group mt-2 rounded-xl border text-sm", s.cls)}>
-      <summary className={cn(SUMMARY, "flex min-h-10 items-center gap-2 px-3 py-1.5")}>
-        <span className="shrink-0" aria-hidden="true">
+    <details className="group mt-1 rounded-xl bg-canvas text-sm">
+      <summary className={cn(SUMMARY, "flex min-h-10 items-center gap-2 px-3 py-1.5 pointer-coarse:min-h-[44px]")}>
+        <span className={cn("shrink-0", s.cls)} aria-hidden="true">
           {s.icon}
         </span>
-        {/* Leave-by first: it is what the PA acts on. Two lines at most, never cut mid-word. */}
-        <span className="line-clamp-2 min-w-0 flex-1">
-          <span className="font-semibold">{t.timeline[s.label]}</span>
-          {leave && <span className="font-semibold"> · {leave}</span>}
-          {/* Opened, the lines below say this. */}
-          <span className="font-medium group-open:hidden">
+        {/* Always one line. Leave-by first: it is what the PA acts on; the icon's colour then says the rest. */}
+        <span className="min-w-0 flex-1 truncate">
+          <span className={cn("font-semibold", s.cls)}>
+            <span className={leave ? "sr-only" : undefined}>{t.timeline[s.label]}</span>
+            {leave && <span className="sr-only"> · </span>}
+            {leave}
+          </span>
+          {/* Opened, the lines below say this; on a phone the leave-by time is enough. */}
+          <span className={cn("text-ink-soft group-open:hidden", leave && "max-sm:hidden")}>
             {" · "}
             {travel}
             {tea && ` · ${tea}`}
           </span>
         </span>
-        <ChevronDown className="size-4 shrink-0 transition-transform duration-200 ease-out group-open:rotate-180 motion-reduce:transition-none" aria-hidden="true" />
+        <ChevronDown className="size-4 shrink-0 text-muted transition-transform duration-200 ease-out group-open:rotate-180 motion-reduce:transition-none" aria-hidden="true" />
       </summary>
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-current/10 px-3 py-2">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-line px-3 py-2 text-ink-soft">
         <span className="inline-flex min-w-0 items-center gap-1">
           <Car className="size-4 shrink-0" aria-hidden="true" />
           <span className="min-w-0">
@@ -249,57 +254,42 @@ function GapRow({ gap, from, to, canManage, t, locale }: { gap: Gap; from: DayPr
   );
 }
 
-/**
- * Alerts: each is one line (its title); tap to open what to do. Worded in the chosen language
- * from the issue's facts (src/lib/issue-text.ts). Clashes first.
- */
-export async function IssueList({
-  issues,
-  limit,
-  expanded = false,
-  moreHref,
-}: {
-  issues: Issue[];
-  limit?: number;
-  /** Printed sheets: every alert open, titles not cut. */
-  expanded?: boolean;
-  /** Where "+ n more" leads (the day's full list). */
-  moreHref?: string;
-}) {
+/** The conflict engine's issues in one line, worded in the chosen language (src/lib/issue-text.ts). */
+export async function IssueBar({ issues, className, open }: { issues: Pick<Issue, "kind" | "severity" | "facts">[]; className?: string; /** Where a clash is accepted or refused: all of them in view. */ open?: boolean }) {
   if (issues.length === 0) return null;
   const locale = await getLocale();
   const t = dictionaryFor(locale);
-  const sorted = [...issues].sort((a, b) => (a.severity === b.severity ? 0 : a.severity === "critical" ? -1 : 1));
-  const shown = limit ? sorted.slice(0, limit) : sorted;
   return (
-    <ul className="space-y-2">
-      {shown.map((i, idx) => {
+    <AlertBar
+      className={className}
+      open={open}
+      items={issues.map((i) => ({ critical: i.severity === "critical", ...issueText(i, locale) }))}
+      clashes={(n) => (n === 1 ? t.calendar.oneConflict : fmt(t.calendar.conflicts, { count: n }))}
+      checks={(n) => (n === 1 ? t.alerts.oneCheck : fmt(t.alerts.checks, { count: n }))}
+    />
+  );
+}
+
+/** Printed sheets: every alert written out, clashes first. */
+export async function IssueSheet({ issues }: { issues: Issue[] }) {
+  if (issues.length === 0) return null;
+  const locale = await getLocale();
+  const sorted = [...issues].sort((a, b) => Number(b.severity === "critical") - Number(a.severity === "critical"));
+  return (
+    <ul className="divide-y divide-line rounded-xl border border-line text-sm">
+      {sorted.map((i, k) => {
         const text = issueText(i, locale);
         const critical = i.severity === "critical";
         return (
-          <li key={`${i.kind}-${idx}`}>
-            <details open={expanded || undefined} className={cn("group rounded-xl border text-sm", critical ? "border-brand-100 bg-brand-50 text-brand-700" : "border-warning-50 bg-warning-50 text-warning-600")}>
-              <summary className={cn(SUMMARY, "flex min-h-11 items-center gap-2.5 px-3 py-2")}>
-                {critical ? <OctagonAlert className="size-4 shrink-0" aria-hidden="true" /> : <AlertTriangle className="size-4 shrink-0" aria-hidden="true" />}
-                <span className={cn("min-w-0 flex-1 font-semibold", !expanded && "line-clamp-2")}>{text.title}</span>
-                <ChevronDown className="size-4 shrink-0 transition-transform duration-200 ease-out group-open:rotate-180 motion-reduce:transition-none" aria-hidden="true" />
-              </summary>
-              <p className="border-t border-current/10 px-3 py-2 pl-[2.375rem] leading-relaxed text-ink-soft">{text.detail}</p>
-            </details>
+          <li key={k} className="flex gap-2.5 px-3 py-2">
+            {critical ? <OctagonAlert className="mt-0.5 size-4 shrink-0 text-brand-700" aria-hidden="true" /> : <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warning-600" aria-hidden="true" />}
+            <div className="min-w-0 break-words">
+              <p className="font-semibold">{text.title}</p>
+              <p className="text-ink-soft">{text.detail}</p>
+            </div>
           </li>
         );
       })}
-      {limit && issues.length > limit && (
-        <li className="px-1 text-sm">
-          {moreHref ? (
-            <Link href={moreHref} className="font-semibold text-brand-700 hover:underline">
-              {fmt(t.alerts.more, { count: issues.length - limit })}
-            </Link>
-          ) : (
-            <span className="text-muted">{fmt(t.alerts.more, { count: issues.length - limit })}</span>
-          )}
-        </li>
-      )}
     </ul>
   );
 }

@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { ChangeList } from "@/components/change-list";
 import { CalendarDays, ClipboardCheck, History } from "lucide-react";
 import { Badge, ButtonLink, Card, CardBody, CardHeader, EmptyState, PageHeader, cn } from "@/components/ui";
-import { IssueList } from "@/components/day-timeline";
+import { IssueSheet } from "@/components/day-timeline";
 import { DateJump, QuerySelect } from "@/components/pickers";
 import { PrintButton } from "@/components/print-button";
 import { MANAGERS, requireUser } from "@/lib/authz";
@@ -88,7 +88,7 @@ export default async function DayReportPage({ searchParams }: PageProps<"/report
               <p className="text-sm text-muted">Nothing scheduled.</p>
             ) : (
               <>
-                <IssueList issues={plan.analysis.issues} expanded />
+                <IssueSheet issues={plan.analysis.issues} />
                 <ol className="divide-y divide-line">
                   {items.map((it) =>
                     it.kind === "programme" ? (

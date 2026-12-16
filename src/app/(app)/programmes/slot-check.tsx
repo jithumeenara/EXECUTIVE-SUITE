@@ -1,8 +1,11 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { AlertTriangle, CalendarDays, Car, CircleAlert } from "lucide-react";
+import { CalendarDays, Car } from "lucide-react";
+import { AlertBar } from "@/components/alert-bar";
 import { TextAreaField, useFormCtx } from "@/components/form";
+import { fmt } from "@/i18n";
+import { useT } from "@/i18n/client";
 
 interface CheckResult {
   dateKey: string;
@@ -26,6 +29,7 @@ function dayLabel(key: string) {
 export function SlotCheck() {
   const ref = useRef<HTMLDivElement>(null);
   const { state } = useFormCtx();
+  const t = useT();
   const [result, setResult] = useState<CheckResult | null>(null);
   const [loading, setLoading] = useState(false);
 
@@ -94,7 +98,7 @@ export function SlotCheck() {
               ))}
             </ul>
           )}
-          {result.travel.some((t) => t.text) && (
+          {result.travel.some((w) => w.text) && (
             <ul className="space-y-1 text-sm">
               {result.travel
                 .filter((t) => t.text && t.minutes !== 0)
@@ -115,19 +119,12 @@ export function SlotCheck() {
                 ))}
             </ul>
           )}
-          {result.issues.length > 0 && (
-            <ul className="space-y-2">
-              {result.issues.map((i, k) => (
-                <li key={k} className={`flex gap-2 rounded-lg p-2 text-sm ${i.severity === "critical" ? "bg-brand-50 text-brand-700" : "bg-warning-50 text-warning-600"}`}>
-                  {i.severity === "critical" ? <CircleAlert className="mt-0.5 size-4 shrink-0" aria-label="Conflict" /> : <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-label="Warning" />}
-                  <span>
-                    {i.message}
-                    {i.suggestion && <span className="block font-semibold">{i.suggestion}</span>}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
+          <AlertBar
+            open
+            items={result.issues.map((i) => ({ critical: i.severity === "critical", title: i.message, detail: i.suggestion }))}
+            clashes={(n) => (n === 1 ? t.calendar.oneConflict : fmt(t.calendar.conflicts, { count: n }))}
+            checks={(n) => (n === 1 ? t.alerts.oneCheck : fmt(t.alerts.checks, { count: n }))}
+          />
         </section>
       )}
       {askReason && (

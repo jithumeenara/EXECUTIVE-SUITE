@@ -44,13 +44,18 @@ test.describe("delay propagation", () => {
 
       // Same venue, so no travel: second starts 15 min late (11:30), third 5 min late (12:15).
       await page.goto(urls[1]);
-      await expect(page.getByText(`Expected to start about 11:30, 15 min late because of the delay from “E2E Delay first ${id}”`)).toBeVisible();
+      // Alerts are one line (asked for on 16 Dec 2026); a tap shows them all.
+      const alerts = page.getByRole("main").locator("summary:has(.alert-shake)");
+      await alerts.click();
+      await expect(page.getByText(`“E2E Delay second ${id}” may start 15 min late`).filter({ visible: true })).toBeVisible();
+      await expect(page.getByText(`Expected about 11:30 instead of 11:15, because of the delay at “E2E Delay first ${id}”`)).toBeVisible();
       await expect(page.getByRole("heading", { level: 1 })).toHaveText(`E2E Delay second ${id}`);
       await expect(page.getByText("11:15–12:00").first()).toBeVisible(); // official time unchanged
       await page.goto(`/travel?date=${DAY}`);
       await expect(page.getByText("Late by 15 min")).toBeVisible();
       await expect(page.getByText("Late by 5 min")).toBeVisible();
-      await expect(page.getByText(`“E2E Delay third ${id}” may start 5 min late`).first()).toBeVisible();
+      await alerts.click();
+      await expect(page.getByText(`“E2E Delay third ${id}” may start 5 min late`).filter({ visible: true }).first()).toBeVisible();
     } finally {
       for (const url of urls) {
         await page.goto(url);

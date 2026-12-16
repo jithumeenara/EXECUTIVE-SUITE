@@ -13,7 +13,6 @@ import {
   Phone,
 } from "lucide-react";
 import {
-  Alert,
   Badge,
   ButtonLink,
   Card,
@@ -24,7 +23,7 @@ import {
   buttonClass,
 } from "@/components/ui";
 import { ConfirmSubmit } from "@/components/confirm-submit";
-import { IssueList } from "@/components/day-timeline";
+import { IssueBar } from "@/components/day-timeline";
 import { EVERYONE, canManage, requireUser, visibleExecutiveIds } from "@/lib/authz";
 import { isStaffUser } from "@/server/staff-view";
 import { StaffProgrammePage } from "../../_staff/programme";
@@ -178,6 +177,13 @@ export default async function ProgrammePage({
   const lateCause = lateBy?.causeId
     ? plan.analysis.programmes.find((x) => x.id === lateBy.causeId)
     : undefined;
+  // The expected start is one of the alerts, unless the day's check already says it.
+  const alerts = [
+    ...issues,
+    ...(lateBy && !issues.some((i) => i.kind === "KNOCK_ON_DELAY" && i.facts.b === p.title)
+      ? [{ kind: "KNOCK_ON_DELAY" as const, severity: "warning" as const, facts: { a: lateCause?.title, b: p.title, late: lateBy.lateMinutes, expected: lateBy.start, bStart: p.officialStart } }]
+      : []),
+  ];
   const st = PROGRAMME_STATUS[p.status];
   // Cancelling has its own form (a reason is required). Only an approver takes a confirmed programme back to planning.
   // En route, started and completed only once its day has come (the server checks this too).
@@ -243,18 +249,7 @@ export default async function ProgrammePage({
 
       <div className="grid gap-5 lg:grid-cols-3">
         <div className="min-w-0 space-y-5 lg:col-span-2">
-          {issues.length > 0 && <IssueList issues={issues} />}
-          {lateBy && (
-            <Alert tone="warning">
-              Expected to start about {formatTime(lateBy.start)},{" "}
-              {formatDuration(lateBy.lateMinutes)} late
-              {lateCause ? (
-                <> because of the delay from “{lateCause.title}”</>
-              ) : null}
-              . The official time stays {formatTime(p.officialStart)}; tell the
-              organisers if needed.
-            </Alert>
-          )}
+          <IssueBar issues={alerts} />
 
           {pendingViews.map(
             ({ r, before, proposed, proposedVenue, issues, clashes }) => (
@@ -298,7 +293,7 @@ export default async function ProgrammePage({
                   </dl>
                   {approver && r.requestedById !== user.id ? (
                     <>
-                      {issues.length > 0 && <IssueList issues={issues} />}
+                      <IssueBar issues={issues} open />
                       <DecideRequestForm requestId={r.id} />
                     </>
                   ) : (

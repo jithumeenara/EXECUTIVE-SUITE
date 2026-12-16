@@ -1,7 +1,7 @@
 // Today page "Needs you": the questions a PA would otherwise have to chase, each one line with its
 // buttons. Every button posts to an existing, authorised Server Action; nothing changes official times.
 import Link from "next/link";
-import { BellRing, CarFront, CheckSquare, Clock, FileWarning, Mail, OctagonAlert, PlayCircle } from "lucide-react";
+import { BellRing, CalendarCheck, CarFront, CheckSquare, Clock, FileWarning, Mail, OctagonAlert, PlayCircle } from "lucide-react";
 import { Card, CardBody, CardHeader, buttonClass, cn } from "@/components/ui";
 import { LockForm, QuickActionForm } from "@/components/form";
 import type { QueueItem } from "@/lib/action-queue";
@@ -164,6 +164,20 @@ function Item({ item, q, exec, first }: { item: QueueItem; q: Q; exec?: string; 
         />
       );
     }
+    case "tomorrow":
+      return (
+        <Row
+          icon={<CalendarCheck />}
+          tone="warning"
+          title={item.changed ? q.tomorrowChanged : q.tomorrowOpen}
+          hint={item.programmes === 0 ? undefined : item.programmes === 1 ? q.oneProgramme : fmt(q.programmes, { count: item.programmes })}
+          actions={
+            <Link href={`/calendar?view=day&date=${item.date}${exec ? `&exec=${exec}` : ""}`} className={main}>
+              {q.open}
+            </Link>
+          }
+        />
+      );
     case "approvals":
       return <Row icon={<BellRing />} tone="warning" title={fmt(q.approvals, { count: item.count })} actions={<OpenLink href="/programmes/requests" q={q} />} />;
     case "invitations":

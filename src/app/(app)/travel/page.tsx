@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { CarFront, UsersRound, ChevronLeft, ChevronRight, MapPinned, Plus, Route } from "lucide-react";
 import { Badge, ButtonLink, Card, CardBody, CardHeader, EmptyState, PageHeader, buttonClass } from "@/components/ui";
-import { DayTimeline, IssueList } from "@/components/day-timeline";
+import { DayTimeline, IssueBar } from "@/components/day-timeline";
 import { DateJump, QuerySelect } from "@/components/pickers";
 import { EVERYONE, canManage, requireUser } from "@/lib/authz";
 import { isStaffUser } from "@/server/staff-view";
@@ -92,7 +92,7 @@ export default async function TravelPage({ searchParams }: PageProps<"/travel">)
               <p className="py-6 text-center text-sm text-muted">No programmes on this day.</p>
             ) : (
               <>
-                <IssueList issues={plan.analysis.issues} />
+                <IssueBar issues={plan.analysis.issues} className="mb-3" />
                 <DayTimeline plan={plan} canManage={manage} />
               </>
             )}

@@ -6,7 +6,7 @@ import { notFound } from "next/navigation";
 import { CalendarDays, CalendarPlus, History, Mail, Pencil, Phone } from "lucide-react";
 import { Alert, Badge, ButtonLink, Card, CardBody, CardHeader, Detail, PageHeader, buttonClass } from "@/components/ui";
 import { ConfirmSubmit } from "@/components/confirm-submit";
-import { IssueList } from "@/components/day-timeline";
+import { IssueBar } from "@/components/day-timeline";
 import { canManage, requireUser, visibleExecutiveIds } from "@/lib/authz";
 import { prisma } from "@/lib/db";
 import { INVITATION_CHANNEL, INVITATION_STATUS, INVITATION_TRANSITIONS, REPLY_URGENCY, inviter, replyUrgency } from "@/lib/invitations";
@@ -126,7 +126,7 @@ export default async function InvitationPage({ params }: PageProps<"/invitations
                 description={`${inv.executive.name}'s schedule on ${formatLongDay(inv.eventStart!)}${inv.eventEnd ? "" : ". The end time is not known, so one hour is assumed."}`}
               />
               <CardBody className="space-y-4">
-                {issues.length > 0 ? <IssueList issues={issues} /> : <p className="text-sm font-semibold text-success-600">No clash with the schedule.</p>}
+                {issues.length > 0 ? <IssueBar issues={issues} /> : <p className="text-sm font-semibold text-success-600">No clash with the schedule.</p>}
                 {travelUnchecked && <p className="text-sm text-muted">The place is not in the venue list, so travel time to and from the other programmes cannot be checked.</p>}
                 {day.others.length === 0 ? (
                   <p className="text-sm text-muted">Nothing else on the schedule that day.</p>

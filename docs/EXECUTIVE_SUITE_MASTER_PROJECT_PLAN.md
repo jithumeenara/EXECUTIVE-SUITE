@@ -9,7 +9,7 @@ Dec 10, 2026 · @Jithu ACSRT L R
 
 ## Status on 16 December 2026
 
-The daily work of the app runs on the office computer: schedule, travel, pickups, tasks, money, reports, Telegram and staff logins. It is not yet on an internet server. 190 of 255 planned features are done, on 117 pages and sub-pages. The [Malayalam report](https://claude.ai/artifact/Uuu6DXCaZn5BCsmJ6KfqBm) shows how it works, and the Excel tracker lists every feature.
+The daily work of the app runs on the office computer: schedule, travel, pickups, tasks, money, reports, Telegram and staff logins. It is not yet on an internet server. 191 of 255 planned features are done, on 117 pages and sub-pages. The [Malayalam report](https://claude.ai/artifact/Uuu6DXCaZn5BCsmJ6KfqBm) shows how it works, and the Excel tracker lists every feature.
 
 Sections 1 to 33 are the plan of 10 December. Where the app was built differently, this table is the one to follow.
 
@@ -24,6 +24,8 @@ Sections 1 to 33 are the plan of 10 December. Where the app was built differentl
 | Travel time | Google Routes API in Phase 2 | Office's own km or time, planned trips, earlier trips, then distance. Routes API waits for the Google Maps key |
 | Tea breaks | Not planned | Set between two programmes and counted in the leave-by time |
 | Who goes along | Accompanying PA on each programme | Chosen per day, whole day or part of it, from the PAs and the staff list |
+| Confirm the day | Not planned | One tap under the day's list; if the day changes afterwards the app says so and asks again |
+| Alerts | Alert cards on each page | One line with a red and an amber icon; details open on a tap |
 | Server interface | REST under `/api/v1` | Server Actions plus a few routes for files, exports, the live check and Telegram. REST waits for the Android app |
 | Background jobs | pg-boss | Own worker every minute; each message is claimed once in PostgreSQL |
 | Screen components | shadcn/ui | Own components in the same style |
@@ -33,7 +35,7 @@ Still open before daily use outside the office:
 
 - Server, HTTPS and encrypted backups with one restore drill
 - Five real days run in parallel by the PA team
-- Confirm tomorrow, and the day sheet with buttons for drivers on Telegram
+- The day sheet with buttons for drivers on Telegram
 - Money per staff member, receipts and month lock
 - The remaining forms in Malayalam
 

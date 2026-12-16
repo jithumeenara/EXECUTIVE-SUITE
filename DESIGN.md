@@ -79,6 +79,8 @@ that device. The values above are the light theme. The dark theme gives the same
 | `DialogButton` | native `<dialog>`: from the bottom on phones, 32rem in the middle from 640px |
 | `DaySheet` | one day: date, one green, amber or red line, then the list. Call buttons are the icon alone under 640px |
 | `DayPeopleRow` | who goes along that day: names in one quiet row above the list, the popup (`PeopleEditor`) to tick people, whole day or from/until |
+| `AlertBar` | every alert of a page in one line: one small badge with the number of red and amber ones, then the most serious one cut to the line; a tap shows all with what to do. Never stack alert boxes |
+| `ConfirmDay`, `ConfirmBadge` | "Confirm this day" under the day list, and the badge beside the date (confirmed, or changed since) |
 | `GapEditor` | in the travel row between two programmes: km, hours and tea break in one popup |
 | `Skeleton` | while loading |
 
@@ -100,6 +102,11 @@ an icon has an `aria-label`.
 Only `transform`, colour and edge transitions of 150ms. No motion library, no entrance animation, no
 page transitions; loading uses a quiet pulse. Popups open at once.
 
+One exception, asked for by the office: the icons in the badge of `AlertBar` (`.alert-shake` in
+`globals.css`) shake for about half a second every 2.8 seconds, so they are noticed. No glow. Only
+`transform` moves, and they stand still when the device asks for less motion. Nothing else moves by
+itself.
+
 ## Phone rules
 
 - Under 1024px: top bar (logo, language, bell, account) and bottom bar with Today · Schedule ·
@@ -114,6 +121,8 @@ page transitions; loading uses a quiet pulse. Popups open at once.
 - English and Malayalam, the same keys in both dictionaries. Short, plain, one idea per line.
 - Sentence case. Buttons say what they do ("Give login", "Cancel trip"). No technical words.
 - Errors say what is wrong and what to do next.
-- An alert is one line; details open on a tap.
+- All alerts of a page share one line (`AlertBar`); details open on a tap. The time between two
+  programmes is one line too (`GapRow`). Printed sheets have no taps: everything is written out
+  (`IssueSheet`).
 - Dates and times in IST, money in ₹ with Indian grouping (₹1,23,456.50).
 - A screen never shows a user name's hidden address, an internal id or a raw status code.
