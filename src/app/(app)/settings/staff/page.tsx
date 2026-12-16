@@ -225,7 +225,7 @@ function Tag({ children, tone }: { children: React.ReactNode; tone?: "danger" | 
   return (
     <span
       className={cn(
-        "text-xs whitespace-nowrap",
+        "text-xs sm:whitespace-nowrap", // on phones a long one wraps, so it never runs under the call buttons
         tone === "danger" ? "font-semibold text-brand-700" : tone === "warning" ? "font-semibold text-warning-600" : tone === "strong" ? "font-semibold text-ink-soft" : "text-muted",
       )}
     >

@@ -25,11 +25,20 @@ the shared template may change too.
 | `success-50` / `600` | `#ecf7f1` / `#1e7b4f` | confirmed, done |
 | `warning-50` / `600` | `#fdf5e7` / `#8f5400` | on the way, needs care |
 | `info-50` / `600` | `#edf3f9` / `#2e5c8a` | planned, information |
+| `fill` / `fill-strong` / `done` | `#c8102e` / `#a30d25` / `#1e7b4f` | solid red (and its hover) and green behind white text, the same in both themes |
 
 Red is for the one main action, "now" and danger. Colour never carries the meaning alone: there is
 always a word or an icon. No hex values or Tailwind palette colours in components.
 
-**Dark mode:** none. The app is light only.
+**Themes:** System (follows the device, the default), Light and Dark, chosen in Settings and kept on
+that device. The values above are the light theme. The dark theme gives the same names other values in
+`globals.css` (`:root[data-theme="dark"]`): 50 to 200 become deep tints, 600 and 700 light text. So:
+
+- White text goes only on `fill`, `fill-strong` or `done`, never on `brand-600` or `ink` (those are
+  light in dark). On `ink` use `text-surface`.
+- No `dark:` classes and no fixed colours; a new colour gets a value in both themes, and its pair goes
+  into `tests/unit/theme.test.ts` (4.5:1).
+- Printed pages are always light.
 
 ## Type
 

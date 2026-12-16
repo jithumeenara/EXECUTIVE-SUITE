@@ -133,7 +133,7 @@ export function SlotCheck() {
       {askReason && (
         <div className="space-y-3 rounded-xl border border-brand-200 p-4">
           <label className="flex items-start gap-2 text-sm font-semibold">
-            <input type="checkbox" name="conflictAck" className="mt-0.5 size-4 accent-brand-600" />
+            <input type="checkbox" name="conflictAck" className="mt-0.5 size-4 accent-fill" />
             Save anyway: the time is fixed by the organisers or the clash is intended.
           </label>
           <TextAreaField label="Reason" name="conflictReason" hint="Kept in the audit log, e.g. “Organisers cannot move it; executive will leave early.”" maxLength={300} />

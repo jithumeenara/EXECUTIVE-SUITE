@@ -1,7 +1,7 @@
 // Executive Suite service worker. It caches ONE static page (/offline.html) and nothing else:
 // no app pages, no data, no API responses. When a page cannot be loaded because the device is
 // offline, that page is shown; it reads today's saved copy from this device (src/lib/offline-day.ts).
-const CACHE = "es-offline-v1";
+const CACHE = "es-offline-v2";
 const OFFLINE_URL = "/offline.html";
 
 self.addEventListener("install", (event) => {

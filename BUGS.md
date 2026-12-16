@@ -40,6 +40,8 @@ None known (16 Dec 2026).
 
 ## Fixed
 
+- **16 Dec 2026: staff list on a phone, text over the call buttons.** A long licence warning in
+  Malayalam ran over Call and WhatsApp. It wraps now. `tests/e2e/staff-row.spec.ts`.
 - **16 Dec 2026: Malayalam words could be split in alerts.** The joiners some keyboards type inside a
   word were taken out of titles in notifications and Telegram. `tests/unit/day-gap.test.ts`.
 - **16 Dec 2026: "Plan journey" showed another executive's programme.** An id in the address was enough

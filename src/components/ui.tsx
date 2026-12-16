@@ -18,7 +18,7 @@ export function buttonClass(variant: Variant = "primary", size: Size = "md", ext
     "inline-flex items-center justify-center gap-2 rounded-xl font-semibold whitespace-nowrap transition-[color,background-color,border-color,transform] duration-150 ease-out active:scale-[0.97] motion-reduce:transform-none disabled:cursor-not-allowed disabled:opacity-60 disabled:active:scale-100",
     // Phones scale rem down (globals.css), so touch screens get a fixed 44 px minimum height.
     size === "md" ? "h-11 px-4 text-sm pointer-coarse:min-h-[44px]" : "h-9 px-3 text-sm pointer-coarse:min-h-[44px]",
-    variant === "primary" && "bg-brand-600 text-white hover:bg-brand-700",
+    variant === "primary" && "bg-fill text-white hover:bg-fill-strong",
     variant === "secondary" && "border border-line-strong bg-surface text-ink hover:bg-canvas",
     variant === "ghost" && "text-ink-soft hover:bg-canvas",
     variant === "danger" && "border border-brand-200 bg-surface text-brand-700 hover:bg-brand-50",
@@ -70,7 +70,7 @@ const toneClass: Record<Tone, string> = {
   success: "bg-success-50 text-success-600 border-success-50",
   warning: "bg-warning-50 text-warning-600 border-warning-50",
   danger: "bg-brand-50 text-brand-700 border-brand-100",
-  brand: "bg-brand-600 text-white border-brand-600",
+  brand: "bg-fill text-white border-fill",
 };
 
 export function Badge({ tone = "neutral", children, className }: { tone?: Tone; children: ReactNode; className?: string }) {
@@ -93,7 +93,7 @@ export function AddButton({ href, label, variant = "primary" }: { href: string; 
       title={label}
       className={cn(
         "inline-flex size-[44px] shrink-0 items-center justify-center gap-2 rounded-full text-sm font-semibold whitespace-nowrap shadow-sm transition-[background-color,transform] duration-150 ease-out active:scale-[0.97] motion-reduce:transform-none sm:h-11 sm:w-auto sm:rounded-xl sm:px-4 sm:shadow-none",
-        variant === "secondary" ? "border border-line-strong bg-surface text-ink hover:bg-canvas" : "bg-brand-600 text-white hover:bg-brand-700",
+        variant === "secondary" ? "border border-line-strong bg-surface text-ink hover:bg-canvas" : "bg-fill text-white hover:bg-fill-strong",
       )}
     >
       <Plus className="size-6 shrink-0 sm:size-4" strokeWidth={2.25} aria-hidden="true" />
@@ -154,7 +154,7 @@ export function StatCard({ label, value, icon, href, tone = "neutral" }: { label
   const body = (
     <div className="flex items-center gap-3 p-4 sm:p-5">
       {icon && (
-        <span className={cn("grid size-11 shrink-0 place-items-center rounded-xl [&>svg]:size-5", tone === "danger" ? "bg-brand-600 text-white" : "bg-brand-50 text-brand-600")}>{icon}</span>
+        <span className={cn("grid size-11 shrink-0 place-items-center rounded-xl [&>svg]:size-5", tone === "danger" ? "bg-fill text-white" : "bg-brand-50 text-brand-600")}>{icon}</span>
       )}
       <div className="min-w-0">
         <div className="text-2xl font-bold leading-tight tabular-nums">{value}</div>

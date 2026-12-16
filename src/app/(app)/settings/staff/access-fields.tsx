@@ -25,7 +25,7 @@ function Choice({ legend, name, value, options, onChange }: { legend: string; na
             key={o.value}
             className="flex min-h-11 cursor-pointer items-center gap-2.5 rounded-xl border border-line-strong bg-surface px-3 py-2 text-sm transition-[background-color,border-color] duration-150 ease-out has-checked:border-brand-600 has-checked:bg-brand-50 has-focus-visible:ring-2 has-focus-visible:ring-brand-100 pointer-coarse:min-h-[44px]"
           >
-            <input type="radio" name={name} value={o.value} defaultChecked={value === o.value} onChange={() => onChange?.(o.value)} className="size-4 shrink-0 accent-brand-600" />
+            <input type="radio" name={name} value={o.value} defaultChecked={value === o.value} onChange={() => onChange?.(o.value)} className="size-4 shrink-0 accent-fill" />
             <span className="min-w-0">
               <span className="block font-semibold leading-snug">{o.label}</span>
               {o.hint && <span className="block text-xs leading-snug text-muted">{o.hint}</span>}
@@ -40,7 +40,7 @@ function Choice({ legend, name, value, options, onChange }: { legend: string; na
 function Tick({ name, label, hint, checked }: { name: string; label: string; hint: string; checked: boolean }) {
   return (
     <label className="flex min-h-11 cursor-pointer items-center gap-3 px-3 py-2.5 text-sm">
-      <input type="checkbox" name={name} defaultChecked={checked} className="size-5 shrink-0 accent-brand-600" />
+      <input type="checkbox" name={name} defaultChecked={checked} className="size-5 shrink-0 accent-fill" />
       <span className="min-w-0">
         <span className="block font-semibold">{label}</span>
         <span className="block text-xs text-muted">{hint}</span>

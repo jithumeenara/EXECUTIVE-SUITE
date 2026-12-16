@@ -51,7 +51,7 @@ export function TwoFactorForm() {
         />
       </div>
       <label className="flex items-center gap-2 text-sm text-ink-soft">
-        <input type="checkbox" name="trust" className="size-4 accent-brand-600" />
+        <input type="checkbox" name="trust" className="size-4 accent-fill" />
         Trust this device for 30 days
       </label>
       <button type="submit" disabled={pending} className={buttonClass("primary", "md", "h-12 w-full text-base")}>

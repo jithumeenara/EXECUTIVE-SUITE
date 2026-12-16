@@ -20,6 +20,11 @@
   --color-brand-600: #c8102e;
   --color-brand-700: #a30d25;
 
+  /* Solid red and green behind white text: the same in both themes. */
+  --color-fill: #c8102e;
+  --color-fill-strong: #a30d25;
+  --color-done: #1e7b4f;
+
   --color-success-50: #ecf7f1;
   --color-success-600: #1e7b4f;
   --color-warning-50: #fdf5e7;
@@ -29,6 +34,39 @@
 
   --radius-card: 1rem;
   --shadow-card: 0 1px 2px rgb(16 24 40 / 0.04), 0 2px 8px -2px rgb(16 24 40 / 0.05);
+}
+
+/* Dark theme: the same names with other values, so no component needs a dark variant. The numbered
+   colours swap roles: 50 to 200 become deep tints, 600 and 700 light text. Screen only: paper stays
+   light. `data-theme` is set before the first paint (src/lib/theme.ts). */
+@media screen {
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+
+    --color-canvas: #101318;
+    --color-surface: #191d24;
+    --color-line: #2b313b;
+    --color-line-strong: #434b58;
+    --color-ink: #eceef1;
+    --color-ink-soft: #cbd0d8;
+    --color-muted: #9ea7b4;
+
+    --color-brand-50: #351b21;
+    --color-brand-100: #4b232b;
+    --color-brand-200: #713040;
+    --color-brand-500: #ee5a6d;
+    --color-brand-600: #f27d8c;
+    --color-brand-700: #f7a1ac;
+
+    --color-success-50: #15291f;
+    --color-success-600: #62c498;
+    --color-warning-50: #2f2514;
+    --color-warning-600: #e3ad57;
+    --color-info-50: #18273a;
+    --color-info-600: #8ab6e3;
+
+    --shadow-card: 0 1px 2px rgb(0 0 0 / 0.3);
+  }
 }
 
 @layer base {

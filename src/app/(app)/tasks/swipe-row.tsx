@@ -80,7 +80,7 @@ export function SwipeRow({ id, done, enabled = true, className, children }: { id
         }
       }}
     >
-      <div aria-hidden="true" className={cn("absolute inset-0 flex items-center gap-2 px-4 text-sm font-semibold text-white", done ? "bg-ink-soft" : "bg-success-600")}>
+      <div aria-hidden="true" className={cn("absolute inset-0 flex items-center gap-2 px-4 text-sm font-semibold", done ? "bg-ink-soft text-surface" : "bg-done text-white")}>
         {done ? <RotateCcw className="size-4" /> : <Check className="size-4" />}
         {done ? "Reopen" : "Done"}
       </div>

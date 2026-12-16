@@ -201,7 +201,7 @@ function Anyway({ clash }: { clash: boolean }) {
   return (
     <div className="space-y-3 rounded-xl border border-brand-200 p-3">
       <label className="flex min-h-8 items-center gap-2.5 text-sm font-semibold pointer-coarse:min-h-[44px]">
-        <input type="checkbox" name="conflictAck" className="size-5 shrink-0 accent-brand-600" />
+        <input type="checkbox" name="conflictAck" className="size-5 shrink-0 accent-fill" />
         {t.anyway}
       </label>
       <TextField label={t.reason} name="conflictReason" maxLength={300} hint={t.reasonHint} autoComplete="off" />

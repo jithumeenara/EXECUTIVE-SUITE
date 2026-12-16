@@ -30,7 +30,7 @@ function Bell({ unread, active }: { unread: number; active: boolean }) {
     >
       <BellIcon className="size-5" aria-hidden="true" strokeWidth={1.9} />
       {unread > 0 && (
-        <span className="absolute -right-1 -top-1 grid h-5 min-w-5 place-items-center rounded-full bg-brand-600 px-1 text-[11px] font-bold leading-none text-white">
+        <span className="absolute -right-1 -top-1 grid h-5 min-w-5 place-items-center rounded-full bg-fill px-1 text-[11px] font-bold leading-none text-white">
           {unread > 99 ? "99+" : unread}
         </span>
       )}

@@ -25,7 +25,7 @@ export function TaskToggle({ id, done, title }: { id: string; done: boolean; tit
         aria-label={optimistic ? `Mark “${title}” as not done` : `Mark “${title}” as done`}
         className={cn(
           "grid size-7 shrink-0 place-items-center rounded-md border-2 transition-colors",
-          optimistic ? "border-brand-600 bg-brand-600 text-white" : "border-line-strong bg-surface hover:border-brand-600",
+          optimistic ? "border-fill bg-fill text-white" : "border-line-strong bg-surface hover:border-brand-600",
         )}
       >
         {optimistic && <Check className="size-4" strokeWidth={3} aria-hidden="true" />}

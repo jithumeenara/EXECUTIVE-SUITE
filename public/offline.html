@@ -21,7 +21,27 @@
       .cancelled .title { text-decoration: line-through; }
       .cancelled { opacity: 0.6; }
       button { font: inherit; font-weight: 600; border: 1px solid #c9ced6; background: #fff; border-radius: 8px; padding: 8px 14px; }
+      /* Screen only: paper stays light. */
+      @media screen {
+        [data-theme="dark"] { color-scheme: dark; }
+        [data-theme="dark"] body { color: #eceef1; background: #101318; }
+        [data-theme="dark"] header, [data-theme="dark"] ol, [data-theme="dark"] button { background: #191d24; border-color: #2b313b; color: inherit; }
+        [data-theme="dark"] li { border-color: #2b313b; }
+        [data-theme="dark"] button { border-color: #434b58; }
+        [data-theme="dark"] .note { background: #2f2514; color: #e3ad57; }
+        [data-theme="dark"] .late { color: #e3ad57; }
+        [data-theme="dark"] .muted { color: #9ea7b4; }
+      }
     </style>
+    <script>
+      // The theme chosen in Settings (same key as src/lib/theme.ts), else the device's own.
+      (function () {
+        var c = null;
+        try { c = localStorage.getItem("es.theme.v1"); } catch (e) { c = null; }
+        var dark = c === "dark" || (c !== "light" && window.matchMedia("(prefers-color-scheme: dark)").matches);
+        document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
+      })();
+    </script>
   </head>
   <body>
     <header><h1>Executive Suite · Offline</h1></header>

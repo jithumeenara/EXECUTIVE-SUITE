@@ -54,7 +54,7 @@ export function ExecutiveForm({ values, accounts, linkedLogin }: { values: Execu
         />
       </div>
       <label className="flex items-center gap-2 text-sm font-medium">
-        <input type="checkbox" name="active" defaultChecked={values.active} className="size-4 accent-brand-600" />
+        <input type="checkbox" name="active" defaultChecked={values.active} className="size-4 accent-fill" />
         Active (shown in schedules)
       </label>
       <FormActions>
@@ -78,7 +78,7 @@ export function PaAssignmentForm({ executiveId, pas, primary, backups }: { execu
         {pas.length === 0 && <p className="text-sm text-muted">No PA accounts yet.</p>}
         {pas.map((p) => (
           <label key={p.value} className="flex min-h-11 pointer-coarse:min-h-[44px] items-center gap-3 rounded-lg border border-line px-3 text-sm">
-            <input type="checkbox" name="backups" value={p.value} defaultChecked={backups.includes(p.value)} className="size-4 accent-brand-600" />
+            <input type="checkbox" name="backups" value={p.value} defaultChecked={backups.includes(p.value)} className="size-4 accent-fill" />
             {p.label}
           </label>
         ))}

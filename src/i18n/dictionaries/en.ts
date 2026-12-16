@@ -9,6 +9,13 @@ export const en = {
     switchTo: "Switch language",
     hint: "Choose the language of the app on this device.",
   },
+  theme: {
+    label: "Theme",
+    hint: "Only on this device.",
+    system: "System",
+    light: "Light",
+    dark: "Dark",
+  },
   common: {
     save: "Save",
     saving: "Saving…",

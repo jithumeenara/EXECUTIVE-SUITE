@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Anek_Malayalam, Inter } from "next/font/google";
+import { BAR_COLOUR, THEME_SCRIPT } from "@/lib/theme";
 import "./globals.css";
 
 const inter = Inter({ variable: "--font-inter", subsets: ["latin"], display: "swap" });
@@ -17,12 +18,19 @@ export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
-  themeColor: "#ffffff",
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: BAR_COLOUR.light },
+    { media: "(prefers-color-scheme: dark)", color: BAR_COLOUR.dark },
+  ],
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="en" className={`${inter.variable} ${malayalam.variable} h-full`}>
+    // The script below sets data-theme before React starts, so the attribute may differ from the server's.
+    <html lang="en" className={`${inter.variable} ${malayalam.variable} h-full`} suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
+      </head>
       <body className="min-h-full">{children}</body>
     </html>
   );

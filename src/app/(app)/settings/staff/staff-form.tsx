@@ -87,7 +87,7 @@ export function StaffForm({ values, categories, canAddCategory }: { values: Staf
 
       {values.id && (
         <label className="flex items-start gap-3 text-sm">
-          <input type="checkbox" name="active" defaultChecked={values.active} className="mt-0.5 size-5 shrink-0 accent-brand-600" />
+          <input type="checkbox" name="active" defaultChecked={values.active} className="mt-0.5 size-5 shrink-0 accent-fill" />
           <span>
             <span className="font-semibold">{s.active}</span>
             <span className="block text-muted">{s.activeHint}</span>

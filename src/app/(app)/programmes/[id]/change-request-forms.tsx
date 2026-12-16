@@ -10,7 +10,7 @@ import { activateProgramme, cancelProgramme, decideChangeRequest, postponeProgra
 export function CancelProgrammeForm({ programmeId, needsApproval }: { programmeId: string; needsApproval: boolean }) {
   return (
     <details className="group w-full rounded-lg border border-line open:p-3 sm:w-auto [&:not([open])]:border-0">
-      <summary className="inline-flex h-9 cursor-pointer list-none items-center rounded-lg bg-brand-600 px-3 text-sm font-semibold text-white hover:bg-brand-700 group-open:mb-3 group-open:bg-transparent group-open:px-0 group-open:text-ink [&::-webkit-details-marker]:hidden">
+      <summary className="inline-flex h-9 cursor-pointer list-none items-center rounded-lg bg-fill px-3 text-sm font-semibold text-white hover:bg-fill-strong group-open:mb-3 group-open:bg-transparent group-open:px-0 group-open:text-ink [&::-webkit-details-marker]:hidden">
         {needsApproval ? "Request cancellation" : "Cancel programme"}
       </summary>
       <ActionForm action={cancelProgramme}>
@@ -60,7 +60,7 @@ export function ActivateProgrammeForm({ programmeId, to, label, clashes }: { pro
         <input type="hidden" name="to" value={to} />
         <p className="text-sm font-semibold text-brand-700">This time clashes with the day&apos;s plan: {clashes[0]}</p>
         <label className="flex items-start gap-2 text-sm font-semibold">
-          <input type="checkbox" name="conflictAck" className="mt-0.5 size-4 accent-brand-600" />
+          <input type="checkbox" name="conflictAck" className="mt-0.5 size-4 accent-fill" />
           Save anyway: the time is fixed by the organisers or the clash is intended.
         </label>
         <TextAreaField label="Reason" name="conflictReason" rows={2} maxLength={300} hint="Kept in the audit log." />

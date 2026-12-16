@@ -31,7 +31,7 @@ export function SettingsSectionForm({ section, saved }: { section: SettingSectio
             />
             {s?.set && (
               <label className="flex items-center gap-2 text-sm">
-                <input type="checkbox" name={`clear:${f.key}`} className="size-4 accent-brand-600" />
+                <input type="checkbox" name={`clear:${f.key}`} className="size-4 accent-fill" />
                 Remove the saved {f.label.toLowerCase()}
               </label>
             )}

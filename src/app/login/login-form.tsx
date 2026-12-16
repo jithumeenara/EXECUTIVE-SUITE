@@ -64,7 +64,7 @@ export function LoginForm() {
       </div>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <label className="flex items-center gap-2 text-sm text-ink-soft">
-          <input type="checkbox" name="remember" defaultChecked className="size-4 accent-brand-600" />
+          <input type="checkbox" name="remember" defaultChecked className="size-4 accent-fill" />
           {t.login.remember}
         </label>
         <Link href="/login/forgot" className="text-sm font-semibold text-brand-700 hover:underline">

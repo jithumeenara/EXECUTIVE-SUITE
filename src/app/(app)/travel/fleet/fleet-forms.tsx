@@ -8,7 +8,7 @@ import { saveVehicle } from "./actions";
 function ActiveBox({ defaultChecked, what }: { defaultChecked: boolean; what: string }) {
   return (
     <label className="flex items-start gap-2 text-sm">
-      <input type="checkbox" name="active" defaultChecked={defaultChecked} className="mt-0.5 size-4 accent-brand-600" />
+      <input type="checkbox" name="active" defaultChecked={defaultChecked} className="mt-0.5 size-4 accent-fill" />
       <span>
         <span className="font-semibold">Active</span>
         <span className="block text-muted">Untick to stop offering this {what} for new trips. Past trips keep their details.</span>

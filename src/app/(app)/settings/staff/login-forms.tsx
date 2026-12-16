@@ -25,7 +25,7 @@ function Executives({ options, chosen }: { options: ExecutiveOption[]; chosen: s
       <div className="divide-y divide-line rounded-xl border border-line-strong">
         {options.map((e) => (
           <label key={e.id} className="flex min-h-11 cursor-pointer items-center gap-3 px-3 py-2.5 text-sm">
-            <input type="checkbox" name="executiveIds" value={e.id} defaultChecked={chosen.includes(e.id)} className="size-5 shrink-0 accent-brand-600" />
+            <input type="checkbox" name="executiveIds" value={e.id} defaultChecked={chosen.includes(e.id)} className="size-5 shrink-0 accent-fill" />
             <span className="min-w-0 break-words font-semibold">{e.name}</span>
           </label>
         ))}

@@ -79,7 +79,7 @@ export default async function NotificationsPage({ searchParams }: PageProps<"/no
       />
       <nav aria-label="Filter" className="mb-4 flex flex-wrap gap-2">
         {(Object.keys(FILTERS) as Filter[]).map((f) => (
-          <Link key={f} href={f === "all" ? "/notifications" : `/notifications?show=${f}`} aria-current={f === filter ? "page" : undefined} className={cn("rounded-full border px-4 py-2 text-sm font-semibold", f === filter ? "border-ink bg-ink text-white" : "border-line bg-surface text-ink-soft")}>
+          <Link key={f} href={f === "all" ? "/notifications" : `/notifications?show=${f}`} aria-current={f === filter ? "page" : undefined} className={cn("rounded-full border px-4 py-2 text-sm font-semibold", f === filter ? "border-ink bg-ink text-surface" : "border-line bg-surface text-ink-soft")}>
             {FILTERS[f]}
           </Link>
         ))}

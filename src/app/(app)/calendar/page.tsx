@@ -67,7 +67,7 @@ function ViewSwitch({ items }: { items: { href: string; label: string; active: b
           aria-current={i.active ? "page" : undefined}
           className={cn(
             "h-9 rounded-full px-4 text-sm font-semibold leading-9 transition-colors sm:px-5",
-            i.active ? "bg-brand-600 text-white shadow-sm" : "text-ink-soft hover:bg-canvas hover:text-ink",
+            i.active ? "bg-fill text-white shadow-sm" : "text-ink-soft hover:bg-canvas hover:text-ink",
           )}
         >
           {i.label}
@@ -181,7 +181,7 @@ export default async function CalendarPage({ searchParams }: PageProps<"/calenda
                         className={cn(
                           "relative flex aspect-square flex-col items-center justify-center rounded-xl text-sm font-semibold tabular-nums transition-all sm:aspect-[5/4]",
                           selected
-                            ? "bg-brand-600 text-white shadow-md shadow-brand-600/25"
+                            ? "bg-fill text-white shadow-md shadow-fill/25"
                             : isToday
                               ? "bg-brand-50 text-brand-700 ring-1 ring-inset ring-brand-200"
                               : cn("hover:bg-canvas", weekend ? "text-muted" : "text-ink", n > 0 && "bg-canvas/60"),

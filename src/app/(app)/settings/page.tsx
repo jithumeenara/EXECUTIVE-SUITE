@@ -9,6 +9,7 @@ import { EVERYONE, requireUser } from "@/lib/authz";
 import { loginLabel } from "@/lib/login-name";
 import { prisma } from "@/lib/db";
 import { LanguageToggle } from "@/components/language-toggle";
+import { ThemePicker } from "@/components/theme-picker";
 import { getDictionary } from "@/i18n/server";
 import { isTwoFactorRequired } from "@/lib/two-factor-policy";
 import { getSecret, getSetting, getTwoFactorPolicy } from "@/server/system-settings";
@@ -68,14 +69,21 @@ export default async function SettingsPage() {
         )}
       </Card>
 
-      {/* EN / മ: also here, so it is easy to find on a phone. */}
-      <Card className="mb-6">
+      {/* This device: language (EN / മ, also here so it is easy to find on a phone) and theme. */}
+      <Card className="mb-6 divide-y divide-line">
         <div className="flex items-center justify-between gap-4 p-4 sm:px-5">
           <span className="min-w-0">
             <span className="block font-semibold">{t.lang.label}</span>
             <span className="block text-sm text-muted">{t.lang.hint}</span>
           </span>
           <LanguageToggle />
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-3 p-4 sm:px-5">
+          <span className="min-w-0">
+            <span className="block font-semibold">{t.theme.label}</span>
+            <span className="block text-sm text-muted">{t.theme.hint}</span>
+          </span>
+          <ThemePicker className="w-full sm:w-auto" />
         </div>
       </Card>
 

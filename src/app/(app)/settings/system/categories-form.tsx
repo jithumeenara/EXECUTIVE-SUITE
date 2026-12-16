@@ -37,7 +37,7 @@ function CategoryForm({ c }: { c?: CategoryRow }) {
         <TextField label={k.licenceMl} name="licenceLabelMl" defaultValue={c?.licenceLabelMl ?? ""} maxLength={60} autoComplete="off" hint={k.licenceMlHint} />
       </div>
       <label className="flex items-start gap-3 text-sm">
-        <input type="checkbox" name="drives" defaultChecked={c?.drives ?? false} className="mt-0.5 size-5 shrink-0 accent-brand-600" />
+        <input type="checkbox" name="drives" defaultChecked={c?.drives ?? false} className="mt-0.5 size-5 shrink-0 accent-fill" />
         <span>
           <span className="font-semibold">{k.drives}</span>
           <span className="block text-muted">{k.drivesHint}</span>

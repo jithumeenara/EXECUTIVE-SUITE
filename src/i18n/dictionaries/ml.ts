@@ -11,6 +11,13 @@ export const ml: Strings<Dictionary> = {
     switchTo: "ഭാഷ മാറ്റുക",
     hint: "ഈ ഫോണിൽ ആപ്പിന്റെ ഭാഷ തിരഞ്ഞെടുക്കുക.",
   },
+  theme: {
+    label: "തീം",
+    hint: "ഈ ഫോണിലോ കമ്പ്യൂട്ടറിലോ മാത്രം.",
+    system: "സിസ്റ്റം",
+    light: "ലൈറ്റ്",
+    dark: "ഡാർക്ക്",
+  },
   common: {
     save: "സേവ് ചെയ്യുക",
     saving: "സേവ് ചെയ്യുന്നു…",

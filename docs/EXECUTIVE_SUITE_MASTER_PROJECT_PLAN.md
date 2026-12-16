@@ -9,13 +9,14 @@ Dec 10, 2026 · @Jithu ACSRT L R
 
 ## Status on 16 December 2026
 
-The daily work of the app runs on the office computer: schedule, travel, pickups, tasks, money, reports, Telegram and staff logins. It is not yet on an internet server. 187 of 253 planned features are done, on 116 pages and sub-pages. The [Malayalam report](https://claude.ai/artifact/Uuu6DXCaZn5BCsmJ6KfqBm) shows how it works, and the Excel tracker lists every feature.
+The daily work of the app runs on the office computer: schedule, travel, pickups, tasks, money, reports, Telegram and staff logins. It is not yet on an internet server. 189 of 255 planned features are done, on 117 pages and sub-pages. The [Malayalam report](https://claude.ai/artifact/Uuu6DXCaZn5BCsmJ6KfqBm) shows how it works, and the Excel tracker lists every feature.
 
 Sections 1 to 33 are the plan of 10 December. Where the app was built differently, this table is the one to follow.
 
 | Subject | Plan of 10 December | As built |
 | --- | --- | --- |
 | Language | English only | English and Malayalam, chosen by each person |
+| Theme | Light; dark optional later | System, Light or Dark, chosen on each device |
 | Roles | Admin, Primary, Backup, Assigned and Accompanying PA, Executive, Viewer | Global Admin (one person), Admin (Lead PA), PA, Executive, Staff. Primary and Backup are set per executive |
 | Staff and drivers | Driver details typed on each pickup | One staff list with categories and licences; optional login with permissions set by the Global Admin |
 | Menu | Separate dashboard, calendar and planner | Today, Schedule, Travel, Tasks; the rest under More |
@@ -384,7 +385,7 @@ Navigation: bottom bar on phones; on tablets a collapsible icon rail (portrait) 
 | info | #2E5C8A | On the Way, informational |
 | neutral-chip | #EEF0F3 | Scheduled, Cancelled |
 
-All text colours meet 4.5:1 contrast on white. A dark theme is optional later; tokens make it a theme switch rather than a redesign.
+All text colours meet 4.5:1 contrast on white. The dark theme uses the same tokens with other values (built 16 Dec 2026).
 
 **Typography:** Inter; the app interface, Telegram messages and reports are in English or Malayalam, as each person chooses (EN | മ); Malayalam text uses Anek Malayalam; sizes 12 (caption), 14 (table/body small), 16 (body), 18 (card title), 20, 24 (page title), 30 (dashboard figure); weights 400/500/600; tabular numbers for times and money.
 
