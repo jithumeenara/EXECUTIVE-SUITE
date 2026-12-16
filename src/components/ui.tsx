@@ -9,7 +9,7 @@ export function cn(...classes: (string | false | null | undefined)[]) {
 }
 
 // ── Buttons ─────────────────────────────────────────────────
-type Variant = "primary" | "secondary" | "ghost" | "danger";
+type Variant = "primary" | "secondary" | "ghost" | "danger" | "call";
 type Size = "sm" | "md";
 
 export function buttonClass(variant: Variant = "primary", size: Size = "md", extra?: string) {
@@ -22,6 +22,7 @@ export function buttonClass(variant: Variant = "primary", size: Size = "md", ext
     variant === "secondary" && "border border-line-strong bg-surface text-ink hover:bg-canvas",
     variant === "ghost" && "text-ink-soft hover:bg-canvas",
     variant === "danger" && "border border-brand-200 bg-surface text-brand-700 hover:bg-brand-50",
+    variant === "call" && "border border-success-600/25 bg-success-50 text-success-600 hover:border-success-600/60",
     extra,
   );
 }

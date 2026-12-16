@@ -2,7 +2,8 @@ import { LockForm } from "@/components/form";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { Car, Gauge, Pencil, Phone, Plane, Plus, TrainFront } from "lucide-react";
+import { Car, Gauge, Pencil, Plane, Plus, TrainFront } from "lucide-react";
+import { CallButton } from "@/components/call-buttons";
 import { Badge, ButtonLink, Card, CardBody, CardHeader, Detail, PageHeader, buttonClass } from "@/components/ui";
 import { ConfirmSubmit } from "@/components/confirm-submit";
 import { EVERYONE, canManage, requireUser, visibleExecutiveIds } from "@/lib/authz";
@@ -166,9 +167,7 @@ export default async function JourneyPage({ params }: PageProps<"/travel/[id]">)
                             {s.notes && <p className="mt-1 text-sm text-muted">{s.notes}</p>}
                             <div className="mt-2 flex flex-wrap items-center gap-2">
                               {segmentPhone(s) && (
-                                <a href={`tel:${segmentPhone(s)!.replace(/\s/g, "")}`} className={buttonClass("secondary", "sm")}>
-                                  <Phone className="size-4" aria-hidden="true" /> Call driver
-                                </a>
+                                <CallButton phone={segmentPhone(s)!}>Call driver</CallButton>
                               )}
                               {(s.mode === "ROAD_OWN_CAR" || s.mode === "ROAD_ARRANGED_CAR") && (
                                 <a href={directionsUrl(s.fromPlace, s.toPlace)} target="_blank" rel="noreferrer" className={buttonClass("secondary", "sm")}>

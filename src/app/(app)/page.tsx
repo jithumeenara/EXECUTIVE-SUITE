@@ -3,7 +3,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ChevronRight, MapPin, Phone } from "lucide-react";
-import { Alert, Card, CardBody, CardHeader, EmptyState, ButtonLink, buttonClass, cn } from "@/components/ui";
+import { Alert, Card, CardBody, CardHeader, EmptyState, ButtonLink, cn } from "@/components/ui";
 import { ConfirmDay } from "@/components/day-confirm";
 import { DayPeopleRow } from "@/components/day-people";
 import { DayTimeline, IssueBar } from "@/components/day-timeline";
@@ -11,6 +11,7 @@ import { QuerySelect } from "@/components/pickers";
 import { ActionQueue } from "@/components/action-queue";
 import { Countdown } from "@/components/countdown";
 import { LiveRefresh } from "@/components/live-refresh";
+import { CallButton } from "@/components/call-buttons";
 import { ContactList } from "@/components/contact-list";
 import { Avatar } from "@/components/avatar";
 import { SaveOfflineDay } from "@/components/offline-day";
@@ -279,9 +280,9 @@ export default async function TodayPage({ searchParams }: PageProps<"/">) {
                             <span className="block text-xs text-muted">{a.role === "PRIMARY" ? t.today.primaryPa : t.today.backupPa}</span>
                           </span>
                           {phone && (
-                            <a href={`tel:${phone.replace(/[^\d+]/g, "")}`} className={buttonClass("secondary", "sm")} aria-label={`${t.today.call} ${a.user.name}`}>
+                            <CallButton phone={phone} label={`${t.today.call} ${a.user.name}`}>
                               {t.today.call}
-                            </a>
+                            </CallButton>
                           )}
                         </li>
                       );

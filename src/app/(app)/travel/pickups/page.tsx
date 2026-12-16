@@ -1,7 +1,8 @@
 import { LockForm } from "@/components/form";
 import type { Metadata } from "next";
 import Link from "next/link";
-import { CarFront, Phone } from "lucide-react";
+import { CarFront } from "lucide-react";
+import { CallButton } from "@/components/call-buttons";
 import { Badge, Card, CardBody, CardHeader, Chips, PageHeader, buttonClass, cn } from "@/components/ui";
 import { MANAGERS, executiveFilter, requireUser } from "@/lib/authz";
 import { prisma } from "@/lib/db";
@@ -87,9 +88,9 @@ export default async function PickupBoardPage({ searchParams }: PageProps<"/trav
                           </p>
                           <div className="mt-3 flex flex-wrap gap-2">
                             {phone && (
-                              <a href={`tel:${phone.replace(/[^\d+]/g, "")}`} className={buttonClass("secondary")} aria-label={`Call ${l.driverName ?? "driver"}`}>
-                                <Phone className="size-4" aria-hidden="true" /> Call
-                              </a>
+                              <CallButton phone={phone} size="md" label={`Call ${l.driverName ?? "driver"}`}>
+                                Call
+                              </CallButton>
                             )}
                             {next && (
                               <LockForm action={setPickupStatus}>

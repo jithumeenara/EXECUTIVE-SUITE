@@ -7,15 +7,15 @@ import { fmt } from "@/i18n";
 /** A search box appears once the list is long enough to need one. */
 export const VENUE_SEARCH_FROM = 6;
 
-const ENGLISH = {
-  label: "Venue",
-  choose: "Choose a venue",
-  search: "Search venues",
-  placeholder: "Search by name or district",
-  none: "No venue matches. Add it below.",
-  one: "1 venue matches: choose it in the list below.",
-  many: "{count} venues match: choose it in the list below.",
-};
+export interface VenueWords {
+  label: string;
+  choose: string;
+  search: string;
+  placeholder: string;
+  none: string;
+  one: string;
+  many: string;
+}
 
 /**
  * The venue list with a search box above it: typing narrows the list (name and district), so a
@@ -25,12 +25,12 @@ export function VenueField({
   venues,
   defaultValue,
   onChange,
-  text = ENGLISH,
+  text,
 }: {
   venues: { value: string; label: string }[];
   defaultValue: string;
   onChange?: (id: string) => void;
-  text?: typeof ENGLISH;
+  text: VenueWords;
 }) {
   const searchId = useId();
   const [q, setQ] = useState("");

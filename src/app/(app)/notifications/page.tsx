@@ -2,6 +2,7 @@ import { LockForm } from "@/components/form";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { OctagonAlert, ShieldAlert, Info } from "lucide-react";
+import { CallButton } from "@/components/call-buttons";
 import { Badge, Card, CardBody, EmptyState, PageHeader, buttonClass, cn } from "@/components/ui";
 import { EVERYONE, requireUser, visibleExecutiveIds } from "@/lib/authz";
 import { segmentPhone } from "@/lib/field-crypto";
@@ -106,9 +107,9 @@ export default async function NotificationsPage({ searchParams }: PageProps<"/no
                       </div>
                       <p className="mt-0.5 whitespace-pre-line text-sm font-normal text-ink-soft">{n.body}</p>
                       {drivers.get(n.id) && (
-                        <a href={`tel:${drivers.get(n.id)!.phone.replace(/\s/g, "")}`} className={cn(buttonClass("primary", "sm"), "mt-2")}>
+                        <CallButton phone={drivers.get(n.id)!.phone} className="mt-2">
                           Call {drivers.get(n.id)!.name}
-                        </a>
+                        </CallButton>
                       )}
                       <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted">
                         <span>{formatDateTime(n.createdAt)}</span>

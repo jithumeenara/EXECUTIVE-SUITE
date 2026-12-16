@@ -49,6 +49,7 @@ test.describe("schedule-change alerts", () => {
 
       // Cancelled with a reason: the executive is told, with the reason.
       await pa.goto(made[0]);
+      await pa.getByRole("button", { name: /change status/i }).click();
       await pa.getByText("Cancel programme", { exact: true }).first().click();
       await pa.getByLabel("Reason for cancelling").fill("Host is unwell");
       await pa.getByRole("button", { name: "Cancel programme" }).click();

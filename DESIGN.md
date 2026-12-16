@@ -75,10 +75,13 @@ that device. The values above are the light theme. The dark theme gives the same
 | `Chips` | filters, scroll sideways on phones |
 | `Detail` | label and value |
 | `ActionForm` + `TextField`, `TextAreaField`, `SelectField`, `FormActions` | label above, hint or error below, values kept after an error |
+| `FormFold` | a part of a long form that is not needed every time: one row with what is in it, opened with a tap; it opens by itself when the server refuses one of its fields. Only what is always needed stays open |
 | `QuickActionForm` | one-tap status buttons; a refusal shows under the button |
 | `DialogButton` | native `<dialog>`: from the bottom on phones, 32rem in the middle from 640px |
 | `DaySheet` | one day: date, one green, amber or red line, then the list. Call buttons are the icon alone under 640px |
 | `DayPeopleRow` | who goes along that day: names in one quiet row above the list, the popup (`PeopleEditor`) to tick people, whole day or from/until |
+| `StatusCard` | a programme's status: the badge says what it is now; one line with the next step in red, at most one more step, and "More" for the rest. Cancelling is last in the popup, red text only, never a solid red button beside the main one |
+| `CallButton`, `WhatsAppButton` | every Call button is the soft green one with a filled handset; WhatsApp is the quiet white button with the official logo, never redrawn or recoloured (its own green `#25D366` is the one fixed colour allowed, inside `WhatsAppLogo`) |
 | `AlertBar` | every alert of a page in one line: one small badge with the number of red and amber ones, then the most serious one cut to the line; a tap shows all with what to do. Never stack alert boxes |
 | `ConfirmDay`, `ConfirmBadge` | "Confirm this day" under the day list, and the badge beside the date (confirmed, or changed since) |
 | `GapEditor` | in the travel row between two programmes: km, hours and tea break in one popup |

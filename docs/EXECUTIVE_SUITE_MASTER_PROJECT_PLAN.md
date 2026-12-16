@@ -26,6 +26,8 @@ Sections 1 to 33 are the plan of 10 December. Where the app was built differentl
 | Who goes along | Accompanying PA on each programme | Chosen per day, whole day or part of it, from the PAs and the staff list |
 | Confirm the day | Not planned | One tap under the day's list; if the day changes afterwards the app says so and asks again |
 | Alerts | Alert cards on each page | One line with a red and an amber icon; details open on a tap |
+| Programme status | A dialog | One line on the programme page: the next step, the rest in a popup; cancelling needs a reason |
+| Programme form | One long form | Title, place, times and status; contacts, notice and notes open on a tap; English and Malayalam |
 | Server interface | REST under `/api/v1` | Server Actions plus a few routes for files, exports, the live check and Telegram. REST waits for the Android app |
 | Background jobs | pg-boss | Own worker every minute; each message is claimed once in PostgreSQL |
 | Screen components | shadcn/ui | Own components in the same style |

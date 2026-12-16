@@ -6,16 +6,20 @@ import { prisma } from "@/lib/db";
 import { toInputDateTime } from "@/lib/time";
 import { listVisibleExecutives } from "@/server/executives";
 import { venueOptions } from "@/server/options";
+import { getDictionary } from "@/i18n/server";
 import { ProgrammeForm } from "../../programme-form";
 import { isProtected } from "@/lib/change-requests";
 import { isScheduleApprover } from "@/server/change-requests";
 import { contactsFor } from "@/server/programme-contacts";
 
-export const metadata: Metadata = { title: "Edit programme" };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: (await getDictionary()).programmeForm.editTitle };
+}
 
 export default async function EditProgrammePage({ params }: PageProps<"/programmes/[id]/edit">) {
   const user = await requireUser(MANAGERS);
   const { id } = await params;
+  const t = (await getDictionary()).programmeForm;
   const p = await prisma.programme.findUnique({ where: { id } }).catch(() => null);
   const visible = await visibleExecutiveIds(user);
   if (!p || (visible && !visible.includes(p.executiveId))) notFound();
@@ -24,7 +28,7 @@ export default async function EditProgrammePage({ params }: PageProps<"/programm
   const approvalNeeded = isProtected(p.status) && !(await isScheduleApprover(user, p.executiveId));
   return (
     <div className="mx-auto max-w-2xl">
-      <PageHeader title="Edit programme" description="Change official times only when the organisers change them." back={{ href: `/programmes/${p.id}`, label: p.title }} />
+      <PageHeader title={t.editTitle} description={t.editDesc} back={{ href: `/programmes/${p.id}`, label: p.title }} />
       <Card>
         <CardBody className="pt-4 sm:pt-5">
           <ProgrammeForm

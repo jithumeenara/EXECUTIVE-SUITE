@@ -5,7 +5,8 @@ import { CalendarDays, Car } from "lucide-react";
 import { AlertBar } from "@/components/alert-bar";
 import { TextAreaField, useFormCtx } from "@/components/form";
 import { fmt } from "@/i18n";
-import { useT } from "@/i18n/client";
+import { useLocale, useT } from "@/i18n/client";
+import { longDay } from "@/i18n/dates";
 
 interface CheckResult {
   dateKey: string;
@@ -16,11 +17,6 @@ interface CheckResult {
 
 const FIELDS = ["executiveId", "id", "title", "venueId", "officialStart", "officialEnd"];
 
-function dayLabel(key: string) {
-  const [y, m, d] = key.split("-").map(Number);
-  return new Intl.DateTimeFormat("en-IN", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(Date.UTC(y, m - 1, d)));
-}
-
 /**
  * Shows, while the form is filled in, the other programmes that day, travel to and from this programme
  * and any clash. Nothing is changed automatically. When there is a serious clash, saving needs
@@ -30,6 +26,8 @@ export function SlotCheck() {
   const ref = useRef<HTMLDivElement>(null);
   const { state } = useFormCtx();
   const t = useT();
+  const f = t.programmeForm;
+  const locale = useLocale();
   const [result, setResult] = useState<CheckResult | null>(null);
   const [loading, setLoading] = useState(false);
 
@@ -81,13 +79,13 @@ export function SlotCheck() {
   return (
     <div ref={ref} aria-live="polite" className="space-y-3">
       {result && (
-        <section aria-label="Check for this day" className="space-y-3 rounded-xl border border-line bg-canvas p-4">
+        <section aria-label={f.dayCheck} className="space-y-3 rounded-xl border border-line bg-canvas p-4">
           <p className="flex items-center gap-2 text-sm font-semibold text-ink">
-            <CalendarDays className="size-4 text-muted" aria-hidden="true" /> {dayLabel(result.dateKey)}
-            {loading && <span className="text-xs font-normal text-muted">checking…</span>}
+            <CalendarDays className="size-4 text-muted" aria-hidden="true" /> {longDay(new Date(`${result.dateKey}T00:00:00+05:30`), locale)}
+            {loading && <span className="text-xs font-normal text-muted">{f.checking}</span>}
           </p>
           {result.others.length === 0 ? (
-            <p className="text-sm text-muted">No other programmes that day.</p>
+            <p className="text-sm text-muted">{f.dayFree}</p>
           ) : (
             <ul className="space-y-1 text-sm">
               {result.others.map((o, i) => (
@@ -101,17 +99,16 @@ export function SlotCheck() {
           {result.travel.some((w) => w.text) && (
             <ul className="space-y-1 text-sm">
               {result.travel
-                .filter((t) => t.text && t.minutes !== 0)
-                .map((t, i) => (
+                .filter((w) => w.text && w.minutes !== 0)
+                .map((w, i) => (
                   <li key={i} className="flex gap-2">
                     <Car className="mt-0.5 size-4 shrink-0 text-muted" aria-hidden="true" />
                     <span>
-                      {t.direction === "in" ? `From “${t.other}”: ` : `To “${t.other}”: `}
-                      {t.text}.
-                      {t.leaveBy && (
+                      {fmt(w.direction === "in" ? f.from : f.to, { title: w.other, text: w.text! })}
+                      {w.leaveBy && (
                         <strong className="font-semibold">
                           {" "}
-                          {t.direction === "in" ? `Leave “${t.other}” by ${t.leaveBy}.` : `Leave this programme by ${t.leaveBy}.`}
+                          {w.direction === "in" ? fmt(f.leaveOther, { title: w.other, time: w.leaveBy }) : fmt(f.leaveThis, { time: w.leaveBy })}
                         </strong>
                       )}
                     </span>
@@ -131,9 +128,9 @@ export function SlotCheck() {
         <div className="space-y-3 rounded-xl border border-brand-200 p-4">
           <label className="flex items-start gap-2 text-sm font-semibold">
             <input type="checkbox" name="conflictAck" className="mt-0.5 size-4 accent-fill" />
-            Save anyway: the time is fixed by the organisers or the clash is intended.
+            {f.saveAnyway}
           </label>
-          <TextAreaField label="Reason" name="conflictReason" hint="Kept in the audit log, e.g. “Organisers cannot move it; executive will leave early.”" maxLength={300} />
+          <TextAreaField label={f.reason} name="conflictReason" hint={f.reasonHint} maxLength={300} />
         </div>
       )}
     </div>

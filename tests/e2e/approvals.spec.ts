@@ -74,8 +74,9 @@ test.describe("programme change approval", () => {
 
       // The backup PA cannot take it back to planning, and sees "Request cancellation".
       await backup.goto(programmeUrl);
-      await expect(backup.getByRole("button", { name: "Mark planned" })).toHaveCount(0);
+      await backup.getByRole("button", { name: /change status/i }).click();
       await expect(backup.getByText("Request cancellation")).toBeVisible();
+      await expect(backup.getByRole("button", { name: "Mark planned" })).toHaveCount(0);
 
       // Nor delete or postpone it (deleting and re-creating would get around the approval).
       await expect(backup.getByRole("button", { name: "Delete programme" })).toHaveCount(0);
@@ -95,6 +96,7 @@ test.describe("programme change approval", () => {
       await expect(backup.getByText("This programme is confirmed.")).toBeVisible();
       await backup.getByLabel("Official start").fill(`${DAY}T15:00`);
       await backup.getByLabel("Official end").fill(`${DAY}T16:00`);
+      await backup.locator("summary", { hasText: "Description and notes" }).click();
       await backup.getByLabel("Internal notes").fill("Organisers asked for the afternoon.");
       await backup.getByRole("button", { name: "Save changes" }).click();
       await expect(backup.getByText("Give a reason (at least 5 characters).").first()).toBeVisible();
@@ -133,6 +135,7 @@ test.describe("programme change approval", () => {
 
       // Cancelling: a reason is required; the backup PA's cancellation goes for approval and is rejected.
       await backup.goto(programmeUrl);
+      await backup.getByRole("button", { name: /change status/i }).click();
       await backup.getByText("Request cancellation").click();
       await backup.getByRole("button", { name: "Send for approval" }).click();
       await expect(backup.getByText("Give a reason (at least 5 characters).").first()).toBeVisible();
@@ -152,6 +155,7 @@ test.describe("programme change approval", () => {
 
       // The Primary PA cancels directly, with a reason that goes to the history.
       await primary.goto(programmeUrl);
+      await primary.getByRole("button", { name: /change status/i }).click();
       await primary.getByText("Cancel programme", { exact: true }).first().click();
       await primary.getByLabel("Reason for cancelling").fill("Organisers called it off");
       await primary.getByRole("button", { name: "Cancel programme" }).click();

@@ -2,7 +2,6 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import {
-  Clock,
   FileText,
   History,
   Image as ImageIcon,
@@ -10,7 +9,6 @@ import {
   MapPinned,
   Paperclip,
   Pencil,
-  Phone,
 } from "lucide-react";
 import {
   Badge,
@@ -48,28 +46,22 @@ import {
 import { getDayPlan } from "@/server/day-plan";
 import { formatBytes } from "@/lib/attachment-rules";
 import {
-  changeProgrammeStatus,
-  clearExtension,
   deleteProgramme,
   deleteProgrammeAttachment,
-  extendProgramme,
   withdrawChangeRequest,
 } from "../actions";
-import {
-  ActivateProgrammeForm,
-  CancelProgrammeForm,
-  DecideRequestForm,
-  PostponeProgrammeForm,
-} from "./change-request-forms";
+import { DecideRequestForm } from "./change-request-forms";
+import { StatusCard } from "./status-card";
 import { scheduleClashes } from "@/server/programme-status";
 import { fromStored, isProtected } from "@/lib/change-requests";
 import { describeSlot, isScheduleApprover } from "@/server/change-requests";
 import { checkProgrammeSlot } from "@/server/day-plan";
 import { AttachmentForm } from "./attachment-form";
-import { LockForm, QuickActionForm } from "@/components/form";
+import { LockForm } from "@/components/form";
 import { Avatar } from "@/components/avatar";
 import { NO_CONTACT, staffContacts } from "@/server/staff";
 import { contactsFor } from "@/server/programme-contacts";
+import { CallButton } from "@/components/call-buttons";
 import { ContactList } from "@/components/contact-list";
 import { beforeItsDay, tooEarly } from "@/lib/programme-timing";
 
@@ -184,7 +176,6 @@ export default async function ProgrammePage({
       ? [{ kind: "KNOCK_ON_DELAY" as const, severity: "warning" as const, facts: { a: lateCause?.title, b: p.title, late: lateBy.lateMinutes, expected: lateBy.start, bStart: p.officialStart } }]
       : []),
   ];
-  const st = PROGRAMME_STATUS[p.status];
   // Cancelling has its own form (a reason is required). Only an approver takes a confirmed programme back to planning.
   // En route, started and completed only once its day has come (the server checks this too).
   const notYet = beforeItsDay(p.officialStart);
@@ -218,8 +209,6 @@ export default async function ProgrammePage({
     manage && (approver || p.status === "DRAFT" || p.status === "PLANNED");
   const canCancel =
     manage && PROGRAMME_TRANSITIONS[p.status].includes("CANCELLED");
-  const extended = p.expectedEnd && p.expectedEnd > p.officialEnd;
-  const shownEnd = (p.expectedEnd && p.expectedEnd > p.officialEnd ? p.expectedEnd : p.officialEnd).toISOString();
   const canExtend =
     !notYet &&
     p.status !== "COMPLETED" &&
@@ -320,137 +309,16 @@ export default async function ProgrammePage({
             ),
           )}
 
-          <Card>
-            <CardHeader
-              title="Status"
-              icon={<Clock />}
-              action={<Badge tone={st.tone}>{st.label}</Badge>}
-            />
-            <CardBody className="space-y-4">
-              {notYet && ["PLANNED", "CONFIRMED"].includes(p.status) && (
-                <p className="rounded-lg bg-canvas px-3 py-2 text-sm text-ink-soft">
-                  Started and completed can be recorded from {formatLongDay(p.officialStart)}.
-                  {manage && " Until then it can be confirmed, moved, postponed or cancelled."}
-                </p>
-              )}
-              {(allowed.length > 0 || canCancel || canPostpone) && (
-                <div>
-                  <p className="mb-2 text-sm font-medium text-muted">
-                    Change status
-                  </p>
-                  <div className="flex flex-wrap gap-2">
-                    {allowed.map((to) =>
-                      activationClashes.length > 0 &&
-                      (to === "PLANNED" || to === "CONFIRMED") ? (
-                        <ActivateProgrammeForm
-                          key={to}
-                          programmeId={p.id}
-                          to={to}
-                          label={`Mark ${PROGRAMME_STATUS[to].label.toLowerCase()}`}
-                          clashes={activationClashes}
-                        />
-                      ) : (
-                        <QuickActionForm key={to} action={changeProgrammeStatus}>
-                          <input type="hidden" name="id" value={p.id} />
-                          <input type="hidden" name="to" value={to} />
-                          <input type="hidden" name="note" value="" />
-                          <button
-                            type="submit"
-                            className={buttonClass(
-                              to === "COMPLETED" || to === "ONGOING"
-                                ? "primary"
-                                : "secondary",
-                              "sm",
-                            )}
-                          >
-                            {`Mark ${PROGRAMME_STATUS[to].label.toLowerCase()}`}
-                          </button>
-                        </QuickActionForm>
-                      ),
-                    )}
-                    {canPostpone && (
-                      <PostponeProgrammeForm programmeId={p.id} />
-                    )}
-                    {canCancel && (
-                      <CancelProgrammeForm
-                        programmeId={p.id}
-                        needsApproval={isProtected(p.status) && !approver}
-                      />
-                    )}
-                  </div>
-                </div>
-              )}
-              {canExtend && (
-                <div>
-                  <p className="mb-2 text-sm font-medium text-muted">
-                    Running over? Official end stays {formatTime(p.officialEnd)}
-                    ; the expected end is used for travel checks.
-                  </p>
-                  <div className="flex flex-wrap items-center gap-2">
-                    {[15, 30, 45, 60].map((m) => (
-                      <QuickActionForm key={m} action={extendProgramme}>
-                        <input type="hidden" name="id" value={p.id} />
-                        <input type="hidden" name="minutes" value={m} />
-                        <input type="hidden" name="end" value={shownEnd} />
-                        <button
-                          type="submit"
-                          className={buttonClass("secondary", "sm")}
-                        >
-                          +{m} min
-                        </button>
-                      </QuickActionForm>
-                    ))}
-                    <QuickActionForm
-                      action={extendProgramme}
-                      className="flex flex-wrap items-center gap-2"
-                    >
-                      <input type="hidden" name="id" value={p.id} />
-                      <input type="hidden" name="end" value={shownEnd} />
-                      <label htmlFor="custom-minutes" className="sr-only">
-                        Custom minutes
-                      </label>
-                      <input
-                        id="custom-minutes"
-                        name="minutes"
-                        type="number"
-                        min={5}
-                        max={600}
-                        step={5}
-                        placeholder="Min"
-                        className="h-9 w-20 rounded-lg border border-line-strong px-2"
-                      />
-                      <button
-                        type="submit"
-                        className={buttonClass("secondary", "sm")}
-                      >
-                        Add
-                      </button>
-                    </QuickActionForm>
-                    {extended && manage && (
-                      <LockForm action={clearExtension}>
-                        <input type="hidden" name="id" value={p.id} />
-                        <button
-                          type="submit"
-                          className={buttonClass("ghost", "sm")}
-                        >
-                          Reset to official end
-                        </button>
-                      </LockForm>
-                    )}
-                  </div>
-                  {extended && p.expectedEnd && (
-                    <p className="mt-2 text-sm font-semibold text-brand-700">
-                      Expected to end at {formatTime(p.expectedEnd)} (
-                      {formatDuration(
-                        minutesBetween(p.officialEnd, p.expectedEnd),
-                      )}{" "}
-                      late)
-                    </p>
-                  )}
-                </div>
-              )}
-            </CardBody>
-          </Card>
+          <StatusCard
+            programme={p}
+            allowed={allowed}
+            clashes={activationClashes}
+            canPostpone={canPostpone}
+            cancel={!canCancel ? "no" : isProtected(p.status) && !approver ? "ask" : "yes"}
+            canExtend={canExtend}
+            canReset={manage}
+            notYet={notYet}
+          />
 
           <Card>
             <CardHeader
@@ -650,14 +518,9 @@ export default async function ProgrammePage({
                               )}
                             </span>
                             {c.phone && (
-                              <a
-                                href={`tel:${c.phone.replace(/\s/g, "")}`}
-                                className={buttonClass("secondary", "sm")}
-                                aria-label={`Call ${a.user.name}`}
-                              >
-                                <Phone className="size-4" aria-hidden="true" />{" "}
+                              <CallButton phone={c.phone} label={`Call ${a.user.name}`}>
                                 Call
-                              </a>
+                              </CallButton>
                             )}
                           </li>
                         );

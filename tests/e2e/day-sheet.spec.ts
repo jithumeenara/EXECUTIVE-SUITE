@@ -54,7 +54,7 @@ test.describe("the day on one card", () => {
     await expect(main.getByText("No clashes. The day works.")).toBeVisible();
     await expect(main.getByText("Hour by hour")).toBeHidden();
     const text = (await main.innerText()).replace(/\s+/g, " ");
-    const order = ["08:30", "Guest house → Day north", "Suresh", `E2E day first ${run}`, "No driver yet", `E2E day second ${run}`, "Day south → Kochi", "Train 16347"].map((s) => text.indexOf(s));
+    const order = ["08:30", "Guest house → Day north", "Suresh", `E2E day first ${run}`, "No driver yet", `E2E day second ${run}`, "Day south → Kochi", "Train 16347"].map((s) => text.indexOf(s, text.indexOf("08:30"))); // in the list: the driver is also named in "who goes along" above it
     expect(order.every((at) => at >= 0), String(order)).toBe(true);
     expect([...order].sort((x, y) => x - y)).toEqual(order);
     await expect(main).toContainText("Pickup 08:30 · Guest house, gate 2");

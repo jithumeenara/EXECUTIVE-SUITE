@@ -21,8 +21,11 @@ import { ON_SCHEDULE } from "@/lib/schedule-alerts";
 import { tooEarly } from "@/lib/programme-timing";
 import { formatTime, todayKey } from "@/lib/time";
 import { quickSlot } from "@/lib/quick-add";
+import { inLanguage } from "@/lib/form-words";
+import { issueText } from "@/lib/issue-text";
 import { fmt } from "@/i18n";
-import { getDictionary } from "@/i18n/server";
+import { en } from "@/i18n/dictionaries/en";
+import { getDictionary, getLocale } from "@/i18n/server";
 
 /** A new programme starts as a draft, planned or confirmed; other statuses come from the status table. */
 const CREATE_STATUSES = ["DRAFT", "PLANNED", "CONFIRMED"] as const;
@@ -92,8 +95,14 @@ export async function quickAddProgramme(_: FormState, formData: FormData): Promi
 const alreadyAdded = (tx: Pick<typeof prisma, "programme">, { executiveId, title, officialStart, officialEnd, venueId }: { executiveId: string; title: string; officialStart: Date; officialEnd: Date; venueId: string | null }) =>
   tx.programme.findFirst({ where: { executiveId, title, officialStart, officialEnd, venueId, status: { notIn: ["DRAFT", "CANCELLED", "POSTPONED"] } }, select: { id: true } });
 
-/** Saves a new or changed programme; the id, or what is wrong. `once`: a repeat of the same new one adds nothing. */
+/** Saves a new or changed programme; the id, or what is wrong, in the person's language. */
 async function save(formData: FormData, once = false): Promise<FormState | string> {
+  const saved = await store(formData, once);
+  return typeof saved === "string" ? saved : inLanguage(saved, en.programmeForm.errors, (await getDictionary()).programmeForm.errors);
+}
+
+/** `once`: a repeat of the same new one adds nothing. */
+async function store(formData: FormData, once: boolean): Promise<FormState | string> {
   let id: string;
   let storedKey: string | null = null;
   try {
@@ -133,9 +142,10 @@ async function save(formData: FormData, once = false): Promise<FormState | strin
       // En route, started or completed is a record of what happened: it cannot be moved to a day
       // that has not come yet (src/lib/programme-timing.ts). Corrections within the day are fine.
       if (timesChanged && tooEarly(before.status, data.officialStart)) {
-        const label = PROGRAMME_STATUS[before.status].label.toLowerCase();
+        const t = await getDictionary();
+        const label = (await getLocale()) === "en" ? PROGRAMME_STATUS[before.status].label.toLowerCase() : t.status[before.status];
         return {
-          error: `This programme is already marked ${label}, so it cannot be moved to a later day. If it did not happen, change its status first.`,
+          error: fmt(t.programmeForm.errors.already, { status: label }),
           fieldErrors: { officialStart: "Keep it on a day that has come." },
         };
       }
@@ -165,7 +175,8 @@ async function save(formData: FormData, once = false): Promise<FormState | strin
       const executive = await prisma.executive.findUnique({ where: { id: data.executiveId }, select: { id: true, defaultBufferMinutes: true } });
       if (!executive) return { error: "Choose a valid executive." };
       const check = await checkProgrammeSlot(executive, { id: existingId ?? null, title: data.title, start: data.officialStart, end: data.officialEnd, venueId: data.venueId });
-      const clashes = check.issues.filter((i) => i.severity === "critical").map((i) => i.message);
+      const critical = check.issues.filter((i) => i.severity === "critical");
+      const clashes = critical.map((i) => i.message); // English: kept in the audit log
       if (clashes.length > 0) {
         // A repeat clashes with its own first copy: that is no clash, it is already there.
         const same = once ? await alreadyAdded(prisma, data) : null;
@@ -175,8 +186,9 @@ async function save(formData: FormData, once = false): Promise<FormState | strin
         }
         const reason = String(formData.get("conflictReason") ?? "").trim().slice(0, 300);
         if (formData.get("conflictAck") !== "on" || reason.length < 5) {
+          const locale = await getLocale();
           return {
-            error: `This time clashes with the day's plan: ${clashes[0]} To save anyway, tick “Save anyway” and give a reason.`,
+            error: fmt((await getDictionary()).programmeForm.errors.clash, { clash: locale === "en" ? clashes[0] : issueText(critical[0], locale).title }),
             fieldErrors: { conflictReason: "Give a reason (at least 5 characters) to save anyway." },
           };
         }

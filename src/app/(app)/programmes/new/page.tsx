@@ -6,13 +6,17 @@ import { prisma } from "@/lib/db";
 import { inviter } from "@/lib/invitations";
 import { resolveExecutive } from "@/server/executives";
 import { venueOptions } from "@/server/options";
+import { getDictionary } from "@/i18n/server";
 import { ProgrammeForm } from "../programme-form";
 
-export const metadata: Metadata = { title: "New programme" };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: (await getDictionary()).programmeForm.newTitle };
+}
 
 export default async function NewProgrammePage({ searchParams }: PageProps<"/programmes/new">) {
   const user = await requireUser(MANAGERS);
   const sp = await searchParams;
+  const t = (await getDictionary()).programmeForm;
   // "Add to schedule" from an accepted invitation: the form starts with its details.
   const invitationId = typeof sp.invitation === "string" && /^[0-9a-f-]{36}$/i.test(sp.invitation) ? sp.invitation : null;
   const inv = invitationId ? await prisma.eventInvitation.findUnique({ where: { id: invitationId } }) : null;
@@ -20,20 +24,20 @@ export default async function NewProgrammePage({ searchParams }: PageProps<"/pro
   const fromInvitation = inv && inv.status === "ACCEPTED" && !inv.programmeId && (!visible || visible.includes(inv.executiveId)) ? inv : null;
   const { executive, executives } = await resolveExecutive(user, fromInvitation?.executiveId ?? sp.exec);
   if (!executive) {
-    return <EmptyState title="Add the executive's profile first" action={<ButtonLink href="/settings/executives/new">Add executive</ButtonLink>} />;
+    return <EmptyState title={t.noExecutive} action={<ButtonLink href="/settings/executives/new">{t.addExecutive}</ButtonLink>} />;
   }
   const venues = await venueOptions();
   const date = typeof sp.date === "string" && parseDateKey(sp.date) ? sp.date : "";
   return (
     <div className="mx-auto max-w-2xl">
       <PageHeader
-        title="New programme"
-        description="Enter the official times given by the organisers."
-        back={fromInvitation ? { href: `/invitations/${fromInvitation.id}`, label: "Invitation" } : { href: "/programmes", label: "Programmes" }}
+        title={t.newTitle}
+        description={t.newDesc}
+        back={fromInvitation ? { href: `/invitations/${fromInvitation.id}`, label: t.backInvitation } : { href: "/programmes", label: t.backList }}
       />
       {invitationId && !fromInvitation && (
         <div className="mb-4">
-          <Alert tone="warning">That invitation is not accepted, is already on the schedule or cannot be found. This is an empty form.</Alert>
+          <Alert tone="warning">{t.badInvitation}</Alert>
         </div>
       )}
       <Card>

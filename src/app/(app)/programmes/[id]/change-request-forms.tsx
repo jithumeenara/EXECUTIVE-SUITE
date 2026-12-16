@@ -1,47 +1,54 @@
 "use client";
 
+import type { ReactNode } from "react";
+import { CalendarClock, ChevronDown, CircleX } from "lucide-react";
+import { useT } from "@/i18n/client";
+import { cn } from "@/components/ui";
 import { ActionForm, SubmitButton, TextAreaField } from "@/components/form";
 import { activateProgramme, cancelProgramme, decideChangeRequest, postponeProgramme } from "../actions";
+
+/** One choice in the "Change status" popup that asks for a reason first: the row opens to its form. */
+function ReasonRow({ label, icon, danger, children }: { label: string; icon: ReactNode; danger?: boolean; children: ReactNode }) {
+  return (
+    <details className="group/row rounded-xl border border-line open:pb-4">
+      <summary className={cn("flex min-h-11 cursor-pointer list-none items-center gap-3 px-4 text-sm font-semibold pointer-coarse:min-h-[44px] [&::-webkit-details-marker]:hidden", danger && "text-brand-700")}>
+        <span className="[&>svg]:size-4">{icon}</span>
+        <span className="min-w-0 flex-1">{label}</span>
+        <ChevronDown className="size-4 shrink-0 text-muted transition-transform duration-150 ease-out group-open/row:rotate-180 motion-reduce:transition-none" aria-hidden="true" />
+      </summary>
+      <div className="px-4 pt-2">{children}</div>
+    </details>
+  );
+}
 
 /**
  * Cancelling always needs a reason. For a confirmed programme, a PA who is not the Primary PA
  * sends the cancellation for approval instead of cancelling directly.
  */
 export function CancelProgrammeForm({ programmeId, needsApproval }: { programmeId: string; needsApproval: boolean }) {
+  const t = useT().programmeStatus;
   return (
-    <details className="group w-full rounded-lg border border-line open:p-3 sm:w-auto [&:not([open])]:border-0">
-      <summary className="inline-flex h-9 cursor-pointer list-none items-center rounded-lg bg-fill px-3 text-sm font-semibold text-white hover:bg-fill-strong group-open:mb-3 group-open:bg-transparent group-open:px-0 group-open:text-ink [&::-webkit-details-marker]:hidden">
-        {needsApproval ? "Request cancellation" : "Cancel programme"}
-      </summary>
+    <ReasonRow label={needsApproval ? t.askCancel : t.mark.CANCELLED} icon={<CircleX aria-hidden="true" />} danger>
       <ActionForm action={cancelProgramme}>
         <input type="hidden" name="id" value={programmeId} />
-        <TextAreaField
-          label="Reason for cancelling"
-          name="reason"
-          required
-          rows={2}
-          maxLength={500}
-          hint={needsApproval ? "Sent to the Primary PA or Lead PA. The programme stays as it is until they approve." : "Shown in the programme history and the audit log."}
-        />
-        <SubmitButton variant="danger">{needsApproval ? "Send for approval" : "Cancel programme"}</SubmitButton>
+        <TextAreaField label={t.cancelWhy} name="reason" required rows={2} maxLength={500} hint={needsApproval ? t.sendHint : t.historyHint} />
+        <SubmitButton variant="danger">{needsApproval ? t.send : t.mark.CANCELLED}</SubmitButton>
       </ActionForm>
-    </details>
+    </ReasonRow>
   );
 }
 
 /** Postponing takes the programme off the day, so it always needs a reason. */
 export function PostponeProgrammeForm({ programmeId }: { programmeId: string }) {
+  const t = useT().programmeStatus;
   return (
-    <details className="group w-full rounded-lg border border-line open:p-3 sm:w-auto [&:not([open])]:border-0">
-      <summary className="inline-flex h-9 cursor-pointer list-none items-center rounded-lg border border-line-strong bg-surface px-3 text-sm font-semibold text-ink hover:bg-canvas group-open:mb-3 group-open:border-0 group-open:bg-transparent group-open:px-0 [&::-webkit-details-marker]:hidden">
-        Mark postponed
-      </summary>
+    <ReasonRow label={t.mark.POSTPONED} icon={<CalendarClock aria-hidden="true" />}>
       <ActionForm action={postponeProgramme}>
         <input type="hidden" name="id" value={programmeId} />
-        <TextAreaField label="Reason for postponing" name="reason" required rows={2} maxLength={500} hint="Shown in the programme history and the audit log." />
-        <SubmitButton variant="secondary">Postpone programme</SubmitButton>
+        <TextAreaField label={t.postponeWhy} name="reason" required rows={2} maxLength={500} hint={t.historyHint} />
+        <SubmitButton variant="secondary">{t.postpone}</SubmitButton>
       </ActionForm>
-    </details>
+    </ReasonRow>
   );
 }
 

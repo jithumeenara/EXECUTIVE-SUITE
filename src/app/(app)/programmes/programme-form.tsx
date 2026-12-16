@@ -2,10 +2,13 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import { NotebookPen, Paperclip, Plus, Users } from "lucide-react";
+import { FormFold } from "@/components/form-fold";
 import { ActionForm, FormActions, SelectField, SubmitButton, TextAreaField, TextField } from "@/components/form";
 import { buttonClass } from "@/components/ui";
-import { PROGRAMME_STATUS } from "@/lib/labels";
 import { ATTACHMENT_ACCEPT, ATTACHMENT_MAX_BYTES } from "@/lib/attachment-rules";
+import { MAX_CONTACTS, contactField } from "@/lib/programme-contacts";
+import { useT } from "@/i18n/client";
 import { ContactFields, type ContactFormValue } from "./contact-fields";
 import { saveProgramme } from "./actions";
 import { SlotCheck } from "./slot-check";
@@ -50,6 +53,8 @@ export function ProgrammeForm({
   venues: { value: string; label: string }[];
   cancelHref: string;
 }) {
+  const t = useT();
+  const f = t.programmeForm;
   const [noticeTooBig, setNoticeTooBig] = useState(false);
   return (
     <ActionForm action={saveProgramme}>
@@ -57,81 +62,120 @@ export function ProgrammeForm({
       {values.version !== undefined && <input type="hidden" name="version" value={values.version} />}
       {invitationId && <input type="hidden" name="invitationId" value={invitationId} />}
       {executives.length > 1 ? (
-        <SelectField label="Executive" name="executiveId" defaultValue={values.executiveId} options={executives} required />
+        <SelectField label={f.executive} name="executiveId" defaultValue={values.executiveId} options={executives} required />
       ) : (
         <input type="hidden" name="executiveId" value={values.executiveId} />
       )}
-      <TextField label="Programme title" name="title" required defaultValue={values.title} maxLength={200} placeholder="e.g. Inauguration of community hall" />
+      <TextField label={f.name} name="title" required defaultValue={values.title} maxLength={200} placeholder={f.namePlaceholder} autoComplete="off" />
       <div>
-        <VenueField venues={venues} defaultValue={values.venueId} />
-        <Link href="/venues/new" className="mt-1 inline-block text-sm font-semibold text-brand-700 hover:underline">
-          + Add a new venue
+        <VenueField
+          venues={venues}
+          defaultValue={values.venueId}
+          text={{ label: f.venue, choose: f.chooseVenue, search: f.searchVenue, placeholder: f.searchPlaceholder, none: f.noVenue, one: f.oneVenue, many: f.venues }}
+        />
+        <Link href="/venues/new" className="mt-1 inline-flex items-center gap-1 text-sm font-semibold text-brand-700 hover:underline pointer-coarse:min-h-[44px]">
+          <Plus className="size-4" aria-hidden="true" /> {f.addVenue}
         </Link>
       </div>
       <div className="grid gap-4 sm:grid-cols-2">
         <TextField
-          label="Official start"
+          label={f.start}
           name="officialStart"
           type="datetime-local"
           required
           defaultValue={values.officialStart}
-          hint="India time (IST)"
+          hint={f.startHint}
           onChange={(e) => {
             const end = e.currentTarget.form?.elements.namedItem("officialEnd") as HTMLInputElement | null;
             if (end && !end.value) end.value = plusHour(e.currentTarget.value);
           }}
         />
-        <TextField label="Official end" name="officialEnd" type="datetime-local" required defaultValue={values.officialEnd} hint="Defaults to 1 hour after the start" />
+        <TextField label={f.end} name="officialEnd" type="datetime-local" required defaultValue={values.officialEnd} />
       </div>
       <SlotCheck />
       {approvalNeeded && (
         <div className="space-y-3 rounded-lg border border-line bg-canvas p-4">
           <p className="text-sm">
-            <span className="font-semibold">This programme is confirmed.</span> A new time or venue is sent to the Primary PA or Lead PA for approval; other details save straight away.
+            <span className="font-semibold">{f.confirmed}</span> {f.confirmedHint}
           </p>
-          <TextAreaField label="Reason for a new time or venue" name="changeReason" rows={2} maxLength={500} hint="Needed only if you change the time or venue." />
+          <TextAreaField label={f.changeReason} name="changeReason" rows={2} maxLength={500} hint={f.changeReasonHint} />
         </div>
       )}
       {!values.id && (
         <SelectField
-          label="Status"
+          label={f.status}
           name="status"
           defaultValue={values.status}
-          options={(["DRAFT", "PLANNED", "CONFIRMED"] as const).map((s) => ({ value: s, label: PROGRAMME_STATUS[s].label }))}
-          hint="Draft = not yet agreed. Confirmed = organisers confirmed the time."
+          options={(["DRAFT", "PLANNED", "CONFIRMED"] as const).map((s) => ({ value: s, label: t.status[s] }))}
+          hint={f.statusHint}
         />
       )}
-      <ContactFields initial={values.contacts} />
-      {!values.id && (
-        <div>
-          <TextField
-            label="Notice or letter (optional)"
-            name="notice"
-            type="file"
-            accept={ATTACHMENT_ACCEPT}
-            hint="PDF or photo, up to 5 MB. More files can be added on the programme page."
-            className="[&_input]:h-auto [&_input]:py-2 [&_input]:file:mr-3 [&_input]:file:rounded-md [&_input]:file:border-0 [&_input]:file:bg-brand-50 [&_input]:file:px-3 [&_input]:file:py-1.5 [&_input]:file:font-semibold [&_input]:file:text-brand-700"
-            onChange={(e) => {
-              const f = e.currentTarget.files?.[0];
-              const big = Boolean(f && f.size > ATTACHMENT_MAX_BYTES);
-              setNoticeTooBig(big);
-              if (big) e.currentTarget.value = "";
+      <div className="divide-y divide-line rounded-xl border border-line">
+        <FormFold
+          icon={<Users />}
+          title={f.contacts}
+          empty={f.contactsEmpty}
+          initial={values.contacts.map((c) => c.name).filter(Boolean).join(", ")}
+          fields={["contact."]}
+          said={(fd) =>
+            Array.from({ length: MAX_CONTACTS }, (_, i) => String(fd.get(contactField(i, "name")) ?? "").trim() || String(fd.get(contactField(i, "phone")) ?? "").trim())
+              .filter(Boolean)
+              .join(", ")
+          }
+        >
+          <ContactFields initial={values.contacts} />
+        </FormFold>
+        {!values.id && (
+          <FormFold
+            icon={<Paperclip />}
+            title={f.notice}
+            empty={f.noticeEmpty}
+            fields={["notice"]}
+            said={(fd) => {
+              const file = fd.get("notice");
+              return file instanceof File ? file.name : "";
             }}
-          />
-          {noticeTooBig && (
-            <p role="alert" className="mt-1 text-sm font-medium text-brand-700">
-              That file is larger than 5 MB. Choose a smaller file or a lower-resolution photo.
-            </p>
-          )}
-        </div>
-      )}
-      <TextAreaField label="Description" name="description" defaultValue={values.description} />
-      <TextAreaField label="Internal notes" name="notes" defaultValue={values.notes} hint="Visible to the office team and the executive." />
+          >
+            <TextField
+              label={f.noticeLabel}
+              name="notice"
+              type="file"
+              accept={ATTACHMENT_ACCEPT}
+              hint={f.noticeHint}
+              className="[&_input]:h-auto [&_input]:py-2 [&_input]:file:mr-3 [&_input]:file:rounded-md [&_input]:file:border-0 [&_input]:file:bg-brand-50 [&_input]:file:px-3 [&_input]:file:py-1.5 [&_input]:file:font-semibold [&_input]:file:text-brand-700"
+              onChange={(e) => {
+                const file = e.currentTarget.files?.[0];
+                const big = Boolean(file && file.size > ATTACHMENT_MAX_BYTES);
+                setNoticeTooBig(big);
+                if (big) e.currentTarget.value = "";
+              }}
+            />
+            {noticeTooBig && (
+              <p role="alert" className="mt-1 text-sm font-medium text-brand-700">
+                {f.noticeTooBig}
+              </p>
+            )}
+          </FormFold>
+        )}
+        <FormFold
+          icon={<NotebookPen />}
+          title={f.details}
+          empty={f.detailsEmpty}
+          initial={values.description || values.notes}
+          fields={["description", "notes"]}
+          said={(fd) => String(fd.get("description") ?? "").trim() || String(fd.get("notes") ?? "").trim()}
+        >
+          <div className="space-y-4">
+            <TextAreaField label={f.description} name="description" defaultValue={values.description} maxLength={4000} />
+            <TextAreaField label={f.notes} name="notes" defaultValue={values.notes} maxLength={4000} hint={f.notesHint} />
+          </div>
+        </FormFold>
+      </div>
       <FormActions>
         <Link href={cancelHref} className={buttonClass("secondary")}>
-          Cancel
+          {f.cancel}
         </Link>
-        <SubmitButton>{values.id ? "Save changes" : "Create programme"}</SubmitButton>
+        <SubmitButton>{values.id ? f.saveChanges : f.create}</SubmitButton>
       </FormActions>
     </ActionForm>
   );

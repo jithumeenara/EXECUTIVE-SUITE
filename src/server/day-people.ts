@@ -1,7 +1,7 @@
 import "server-only";
 import { prisma } from "@/lib/db";
 import { personKey, type PersonTimes } from "@/lib/day-people";
-import { addDaysKey, parseDateKey } from "@/lib/time";
+import { addDaysKey, istDayRange, parseDateKey } from "@/lib/time";
 import { dictionaryFor } from "@/i18n/server";
 import type { Locale } from "@/i18n";
 import type { Role } from "@/lib/permissions";
@@ -59,16 +59,42 @@ async function stored(executiveId: string, date: string) {
     .sort((a, b) => (a.from?.getTime() ?? 0) - (b.from?.getTime() ?? 0) || a.name.localeCompare(b.name));
 }
 
+/**
+ * Who drives this executive on that day, from the trips: staff, and for the office's own car also a
+ * name typed on the trip. They go along anyway: shown with the people of the day without anybody having
+ * to add them, and never stored twice. The driver of a car arranged elsewhere is not one of them.
+ */
+async function tripDrivers(executiveId: string, date: string): Promise<{ key: string; name: string }[]> {
+  const { start, end } = istDayRange(date);
+  const legs = await prisma.journeySegment.findMany({
+    where: { departAt: { gte: start, lt: end }, journey: { executiveId, status: { not: "CANCELLED" } }, OR: [{ driver: { active: true } }, { driverId: null, mode: "ROAD_OWN_CAR", driverName: { not: null } }] },
+    orderBy: { departAt: "asc" },
+    select: { driverName: true, driver: { select: { id: true, name: true } } },
+  });
+  const out = new Map<string, { key: string; name: string }>();
+  for (const l of legs) {
+    const name = (l.driver?.name ?? l.driverName ?? "").trim();
+    if (!name || [...out.values()].some((d) => !l.driver && d.name.toLowerCase() === name.toLowerCase())) continue;
+    const key = l.driver ? personKey({ userId: null, driverId: l.driver.id }) : `name:${name}`;
+    out.set(key, { key, name });
+  }
+  return [...out.values()];
+}
+
 export interface DayPeople {
   people: DayPersonView[];
+  /** Drivers of that day's trips who were not added by hand. */
+  drivers: { key: string; name: string }[];
   options: PersonOption[];
   /** Nobody chosen yet: the people of the last day that had some, to start from. Not saved. */
   suggested: { date: string; keys: string[] } | null;
 }
 
 export async function getDayPeople(executiveId: string, date: string, locale: Locale): Promise<DayPeople> {
-  const [rows, options] = await Promise.all([stored(executiveId, date), dayPeopleOptions(executiveId, locale)]);
-  const usable = new Set(options.map((o) => o.key));
+  const [rows, all, driving] = await Promise.all([stored(executiveId, date), dayPeopleOptions(executiveId, locale), tripDrivers(executiveId, date)]);
+  const drivers = driving.filter((d) => !rows.some((r) => r.key === d.key || (d.key.startsWith("name:") && r.name.toLowerCase() === d.name.toLowerCase())));
+  const options = all.filter((o) => !drivers.some((d) => d.key === o.key));
+  const usable = new Set(all.map((o) => o.key));
   const people = rows.map((r) => ({ ...r, gone: !usable.has(r.key) }));
   let suggested: DayPeople["suggested"] = null;
   if (people.length === 0) {
@@ -79,9 +105,9 @@ export async function getDayPeople(executiveId: string, date: string, locale: Lo
     });
     if (last) {
       const lastKey = last.date.toISOString().slice(0, 10);
-      const keys = (await stored(executiveId, lastKey)).map((r) => r.key).filter((k) => usable.has(k));
+      const keys = (await stored(executiveId, lastKey)).map((r) => r.key).filter((k) => options.some((o) => o.key === k));
       if (keys.length > 0) suggested = { date: lastKey, keys };
     }
   }
-  return { people, options, suggested };
+  return { people, drivers, options, suggested };
 }

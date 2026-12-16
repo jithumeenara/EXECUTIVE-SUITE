@@ -2,6 +2,7 @@
 // buttons. Every button posts to an existing, authorised Server Action; nothing changes official times.
 import Link from "next/link";
 import { BellRing, CalendarCheck, CarFront, CheckSquare, Clock, FileWarning, Mail, OctagonAlert, PlayCircle } from "lucide-react";
+import { CallButton } from "@/components/call-buttons";
 import { Card, CardBody, CardHeader, buttonClass, cn } from "@/components/ui";
 import { LockForm, QuickActionForm } from "@/components/form";
 import type { QueueItem } from "@/lib/action-queue";
@@ -149,9 +150,9 @@ function Item({ item, q, exec, first }: { item: QueueItem; q: Q; exec?: string; 
           actions={
             <>
               {k.driverPhone && (
-                <a href={`tel:${k.driverPhone.replace(/[^\d+]/g, "")}`} className={buttonClass("secondary", "sm")} aria-label={`${q.callDriver}: ${k.driverName ?? k.place}`}>
+                <CallButton phone={k.driverPhone} label={`${q.callDriver}: ${k.driverName ?? k.place}`}>
                   {q.callDriver}
-                </a>
+                </CallButton>
               )}
               <LockForm action={setPickupStatus}>
                 <Hidden values={{ id: k.segmentId, status: item.next }} />

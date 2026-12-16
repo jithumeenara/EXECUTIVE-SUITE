@@ -5,7 +5,8 @@
 // System configuration.
 import type { Metadata } from "next";
 import Link from "next/link";
-import { MessageCircle, Phone, Send } from "lucide-react";
+import { Send } from "lucide-react";
+import { CallIcon, WhatsAppLogo } from "@/components/call-buttons";
 import { PageHeader, cn } from "@/components/ui";
 import { Avatar } from "@/components/avatar";
 import { requireUser } from "@/lib/authz";
@@ -257,7 +258,7 @@ function Row({
   const shown = tags.filter(Boolean);
   // Round, equal-size (1:1) call buttons above the row link; 44 px touch target.
   const round =
-    "relative z-10 grid size-[44px] shrink-0 place-items-center rounded-full border border-line text-ink-soft transition-[background-color,transform] duration-150 ease-out hover:bg-canvas active:scale-[0.97] motion-reduce:transform-none";
+    "relative z-10 grid size-[44px] shrink-0 place-items-center rounded-full border transition-[background-color,border-color,transform] duration-150 ease-out active:scale-[0.97] motion-reduce:transform-none";
   return (
     <li className={cn("relative flex min-h-16 items-center gap-3 px-4 py-3 sm:px-5", href && "transition-colors duration-150 ease-out has-[a[data-row]:hover]:bg-canvas/60")}>
       <span className="shrink-0">{avatar}</span>
@@ -283,12 +284,12 @@ function Row({
       </div>
       {phone && (
         <span className="flex shrink-0 gap-2">
-          <a href={telHref(phone)} className={round} aria-label={fmt(s.callName, { name })} title={s.call}>
-            <Phone className="size-[18px]" aria-hidden="true" />
+          <a href={telHref(phone)} className={cn(round, "border-success-600/25 bg-success-50 text-success-600 hover:border-success-600/60")} aria-label={fmt(s.callName, { name })} title={s.call}>
+            <CallIcon className="size-[18px]" />
           </a>
           {wa && (
-            <a href={wa} target="_blank" rel="noopener noreferrer" className={round} aria-label={fmt(s.whatsappName, { name })} title={s.whatsapp}>
-              <MessageCircle className="size-[18px]" aria-hidden="true" />
+            <a href={wa} target="_blank" rel="noopener noreferrer" className={cn(round, "border-line-strong bg-surface hover:bg-canvas")} aria-label={fmt(s.whatsappName, { name })} title={s.whatsapp}>
+              <WhatsAppLogo className="size-5" />
             </a>
           )}
         </span>

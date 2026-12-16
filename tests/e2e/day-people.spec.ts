@@ -190,6 +190,48 @@ test.describe("who goes along on a day", () => {
     expect((await db.query(`SELECT 1 FROM day_people WHERE "executiveId" = $1 OR "driverId" = $2 OR "userId" = $3`, [other, ids.left, ids.otherPa])).rowCount).toBe(0);
   });
 
+  test("the driver of the day's trip is there without being added; only those who manage staff can add somebody new", async ({ page, browser }) => {
+    const TRIP_DAY = "2027-07-19";
+    const trip = await insert(`INSERT INTO journeys (id, "executiveId", origin, destination, "plannedDeparture", "plannedArrival", "updatedAt") VALUES (gen_random_uuid(), $1, 'Office', 'Hall', $2, $3, now())`, [mine, `${TRIP_DAY}T04:00:00Z`, `${TRIP_DAY}T04:40:00Z`]);
+    try {
+      await insert(`INSERT INTO journey_segments (id, "journeyId", position, mode, "fromPlace", "toPlace", "departAt", "arriveAt", "driverId", "driverName", "updatedAt") VALUES (gen_random_uuid(), $1, 1, 'ROAD_OWN_CAR', 'Office', 'Hall', $2, $3, $4, $5, now())`, [trip, `${TRIP_DAY}T04:00:00Z`, `${TRIP_DAY}T04:40:00Z`, ids.driver, DRIVER]);
+      await openDay(page, TRIP_DAY);
+      await expect(list(page).getByRole("listitem")).toHaveText([`${DRIVER} · driver`]);
+      await page.getByRole("button", { name: "Add people" }).click();
+      const dialog = page.getByRole("dialog", { name: "Who goes along" });
+      await expect(dialog.getByRole("listitem").filter({ hasText: DRIVER })).toContainText("Driver, from the trip");
+      await expect(dialog.getByRole("checkbox", { name: DRIVER })).toHaveCount(0);
+      await expect(dialog.getByRole("link", { name: /Not on the list/ })).toHaveCount(0); // a PA does not add staff
+      await dialog.getByRole("checkbox", { name: GUNMAN }).check();
+      await dialog.getByRole("button", { name: "Save" }).click();
+      await expect(dialog).toBeHidden();
+      await expect(list(page).getByRole("listitem")).toHaveText([`${DRIVER} · driver`, GUNMAN]);
+      expect((await rows(TRIP_DAY)).map((r) => r.name)).toEqual([GUNMAN]); // the driver comes from the trip, not stored
+      // A name typed for the office's own car counts too; the driver of an arranged car does not.
+      await db.query(`UPDATE journey_segments SET "driverId" = NULL, "driverName" = 'Typed Name' WHERE "journeyId" = $1`, [trip]);
+      await openDay(page, TRIP_DAY);
+      await expect(list(page).getByRole("listitem")).toHaveText(["Typed Name · driver", GUNMAN]);
+      await db.query(`UPDATE journey_segments SET mode = 'ROAD_ARRANGED_CAR' WHERE "journeyId" = $1`, [trip]);
+      await openDay(page, TRIP_DAY);
+      await expect(list(page).getByRole("listitem")).toHaveText([GUNMAN]);
+      await db.query(`UPDATE journey_segments SET mode = 'ROAD_OWN_CAR', "driverId" = $2, "driverName" = $3 WHERE "journeyId" = $1`, [trip, ids.driver, DRIVER]);
+      // The trip is cancelled: no driver that day.
+      await db.query(`UPDATE journeys SET status = 'CANCELLED' WHERE id = $1`, [trip]);
+      await openDay(page, TRIP_DAY);
+      await expect(page.getByRole("main").getByText(DRIVER)).toHaveCount(0);
+
+      const ctx = await browser.newContext({ baseURL: process.env.E2E_BASE_URL!, storageState: authFile("admin") });
+      const lead = await ctx.newPage();
+      await lead.goto(`/calendar?view=day&date=${DAY}&exec=${mine}`);
+      await lead.getByRole("main").getByRole("button", { name: /^(Add people|Change)$/ }).click();
+      await expect(lead.getByRole("dialog").getByRole("link", { name: /Not on the list/ })).toHaveAttribute("href", "/settings/staff");
+      await ctx.close();
+    } finally {
+      await db.query(`DELETE FROM day_people WHERE "executiveId" = $1 AND date = $2`, [mine, TRIP_DAY]);
+      await db.query(`DELETE FROM journeys WHERE id = $1`, [trip]);
+    }
+  });
+
   test("somebody who stopped working here is marked, and can be taken off", async ({ page }) => {
     await db.query(`UPDATE drivers SET active = false WHERE id = $1`, [ids.gunman]);
     await openDay(page);

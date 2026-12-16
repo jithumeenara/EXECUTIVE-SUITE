@@ -1,9 +1,8 @@
 import "server-only";
-import { Phone } from "lucide-react";
-import { Badge, buttonClass } from "@/components/ui";
+import { CallButton } from "@/components/call-buttons";
+import { Badge } from "@/components/ui";
 import { segmentPhone } from "@/lib/field-crypto";
 import { PICKUP_STATUS } from "@/lib/labels";
-import { telHref } from "@/lib/programme-contacts";
 import { formatTime } from "@/lib/time";
 import { fmt } from "@/i18n";
 import type { Dictionary } from "@/i18n/dictionaries/en";
@@ -40,11 +39,10 @@ export function JourneyCars({ journey, t }: { journey: Journey; t: Dictionary })
               )}
             </div>
             {phone && (
-              <a href={telHref(phone)} className={buttonClass("secondary", "sm", "shrink-0 max-sm:size-[44px] max-sm:rounded-full! max-sm:px-0! print:hidden")} aria-label={`${t.queue.callDriver}${s.driverName ? `: ${s.driverName}` : ""}`}>
-                <Phone className="size-4" aria-hidden="true" />
+              <CallButton phone={phone} className="shrink-0 max-sm:size-[44px] max-sm:rounded-full! max-sm:px-0! print:hidden" label={`${t.queue.callDriver}${s.driverName ? `: ${s.driverName}` : ""}`}>
                 {/* Narrow screens need the width for the pickup place: the icon alone. */}
                 <span className="max-sm:sr-only">{t.day.call}</span>
-              </a>
+              </CallButton>
             )}
           </li>
         );

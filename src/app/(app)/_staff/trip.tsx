@@ -1,7 +1,8 @@
 // One trip for a staff login: times, the big Departed / Arrived button, the legs and directions.
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { Navigation, Phone } from "lucide-react";
+import { Navigation } from "lucide-react";
+import { CallButton } from "@/components/call-buttons";
 import { Badge, Card, CardBody, CardHeader, Detail, PageHeader, buttonClass } from "@/components/ui";
 import { directionsUrl } from "@/lib/labels";
 import { JOURNEY_RECORD_LEAD_HOURS } from "@/lib/programme-timing";
@@ -89,10 +90,9 @@ export async function StaffTripPage({ user, id }: { user: StaffUser; id: string 
                           </a>
                         )}
                         {l.driverPhone && (
-                          <a href={`tel:${l.driverPhone.replace(/[^\d+]/g, "")}`} className={buttonClass("secondary", "md", "h-12 flex-1")}>
-                            <Phone className="size-4" aria-hidden="true" />
+                          <CallButton phone={l.driverPhone} size="md" className="h-12 flex-1">
                             {t.queue.callDriver}
-                          </a>
+                          </CallButton>
                         )}
                       </div>
                     )}

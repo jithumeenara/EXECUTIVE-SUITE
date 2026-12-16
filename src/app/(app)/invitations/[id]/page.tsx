@@ -3,7 +3,8 @@ import type { Metadata } from "next";
 import { ChangeList } from "@/components/change-list";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { CalendarDays, CalendarPlus, History, Mail, Pencil, Phone } from "lucide-react";
+import { CalendarDays, CalendarPlus, History, Mail, Pencil } from "lucide-react";
+import { CallIcon } from "@/components/call-buttons";
 import { Alert, Badge, ButtonLink, Card, CardBody, CardHeader, Detail, PageHeader, buttonClass } from "@/components/ui";
 import { ConfirmSubmit } from "@/components/confirm-submit";
 import { IssueBar } from "@/components/day-timeline";
@@ -193,8 +194,8 @@ export default async function InvitationPage({ params }: PageProps<"/invitations
                 {inv.organisation && <Detail label="Organisation">{inv.organisation}</Detail>}
                 {inv.contactPhone && (
                   <Detail label="Phone">
-                    <a href={`tel:${inv.contactPhone.replace(/\s/g, "")}`} className="inline-flex items-center gap-1 text-brand-700 hover:underline">
-                      <Phone className="size-4" aria-hidden="true" /> {inv.contactPhone}
+                    <a href={`tel:${inv.contactPhone.replace(/\s/g, "")}`} className="inline-flex items-center gap-1.5 text-success-600 hover:underline">
+                      <CallIcon /> {inv.contactPhone}
                     </a>
                   </Detail>
                 )}

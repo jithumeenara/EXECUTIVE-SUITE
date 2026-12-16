@@ -28,6 +28,20 @@ export const PROGRAMME_TRANSITIONS: Record<ProgrammeStatusValue, ProgrammeStatus
   POSTPONED: ["PLANNED", "CONFIRMED", "CANCELLED"],
 };
 
+/** Steps forward in the order they are offered as a button: the first one possible is the main one. */
+const FORWARD: ProgrammeStatusValue[] = ["COMPLETED", "ONGOING", "EN_ROUTE", "CONFIRMED", "PLANNED"];
+
+/**
+ * The status buttons of a programme: at most two steps forward beside each other (`main` is the red
+ * one), everything else (a step back, one more choice) goes into the popup.
+ */
+export function statusSteps(from: ProgrammeStatusValue, allowed: ProgrammeStatusValue[]): { main: ProgrammeStatusValue | null; steps: ProgrammeStatusValue[]; more: ProgrammeStatusValue[] } {
+  // Back to planning, or reopening what was completed, is never the suggestion.
+  const back = (to: ProgrammeStatusValue) => from === "COMPLETED" || (["CONFIRMED", "EN_ROUTE"].includes(from) && (to === "PLANNED" || to === "CONFIRMED"));
+  const first = FORWARD.filter((to) => allowed.includes(to) && !back(to)).slice(0, 2);
+  return { main: first[0] ?? null, steps: allowed.filter((to) => first.includes(to)), more: allowed.filter((to) => !first.includes(to)) };
+}
+
 /** Status changes the executive may report from their phone. */
 export const EXECUTIVE_TRANSITIONS: ProgrammeStatusValue[] = ["EN_ROUTE", "ONGOING", "COMPLETED"];
 

@@ -1,8 +1,10 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 import { ActionForm, SubmitButton } from "@/components/form";
 import { DialogButton } from "@/components/dialog";
+import { Check } from "lucide-react";
 import { useT } from "@/i18n/client";
 import { fmt } from "@/i18n";
 import { saveDayPeople } from "./people-actions";
@@ -14,6 +16,10 @@ export interface PeopleEditorProps {
   description: string;
   /** Everybody who can be ticked, people already on the day included. */
   options: { key: string; name: string; what: string }[];
+  /** Drivers of that day's trips: they go along anyway, shown ticked, changed with the trip. */
+  drivers: { key: string; name: string }[];
+  /** May add somebody to the staff list. */
+  addsStaff: boolean;
   chosen: { key: string; from: string; until: string }[];
   /** What was stored when the page was made (peopleKey). */
   was: string;
@@ -39,7 +45,7 @@ const TIME =
 
 function PeopleForm(props: PeopleEditorProps) {
   // As it was when opened: if the day changes meanwhile, the server sees that and says so.
-  const [{ executiveId, date, options, chosen, was, suggested }] = useState(props);
+  const [{ executiveId, date, options, drivers, addsStaff, chosen, was, suggested }] = useState(props);
   const t = useT().people;
   const [on, setOn] = useState(() => new Set(suggested ? suggested.keys : chosen.map((c) => c.key)));
   const [timed, setTimed] = useState(() => new Set(chosen.filter((c) => c.from || c.until).map((c) => c.key)));
@@ -54,6 +60,19 @@ function PeopleForm(props: PeopleEditorProps) {
       <input type="hidden" name="date" value={date} />
       <input type="hidden" name="was" value={was} />
       {suggested && <p className="rounded-xl bg-info-50 px-3 py-2.5 text-sm text-info-600">{fmt(t.suggested, { day: suggested.day })}</p>}
+      {drivers.length > 0 && (
+        <ul className="divide-y divide-line rounded-xl bg-canvas">
+          {drivers.map((d) => (
+            <li key={d.key} className="flex min-h-12 items-center gap-3 px-3 py-1.5">
+              <Check className="size-5 shrink-0 text-success-600" aria-hidden="true" />
+              <span className="min-w-0">
+                <span className="block break-words font-semibold leading-snug">{d.name}</span>
+                <span className="block text-xs text-muted">{t.tripDriver}</span>
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
       {options.length === 0 ? (
         <p className="rounded-xl bg-canvas px-3 py-2.5 text-sm text-ink-soft">{t.nobody}</p>
       ) : (
@@ -92,6 +111,11 @@ function PeopleForm(props: PeopleEditorProps) {
             );
           })}
         </ul>
+      )}
+      {addsStaff && (
+        <Link href="/settings/staff" className="inline-flex min-h-11 items-center text-sm font-semibold text-brand-700 hover:underline pointer-coarse:min-h-[44px]">
+          {t.notListed}
+        </Link>
       )}
       {options.length > 0 && <SubmitButton className="h-12 w-full text-base">{t.save}</SubmitButton>}
     </ActionForm>

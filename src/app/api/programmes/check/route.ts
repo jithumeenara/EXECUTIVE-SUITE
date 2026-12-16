@@ -6,7 +6,7 @@ import { istDateTime, optionalUuid, uuid } from "@/lib/forms";
 import { formatDuration, formatTime } from "@/lib/time";
 import { fmt } from "@/i18n";
 import { getDictionary, getLocale } from "@/i18n/server";
-import { issueText } from "@/lib/issue-text";
+import { durationText, issueText } from "@/lib/issue-text";
 import { shownIssues, slotTone } from "@/lib/quick-add";
 import { NEW_PROGRAMME_ID, checkProgrammeSlot } from "@/server/day-plan";
 
@@ -40,7 +40,8 @@ export async function GET(request: NextRequest) {
     }
     const executive = await prisma.executive.findUnique({ where: { id: q.executiveId }, select: { id: true, defaultBufferMinutes: true } });
     if (!executive) return NextResponse.json({ error: "Not found" }, { status: 404, headers: NO_STORE });
-    const [locale, t] = [await getLocale(), (await getDictionary()).quickAdd];
+    const [locale, words] = [await getLocale(), await getDictionary()];
+    const t = words.quickAdd;
     const candidate = q.id ?? NEW_PROGRAMME_ID;
     const r = await checkProgrammeSlot(executive, { id: q.id, title: q.title || t.thisOne, start: q.start, end: q.end, venueId: q.venueId });
     return NextResponse.json(
@@ -56,15 +57,22 @@ export async function GET(request: NextRequest) {
           return [fmt(incoming ? t.leaveIn : t.leaveOut, { title: other?.title ?? "", time: formatTime(g.leaveBy) })];
         }),
         others: r.others.map((o) => ({ title: o.title, time: `${formatTime(o.start)}–${formatTime(o.end)}`, venue: o.venueName, cancelled: o.status === "CANCELLED" || o.status === "POSTPONED" })),
-        issues: r.issues.map((i) => ({ severity: i.severity, message: i.message, suggestion: i.suggestion ?? null })),
+        // For the full form. English keeps the engine's own sentences.
+        issues: r.issues.map((i) => {
+          if (locale === "en") return { severity: i.severity, message: i.message, suggestion: i.suggestion ?? null };
+          const { title, detail } = issueText(i, locale);
+          return { severity: i.severity, message: title, suggestion: detail };
+        }),
         travel: r.gaps.map((g) => {
           const incoming = g.toId === candidate;
           const other = r.others.find((o) => o.id === (incoming ? g.fromId : g.toId));
+          const time = g.travelMinutes ? durationText(g.travelMinutes, locale) : null;
+          const inWords = locale === "en" || !time ? null : g.estimate && g.estimate.source !== "own" ? fmt(words.programmeForm.estimated, { time }) : time;
           return {
             direction: incoming ? "in" : "out",
             other: other?.title ?? "",
             minutes: g.travelMinutes,
-            text: g.travelMinutes === null ? null : g.travelMinutes === 0 ? "same venue" : g.estimate?.source === "own" ? `${formatDuration(g.travelMinutes)} (${g.estimate.detail})` : `${g.estimate ? "about " : ""}${formatDuration(g.travelMinutes)}${g.estimate ? ` (estimate: ${g.estimate.detail})` : " (travel plan)"}`,
+            text: inWords ?? (g.travelMinutes === null ? null : g.travelMinutes === 0 ? "same venue" : g.estimate?.source === "own" ? `${formatDuration(g.travelMinutes)} (${g.estimate.detail})` : `${g.estimate ? "about " : ""}${formatDuration(g.travelMinutes)}${g.estimate ? ` (estimate: ${g.estimate.detail})` : " (travel plan)"}`),
             leaveBy: g.leaveBy && g.travelMinutes ? formatTime(g.leaveBy) : null,
           };
         }),

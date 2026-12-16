@@ -38,6 +38,7 @@ test.describe("people to contact", () => {
       await page.getByLabel("Official end").fill("2027-03-15T11:00");
       await page.getByLabel("Status").selectOption("DRAFT");
       const first = page.getByRole("group", { name: "Contact 1" });
+      await page.locator("summary", { hasText: "People to contact" }).click();
       // A phone without a name is refused, and nothing is saved.
       await first.getByLabel("Phone").fill("+91 94470 00001");
       await page.getByRole("button", { name: "Create programme" }).click();
@@ -76,6 +77,7 @@ test.describe("people to contact", () => {
 
       // Edit: remove the first contact, change the other's phone.
       await page.goto(`${programmeUrl}/edit`);
+      await page.locator("summary", { hasText: "People to contact" }).click();
       await page.getByRole("button", { name: "Remove contact 1" }).click();
       const only = page.getByRole("group", { name: "Contact 1" });
       await expect(only.getByLabel(/^Name/)).toHaveValue("Hall reception");
