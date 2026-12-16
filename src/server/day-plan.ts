@@ -76,7 +76,15 @@ export async function checkProgrammeSlot(
 
   const [others, venue] = await Promise.all([
     prisma.programme.findMany({
-      where: { executiveId: executive.id, officialStart: { gte: start, lt: end }, ...(slot.id ? { id: { not: slot.id } } : {}) },
+      where: {
+        executiveId: executive.id,
+        ...(slot.id ? { id: { not: slot.id } } : {}),
+        // That day, and whatever goes on at the same time on the other side of midnight.
+        OR: [
+          { officialStart: { gte: start, lt: end } },
+          { officialStart: { lt: slot.end }, OR: [{ officialEnd: { gt: slot.start } }, { expectedEnd: { gt: slot.start } }] },
+        ],
+      },
       include: { venue: true },
       orderBy: { officialStart: "asc" },
     }),

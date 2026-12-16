@@ -4,6 +4,10 @@ import { AuthorizationError, MANAGERS, assertExecutiveVisible, authorize } from 
 import { prisma } from "@/lib/db";
 import { istDateTime, optionalUuid, uuid } from "@/lib/forms";
 import { formatDuration, formatTime } from "@/lib/time";
+import { fmt } from "@/i18n";
+import { getDictionary, getLocale } from "@/i18n/server";
+import { issueText } from "@/lib/issue-text";
+import { shownIssues, slotTone } from "@/lib/quick-add";
 import { NEW_PROGRAMME_ID, checkProgrammeSlot } from "@/server/day-plan";
 
 const NO_STORE = { "Cache-Control": "no-store, private" };
@@ -36,14 +40,25 @@ export async function GET(request: NextRequest) {
     }
     const executive = await prisma.executive.findUnique({ where: { id: q.executiveId }, select: { id: true, defaultBufferMinutes: true } });
     if (!executive) return NextResponse.json({ error: "Not found" }, { status: 404, headers: NO_STORE });
-    const r = await checkProgrammeSlot(executive, { id: q.id, title: q.title, start: q.start, end: q.end, venueId: q.venueId });
+    const [locale, t] = [await getLocale(), (await getDictionary()).quickAdd];
+    const candidate = q.id ?? NEW_PROGRAMME_ID;
+    const r = await checkProgrammeSlot(executive, { id: q.id, title: q.title || t.thisOne, start: q.start, end: q.end, venueId: q.venueId });
     return NextResponse.json(
       {
         dateKey: r.dateKey,
+        // For the "Add programme" popup, in the person's language: one colour, why, and when to leave.
+        tone: slotTone(r.issues, r.gaps),
+        texts: shownIssues(r.issues).map((i) => issueText(i, locale)),
+        leave: r.gaps.flatMap((g) => {
+          if (!g.leaveBy || !g.travelMinutes) return [];
+          const incoming = g.toId === candidate;
+          const other = r.others.find((o) => o.id === (incoming ? g.fromId : g.toId));
+          return [fmt(incoming ? t.leaveIn : t.leaveOut, { title: other?.title ?? "", time: formatTime(g.leaveBy) })];
+        }),
         others: r.others.map((o) => ({ title: o.title, time: `${formatTime(o.start)}–${formatTime(o.end)}`, venue: o.venueName, cancelled: o.status === "CANCELLED" || o.status === "POSTPONED" })),
         issues: r.issues.map((i) => ({ severity: i.severity, message: i.message, suggestion: i.suggestion ?? null })),
         travel: r.gaps.map((g) => {
-          const incoming = g.toId === (q.id ?? NEW_PROGRAMME_ID);
+          const incoming = g.toId === candidate;
           const other = r.others.find((o) => o.id === (incoming ? g.fromId : g.toId));
           return {
             direction: incoming ? "in" : "out",

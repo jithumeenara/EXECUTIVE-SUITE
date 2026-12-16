@@ -38,6 +38,10 @@ None known (16 Dec 2026).
 
 ## Fixed
 
+- **16 Dec 2026: clash check missed some programmes.** One that started the next morning, and a long one
+  still going on when a third programme started, were not reported. Both now count, in the popup, the
+  full form and the day's alerts. `tests/e2e/quick-add.spec.ts`, `tests/unit/conflicts.test.ts`.
+- **16 Dec 2026: security updates.** `next` 16.5.2 and `nodemailer` 10.6.7.
 - **16 Dec 2026: one-tap forms did not lock, and a double tap on "+15 min" counted twice.** Every form
   now locks on the first tap (`LockForm`, `QuickActionForm`, `ActionForm`), and the server extends only
   from the end the page showed. `tests/e2e/staff-limits.spec.ts`.

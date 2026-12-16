@@ -2,15 +2,36 @@
 
 import { useId, useState } from "react";
 import { SelectField } from "@/components/form";
+import { fmt } from "@/i18n";
 
 /** A search box appears once the list is long enough to need one. */
 export const VENUE_SEARCH_FROM = 6;
+
+const ENGLISH = {
+  label: "Venue",
+  choose: "Choose a venue",
+  search: "Search venues",
+  placeholder: "Search by name or district",
+  none: "No venue matches. Add it below.",
+  one: "1 venue matches: choose it in the list below.",
+  many: "{count} venues match: choose it in the list below.",
+};
 
 /**
  * The venue list with a search box above it: typing narrows the list (name and district), so a
  * PA with many venues finds one quickly on a phone. The chosen venue always stays in the list.
  */
-export function VenueField({ venues, defaultValue }: { venues: { value: string; label: string }[]; defaultValue: string }) {
+export function VenueField({
+  venues,
+  defaultValue,
+  onChange,
+  text = ENGLISH,
+}: {
+  venues: { value: string; label: string }[];
+  defaultValue: string;
+  onChange?: (id: string) => void;
+  text?: typeof ENGLISH;
+}) {
   const searchId = useId();
   const [q, setQ] = useState("");
   const [value, setValue] = useState(defaultValue);
@@ -22,7 +43,7 @@ export function VenueField({ venues, defaultValue }: { venues: { value: string; 
     venues.length >= VENUE_SEARCH_FROM ? (
       <div>
         <label htmlFor={searchId} className="sr-only">
-          Search venues
+          {text.search}
         </label>
         <input
           id={searchId}
@@ -30,17 +51,17 @@ export function VenueField({ venues, defaultValue }: { venues: { value: string; 
           value={q}
           onChange={(e) => setQ(e.target.value)}
           onKeyDown={(e) => e.key === "Enter" && e.preventDefault()}
-          placeholder="Search by name or district"
+          placeholder={text.placeholder}
           autoComplete="off"
           maxLength={80}
           className="block h-11 w-full rounded-lg border border-line-strong bg-surface px-3 text-ink placeholder:text-muted/70 focus:border-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-100"
         />
         {/* Always mounted, so screen readers announce the first result too. */}
         <p className="mt-1 text-sm text-muted empty:hidden" role="status">
-          {!needle ? "" : matches.length === 0 ? "No venue matches. Add it below." : `${matches.length} ${matches.length === 1 ? "venue matches" : "venues match"}: choose it in the list below.`}
+          {!needle ? "" : matches.length === 0 ? text.none : matches.length === 1 ? text.one : fmt(text.many, { count: matches.length })}
         </p>
       </div>
     ) : null;
 
-  return <SelectField label="Venue" name="venueId" value={value} onChange={(e) => setValue(e.target.value)} placeholder="Choose a venue" options={shown} before={search} />;
+  return <SelectField label={text.label} name="venueId" value={value} onChange={(e) => (setValue(e.target.value), onChange?.(e.target.value))} placeholder={text.choose} options={shown} before={search} />;
 }

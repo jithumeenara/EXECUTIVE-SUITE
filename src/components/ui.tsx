@@ -108,6 +108,7 @@ export function PageHeader({
   actions,
   back,
   add,
+  addDialog,
 }: {
   title: string;
   description?: string;
@@ -115,6 +116,8 @@ export function PageHeader({
   back?: { href: string; label: string };
   /** The page's main "add" link: a small + next to the title on phones. */
   add?: { href: string; label: string } | false | null;
+  /** The same place, for an add button that opens a popup. */
+  addDialog?: ReactNode;
 }) {
   return (
     <header className="mb-5 grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-3 sm:mb-6 sm:flex sm:items-end">
@@ -127,9 +130,9 @@ export function PageHeader({
         <h1 className="text-2xl font-bold tracking-tight sm:text-[1.75rem]">{title}</h1>
         {description && <p className="mt-1 text-sm text-muted sm:text-base">{description}</p>}
       </div>
-      {add && (
+      {(add || addDialog) && (
         <div className="col-start-2 row-start-1 pt-0.5 sm:order-last sm:pt-0">
-          <AddButton href={add.href} label={add.label} />
+          {addDialog || (add && <AddButton href={add.href} label={add.label} />)}
         </div>
       )}
       {actions && <div className="col-span-2 flex flex-wrap gap-2 sm:col-span-1">{actions}</div>}

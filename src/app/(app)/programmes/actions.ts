@@ -19,7 +19,8 @@ import { replaceContacts } from "@/server/programme-contacts";
 import { alertScheduleChange } from "@/server/schedule-alerts";
 import { ON_SCHEDULE } from "@/lib/schedule-alerts";
 import { tooEarly } from "@/lib/programme-timing";
-import { formatTime } from "@/lib/time";
+import { formatTime, todayKey } from "@/lib/time";
+import { quickSlot } from "@/lib/quick-add";
 import { fmt } from "@/i18n";
 import { getDictionary } from "@/i18n/server";
 
@@ -45,6 +46,54 @@ const ProgrammeSchema = z
   .refine((v) => v.officialEnd.getTime() - v.officialStart.getTime() <= 24 * 3600_000, { path: ["officialEnd"], message: "A programme can last at most 24 hours." });
 
 export async function saveProgramme(_: FormState, formData: FormData): Promise<FormState> {
+  const saved = await save(formData);
+  if (typeof saved !== "string") return saved;
+  redirect(`/programmes/${saved}`);
+}
+
+/**
+ * The "Add programme" popup: title, place, day, start and length. It goes through the same save as the
+ * full form (who may, clash check, alerts, audit). Never on a day that has passed. The same title at
+ * the same time is added once, however often the request arrives.
+ */
+export async function quickAddProgramme(_: FormState, formData: FormData): Promise<FormState> {
+  try {
+    const user = await authorize(MANAGERS);
+    const t = (await getDictionary()).quickAdd;
+    const field = (name: string) => String(formData.get(name) ?? "").trim();
+    const slot = quickSlot(field("date"), field("time"), Number(field("minutes")));
+    const fieldErrors: Record<string, string> = {};
+    if (!field("title")) fieldErrors.title = t.needTitle;
+    if (!slot) fieldErrors.time = t.needTime;
+    else if (field("date") < todayKey()) fieldErrors.date = t.past;
+    if (!slot || Object.keys(fieldErrors).length > 0) return { error: Object.values(fieldErrors)[0], fieldErrors };
+    const executiveId = uuid.safeParse(field("executiveId"));
+    if (!executiveId.success) return { error: "Choose a valid executive." };
+    await assertExecutiveVisible(user, executiveId.data);
+
+    const full = new FormData();
+    full.set("executiveId", executiveId.data);
+    full.set("title", field("title"));
+    full.set("venueId", field("venueId"));
+    full.set("officialStart", slot.start);
+    full.set("officialEnd", slot.end);
+    full.set("status", "PLANNED");
+    full.set("conflictAck", field("conflictAck"));
+    full.set("conflictReason", field("conflictReason"));
+    const saved = await save(full, true);
+    if (typeof saved === "string") return { ok: true };
+    return saved.fieldErrors?.conflictReason ? { error: t.needReason, fieldErrors: { conflictReason: t.needReason } } : saved;
+  } catch (err) {
+    return errorState(err);
+  }
+}
+
+/** The very same programme, already on the schedule. Another length or place, or a draft, is not a repeat. */
+const alreadyAdded = (tx: Pick<typeof prisma, "programme">, { executiveId, title, officialStart, officialEnd, venueId }: { executiveId: string; title: string; officialStart: Date; officialEnd: Date; venueId: string | null }) =>
+  tx.programme.findFirst({ where: { executiveId, title, officialStart, officialEnd, venueId, status: { notIn: ["DRAFT", "CANCELLED", "POSTPONED"] } }, select: { id: true } });
+
+/** Saves a new or changed programme; the id, or what is wrong. `once`: a repeat of the same new one adds nothing. */
+async function save(formData: FormData, once = false): Promise<FormState | string> {
   let id: string;
   let storedKey: string | null = null;
   try {
@@ -118,6 +167,12 @@ export async function saveProgramme(_: FormState, formData: FormData): Promise<F
       const check = await checkProgrammeSlot(executive, { id: existingId ?? null, title: data.title, start: data.officialStart, end: data.officialEnd, venueId: data.venueId });
       const clashes = check.issues.filter((i) => i.severity === "critical").map((i) => i.message);
       if (clashes.length > 0) {
+        // A repeat clashes with its own first copy: that is no clash, it is already there.
+        const same = once ? await alreadyAdded(prisma, data) : null;
+        if (same) {
+          revalidatePath("/", "layout");
+          return same.id;
+        }
         const reason = String(formData.get("conflictReason") ?? "").trim().slice(0, 300);
         if (formData.get("conflictAck") !== "on" || reason.length < 5) {
           return {
@@ -179,6 +234,12 @@ export async function saveProgramme(_: FormState, formData: FormData): Promise<F
         return existingId;
       }
       const initial = status ?? "PLANNED";
+      if (once) {
+        // Two requests at the same moment: the second waits here and finds the first one's programme.
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`programme:${data.executiveId}:${data.officialStart.toISOString()}:${data.title}`}, 0))`;
+        const same = await alreadyAdded(tx, data);
+        if (same) return same.id;
+      }
       const p = await tx.programme.create({ data: { ...data, status: initial, createdById: user.id, updatedById: user.id } });
       await tx.programmeStatusEvent.create({ data: { programmeId: p.id, fromStatus: null, toStatus: initial, actorId: user.id, note: "Created" } });
       const contactChange = await replaceContacts(tx, p.id, contacts);
@@ -217,7 +278,7 @@ export async function saveProgramme(_: FormState, formData: FormData): Promise<F
     return errorState(err);
   }
   revalidatePath("/", "layout");
-  redirect(`/programmes/${id}`);
+  return id;
 }
 
 const StatusSchema = z.object({

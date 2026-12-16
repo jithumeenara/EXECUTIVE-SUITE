@@ -123,6 +123,17 @@ describe("journeyTravelMinutes", () => {
   });
 });
 
+describe("analyseDay — a long programme over several short ones", () => {
+  it("reports every programme that starts before the long one ends, not only the next", () => {
+    const long = programme("long", "Long", "09:00", "13:00", "v1");
+    const short = programme("short", "Short", "10:00", "11:00", "v1");
+    const inside = programme("inside", "Inside", "11:30", "12:00", "v1");
+    const after = programme("after", "After", "13:30", "14:00", "v1");
+    const r = analyseDay([long, short, inside, after], [], 15);
+    expect(r.issues.filter((i) => i.kind === "OVERLAP").map((i) => i.programmeIds)).toEqual([["long", "short"], ["long", "inside"]]);
+  });
+});
+
 describe("analyseDay — delay propagation", () => {
   // 09:00–10:00 Varkala, 11:00–12:00 Neendakara (60 min away), 13:00–14:00 Neendakara (same venue).
   const a = programme("a", "Varkala programme", "09:00", "10:00", "v-varkala");

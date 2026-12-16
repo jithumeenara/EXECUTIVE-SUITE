@@ -216,6 +216,21 @@ export function analyseDay(all: PlanProgramme[], journeys: PlanJourney[], buffer
       });
     }
 
+    // A long programme can still be going on when later ones than the next start.
+    for (const x of programmes.slice(0, i)) {
+      const xEnd = effectiveEnd(x);
+      const over = minutes(b.start, xEnd);
+      if (over <= 0) continue;
+      issues.push({
+        kind: "OVERLAP",
+        severity: "critical",
+        programmeIds: [x.id, b.id],
+        message: `“${x.title}” ends at ${hhmm(xEnd)} but “${b.title}” starts at ${hhmm(b.start)}: they overlap by ${dur(over)}.`,
+        suggestion: "Ask the organisers to shorten or move one programme.",
+        facts: { a: x.title, b: b.title, aEnd: xEnd, bStart: b.start, overlap: over },
+      });
+    }
+
     if (travel === null) {
       if (status === "ok") status = "unknown";
       if (available >= 0) {

@@ -1,6 +1,7 @@
 "use client";
 
 import { useId, useRef, type ReactNode } from "react";
+import { flushSync } from "react-dom";
 import { X } from "lucide-react";
 import { buttonClass, cn } from "@/components/ui";
 
@@ -17,6 +18,7 @@ export function DialogButton({
   size = "md",
   className,
   ariaLabel,
+  onOpen,
   children,
 }: {
   label: ReactNode;
@@ -28,6 +30,8 @@ export function DialogButton({
   variant?: "primary" | "secondary" | "danger";
   size?: "sm" | "md";
   className?: string;
+  /** Just before it opens: for content that is made only when needed. */
+  onOpen?: () => void;
   children: ReactNode;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -36,6 +40,8 @@ export function DialogButton({
   function open() {
     const d = ref.current;
     if (!d) return;
+    // Drawn at once, so the first field is there to move into.
+    if (onOpen) flushSync(onOpen);
     d.showModal();
     // Start in the first field with a mouse or keyboard; on touch screens wait for a tap (no sudden keyboard).
     if (window.matchMedia("(pointer: fine)").matches) d.querySelector<HTMLElement>("input:not([type=hidden]), select, textarea")?.focus();

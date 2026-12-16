@@ -13,6 +13,9 @@ import { effectiveEnd, type Issue } from "@/lib/conflicts";
 import { addDaysKey, formatTime, istDateKey, istDayRange, istMonthRange, parseDateKey, todayKey } from "@/lib/time";
 import { resolveExecutive } from "@/server/executives";
 import { getDayPlan } from "@/server/day-plan";
+import { venueOptions } from "@/server/options";
+import { quickStart } from "@/lib/quick-add";
+import { QuickAdd } from "../programmes/quick-add";
 import { fmt, type Locale } from "@/i18n";
 import { getDictionary, getLocale } from "@/i18n/server";
 import { longDay, monthName, shortDay, weekdayNames, weekdayShort } from "@/i18n/dates";
@@ -135,7 +138,9 @@ export default async function CalendarPage({ searchParams }: PageProps<"/calenda
   const month = istMonthRange(monthKey);
 
   const week = view === "week" ? Array.from({ length: 7 }, (_, i) => addDaysKey(weekStart(date), i)) : [];
-  const [monthProgrammes, plan, weekPlans] = await Promise.all([
+  // The popup starts on the chosen day; on a past day it offers today.
+  const addDay = date < today ? today : date;
+  const [monthProgrammes, plan, weekPlans, venues] = await Promise.all([
     view !== "month"
       ? Promise.resolve([])
       : prisma.programme.findMany({
@@ -144,6 +149,7 @@ export default async function CalendarPage({ searchParams }: PageProps<"/calenda
         }),
     getDayPlan(executive, date),
     Promise.all(week.map((k) => getDayPlan(executive, k))),
+    manage ? venueOptions() : Promise.resolve([]),
   ]);
   const counts = new Map<string, number>();
   for (const p of monthProgrammes) {
@@ -187,7 +193,7 @@ export default async function CalendarPage({ searchParams }: PageProps<"/calenda
       <PageHeader
         title={c.title}
         description={c.description}
-        add={manage && { href: `/programmes/new?date=${date}&exec=${executive.id}`, label: c.add }}
+        addDialog={manage && <QuickAdd executive={{ id: executive.id, name: executive.name }} showName={executives.length > 1} venues={venues} date={addDay} start={quickStart(addDay === today, formatTime(new Date()))} today={today} label={c.add} />}
         actions={executives.length > 1 && <QuerySelect param="exec" value={executive.id} label={c.executive} options={executives.map((e) => ({ value: e.id, label: e.name }))} />}
       />
       <ViewSwitch items={VIEWS.map((v) => ({ href: link(`date=${date}`, v), label: c[v], active: v === view }))} />

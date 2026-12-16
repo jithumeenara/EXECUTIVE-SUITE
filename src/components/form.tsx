@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, startTransition, use, useActionState, useEffect, useId, useRef, type ComponentProps, type FormEvent, type ReactNode, type RefObject } from "react";
+import { createContext, startTransition, use, useActionState, useEffect, useEffectEvent, useId, useRef, type ComponentProps, type FormEvent, type ReactNode, type RefObject } from "react";
 import { useFormStatus } from "react-dom";
 import { LoaderCircle } from "lucide-react";
 import { Alert, buttonClass, cn } from "@/components/ui";
@@ -55,6 +55,7 @@ export function ActionForm({
   id,
   resetOnSuccess,
   closeOnSuccess,
+  onSuccess,
 }: {
   action: Action;
   children: ReactNode;
@@ -64,6 +65,8 @@ export function ActionForm({
   resetOnSuccess?: boolean;
   /** Inside a popup: close it (and clear an "add" form) after a successful save. */
   closeOnSuccess?: boolean;
+  /** Called once after each successful save. */
+  onSuccess?: () => void;
 }) {
   const [state, formAction, pending] = useActionState(action, {});
   const formRef = useRef<HTMLFormElement>(null);
@@ -71,10 +74,12 @@ export function ActionForm({
   useEffect(() => {
     if (!pending) sent.current = false;
   }, [pending]);
+  const saved = useEffectEvent(() => onSuccess?.());
   useEffect(() => {
     if (!state.ok) return;
     if (resetOnSuccess) formRef.current?.reset();
     if (closeOnSuccess) formRef.current?.closest("dialog")?.close();
+    saved();
   }, [resetOnSuccess, closeOnSuccess, state]);
   return (
     <FormCtx value={{ state, pending }}>

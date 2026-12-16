@@ -3,7 +3,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ChevronRight, MapPin, Phone } from "lucide-react";
-import { AddButton, Alert, Card, CardBody, CardHeader, EmptyState, ButtonLink, buttonClass, cn } from "@/components/ui";
+import { Alert, Card, CardBody, CardHeader, EmptyState, ButtonLink, buttonClass, cn } from "@/components/ui";
 import { DayTimeline, IssueList } from "@/components/day-timeline";
 import { QuerySelect } from "@/components/pickers";
 import { ActionQueue } from "@/components/action-queue";
@@ -28,6 +28,9 @@ import type { OfflineDay } from "@/lib/offline-day";
 import { nextProgramme, whereNow, type WhereNow, type WhereProgramme } from "@/lib/where-now";
 import { resolveExecutive } from "@/server/executives";
 import { getDayPlan } from "@/server/day-plan";
+import { venueOptions } from "@/server/options";
+import { quickStart } from "@/lib/quick-add";
+import { QuickAdd } from "./programmes/quick-add";
 import { contactsFor } from "@/server/programme-contacts";
 import { approvableExecutiveIds } from "@/server/change-requests";
 import { staffContacts } from "@/server/staff";
@@ -104,7 +107,7 @@ export default async function TodayPage({ searchParams }: PageProps<"/">) {
   const taskWhere = { AND: [await taskScope(user)] };
   const approvable = manage ? await approvableExecutiveIds(user) : [];
   const replyScope = { ...(await executiveFilter(user)), repliedAt: null, replyBy: { not: null } };
-  const [overdueTasks, pendingApprovals, repliesDue, repliesOverdue, documents, myPas] = await Promise.all([
+  const [overdueTasks, pendingApprovals, repliesDue, repliesOverdue, documents, myPas, venues] = await Promise.all([
     prisma.task.count({ where: { ...taskWhere, status: { not: "DONE" }, dueAt: { lt: now } } }),
     approvable === null || approvable.length > 0
       ? prisma.programmeChangeRequest.count({ where: { status: "PENDING", requestedById: { not: user.id }, ...(approvable === null ? {} : { programme: { executiveId: { in: approvable } } }) } })
@@ -120,6 +123,7 @@ export default async function TodayPage({ searchParams }: PageProps<"/">) {
     user.role === "executive"
       ? prisma.executiveAssignment.findMany({ where: { executiveId: executive.id }, include: { user: { select: { id: true, name: true } } }, orderBy: { role: "asc" } })
       : [],
+    manage ? venueOptions() : [],
   ]);
   const paContacts = await staffContacts(myPas.map((a) => a.user.id));
   const queue = buildActionQueue({
@@ -170,7 +174,7 @@ export default async function TodayPage({ searchParams }: PageProps<"/">) {
       <Heading
         date={longDay(now, locale)}
         hello={hello}
-        add={manage ? { href: `/programmes/new?exec=${executive.id}`, label: t.today.add } : null}
+        add={manage && <QuickAdd executive={{ id: executive.id, name: executive.name }} showName={executives.length > 1} venues={venues} date={today} start={quickStart(true, formatTime(now))} today={today} label={t.today.add} />}
         picker={executives.length > 1 ? <QuerySelect param="exec" value={executive.id} label={t.today.executive} options={executives.map((e) => ({ value: e.id, label: e.name }))} /> : undefined}
       />
       <LiveRefresh />
@@ -312,7 +316,7 @@ export default async function TodayPage({ searchParams }: PageProps<"/">) {
   );
 }
 
-function Heading({ date, hello, add, picker }: { date: string; hello: string; add?: { href: string; label: string } | null; picker?: React.ReactNode }) {
+function Heading({ date, hello, add, picker }: { date: string; hello: string; add?: React.ReactNode; picker?: React.ReactNode }) {
   return (
     <header className="mb-5 sm:mb-6">
       <div className="flex items-start justify-between gap-3">
@@ -320,7 +324,7 @@ function Heading({ date, hello, add, picker }: { date: string; hello: string; ad
           <p className="text-sm font-medium text-muted">{date}</p>
           <h1 className="text-2xl font-bold tracking-tight sm:text-[1.75rem]">{hello}</h1>
         </div>
-        {add && <AddButton href={add.href} label={add.label} />}
+        {add}
       </div>
       {picker && <div className="mt-3">{picker}</div>}
     </header>

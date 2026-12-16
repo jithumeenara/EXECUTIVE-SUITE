@@ -55,6 +55,8 @@ model User {
   /// A staff member's login (Settings → Staff → the person): their Driver row and, for the
   /// "staff" role, what they may see and do.
   staffMember      Driver?                  @relation("StaffLogin")
+  venueRoutes      VenueRoute[]
+  programmeBreaks  ProgrammeBreak[]
   staffAccess      StaffAccess?
 
   /// Deleted accounts keep only the name, for the history; sign-in data, email, phone, photo,
@@ -377,9 +379,47 @@ model Venue {
 
   programmes  Programme[]
   invitations EventInvitation[]
+  routesA     VenueRoute[]      @relation("RouteA")
+  routesB     VenueRoute[]      @relation("RouteB")
 
   @@index([name])
   @@map("venues")
+}
+
+/// The road between two places as the PA typed it: km, minutes or both. It wins over every estimate and
+/// counts in both directions: one row per pair, the smaller id first (checked by the database).
+model VenueRoute {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  venueAId    String   @db.Uuid
+  venueA      Venue    @relation("RouteA", fields: [venueAId], references: [id], onDelete: Cascade)
+  venueBId    String   @db.Uuid
+  venueB      Venue    @relation("RouteB", fields: [venueBId], references: [id], onDelete: Cascade)
+  distanceKm  Float?
+  minutes     Int?
+  updatedById String?
+  updatedBy   User?    @relation(fields: [updatedById], references: [id], onDelete: SetNull)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([venueAId, venueBId])
+  @@index([venueBId])
+  @@map("venue_routes")
+}
+
+/// A tea break (or another short stop) after a programme, before the next one. Its minutes are added to
+/// the travel time; official times are never changed.
+model ProgrammeBreak {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  programmeId String    @unique @db.Uuid
+  programme   Programme @relation(fields: [programmeId], references: [id], onDelete: Cascade)
+  minutes     Int
+  place       String?
+  createdById String?
+  createdBy   User?     @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@map("programme_breaks")
 }
 
 enum ProgrammeStatus {
@@ -424,6 +464,7 @@ model Programme {
   contacts       ProgrammeContact[]
   changeRequests ProgrammeChangeRequest[]
   invitation     EventInvitation?
+  breakAfter     ProgrammeBreak?
 
   @@index([executiveId, officialStart])
   @@index([status])
