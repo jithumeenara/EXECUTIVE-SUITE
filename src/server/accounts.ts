@@ -88,6 +88,12 @@ export async function lockAccountChanges(tx: Tx): Promise<void> {
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(724100001)`;
 }
 
+/** After lockAccountChanges: the actor is still the Global Administrator (the role may just have been handed over). */
+export async function assertStillGlobalAdmin(tx: Tx, actorId: string): Promise<void> {
+  const me = await tx.user.findUnique({ where: { id: actorId }, select: { role: true, banned: true, deletedAt: true } });
+  if (!me || me.deletedAt || me.banned || me.role !== "superadmin") throw new AuthorizationError("Your account changed. Sign in again.");
+}
+
 /** Refuses when the target is the last active Global Administrator. Call after lockAccountChanges. */
 export async function assertNotLastGlobalAdmin(tx: Tx, targetId: string, message: string): Promise<void> {
   const target = await tx.user.findUnique({ where: { id: targetId }, select: { role: true } });
@@ -128,6 +134,9 @@ export async function deleteAccount(tx: Tx, actor: Pick<CurrentUser, "id" | "rol
   await tx.notification.deleteMany({ where: { userId: target.id } });
   await tx.staffProfile.deleteMany({ where: { userId: target.id } });
   await tx.accessGrant.deleteMany({ where: { userId: target.id } });
+  // A staff member's login: the person stays on the Staff list, without a login.
+  await tx.staffAccess.deleteMany({ where: { userId: target.id } });
+  await tx.driver.updateMany({ where: { userId: target.id }, data: { userId: null } });
   await tx.accountLimit.deleteMany({ where: { userId: target.id } });
   await tx.executive.updateMany({ where: { userId: target.id }, data: { userId: null } });
   const unassigned = await tx.task.updateMany({ where: { assigneeId: target.id, status: { not: "DONE" } }, data: { assigneeId: null } });

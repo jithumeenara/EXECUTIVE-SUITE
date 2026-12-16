@@ -5,6 +5,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { audit } from "@/lib/audit";
 import { SYSTEM_ADMINS, authorize } from "@/lib/authz";
+import { SCHEDULE_RANGES, TRAVEL_SCOPES } from "@/lib/staff-access";
 import { errorState, formObject, optionalText, optionalUuid, requiredText, zodErrors, type FormState } from "@/lib/forms";
 
 // System configuration → Staff categories (Global Administrator only): the kinds of staff the
@@ -14,16 +15,25 @@ import { errorState, formObject, optionalText, optionalUuid, requiredText, zodEr
 /** The Prisma error code (P2002 unique, P2003 foreign key), if any. */
 const prismaCode = (err: unknown) => (err && typeof err === "object" && "code" in err ? String((err as { code: unknown }).code) : null);
 
+const tick = z
+  .string()
+  .optional()
+  .transform((v) => v === "on");
+
 const CategorySchema = z.object({
   id: optionalUuid,
   name: requiredText("Name", 40),
   nameMl: optionalText(60),
   licenceLabel: optionalText(40),
   licenceLabelMl: optionalText(60),
-  drives: z
-    .string()
-    .optional()
-    .transform((v) => v === "on"),
+  drives: tick,
+  // First choices when someone in this category gets a login (settings/staff/access-fields.tsx).
+  range: z.enum(SCHEDULE_RANGES, "Choose which days."),
+  travel: z.enum(TRAVEL_SCOPES, "Choose which trips."),
+  markTrips: tick,
+  markProgrammes: tick,
+  seeContacts: tick,
+  worksAsPa: tick,
 });
 
 export async function saveStaffCategory(_: FormState, formData: FormData): Promise<FormState> {
@@ -31,7 +41,9 @@ export async function saveStaffCategory(_: FormState, formData: FormData): Promi
     const actor = await authorize(SYSTEM_ADMINS);
     const parsed = CategorySchema.safeParse(formObject(formData));
     if (!parsed.success) return zodErrors(parsed.error);
-    const { id, ...data } = parsed.data;
+    const { id, range, travel, markTrips, markProgrammes, seeContacts, worksAsPa, ...own } = parsed.data;
+    const login = { accessRange: range, accessTravel: travel, accessMarkTrips: markTrips, accessMarkProgrammes: markProgrammes, accessContacts: seeContacts, accessWorksAsPa: worksAsPa };
+    const data = { ...own, ...login };
     const same = await prisma.staffCategory.findFirst({ where: { name: { equals: data.name, mode: "insensitive" }, ...(id ? { id: { not: id } } : {}) }, select: { id: true } });
     if (same) return { error: "There is already a category with this name.", fieldErrors: { name: "Already in the list." } };
     // (The unique index on lower(name) refuses a duplicate added at the same moment: P2002 below.)
@@ -62,6 +74,7 @@ export async function saveStaffCategory(_: FormState, formData: FormData): Promi
         (before.licenceLabel ?? null) !== data.licenceLabel && `licence: ${data.licenceLabel ?? "none"}`,
         (before.licenceLabelMl ?? null) !== data.licenceLabelMl && "Malayalam licence name",
         before.drives !== data.drives && (data.drives ? "drives" : "does not drive"),
+        (Object.keys(login) as (keyof typeof login)[]).some((k) => before[k] !== login[k]) && "login choices",
         cleared > 0 && `licence details of ${cleared} ${cleared === 1 ? "person" : "people"} removed`,
       ].filter(Boolean);
       await audit(tx, { actorId: actor.id, action: "staff.category", entityType: "staffCategory", entityId: id, summary: `Updated staff category ${before.name}${changed.length ? ` (${changed.join(", ")})` : ""}` });

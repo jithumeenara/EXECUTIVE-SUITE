@@ -108,7 +108,16 @@ export default async function SystemSettingsPage() {
         <CardHeader title={k.title} description={k.desc} icon={<IdCard />} action={<Badge>{categories.length}</Badge>} />
         <CardBody>
           <StaffCategories
-            rows={categories.map((c) => ({ id: c.id, name: c.name, nameMl: c.nameMl, licenceLabel: c.licenceLabel, licenceLabelMl: c.licenceLabelMl, drives: c.drives, people: c._count.drivers + c._count.profiles }))}
+            rows={categories.map((c) => ({
+              id: c.id,
+              name: c.name,
+              nameMl: c.nameMl,
+              licenceLabel: c.licenceLabel,
+              licenceLabelMl: c.licenceLabelMl,
+              drives: c.drives,
+              people: c._count.drivers + c._count.profiles,
+              login: { range: c.accessRange, travel: c.accessTravel, markTrips: c.accessMarkTrips, markProgrammes: c.accessMarkProgrammes, seeContacts: c.accessContacts, worksAsPa: c.accessWorksAsPa },
+            }))}
           />
         </CardBody>
       </Card>

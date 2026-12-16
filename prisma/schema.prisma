@@ -52,6 +52,10 @@ model User {
   limitsSet        AccountLimit[]           @relation("LimitSetter")
   grants           AccessGrant[]            @relation("GrantHolder")
   grantsGiven      AccessGrant[]            @relation("GrantGiver")
+  /// A staff member's login (Settings → Staff → the person): their Driver row and, for the
+  /// "staff" role, what they may see and do.
+  staffMember      Driver?                  @relation("StaffLogin")
+  staffAccess      StaffAccess?
 
   /// Deleted accounts keep only the name, for the history; sign-in data, email, phone, photo,
   /// Telegram and assignments are removed (src/server/accounts.ts).
@@ -69,15 +73,15 @@ model User {
 /// The phone is sealed (AES-256-GCM, src/lib/field-crypto.ts); the photo is a re-encoded JPEG in UPLOAD_DIR,
 /// served only by /api/users/[id]/photo to people allowed to see this person.
 model StaffProfile {
-  userId         String    @id
-  user           User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId         String         @id
+  user           User           @relation(fields: [userId], references: [id], onDelete: Cascade)
   phoneSealed    String?
-  photoKey       String?   @unique
+  photoKey       String?        @unique
   photoUpdatedAt DateTime?
   /// Staff category (Settings → System configuration → Staff categories); none: the role is shown.
   categoryId     String?        @db.Uuid
   category       StaffCategory? @relation(fields: [categoryId], references: [id], onDelete: Restrict)
-  updatedAt      DateTime  @updatedAt
+  updatedAt      DateTime       @updatedAt
 
   @@map("staff_profiles")
 }
@@ -331,6 +335,7 @@ model Executive {
   advances    Advance[]
   expenses    Expense[]
   pas         ExecutiveAssignment[]
+  staffAccess StaffAccessExecutive[]
   invitations EventInvitation[]
 
   @@map("executives")
@@ -573,25 +578,72 @@ enum DriverKind {
   RELIEF
 }
 
+/// How much of the schedule a staff login sees: today, today and tomorrow, or all of it.
+enum ScheduleRange {
+  TODAY
+  TODAY_TOMORROW
+  ALL
+}
+
+/// Which journeys a staff login sees (within its schedule range): only those they drive, or all.
+enum TravelScope {
+  OWN
+  ALL
+}
+
+/// What a staff login (role "staff") may see and do; set by the Global Administrator, starting
+/// from the person's category. Executives: only those listed here. Read on every request.
+model StaffAccess {
+  userId         String        @id
+  user           User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  range          ScheduleRange
+  travel         TravelScope
+  /// May mark their own trips (departed, arrived).
+  markTrips      Boolean
+  /// May mark what happened at a programme (en route, ongoing, completed), like the executive.
+  markProgrammes Boolean
+  /// May see the phone numbers of programme contacts.
+  seeContacts    Boolean
+  updatedAt      DateTime      @updatedAt
+
+  executives StaffAccessExecutive[]
+
+  @@map("staff_access")
+}
+
+model StaffAccessExecutive {
+  userId      String
+  access      StaffAccess @relation(fields: [userId], references: [userId], onDelete: Cascade)
+  executiveId String      @db.Uuid
+  executive   Executive   @relation(fields: [executiveId], references: [id], onDelete: Cascade)
+
+  @@id([userId, executiveId])
+  @@index([executiveId])
+  @@map("staff_access_executives")
+}
+
 /// Staff without a login (Staff page): drivers the office books (isDriver) and others such as a
 /// gunman or a PA who does not use the app. Phone and licence number are stored encrypted.
 model Driver {
-  id                  String     @id @default(uuid(7)) @db.Uuid
+  id                  String         @id @default(uuid(7)) @db.Uuid
   name                String
   /// Staff category (Driver, Gunman, …): decides the licence fields and whether they drive.
   categoryId          String?        @db.Uuid
   category            StaffCategory? @relation(fields: [categoryId], references: [id], onDelete: Restrict)
   /// Copied from the category's "drives" flag: listed as a driver for journeys and vehicles.
-  isDriver            Boolean    @default(true)
+  isDriver            Boolean        @default(true)
+  /// Their login, if the Global Administrator gave one (role "staff", or "pa" when they work as a PA).
+  userId              String?        @unique
+  user                User?          @relation("StaffLogin", fields: [userId], references: [id], onDelete: SetNull)
   /// The executive's own driver, or a relief driver for days the personal driver is away.
-  kind                DriverKind @default(PERSONAL)
+  kind                DriverKind     @default(PERSONAL)
   phoneSealed         String?
   licenceNumberSealed String?
-  licenceExpiry       DateTime?  @db.Date
+  licenceExpiry       DateTime?      @db.Date
   notes               String?
-  active              Boolean    @default(true)
-  createdAt           DateTime   @default(now())
-  updatedAt           DateTime   @updatedAt
+  active              Boolean        @default(true)
+  createdAt           DateTime       @default(now())
+  updatedAt           DateTime       @updatedAt
 
   defaultFor   Vehicle[]           @relation("DefaultDriver")
   segments     JourneySegment[]
@@ -605,14 +657,22 @@ model Driver {
 /// A licence name (e.g. "Arms licence") makes the staff form ask for a licence number and date;
 /// "drives" puts the person in the driver lists for journeys and vehicles.
 model StaffCategory {
-  id             String   @id @default(uuid(7)) @db.Uuid
-  name           String   @unique @db.VarChar(40)
-  nameMl         String?  @db.VarChar(60)
-  licenceLabel   String?  @db.VarChar(40)
-  licenceLabelMl String?  @db.VarChar(60)
-  drives         Boolean  @default(false)
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
+  id                   String        @id @default(uuid(7)) @db.Uuid
+  name                 String        @unique @db.VarChar(40)
+  nameMl               String?       @db.VarChar(60)
+  licenceLabel         String?       @db.VarChar(40)
+  licenceLabelMl       String?       @db.VarChar(60)
+  drives               Boolean       @default(false)
+  // What a login for someone in this category may see and do, at first (changeable per person).
+  accessRange          ScheduleRange @default(TODAY)
+  accessTravel         TravelScope   @default(OWN)
+  accessMarkTrips      Boolean       @default(true)
+  accessMarkProgrammes Boolean       @default(false)
+  accessContacts       Boolean       @default(false)
+  /// The login works as a PA for the chosen executives (plans the schedule, travel, tasks, money).
+  accessWorksAsPa      Boolean       @default(false)
+  createdAt            DateTime      @default(now())
+  updatedAt            DateTime      @updatedAt
 
   drivers  Driver[]
   profiles StaffProfile[]

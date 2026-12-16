@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { NextResponse, connection } from "next/server";
-import { authorize } from "@/lib/authz";
+import { EVERYONE, authorize } from "@/lib/authz";
 import { prisma } from "@/lib/db";
 import { READ_ONLY_AUDIT_ACTIONS } from "@/lib/audit-actions";
 
@@ -10,7 +10,7 @@ export async function GET() {
   await connection(); // request time only, never prerendered at build
   let user;
   try {
-    user = await authorize();
+    user = await authorize(EVERYONE);
   } catch {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401, headers: { "Cache-Control": "no-store" } });
   }

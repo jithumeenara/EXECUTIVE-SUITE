@@ -5,7 +5,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { audit } from "@/lib/audit";
-import { AuthorizationError, MANAGERS, assertExecutiveVisible, authorize, taskScope, type CurrentUser } from "@/lib/authz";
+import { AuthorizationError, EVERYONE, MANAGERS, assertExecutiveVisible, authorize, taskScope, type CurrentUser } from "@/lib/authz";
 
 /** The task, if this user may see it (see taskScope). */
 async function visibleTask(user: CurrentUser, id: string) {
@@ -76,7 +76,8 @@ export async function saveTask(_: FormState, formData: FormData): Promise<FormSt
 
 /** Tick/untick from lists. Executives may tick their own tasks. */
 export async function toggleTask(formData: FormData) {
-  const user = await authorize();
+  // Staff logins tick only tasks given to them (taskScope).
+  const user = await authorize(EVERYONE);
   const id = z.uuid().parse(formData.get("id"));
   const done = formData.get("done") === "true";
   const task = await visibleTask(user, id);

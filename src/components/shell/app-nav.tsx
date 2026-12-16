@@ -57,10 +57,10 @@ function SideLink({ href, active, icon, label, small = false }: { href: string; 
   );
 }
 
-export function AppNav({ userId, name, role, orgName, unread = 0, photoVersion = null, editExecutives = false }: { userId: string; name: string; role: Role; orgName: string; unread?: number; photoVersion?: number | null; editExecutives?: boolean }) {
+export function AppNav({ userId, name, role, orgName, unread = 0, photoVersion = null, editExecutives = false, todayOnly = false }: { userId: string; name: string; role: Role; orgName: string; unread?: number; photoVersion?: number | null; editExecutives?: boolean; todayOnly?: boolean }) {
   const pathname = usePathname();
   const t = useT();
-  const items = navFor(role);
+  const items = navFor(role, { todayOnly });
   const primary = items.filter((i) => i.primary);
   const secondary = items.filter((i) => !i.primary);
   const moreActive = !primary.some((i) => isActive(pathname, i.href));

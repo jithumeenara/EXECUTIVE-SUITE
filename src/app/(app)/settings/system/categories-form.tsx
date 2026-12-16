@@ -1,11 +1,12 @@
 "use client";
 
-import { Pencil, Plus, Trash2 } from "lucide-react";
+import { ChevronDown, Pencil, Plus, Trash2 } from "lucide-react";
 import { DialogButton } from "@/components/dialog";
 import { ActionForm, QuickActionForm, SubmitButton, TextField } from "@/components/form";
 import { buttonClass } from "@/components/ui";
 import { fmt } from "@/i18n";
 import { useT } from "@/i18n/client";
+import { AccessFields, type AccessValues } from "../staff/access-fields";
 import { deleteStaffCategory, saveStaffCategory } from "./category-actions";
 
 export interface CategoryRow {
@@ -16,7 +17,11 @@ export interface CategoryRow {
   licenceLabelMl: string | null;
   drives: boolean;
   people: number;
+  /** First choices when someone in this category gets a login. */
+  login: AccessValues;
 }
+
+const NEW_LOGIN: AccessValues = { range: "TODAY", travel: "OWN", markTrips: true, markProgrammes: false, seeContacts: false, worksAsPa: false };
 
 function CategoryForm({ c }: { c?: CategoryRow }) {
   const t = useT();
@@ -38,6 +43,16 @@ function CategoryForm({ c }: { c?: CategoryRow }) {
           <span className="block text-muted">{k.drivesHint}</span>
         </span>
       </label>
+      <details className="group rounded-xl border border-line">
+        <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 px-3 py-2 text-sm font-semibold [&::-webkit-details-marker]:hidden">
+          <span className="min-w-0 flex-1">{t.staffLogin.defaults}</span>
+          <ChevronDown className="size-4 shrink-0 text-muted transition-transform duration-200 ease-out group-open:rotate-180 motion-reduce:transition-none" aria-hidden="true" />
+        </summary>
+        <div className="space-y-4 border-t border-line p-3">
+          <p className="text-sm text-muted">{t.staffLogin.defaultsHint}</p>
+          <AccessFields values={c?.login ?? NEW_LOGIN} />
+        </div>
+      </details>
       <SubmitButton>{c ? t.common.save : k.add}</SubmitButton>
     </ActionForm>
   );

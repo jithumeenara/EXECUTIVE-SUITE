@@ -1,11 +1,13 @@
+import { LockForm } from "@/components/form";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { OctagonAlert, ShieldAlert, Info } from "lucide-react";
 import { Badge, Card, CardBody, EmptyState, PageHeader, buttonClass, cn } from "@/components/ui";
-import { requireUser, visibleExecutiveIds } from "@/lib/authz";
+import { EVERYONE, requireUser, visibleExecutiveIds } from "@/lib/authz";
 import { segmentPhone } from "@/lib/field-crypto";
 import { prisma } from "@/lib/db";
 import { formatDateTime } from "@/lib/time";
+import { STAFF_KINDS } from "@/server/staff-view";
 import { markAllNotificationsRead, markNotificationRead } from "./actions";
 
 export const metadata: Metadata = { title: "Notifications" };
@@ -47,15 +49,18 @@ async function driverCalls(user: Awaited<ReturnType<typeof requireUser>>, items:
 }
 
 export default async function NotificationsPage({ searchParams }: PageProps<"/notifications">) {
-  const user = await requireUser();
+  const user = await requireUser(EVERYONE);
   const sp = await searchParams;
   const filter: Filter = typeof sp.show === "string" && sp.show in FILTERS ? (sp.show as Filter) : "all";
-  const where = { userId: user.id, ...(filter === "unread" ? { readAt: null } : {}), ...(filter === "critical" ? { severity: "critical" } : {}) };
+  // A staff login sees its tasks and sign-in notices only: cards from a time when the same login
+  // worked as a PA may name programmes on days it may no longer see.
+  const mine = user.staff ? { userId: user.id, OR: STAFF_KINDS } : { userId: user.id };
+  const where = { ...mine, ...(filter === "unread" ? { readAt: null } : {}), ...(filter === "critical" ? { severity: "critical" } : {}) };
   const [items, unread] = await Promise.all([
     prisma.notification.findMany({ where, orderBy: { createdAt: "desc" }, take: 200 }),
-    prisma.notification.count({ where: { userId: user.id, readAt: null } }),
+    prisma.notification.count({ where: { ...mine, readAt: null } }),
   ]);
-  const drivers = await driverCalls(user, items);
+  const drivers = user.staff ? new Map<string, { name: string; phone: string }>() : await driverCalls(user, items);
 
   return (
     <div className="mx-auto max-w-3xl">
@@ -64,11 +69,11 @@ export default async function NotificationsPage({ searchParams }: PageProps<"/no
         description={unread ? `${unread} unread` : "All caught up"}
         actions={
           unread > 0 ? (
-            <form action={markAllNotificationsRead}>
+            <LockForm action={markAllNotificationsRead}>
               <button type="submit" className={buttonClass("secondary")}>
                 Mark all as read
               </button>
-            </form>
+            </LockForm>
           ) : undefined
         }
       />
@@ -113,12 +118,12 @@ export default async function NotificationsPage({ searchParams }: PageProps<"/no
                           </Link>
                         )}
                         {!n.readAt && (
-                          <form action={markNotificationRead}>
+                          <LockForm action={markNotificationRead}>
                             <input type="hidden" name="id" value={n.id} />
                             <button type="submit" className="font-semibold text-ink-soft hover:text-ink">
                               Mark as read
                             </button>
-                          </form>
+                          </LockForm>
                         )}
                       </div>
                     </div>

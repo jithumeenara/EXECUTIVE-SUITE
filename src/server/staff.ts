@@ -64,10 +64,18 @@ export interface StaffContact {
 
 /** Phone and photo for these people. The caller must already have checked who may see them. */
 export async function staffContacts(userIds: string[]): Promise<Map<string, StaffContact>> {
-  const rows = userIds.length ? await prisma.staffProfile.findMany({ where: { userId: { in: [...new Set(userIds)] } } }) : [];
-  return new Map(
+  const ids = [...new Set(userIds)];
+  if (ids.length === 0) return new Map();
+  const [rows, members] = await Promise.all([
+    prisma.staffProfile.findMany({ where: { userId: { in: ids } } }),
+    prisma.driver.findMany({ where: { userId: { in: ids } }, select: { userId: true, phoneSealed: true, categoryId: true } }),
+  ]);
+  const out = new Map<string, StaffContact>(
     rows.map((r) => [r.userId, { phone: openField(r.phoneSealed, FIELD.userPhone), photoVersion: r.photoKey && r.photoUpdatedAt ? r.photoUpdatedAt.getTime() : null, categoryId: r.categoryId }]),
   );
+  // A staff member's login: phone and category are on their staff row (Settings → Staff).
+  for (const m of members) out.set(m.userId!, { photoVersion: out.get(m.userId!)?.photoVersion ?? null, phone: openField(m.phoneSealed, FIELD.driverPhone), categoryId: m.categoryId });
+  return out;
 }
 
 export const NO_CONTACT: StaffContact = { phone: null, photoVersion: null };

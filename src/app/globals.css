@@ -82,6 +82,38 @@ html:has(dialog[open]) {
   overflow: hidden;
 }
 
+/* A one-tap form being sent (src/components/form.tsx): the button keeps its size, its words give way
+   to a spinner. `color` stays, so the spinner has the button's own text colour. */
+.sending button {
+  position: relative;
+  -webkit-text-fill-color: transparent;
+}
+.sending button > svg {
+  visibility: hidden;
+}
+.sending button::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: 1.125rem;
+  height: 1.125rem;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: spin 700ms linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sending button::after {
+    animation: none;
+  }
+}
+
 /* Malayalam chosen (EN / മ): the whole page in Anek Malayalam, so both scripts match. */
 /* Letter-spacing pulls Malayalam letters apart: none for the small uppercase labels. */
 [lang="ml"] .tracking-wide,

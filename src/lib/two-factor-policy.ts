@@ -8,7 +8,7 @@ export const TWO_FACTOR_POLICIES = {
   off: { label: "Nobody: each user decides", roles: [] as Role[] },
   admins: { label: "Global Admin and Admin (Lead PA)", roles: ["superadmin", "admin"] as Role[] },
   staff: { label: "Administrators and PAs", roles: ["superadmin", "admin", "pa"] as Role[] },
-  all: { label: "Everyone, including executives", roles: ["superadmin", "admin", "pa", "executive"] as Role[] },
+  all: { label: "Everyone, including executives and staff logins", roles: ["superadmin", "admin", "pa", "executive", "staff"] as Role[] },
 } as const;
 
 export type TwoFactorPolicy = keyof typeof TWO_FACTOR_POLICIES;

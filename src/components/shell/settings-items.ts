@@ -26,11 +26,14 @@ export function settingsFor(role: Role, opts: { editExecutives?: boolean } = {},
     {
       id: "account",
       title: t.groupAccount,
-      items: [
-        { key: "profile", href: "/settings/profile", label: t.profile, desc: t.profileDesc },
-        { key: "security", href: "/settings/security", label: t.security, desc: t.securityDesc },
-        { key: "telegram", href: "/settings/telegram", label: t.telegram, desc: t.telegramDesc },
-      ],
+      // A staff login: its name and phone are on the Staff list (the office keeps them).
+      items: (
+        [
+          { key: "profile", href: "/settings/profile", label: t.profile, desc: t.profileDesc },
+          { key: "security", href: "/settings/security", label: t.security, desc: t.securityDesc },
+          { key: "telegram", href: "/settings/telegram", label: t.telegram, desc: t.telegramDesc },
+        ] satisfies SettingsItem[]
+      ).filter((i) => role !== "staff" || i.key === "security"),
     },
   ];
   if (USER_MANAGERS.includes(role)) {

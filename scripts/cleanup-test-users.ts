@@ -1,4 +1,4 @@
-// Deletes the accounts the end-to-end tests made (email e2e-…@test.local), the same way an
+// Deletes the accounts the end-to-end tests made (email e2e-…@test.local, or staff user name e2e-…), the same way an
 // administrator deletes an account in the app (src/server/accounts.ts): sign-in data removed, the
 // name kept for the history. Run: npm run test:cleanup (also run after every e2e run).
 // Development and test databases only: it refuses to run with NODE_ENV=production.
@@ -22,7 +22,7 @@ async function main() {
   const actor = await prisma.user.findFirst({ where: { role: "superadmin", deletedAt: null }, orderBy: { createdAt: "asc" }, select: { id: true, name: true, role: true } });
   if (!actor) throw new Error("No Global Administrator to record the clean-up under.");
   const users = await prisma.user.findMany({
-    where: { deletedAt: null, email: { startsWith: "e2e-", endsWith: "@test.local" } },
+    where: { deletedAt: null, email: { startsWith: "e2e-" }, OR: [{ email: { endsWith: "@test.local" } }, { email: { endsWith: "@staff.invalid" } }] },
     select: { id: true, name: true, role: true },
   });
   let done = 0;

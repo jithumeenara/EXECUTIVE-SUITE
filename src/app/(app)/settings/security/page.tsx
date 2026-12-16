@@ -3,7 +3,7 @@ import { headers } from "next/headers";
 import { KeyRound, MonitorSmartphone, ShieldCheck } from "lucide-react";
 import { Badge, Card, CardBody, CardHeader, PageHeader } from "@/components/ui";
 import { auth } from "@/lib/auth";
-import { requireUser } from "@/lib/authz";
+import { EVERYONE, requireUser } from "@/lib/authz";
 import { prisma } from "@/lib/db";
 import { deviceLabel } from "@/lib/device";
 import { formatDateTime } from "@/lib/time";
@@ -14,7 +14,7 @@ import { ChangePasswordForm, SignOutOtherDevices, TwoFactorSettings } from "../s
 export const metadata: Metadata = { title: "Sign-in and security" };
 
 export default async function SecuritySettingsPage() {
-  const user = await requireUser();
+  const user = await requireUser(EVERYONE);
   const [policy, current, sessions] = await Promise.all([
     getTwoFactorPolicy(),
     auth.api.getSession({ headers: await headers() }),

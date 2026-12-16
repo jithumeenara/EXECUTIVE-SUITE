@@ -4,7 +4,8 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
-import { ROLES, SYSTEM_ADMIN_ROLES, type Role } from "@/lib/permissions";
+import { NOT_STAFF, ROLES, SYSTEM_ADMIN_ROLES, type Role } from "@/lib/permissions";
+import { type StaffAccessView } from "@/lib/staff-access";
 import { executiveIdsFor } from "@/server/visibility";
 import { isTwoFactorRequired } from "@/lib/two-factor-policy";
 import { getTwoFactorPolicy } from "@/server/system-settings";
@@ -24,6 +25,8 @@ export interface CurrentUser {
   twoFactorEnabled: boolean;
   /** The Global Administrator requires two-step verification for this role and it is not on yet. */
   mustSetUpTwoFactor: boolean;
+  /** Role "staff" only: what this login may see and do (null for every other role). */
+  staff: StaffAccessView | null;
 }
 
 export const TWO_FACTOR_SETUP_PATH = "/setup-two-step";
@@ -40,37 +43,67 @@ export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
   const u = session.user;
   // The session cookie cache can lag up to a minute: role, block, delete and two-step verification
   // are read from the database on every request, so a change takes effect at once.
-  const fresh = await prisma.user.findUnique({ where: { id: u.id }, select: { role: true, banned: true, deletedAt: true, twoFactorEnabled: true, grants: { select: { kind: true } } } });
+  const fresh = await prisma.user.findUnique({
+    where: { id: u.id },
+    select: {
+      role: true,
+      banned: true,
+      deletedAt: true,
+      twoFactorEnabled: true,
+      grants: { select: { kind: true } },
+      staffMember: { select: { id: true, active: true } },
+      staffAccess: { select: { range: true, travel: true, markTrips: true, markProgrammes: true, seeContacts: true, executives: { select: { executiveId: true } } } },
+    },
+  });
   if (!fresh || fresh.banned || fresh.deletedAt) return null;
   const role = (ROLES as readonly string[]).includes(fresh.role ?? "") ? (fresh.role as Role) : null;
   if (!role) return null;
+  // A staff member who no longer works here (Settings → Staff → not active) cannot use their login.
+  if (fresh.staffMember && !fresh.staffMember.active) return null;
+  // A staff login without its access row sees nothing (no executives).
+  const a = fresh.staffAccess;
+  const staff: StaffAccessView | null =
+    role !== "staff"
+      ? null
+      : {
+          driverId: fresh.staffMember?.id ?? null,
+          range: a?.range ?? "TODAY",
+          travel: a?.travel ?? "OWN",
+          markTrips: a?.markTrips ?? false,
+          markProgrammes: a?.markProgrammes ?? false,
+          seeContacts: a?.seeContacts ?? false,
+          executiveIds: a?.executives.map((e) => e.executiveId) ?? [],
+        };
   const twoFactorEnabled = Boolean(fresh.twoFactorEnabled);
   const mustSetUpTwoFactor = !twoFactorEnabled && isTwoFactorRequired(await getTwoFactorPolicy(), role);
   // Executive profiles: the Global Administrator, and people a Global Administrator named (src/server/accounts.ts).
   const canEditExecutives = role === "superadmin" || (role !== "executive" && fresh.grants.some((g) => g.kind === "EDIT_EXECUTIVES"));
-  return { id: u.id, name: u.name, email: u.email, role, twoFactorEnabled, mustSetUpTwoFactor, canEditExecutives };
+  return { id: u.id, name: u.name, email: u.email, role, twoFactorEnabled, mustSetUpTwoFactor, canEditExecutives, staff };
 });
 
 /**
  * Use in pages: sends visitors to the login page, people who still have to set up required
  * two-step verification to the setup page, and wrong roles to the dashboard.
+ * Without a list every role but "staff" may enter: a page a staff login may use names EVERYONE.
  */
-export async function requireUser(roles?: Role[], opts?: { allowTwoFactorSetup?: boolean }): Promise<CurrentUser> {
+export async function requireUser(roles: Role[] = NOT_STAFF, opts?: { allowTwoFactorSetup?: boolean }): Promise<CurrentUser> {
   const user = await getCurrentUser();
   if (!user) redirect("/login");
   if (user.mustSetUpTwoFactor && !opts?.allowTwoFactorSetup) redirect(TWO_FACTOR_SETUP_PATH);
-  if (roles && !roles.includes(user.role)) redirect("/?denied=1");
+  if (!roles.includes(user.role)) redirect("/?denied=1");
   return user;
 }
 
 export { AuthorizationError };
+/** Every role, staff logins included (pages and actions a staff login may use). */
+export { EVERYONE } from "@/lib/permissions";
 
-/** Use in Server Actions and Route Handlers: throws instead of redirecting. */
-export async function authorize(roles?: Role[]): Promise<CurrentUser> {
+/** Use in Server Actions and Route Handlers: throws instead of redirecting. Same default as requireUser. */
+export async function authorize(roles: Role[] = NOT_STAFF): Promise<CurrentUser> {
   const user = await getCurrentUser();
   if (!user) throw new AuthorizationError("Your session has ended. Please sign in again.");
   if (user.mustSetUpTwoFactor) throw new AuthorizationError("Turn on two-step verification before continuing.");
-  if (roles && !roles.includes(user.role)) throw new AuthorizationError();
+  if (!roles.includes(user.role)) throw new AuthorizationError();
   return user;
 }
 
@@ -89,7 +122,7 @@ export const visibleExecutiveIds = cache(async (user: CurrentUser): Promise<stri
  * to people who may see that programme's executive; anyone always sees tasks assigned to them.
  */
 export async function taskScope(user: CurrentUser) {
-  if (user.role === "executive") return { assigneeId: user.id };
+  if (user.role === "executive" || user.role === "staff") return { assigneeId: user.id };
   const ids = await visibleExecutiveIds(user);
   if (ids === null) return {};
   return { OR: [{ assigneeId: user.id }, { programmeId: null }, { programme: { executiveId: { in: ids } } }] };

@@ -1,9 +1,11 @@
+import { LockForm } from "@/components/form";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { KeyRound, Pencil, Phone, Search, ShieldCheck, ShieldAlert, Send, Trash2, UserPlus } from "lucide-react";
 import { Avatar } from "@/components/avatar";
 import { staffContacts } from "@/server/staff";
-import { Alert, Badge, Card, CardBody, CardHeader, EmptyState, PageHeader } from "@/components/ui";
+import { Alert, Badge, Card, CardBody, CardHeader, EmptyState, PageHeader, buttonClass } from "@/components/ui";
+import { loginLabel } from "@/lib/login-name";
 import { DialogButton } from "@/components/dialog";
 import { requireUser } from "@/lib/authz";
 import { prisma } from "@/lib/db";
@@ -41,7 +43,7 @@ export default async function UsersPage({ searchParams }: PageProps<"/settings/u
     ...(q ? { OR: [{ name: { contains: q, mode: "insensitive" as const } }, { email: { contains: q, mode: "insensitive" as const } }] } : {}),
   };
   const [found, total, counts, invites, limits] = await Promise.all([
-    prisma.user.findMany({ where, orderBy: { name: "asc" }, take: PAGE, include: { telegramLink: { select: { userId: true } } } }),
+    prisma.user.findMany({ where, orderBy: { name: "asc" }, take: PAGE, include: { telegramLink: { select: { userId: true } }, staffMember: { select: { id: true } } } }),
     prisma.user.count({ where }),
     prisma.user.groupBy({ by: ["role"], where: { deletedAt: null }, _count: true }),
     prisma.invitation.findMany({ where: { acceptedAt: null, revokedAt: null, expiresAt: { gt: new Date() } }, orderBy: { createdAt: "desc" }, include: { createdBy: { select: { name: true } } } }),
@@ -177,7 +179,7 @@ export default async function UsersPage({ searchParams }: PageProps<"/settings/u
                             {self && <Badge tone="info">{u_.you}</Badge>}
                             {u.banned && <Badge tone="danger">{u_.blocked}</Badge>}
                           </span>
-                          <span className="block truncate text-sm text-muted">{u.email}</span>
+                          <span className="block truncate text-sm text-muted">{loginLabel(u.email)}</span>
                         </span>
                       </Link>
                       {/* Phone: name and buttons on the first line, the rest below. */}
@@ -219,7 +221,12 @@ export default async function UsersPage({ searchParams }: PageProps<"/settings/u
                         </span>
                       </span>
                       <span className="order-2 ml-auto flex shrink-0 items-center justify-end gap-1 md:order-none">
-                        {manageable && (
+                        {u.staffMember ? (
+                          // A staff member's login: name, phone and access are set on their Staff page.
+                          <Link href={`/settings/staff/${u.staffMember.id}`} className={buttonClass("secondary", "sm", "size-10 shrink-0 px-0")} aria-label={fmt(u_.editTitle, { name: u.name })} title={t.staffLogin.inUsers}>
+                            <Pencil className="size-4" aria-hidden="true" />
+                          </Link>
+                        ) : manageable && (
                           <DialogButton
                             label={null}
                             ariaLabel={fmt(u_.editTitle, { name: u.name })}
@@ -273,12 +280,12 @@ export default async function UsersPage({ searchParams }: PageProps<"/settings/u
                     </p>
                   </div>
                   {canManageAccount(me.role, i.role) && (
-                    <form action={revokeInvitation}>
+                    <LockForm action={revokeInvitation}>
                       <input type="hidden" name="id" value={i.id} />
                       <ConfirmSubmit message={`Cancel the invitation for ${i.name}? The link stops working.`} variant="secondary">
                         Cancel
                       </ConfirmSubmit>
-                    </form>
+                    </LockForm>
                   )}
                 </li>
               ))}

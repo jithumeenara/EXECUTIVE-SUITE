@@ -1,3 +1,4 @@
+import { LockForm } from "@/components/form";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { CarFront, Phone } from "lucide-react";
@@ -91,11 +92,11 @@ export default async function PickupBoardPage({ searchParams }: PageProps<"/trav
                               </a>
                             )}
                             {next && (
-                              <form action={setPickupStatus}>
+                              <LockForm action={setPickupStatus}>
                                 <input type="hidden" name="id" value={l.id} />
                                 <input type="hidden" name="status" value={next.to} />
                                 <button className={buttonClass("primary")}>{next.label}</button>
-                              </form>
+                              </LockForm>
                             )}
                           </div>
                           {(col === "CONFIRMED" || col === "DRIVER_ARRIVED") && (
@@ -107,10 +108,10 @@ export default async function PickupBoardPage({ searchParams }: PageProps<"/trav
                               </div>
                               {col === "DRIVER_ARRIVED" &&
                                 (l.journey.executive.userId ? (
-                                  <form action={resendPickupCard} className="mt-2">
+                                  <LockForm action={resendPickupCard} className="mt-2">
                                     <input type="hidden" name="id" value={l.id} />
                                     <button className={buttonClass("secondary", "sm")}>Send again</button>
-                                  </form>
+                                  </LockForm>
                                 ) : (
                                   <p className="mt-2 text-xs text-muted">The executive has no login linked, so nothing is sent.</p>
                                 ))}

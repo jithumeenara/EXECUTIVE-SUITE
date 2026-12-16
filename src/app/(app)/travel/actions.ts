@@ -7,13 +7,16 @@ import { prisma } from "@/lib/db";
 import type { Prisma } from "@/generated/prisma/client";
 import { pickupCard, type PickupCardInput } from "@/lib/pickup-card";
 import { audit } from "@/lib/audit";
-import { AuthorizationError, MANAGERS, assertExecutiveVisible, authorize } from "@/lib/authz";
+import { AuthorizationError, EVERYONE, MANAGERS, assertExecutiveVisible, authorize } from "@/lib/authz";
 import { enumOf, errorState, formObject, istDateTime, optionalText, optionalUuid, phone, requiredText, uuid, zodErrors, type FormState } from "@/lib/forms";
 import { JOURNEY_STATUSES, PICKUP_STATUSES, PICKUP_STATUS, TRAVEL_MODES } from "@/lib/labels";
 import { averageSpeedKmh } from "@/lib/travel-estimate";
 import { FIELD, openField, sealField } from "@/lib/field-crypto";
-import { formatDateTime, formatDuration, formatTime, minutesBetween } from "@/lib/time";
+import { formatDateTime, formatDuration, formatTime, minutesBetween, todayKey } from "@/lib/time";
+import { journeyAllowed, tripEnds } from "@/lib/staff-access";
 import { JOURNEY_RECORD_LEAD_HOURS, journeyTooEarly } from "@/lib/programme-timing";
+import { fmt } from "@/i18n";
+import { getDictionary } from "@/i18n/server";
 import { getSpeedAlertKmh } from "@/server/system-settings";
 import { isRoadOnly, journeyDistance, safetyAlertRecipients } from "@/server/trip";
 
@@ -303,7 +306,8 @@ export async function recordTrip(_: FormState, formData: FormData): Promise<Form
 }
 
 async function saveTrip(formData: FormData): Promise<string> {
-  const user = await authorize();
+  // Staff logins too, when allowed to mark trips: only journeys they drive, within their range.
+  const user = await authorize(EVERYONE);
   const { id, kind, at } = TripSchema.parse(formObject(formData));
   const now = new Date();
   let when = now;
@@ -317,7 +321,7 @@ async function saveTrip(formData: FormData): Promise<string> {
   const j = await prisma.journey.findUnique({
     where: { id },
     include: {
-      segments: { select: { mode: true, distanceKm: true } },
+      segments: { orderBy: { position: "asc" }, select: { mode: true, distanceKm: true, driverId: true } },
       fromProgramme: { select: { venue: { select: { latitude: true, longitude: true } } } },
       toProgramme: { select: { venue: { select: { latitude: true, longitude: true } } } },
       executive: { select: { id: true, name: true } },
@@ -325,7 +329,14 @@ async function saveTrip(formData: FormData): Promise<string> {
   });
   if (!j) throw new AuthorizationError("This journey no longer exists.");
   await assertExecutiveVisible(user, j.executiveId);
+  if (user.role === "staff") {
+    if (!user.staff?.markTrips || !journeyAllowed(user.staff, todayKey(), j) || !tripEnds(user.staff, j)[kind]) throw new AuthorizationError("You can mark only your own trips.");
+  }
   if (j.status === "CANCELLED") throw new AuthorizationError("This journey is cancelled.");
+  const t = (await getDictionary()).staffDay;
+  // "Now" never replaces a time already there (an old page, a request sent twice); typing a time does.
+  const recorded = kind === "departed" ? j.actualDeparture : j.actualArrival;
+  if (!at && recorded) throw new AuthorizationError(fmt(kind === "departed" ? t.alreadyLeft : t.alreadyArrived, { time: formatTime(recorded) }));
   if (when.getTime() < j.plannedDeparture.getTime() - JOURNEY_RECORD_LEAD_HOURS * 3600_000) throw new AuthorizationError("That time is long before the planned departure.");
 
   const departed = kind === "departed" ? when : j.actualDeparture;
@@ -339,8 +350,9 @@ async function saveTrip(formData: FormData): Promise<string> {
   const newlyFast = speed !== null && speed > limit && !(j.averageSpeedKmh !== null && j.averageSpeedKmh > limit);
 
   await prisma.$transaction(async (tx) => {
-    await tx.journey.update({
-      where: { id },
+    // Only if nobody marked or cancelled it since it was read above.
+    const res = await tx.journey.updateMany({
+      where: { id, status: j.status, actualDeparture: j.actualDeparture, actualArrival: j.actualArrival },
       data: {
         actualDeparture: departed,
         actualArrival: arrived,
@@ -348,6 +360,7 @@ async function saveTrip(formData: FormData): Promise<string> {
         status: arrived ? "COMPLETED" : "IN_PROGRESS",
       },
     });
+    if (res.count === 0) throw new AuthorizationError("Someone changed this trip at the same moment. Reload the page and try again.");
     const trip = `${j.origin} → ${j.destination}`;
     await audit(tx, {
       actorId: user.id,
@@ -375,7 +388,7 @@ async function saveTrip(formData: FormData): Promise<string> {
       });
     }
   });
-  if (kind === "departed") return `Departure recorded at ${formatTime(when)}.`;
-  if (speed === null) return `Arrival recorded at ${formatTime(when)}.`;
-  return `Arrival recorded at ${formatTime(when)}. Average speed ${speed} km/h${newlyFast ? `, above the ${limit} km/h limit: the office has been alerted` : ""}.`;
+  if (kind === "departed") return fmt(t.savedLeft, { time: formatTime(when) });
+  if (speed === null) return fmt(t.savedArrived, { time: formatTime(when) });
+  return `${fmt(t.savedArrived, { time: formatTime(when) })} Average speed ${speed} km/h${newlyFast ? `, above the ${limit} km/h limit: the office has been alerted` : ""}.`;
 }

@@ -12,26 +12,29 @@ export interface NavItem {
 }
 
 const ALL: Role[] = ["superadmin", "admin", "pa", "executive"];
+/** Staff logins too (a driver, a gunman…): they see what the Global Administrator allows there. */
+const WITH_STAFF: Role[] = [...ALL, "staff"];
 const MANAGERS: Role[] = ["superadmin", "admin", "pa"];
 /** Staff lives in Settings (Global Admin and Lead PA); More links to it too. */
 const STAFF_ADMINS: Role[] = ["superadmin", "admin"];
 
 export const NAV_ITEMS: NavItem[] = [
-  { key: "home", href: "/", roles: ALL, primary: true },
-  { key: "calendar", href: "/calendar", roles: ALL, primary: true },
-  { key: "travel", href: "/travel", roles: ALL, primary: true },
-  { key: "tasks", href: "/tasks", roles: ALL, primary: true },
+  { key: "home", href: "/", roles: WITH_STAFF, primary: true },
+  { key: "calendar", href: "/calendar", roles: WITH_STAFF, primary: true },
+  { key: "travel", href: "/travel", roles: WITH_STAFF, primary: true },
+  { key: "tasks", href: "/tasks", roles: WITH_STAFF, primary: true },
   { key: "finance", href: "/finance", roles: MANAGERS },
   { key: "staff", href: "/settings/staff", roles: STAFF_ADMINS },
   { key: "programmes", href: "/programmes", roles: ALL },
   { key: "invitations", href: "/invitations", roles: ALL },
   { key: "venues", href: "/venues", roles: MANAGERS },
   { key: "reports", href: "/reports", roles: MANAGERS },
-  { key: "settings", href: "/settings", roles: ALL },
+  { key: "settings", href: "/settings", roles: WITH_STAFF },
 ];
 
-export function navFor(role: Role) {
-  return NAV_ITEMS.filter((i) => i.roles.includes(role));
+/** `todayOnly`: a staff login that sees only today needs no Schedule (Today shows the same). */
+export function navFor(role: Role, { todayOnly = false } = {}) {
+  return NAV_ITEMS.filter((i) => i.roles.includes(role) && !(todayOnly && i.key === "calendar"));
 }
 
 export function isActive(pathname: string, href: string) {

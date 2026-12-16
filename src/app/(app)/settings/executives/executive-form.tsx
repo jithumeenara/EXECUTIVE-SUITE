@@ -77,7 +77,7 @@ export function PaAssignmentForm({ executiveId, pas, primary, backups }: { execu
         <legend className="text-sm font-semibold text-ink-soft">Backup PAs</legend>
         {pas.length === 0 && <p className="text-sm text-muted">No PA accounts yet.</p>}
         {pas.map((p) => (
-          <label key={p.value} className="flex min-h-11 items-center gap-3 rounded-lg border border-line px-3 text-sm">
+          <label key={p.value} className="flex min-h-11 pointer-coarse:min-h-[44px] items-center gap-3 rounded-lg border border-line px-3 text-sm">
             <input type="checkbox" name="backups" value={p.value} defaultChecked={backups.includes(p.value)} className="size-4 accent-brand-600" />
             {p.label}
           </label>

@@ -10,7 +10,8 @@ import { isTwoFactorRequired, type TwoFactorPolicy } from "@/lib/two-factor-poli
  */
 export function telegramRole(user: { role: string | null; banned: boolean | null; twoFactorEnabled: boolean | null }, policy: TwoFactorPolicy): Role | null {
   const role = (ROLES as readonly string[]).includes(user.role ?? "") ? (user.role as Role) : null;
-  if (!role || user.banned) return null;
+  // Staff logins have no bot (their chat, if any, only receives messages as staff without a login).
+  if (!role || role === "staff" || user.banned) return null;
   if (!user.twoFactorEnabled && isTwoFactorRequired(policy, role)) return null;
   return role;
 }

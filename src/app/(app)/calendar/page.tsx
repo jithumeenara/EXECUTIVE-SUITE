@@ -5,7 +5,9 @@ import { Badge, Card, CardBody, EmptyState, PageHeader, cn } from "@/components/
 import { HourGrid, type GridDay } from "@/components/hour-grid";
 import { DayTimeline, IssueList } from "@/components/day-timeline";
 import { QuerySelect } from "@/components/pickers";
-import { canManage, requireUser } from "@/lib/authz";
+import { EVERYONE, canManage, requireUser } from "@/lib/authz";
+import { isStaffUser } from "@/server/staff-view";
+import { StaffDays } from "../_staff/days";
 import { prisma } from "@/lib/db";
 import { effectiveEnd, type Issue } from "@/lib/conflicts";
 import { addDaysKey, formatTime, istDateKey, istDayRange, istMonthRange, parseDateKey, todayKey } from "@/lib/time";
@@ -117,7 +119,8 @@ function DayCard({ date, locale, t, children, action, total }: { date: string; l
 }
 
 export default async function CalendarPage({ searchParams }: PageProps<"/calendar">) {
-  const [user, locale] = await Promise.all([requireUser(), getLocale()]);
+  const [user, locale] = await Promise.all([requireUser(EVERYONE), getLocale()]);
+  if (isStaffUser(user)) return <StaffDays user={user} what="schedule" date={(await searchParams).date} />;
   const t = await getDictionary();
   const c = t.calendar;
   const manage = canManage(user);

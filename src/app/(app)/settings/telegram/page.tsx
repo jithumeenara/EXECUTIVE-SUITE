@@ -1,3 +1,4 @@
+import { LockForm } from "@/components/form";
 import type { Metadata } from "next";
 import { MessageCircle } from "lucide-react";
 import { Badge, Card, CardBody, CardHeader, PageHeader } from "@/components/ui";
@@ -33,11 +34,11 @@ export default async function TelegramSettingsPage() {
               &ldquo;Not me&rdquo; and tell your administrator.
             </p>
             <TelegramRequestForm />
-            <form action={cancelTelegramRequest}>
+            <LockForm action={cancelTelegramRequest}>
               <button type="submit" className="text-sm font-semibold text-muted underline-offset-2 hover:text-ink hover:underline">
                 Not me
               </button>
-            </form>
+            </LockForm>
           </CardBody>
         </Card>
       )}
@@ -52,11 +53,11 @@ export default async function TelegramSettingsPage() {
                 (title and a link only).
               </p>
               {ready ? <TelegramTestForm /> : <p className="text-muted">The bot is switched off in System configuration, so nothing is sent at the moment.</p>}
-              <form action={unlinkTelegram}>
+              <LockForm action={unlinkTelegram}>
                 <ConfirmSubmit message="Unlink Telegram? The bot stops sending you messages." variant="secondary">
                   Unlink Telegram
                 </ConfirmSubmit>
-              </form>
+              </LockForm>
             </>
           ) : !ready ? (
             <p className="text-muted">Telegram is not set up yet. The Global Administrator adds the bot in System configuration.</p>

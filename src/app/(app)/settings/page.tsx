@@ -5,7 +5,8 @@ import { Avatar } from "@/components/avatar";
 import { Badge, Card, PageHeader } from "@/components/ui";
 import { settingsFor, type SettingsKey } from "@/components/shell/settings-items";
 import { SettingsIcon } from "@/components/shell/settings-icon";
-import { requireUser } from "@/lib/authz";
+import { EVERYONE, requireUser } from "@/lib/authz";
+import { loginLabel } from "@/lib/login-name";
 import { prisma } from "@/lib/db";
 import { LanguageToggle } from "@/components/language-toggle";
 import { getDictionary } from "@/i18n/server";
@@ -22,7 +23,7 @@ export async function generateMetadata(): Promise<Metadata> {
  * menu as the desktop side bar). On a phone this is the way into each section.
  */
 export default async function SettingsPage() {
-  const [user, t] = await Promise.all([requireUser(), getDictionary()]);
+  const [user, t] = await Promise.all([requireUser(EVERYONE), getDictionary()]);
   const [policy, contacts, telegram, botUsername, botToken] = await Promise.all([
     getTwoFactorPolicy(),
     staffContacts([user.id]),
@@ -39,21 +40,32 @@ export default async function SettingsPage() {
     telegram: telegram ? <Badge tone="success">{t.settingsMenu.linked}</Badge> : <Badge>{botUsername && botToken ? t.settingsMenu.notLinked : t.settingsMenu.notSetUp}</Badge>,
   };
 
+  // Who is signed in; a link to the profile, except for a staff login (the office keeps those details).
+  const who = (
+    <>
+      <Avatar userId={user.id} name={user.name} photoVersion={contact.photoVersion} size="lg" className="size-16" />
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-lg font-bold">{user.name}</span>
+        <span className="block truncate text-sm text-muted">{loginLabel(user.email)}</span>
+        <span className="mt-1.5 inline-block">
+          <Badge tone="info">{t.roles[user.role]}</Badge>
+        </span>
+      </span>
+    </>
+  );
+
   return (
     <div className="mx-auto max-w-3xl">
       <PageHeader title={t.settingsMenu.title} />
       <Card className="mb-6">
-        <Link href="/settings/profile" className="flex items-center gap-4 p-4 hover:bg-canvas sm:p-5">
-          <Avatar userId={user.id} name={user.name} photoVersion={contact.photoVersion} size="lg" className="size-16" />
-          <span className="min-w-0 flex-1">
-            <span className="block truncate text-lg font-bold">{user.name}</span>
-            <span className="block truncate text-sm text-muted">{user.email}</span>
-            <span className="mt-1.5 inline-block">
-              <Badge tone="info">{t.roles[user.role]}</Badge>
-            </span>
-          </span>
-          <ChevronRight className="size-5 shrink-0 text-muted" aria-hidden="true" />
-        </Link>
+        {user.staff ? (
+          <div className="flex items-center gap-4 p-4 sm:p-5">{who}</div>
+        ) : (
+          <Link href="/settings/profile" className="flex items-center gap-4 p-4 hover:bg-canvas sm:p-5">
+            {who}
+            <ChevronRight className="size-5 shrink-0 text-muted" aria-hidden="true" />
+          </Link>
+        )}
       </Card>
 
       {/* EN / മ: also here, so it is easy to find on a phone. */}

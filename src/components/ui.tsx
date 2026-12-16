@@ -120,7 +120,7 @@ export function PageHeader({
     <header className="mb-5 grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-3 sm:mb-6 sm:flex sm:items-end">
       <div className="min-w-0 sm:mr-auto">
         {back && (
-          <Link href={back.href} className="mb-1 inline-flex items-center gap-1 text-sm font-medium text-muted hover:text-ink print:hidden">
+          <Link href={back.href} className="-mt-1.5 inline-flex min-h-8 items-center gap-1 text-sm font-medium text-muted hover:text-ink print:hidden pointer-coarse:-mt-3 pointer-coarse:min-h-[44px]">
             ← {back.label}
           </Link>
         )}

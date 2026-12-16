@@ -1,11 +1,12 @@
 import "server-only";
+import { programmeAllowed, type StaffAccessView } from "@/lib/staff-access";
 import { prisma } from "@/lib/db";
 import { audit } from "@/lib/audit";
 import { AuthorizationError } from "@/lib/authz-error";
 import { MIN_REASON, isProtected } from "@/lib/change-requests";
 import { EXECUTIVE_TRANSITIONS, PROGRAMME_STATUS, PROGRAMME_TRANSITIONS, type ProgrammeStatusValue } from "@/lib/labels";
 import type { Role } from "@/lib/permissions";
-import { addMinutes, formatTime } from "@/lib/time";
+import { addMinutes, formatTime, todayKey } from "@/lib/time";
 import { tooEarlyMessage } from "@/lib/programme-timing";
 import { describeSlot, isScheduleApprover } from "@/server/change-requests";
 import { executiveIdsFor } from "@/server/visibility";
@@ -20,6 +21,8 @@ export interface Actor {
   id: string;
   name: string;
   role: Role;
+  /** Role "staff": what the login may do (CurrentUser.staff). Missing for a staff actor = nothing. */
+  staff?: StaffAccessView | null;
 }
 
 export type Channel = "web" | "telegram";
@@ -34,6 +37,8 @@ async function loadVisible(actor: Actor, id: string) {
   if (!p) throw new AuthorizationError("This programme no longer exists.");
   const visible = await executiveIdsFor(actor);
   if (visible && !visible.includes(p.executiveId)) throw new AuthorizationError();
+  // A staff login marks programmes only when allowed, and only within its schedule range.
+  if (actor.role === "staff" && !(actor.staff?.markProgrammes && programmeAllowed(actor.staff, todayKey(), p))) throw new AuthorizationError();
   return p;
 }
 
@@ -58,7 +63,8 @@ export async function setProgrammeStatus(
   const p = await loadVisible(actor, id);
   if (p.status === to) return { result: "unchanged", title: p.title, current: p.status };
   if (!PROGRAMME_TRANSITIONS[p.status].includes(to)) throw new AuthorizationError(`Cannot change from ${PROGRAMME_STATUS[p.status].label} to ${PROGRAMME_STATUS[to].label}.`);
-  if (actor.role === "executive" && !EXECUTIVE_TRANSITIONS.includes(to)) throw new AuthorizationError();
+  // The executive and staff logins report what happened; they do not plan, cancel or postpone.
+  if ((actor.role === "executive" || actor.role === "staff") && !EXECUTIVE_TRANSITIONS.includes(to)) throw new AuthorizationError();
   // En route, started or completed only once its day has come (src/lib/programme-timing.ts).
   const early = tooEarlyMessage(to, p.officialStart);
   if (early) throw new AuthorizationError(early);

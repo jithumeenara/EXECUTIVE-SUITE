@@ -1,3 +1,4 @@
+import { LockForm } from "@/components/form";
 import type { Metadata } from "next";
 import { ChangeList } from "@/components/change-list";
 import Link from "next/link";
@@ -104,13 +105,13 @@ export default async function InvitationPage({ params }: PageProps<"/invitations
                 </Detail>
               </dl>
               {manage && decided && (
-                <form action={markInvitationReplied}>
+                <LockForm action={markInvitationReplied}>
                   <input type="hidden" name="id" value={inv.id} />
                   <input type="hidden" name="sent" value={inv.repliedAt ? "0" : "1"} />
                   <button type="submit" className={buttonClass(inv.repliedAt ? "secondary" : "primary", "sm")}>
                     {inv.repliedAt ? "Mark reply as not sent" : `Mark ${inv.status === "ACCEPTED" ? "acceptance" : "regret"} as sent`}
                   </button>
-                </form>
+                </LockForm>
               )}
               {allowed.length > 0 && <InvitationDecisionForm id={inv.id} allowed={allowed} />}
               {manage && inv.programme && <p className="text-sm text-muted">The decision is fixed once the programme exists. To call it off, cancel or postpone the programme.</p>}
@@ -210,10 +211,10 @@ export default async function InvitationPage({ params }: PageProps<"/invitations
             </CardBody>
           </Card>
           {manage && !inv.programmeId && (
-            <form action={deleteInvitation}>
+            <LockForm action={deleteInvitation}>
               <input type="hidden" name="id" value={inv.id} />
               <ConfirmSubmit message={`Delete the invitation “${inv.eventTitle}” from the register?`}>Delete invitation</ConfirmSubmit>
-            </form>
+            </LockForm>
           )}
         </div>
       </div>

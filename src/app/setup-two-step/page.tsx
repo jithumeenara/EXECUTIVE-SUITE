@@ -1,8 +1,10 @@
+import { loginLabel } from "@/lib/login-name";
+import { LockForm } from "@/components/form";
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { Skeleton } from "@/components/ui";
-import { requireUser } from "@/lib/authz";
+import { EVERYONE, requireUser } from "@/lib/authz";
 import { signOutAction } from "@/app/actions/auth";
 import { AuthCard } from "@/app/login/auth-card";
 import { TwoFactorSettings } from "@/app/(app)/settings/security-forms";
@@ -22,19 +24,19 @@ export default function SetupTwoStepPage() {
 }
 
 async function Setup() {
-  const user = await requireUser(undefined, { allowTwoFactorSetup: true });
+  const user = await requireUser(EVERYONE, { allowTwoFactorSetup: true });
   if (!user.mustSetUpTwoFactor) redirect("/");
   return (
     <div className="space-y-4">
       <p className="text-sm text-ink-soft">
-        Install <strong>Google Authenticator</strong> or <strong>Microsoft Authenticator</strong> on your phone, then follow the steps. Signed in as {user.email}.
+        Install <strong>Google Authenticator</strong> or <strong>Microsoft Authenticator</strong> on your phone, then follow the steps. Signed in as {loginLabel(user.email)}.
       </p>
       <TwoFactorSettings enabled={false} required doneHref="/" />
-      <form action={signOutAction} className="border-t border-line pt-3 text-center">
+      <LockForm action={signOutAction} className="border-t border-line pt-3 text-center">
         <button type="submit" className="text-sm font-semibold text-muted hover:text-ink">
           Sign out
         </button>
-      </form>
+      </LockForm>
     </div>
   );
 }

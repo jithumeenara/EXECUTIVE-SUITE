@@ -13,6 +13,7 @@ import { audit } from "@/lib/audit";
 import { AuthorizationError, MANAGERS, SYSTEM_ADMINS, assertExecutiveVisible, authorize, type CurrentUser } from "@/lib/authz";
 import { DELETED_EMAIL_DOMAIN, assertNotLastGlobalAdmin, deleteAccount, giveBackCreate, lockAccountChanges, takeCreate } from "@/server/accounts";
 import { enumOf, errorState, formObject, optionalText, optionalUuid, phone, requiredText, uuid, zodErrors, type FormState } from "@/lib/forms";
+import { isUserNameLogin } from "@/lib/login-name";
 import { ROLES, ROLE_LABELS, USER_MANAGERS, assignableRoles, canManageAccount, type Role } from "@/lib/permissions";
 import { FIELD, openField, sealField } from "@/lib/field-crypto";
 import { UploadRejected, removeStoredFile, storeFile } from "@/server/attachments";
@@ -33,6 +34,7 @@ export async function updateProfile(_: FormState, formData: FormData): Promise<F
     if (parsed.data.name !== user.name) await auth.api.updateUser({ body: { name: parsed.data.name }, headers: await headers() });
     await prisma.$transaction(async (tx) => {
       const phoneChanged = await writeStaffPhone(tx, user.id, parsed.data.phone);
+      await tx.driver.updateMany({ where: { userId: user.id, name: { not: parsed.data.name } }, data: { name: parsed.data.name } });
       // The audit log never holds the number itself.
       await audit(tx, { actorId: user.id, action: "user.profile", entityType: "user", entityId: user.id, summary: phoneChanged ? "Updated own profile (name, phone)" : "Updated own profile name", data: { phoneChanged } });
     });
@@ -47,6 +49,16 @@ type Tx = Parameters<Parameters<typeof prisma.$transaction>[0]>[0];
 
 /** Seals and stores a staff phone number. Returns whether it changed. */
 async function writeStaffPhone(tx: Tx, userId: string, value: string | null): Promise<boolean> {
+  // A staff member's login (Settings → Staff): their number is on their staff row, in one place only.
+  const member = await tx.driver.findUnique({ where: { userId }, select: { id: true, phoneSealed: true } });
+  if (member) {
+    if (openField(member.phoneSealed, FIELD.driverPhone) === value) return false;
+    await tx.driver.update({ where: { id: member.id }, data: { phoneSealed: sealField(value, FIELD.driverPhone) } });
+    // The staff Telegram link was proven with the old number.
+    await tx.driverTelegramLink.deleteMany({ where: { driverId: member.id } });
+    await tx.telegramLinkRequest.deleteMany({ where: { userId } });
+    return true;
+  }
   const before = await tx.staffProfile.findUnique({ where: { userId }, select: { phoneSealed: true } });
   if (openField(before?.phoneSealed, FIELD.userPhone) === value) return false;
   const phoneSealed = sealField(value, FIELD.userPhone);
@@ -270,9 +282,15 @@ export async function adminUnlinkTelegram(formData: FormData) {
 // ── Users (Global Admin, Admin/Lead PA) ─────────────────────
 // Global Admin manages every account. Admin (Lead PA) manages only PA and Executive accounts.
 // Nobody changes, blocks or resets their own account here (they use their own Settings page).
+/** A real address: not the ones kept for deleted accounts and staff user names. */
+const accountEmail = z
+  .email("Enter a valid email address.")
+  .max(200)
+  .refine((v) => !v.toLowerCase().endsWith(`@${DELETED_EMAIL_DOMAIN}`) && !isUserNameLogin(v), "This email address cannot be used.");
+
 const CreateUserSchema = z.object({
   name: requiredText("Name", 120),
-  email: z.email("Enter a valid email address.").max(200).refine((v) => !v.toLowerCase().endsWith(`@${DELETED_EMAIL_DOMAIN}`), "This email address cannot be used."),
+  email: accountEmail,
   role: enumOf(ROLES, "role"),
   password,
 });
@@ -354,9 +372,12 @@ export async function updateUserRole(_: FormState, formData: FormData): Promise<
   return { ok: true, message: "Role updated. The user was signed out and gets the new role at next sign-in." };
 }
 
+const STAFF_LOGIN_ROLE = "This is a staff member's login. The Global Administrator sets what it may do in Settings → Staff.";
+
 /** Why this role may not be given (null: it may). */
 async function roleChangeRefused(actor: CurrentUser, target: { id: string; role: string | null }, role: Role): Promise<FormState | null> {
   if (!assignableRoles(actor.role).includes(role)) return { error: "You cannot give this role.", fieldErrors: { role: "Not allowed for your role." } };
+  if (await prisma.driver.findUnique({ where: { userId: target.id }, select: { id: true } })) return { error: STAFF_LOGIN_ROLE, fieldErrors: { role: "Set in Settings → Staff." } };
   if (target.role === "executive" && role !== "executive") {
     const linked = await prisma.executive.findUnique({ where: { userId: target.id }, select: { id: true } });
     if (linked) return { error: "This account is linked to an executive profile. Unlink it first (Settings → Executives).", fieldErrors: { role: "Linked to an executive profile." } };
@@ -381,6 +402,7 @@ async function recheckTarget(tx: Tx, actor: CurrentUser, target: { id: string; r
 
 /** Inside the locked transaction: the new role, and the rights that belonged to the old one go. */
 async function writeRole(tx: Tx, actor: CurrentUser, target: { id: string; name: string; role: string | null }, newRole: Role) {
+  if (await tx.driver.findUnique({ where: { userId: target.id }, select: { id: true } })) throw new AuthorizationError(STAFF_LOGIN_ROLE);
   if (newRole !== "superadmin") await assertNotLastGlobalAdmin(tx, target.id, "This is the last Global Administrator. Make someone else Global Administrator first.");
   await tx.user.update({ where: { id: target.id }, data: { role: newRole } });
   // Extra rights do not follow a person into the Executive role.
@@ -442,15 +464,20 @@ export async function editUser(_: FormState, formData: FormData): Promise<FormSt
       const now = await recheckTarget(tx, actor, target);
       if (wantsName && now.name.trim() !== d.nameWas.trim()) throw new AuthorizationError(STALE);
       if (wantsPhone) {
+        const member = await tx.driver.findUnique({ where: { userId: target.id }, select: { phoneSealed: true } });
         const before = await tx.staffProfile.findUnique({ where: { userId: target.id }, select: { phoneSealed: true } });
-        if ((openField(before?.phoneSealed, FIELD.userPhone) ?? null) !== d.phoneWas) throw new AuthorizationError(STALE);
+        const phoneNow = member ? openField(member.phoneSealed, FIELD.driverPhone) : openField(before?.phoneSealed, FIELD.userPhone);
+        if ((phoneNow ?? null) !== d.phoneWas) throw new AuthorizationError(STALE);
       }
       if (wantsCategory) {
         const before = await tx.staffProfile.findUnique({ where: { userId: target.id }, select: { categoryId: true } });
         if ((before?.categoryId ?? null) !== d.categoryWas) throw new AuthorizationError(STALE);
         await tx.staffProfile.upsert({ where: { userId: target.id }, create: { userId: target.id, categoryId: d.categoryId }, update: { categoryId: d.categoryId } });
       }
-      if (wantsName) await tx.user.update({ where: { id: target.id }, data: { name: d.name } });
+      if (wantsName) {
+        await tx.user.update({ where: { id: target.id }, data: { name: d.name } });
+        await tx.driver.updateMany({ where: { userId: target.id }, data: { name: d.name } });
+      }
       const phoneChanged = wantsPhone ? await writeStaffPhone(tx, target.id, d.phone) : false;
       if (newRole) await writeRole(tx, actor, target, newRole);
       // An executive is not on the Staff list: no category (it would block removing the category unseen).
@@ -516,7 +543,7 @@ export async function setUserBlocked(formData: FormData) {
 // to the administrator and, when email is set up, also emailed. Only its hash is stored.
 const InviteSchema = z.object({
   name: requiredText("Name", 120),
-  email: z.email("Enter a valid email address.").max(200).refine((v) => !v.toLowerCase().endsWith(`@${DELETED_EMAIL_DOMAIN}`), "This email address cannot be used."),
+  email: accountEmail,
   role: enumOf(ROLES, "role"),
 });
 
@@ -696,6 +723,21 @@ export async function saveExecutivePas(_: FormState, formData: FormData): Promis
     }
     const name = (id: string) => pas.find((p) => p.id === id)?.name ?? "?";
     await prisma.$transaction(async (tx) => {
+      // Accounts are locked, and roles and links read again: a login changed at this moment is seen.
+      await lockAccountChanges(tx);
+      const me = await tx.user.findUnique({ where: { id: user.id }, select: { role: true, banned: true, deletedAt: true } });
+      if (!me || me.banned || me.deletedAt || me.role !== user.role) throw new AuthorizationError("Your account changed. Sign in again.");
+      const before = await tx.executiveAssignment.findMany({ where: { executiveId }, select: { userId: true, role: true } });
+      const now = await tx.user.findMany({ where: { id: { in: [...wanted, ...before.map((b) => b.userId)] } }, select: { id: true, name: true, role: true, banned: true, staffMember: { select: { id: true } } } });
+      if (wanted.some((id) => !now.some((u) => u.id === id && u.role === "pa" && !u.banned))) throw new AuthorizationError("Someone just changed one of these accounts. Reload the page and try again.");
+      if (user.role !== "superadmin") {
+        // A login given on the Staff page is decided by the Global Administrator, executives included.
+        // A blocked one is not on the form, so it may drop off: that only takes access away.
+        const was = (id: string) => before.find((b) => b.userId === id)?.role ?? null;
+        const will = (id: string) => (id === primary ? "PRIMARY" : backups.includes(id) ? "BACKUP" : null);
+        const changed = now.find((u) => u.staffMember && !u.banned && was(u.id) !== will(u.id));
+        if (changed) throw new AuthorizationError(`Only the Global Administrator can change which executives ${changed.name} works for (Settings → Staff).`);
+      }
       await tx.executiveAssignment.deleteMany({ where: { executiveId } });
       await tx.executiveAssignment.createMany({
         data: [...(primary ? [{ executiveId, userId: primary, role: "PRIMARY" as const }] : []), ...backups.map((userId) => ({ executiveId, userId, role: "BACKUP" as const }))],
@@ -755,6 +797,7 @@ export async function handOverGlobalAdmin(_: FormState, formData: FormData): Pro
         tx.user.findUnique({ where: { id: target.id }, select: { name: true, role: true, banned: true, deletedAt: true } }),
       ]);
       if (!me || me.role !== "superadmin" || me.banned || me.deletedAt) throw new AuthorizationError("You are no longer the Global Administrator.");
+      if (await tx.driver.findUnique({ where: { userId: target.id }, select: { id: true } })) throw new AuthorizationError(STAFF_LOGIN_ROLE);
       if (!them || them.deletedAt || them.banned || (them.role !== "admin" && them.role !== "pa")) throw new AuthorizationError("This account cannot become the Global Administrator now.");
       // Demote first: the database allows only one Global Administrator (one_global_admin index).
       await tx.user.update({ where: { id: actor.id }, data: { role: "admin" } });

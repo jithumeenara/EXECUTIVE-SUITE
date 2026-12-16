@@ -25,7 +25,9 @@ import {
 } from "@/components/ui";
 import { ConfirmSubmit } from "@/components/confirm-submit";
 import { IssueList } from "@/components/day-timeline";
-import { canManage, requireUser, visibleExecutiveIds } from "@/lib/authz";
+import { EVERYONE, canManage, requireUser, visibleExecutiveIds } from "@/lib/authz";
+import { isStaffUser } from "@/server/staff-view";
+import { StaffProgrammePage } from "../../_staff/programme";
 import { prisma } from "@/lib/db";
 import {
   EXECUTIVE_TRANSITIONS,
@@ -65,7 +67,7 @@ import { fromStored, isProtected } from "@/lib/change-requests";
 import { describeSlot, isScheduleApprover } from "@/server/change-requests";
 import { checkProgrammeSlot } from "@/server/day-plan";
 import { AttachmentForm } from "./attachment-form";
-import { QuickActionForm } from "@/components/form";
+import { LockForm, QuickActionForm } from "@/components/form";
 import { Avatar } from "@/components/avatar";
 import { NO_CONTACT, staffContacts } from "@/server/staff";
 import { contactsFor } from "@/server/programme-contacts";
@@ -77,9 +79,10 @@ export const metadata: Metadata = { title: "Programme" };
 export default async function ProgrammePage({
   params,
 }: PageProps<"/programmes/[id]">) {
-  const user = await requireUser();
+  const user = await requireUser(EVERYONE);
   const manage = canManage(user);
   const { id } = await params;
+  if (isStaffUser(user)) return <StaffProgrammePage user={user} id={id} />;
   const p = await prisma.programme
     .findUnique({
       where: { id },
@@ -210,6 +213,7 @@ export default async function ProgrammePage({
   const canCancel =
     manage && PROGRAMME_TRANSITIONS[p.status].includes("CANCELLED");
   const extended = p.expectedEnd && p.expectedEnd > p.officialEnd;
+  const shownEnd = (p.expectedEnd && p.expectedEnd > p.officialEnd ? p.expectedEnd : p.officialEnd).toISOString();
   const canExtend =
     !notYet &&
     p.status !== "COMPLETED" &&
@@ -304,7 +308,7 @@ export default async function ProgrammePage({
                         until they approve.
                       </p>
                       {r.requestedById === user.id && (
-                        <form action={withdrawChangeRequest}>
+                        <LockForm action={withdrawChangeRequest}>
                           <input type="hidden" name="id" value={r.id} />
                           <button
                             type="submit"
@@ -312,7 +316,7 @@ export default async function ProgrammePage({
                           >
                             Withdraw request
                           </button>
-                        </form>
+                        </LockForm>
                       )}
                     </div>
                   )}
@@ -392,6 +396,7 @@ export default async function ProgrammePage({
                       <QuickActionForm key={m} action={extendProgramme}>
                         <input type="hidden" name="id" value={p.id} />
                         <input type="hidden" name="minutes" value={m} />
+                        <input type="hidden" name="end" value={shownEnd} />
                         <button
                           type="submit"
                           className={buttonClass("secondary", "sm")}
@@ -405,6 +410,7 @@ export default async function ProgrammePage({
                       className="flex flex-wrap items-center gap-2"
                     >
                       <input type="hidden" name="id" value={p.id} />
+                      <input type="hidden" name="end" value={shownEnd} />
                       <label htmlFor="custom-minutes" className="sr-only">
                         Custom minutes
                       </label>
@@ -426,7 +432,7 @@ export default async function ProgrammePage({
                       </button>
                     </QuickActionForm>
                     {extended && manage && (
-                      <form action={clearExtension}>
+                      <LockForm action={clearExtension}>
                         <input type="hidden" name="id" value={p.id} />
                         <button
                           type="submit"
@@ -434,7 +440,7 @@ export default async function ProgrammePage({
                         >
                           Reset to official end
                         </button>
-                      </form>
+                      </LockForm>
                     )}
                   </div>
                   {extended && p.expectedEnd && (
@@ -528,7 +534,7 @@ export default async function ProgrammePage({
                           </span>
                         </a>
                         {manage && (
-                          <form action={deleteProgrammeAttachment}>
+                          <LockForm action={deleteProgrammeAttachment}>
                             <input type="hidden" name="id" value={a.id} />
                             <ConfirmSubmit
                               message={`Remove “${a.fileName}”?`}
@@ -536,7 +542,7 @@ export default async function ProgrammePage({
                             >
                               Remove
                             </ConfirmSubmit>
-                          </form>
+                          </LockForm>
                         )}
                       </li>
                     ))}
@@ -747,12 +753,12 @@ export default async function ProgrammePage({
           </Card>
 
           {canDelete && (
-            <form action={deleteProgramme} className="flex justify-end">
+            <LockForm action={deleteProgramme} className="flex justify-end">
               <input type="hidden" name="id" value={p.id} />
               <ConfirmSubmit message="Delete this programme permanently? Prefer 'Cancel programme' to keep the record.">
                 Delete programme
               </ConfirmSubmit>
-            </form>
+            </LockForm>
           )}
         </div>
       </div>

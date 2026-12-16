@@ -34,7 +34,8 @@ export default async function StaffPage({ searchParams }: PageProps<"/settings/s
   const showFormer = (await searchParams).former === "1";
   const [people, noLogin] = await Promise.all([
     prisma.user.findMany({
-      where: { deletedAt: null, role: { in: OFFICE_ROLES } },
+      // A staff member with a login (also one who works as a PA) is listed once, as staff below.
+      where: { deletedAt: null, role: { in: OFFICE_ROLES }, staffMember: null },
       select: {
         id: true,
         name: true,
@@ -48,10 +49,17 @@ export default async function StaffPage({ searchParams }: PageProps<"/settings/s
     }),
     prisma.driver.findMany({
       orderBy: [{ kind: "asc" }, { name: "asc" }],
-      select: { id: true, name: true, phoneSealed: true, licenceExpiry: true, isDriver: true, kind: true, active: true, telegramLink: { select: { id: true } }, category: { select: CATEGORY_SELECT } },
+      select: { id: true, name: true, phoneSealed: true, licenceExpiry: true, isDriver: true, kind: true, active: true, telegramLink: { select: { id: true } }, category: { select: CATEGORY_SELECT }, user: { select: { role: true, banned: true, telegramLink: { select: { id: true } } } } },
     }),
   ]);
   const contacts = await staffContacts(people.map((p) => p.id));
+  /** "Login" (or "Works as a PA", "Blocked") for staff who can sign in. */
+  const loginTag = (u: { role: string | null; banned: boolean | null } | null) =>
+    u && (
+      <Tag key="login" tone={u.banned ? "danger" : undefined}>
+        {u.banned ? t.users.blocked : u.role === "pa" ? t.staffLogin.summaryPa : t.staffLogin.title}
+      </Tag>
+    );
   const label = (c: Parameters<typeof categoryView>[0] | null | undefined) => (c ? categoryView(c, locale).label : null);
   const current = noLogin.filter((d) => d.active);
   const former = noLogin.filter((d) => !d.active);
@@ -117,8 +125,8 @@ export default async function StaffPage({ searchParams }: PageProps<"/settings/s
                   href={`/settings/staff/${h.id}`}
                   avatar={<Avatar userId={h.id} name={h.name} />}
                   name={h.name}
-                  tags={[<Tag key="what">{label(h.category) ?? s.otherStaff}</Tag>, licenceTag(h.licenceExpiry, h.category)]}
-                  telegram={Boolean(h.telegramLink)}
+                  tags={[<Tag key="what">{label(h.category) ?? s.otherStaff}</Tag>, licenceTag(h.licenceExpiry, h.category), loginTag(h.user)]}
+                  telegram={Boolean(h.telegramLink || h.user?.telegramLink)}
                   phone={openField(h.phoneSealed, FIELD.driverPhone)}
                   s={s}
                 />
@@ -146,8 +154,9 @@ export default async function StaffPage({ searchParams }: PageProps<"/settings/s
                       </Tag>
                     ),
                     licenceTag(d.licenceExpiry, d.category),
+                    loginTag(d.user),
                   ]}
-                  telegram={Boolean(d.telegramLink)}
+                  telegram={Boolean(d.telegramLink || d.user?.telegramLink)}
                   phone={openField(d.phoneSealed, FIELD.driverPhone)}
                   s={s}
                 />

@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "env": {
+    "CLAUDE_CODE_SUBAGENT_MODEL": "sonnet"
+  },
+  "permissions": {
+    "deny": [
+      "Read(.env)",
+      "Read(.env.*)",
+      "Bash(git push*--force*)",
+      "Bash(git push -f*)",
+      "Bash(git push * -f*)",
+      "Bash(git push * +*)",
+      "Bash(git reset --hard*)",
+      "Bash(git reset * --hard*)",
+      "Bash(git clean -f*)",
+      "Bash(git clean * -f*)",
+      "Bash(git clean -df*)",
+      "Bash(git clean -xf*)",
+      "Bash(git clean -xdf*)",
+      "Bash(git checkout -- .)",
+      "Bash(git checkout .)",
+      "Bash(git restore .)",
+      "Bash(git branch -D*)",
+      "Bash(git branch * -D*)",
+      "PowerShell(git push*--force*)",
+      "PowerShell(git push -f*)",
+      "PowerShell(git push * -f*)",
+      "PowerShell(git push * +*)",
+      "PowerShell(git reset --hard*)",
+      "PowerShell(git reset * --hard*)",
+      "PowerShell(git clean -f*)",
+      "PowerShell(git clean * -f*)",
+      "PowerShell(git clean -df*)",
+      "PowerShell(git clean -xf*)",
+      "PowerShell(git clean -xdf*)",
+      "PowerShell(git checkout -- .)",
+      "PowerShell(git checkout .)",
+      "PowerShell(git restore .)",
+      "PowerShell(git branch -D*)",
+      "PowerShell(git branch * -D*)"
+    ],
+    "ask": [
+      "Edit(tests/**)",
+      "Edit(**/*.test.*)",
+      "Edit(**/*.spec.*)",
+      "Edit(prisma/migrations/**)"
+    ]
+  }
+}

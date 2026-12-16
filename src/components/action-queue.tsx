@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { BellRing, CarFront, CheckSquare, Clock, FileWarning, Mail, OctagonAlert, PlayCircle } from "lucide-react";
 import { Card, CardBody, CardHeader, buttonClass, cn } from "@/components/ui";
-import { QuickActionForm } from "@/components/form";
+import { LockForm, QuickActionForm } from "@/components/form";
 import type { QueueItem } from "@/lib/action-queue";
 import { formatTime } from "@/lib/time";
 import { fmt } from "@/i18n";
@@ -79,7 +79,7 @@ function Item({ item, q, exec, first }: { item: QueueItem; q: Q; exec?: string; 
               </QuickActionForm>
               {[15, 30].map((m) => (
                 <QuickActionForm key={m} action={extendProgramme}>
-                  <Hidden values={{ id: p.id, minutes: String(m) }} />
+                  <Hidden values={{ id: p.id, minutes: String(m), end: item.endedAt.toISOString() }} />
                   <button className={buttonClass("secondary", "sm")} aria-label={fmt(q.plusLabel, { m, title: p.title })}>
                     {fmt(q.plus, { m })}
                   </button>
@@ -153,12 +153,12 @@ function Item({ item, q, exec, first }: { item: QueueItem; q: Q; exec?: string; 
                   {q.callDriver}
                 </a>
               )}
-              <form action={setPickupStatus}>
+              <LockForm action={setPickupStatus}>
                 <Hidden values={{ id: k.segmentId, status: item.next }} />
                 <button className={main} aria-label={`${button}: ${k.place}`}>
                   {button}
                 </button>
-              </form>
+              </LockForm>
             </>
           }
         />

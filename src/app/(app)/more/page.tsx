@@ -1,10 +1,11 @@
+import { LockForm } from "@/components/form";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ChevronRight } from "lucide-react";
 import { Card, PageHeader } from "@/components/ui";
 import { NavIcon } from "@/components/shell/nav-icon";
 import { navFor } from "@/components/shell/nav-items";
-import { requireUser } from "@/lib/authz";
+import { EVERYONE, requireUser } from "@/lib/authz";
 import { signOutAction } from "@/app/actions/auth";
 import { getDictionary } from "@/i18n/server";
 
@@ -13,7 +14,7 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 export default async function MorePage() {
-  const [user, t] = await Promise.all([requireUser(), getDictionary()]);
+  const [user, t] = await Promise.all([requireUser(EVERYONE), getDictionary()]);
   const items = navFor(user.role).filter((i) => !i.primary);
   return (
     <>
@@ -33,11 +34,11 @@ export default async function MorePage() {
           ))}
         </ul>
       </Card>
-      <form action={signOutAction} className="mt-4">
+      <LockForm action={signOutAction} className="mt-4">
         <button type="submit" className="h-12 w-full rounded-card border border-line bg-surface font-semibold text-brand-700 hover:bg-brand-50">
           {t.common.signOut}
         </button>
-      </form>
+      </LockForm>
     </>
   );
 }

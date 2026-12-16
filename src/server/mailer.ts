@@ -32,8 +32,10 @@ export async function emailConfigured(): Promise<boolean> {
   return (await smtpConfig()) !== null;
 }
 
-/** "sent" through SMTP, or "outbox" when written to .dev/mail in development. */
-export async function sendMail(mail: Mail): Promise<"sent" | "outbox"> {
+/** "sent" through SMTP, "outbox" when written to .dev/mail in development, "none" without a mailbox. */
+export async function sendMail(mail: Mail): Promise<"sent" | "outbox" | "none"> {
+  // Staff user names and deleted accounts have no mailbox (".invalid" never receives mail).
+  if (mail.to.toLowerCase().endsWith(".invalid")) return "none";
   const cfg = await smtpConfig();
   if (cfg) {
     const transport = nodemailer.createTransport({

@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { Avatar } from "@/components/avatar";
-import { ActionForm, SubmitButton, TextField } from "@/components/form";
+import { ActionForm, LockForm, SubmitButton, TextField } from "@/components/form";
 import { ConfirmSubmit } from "@/components/confirm-submit";
 import { ATTACHMENT_MAX_BYTES } from "@/lib/attachment-rules";
 import { removeStaffPhoto, uploadStaffPhoto } from "./actions";
@@ -39,12 +39,12 @@ export function StaffPhotoForm({ userId, name, photoVersion, own }: { userId: st
           <SubmitButton variant="secondary">Save photo</SubmitButton>
         </ActionForm>
         {photoVersion && (
-          <form action={removeStaffPhoto}>
+          <LockForm action={removeStaffPhoto}>
             {!own && <input type="hidden" name="userId" value={userId} />}
             <ConfirmSubmit message="Remove this photo?" variant="secondary">
               Remove photo
             </ConfirmSubmit>
-          </form>
+          </LockForm>
         )}
       </div>
     </div>

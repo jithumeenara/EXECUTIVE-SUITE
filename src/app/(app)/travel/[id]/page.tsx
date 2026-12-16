@@ -1,10 +1,13 @@
+import { LockForm } from "@/components/form";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Car, Gauge, Pencil, Phone, Plane, Plus, TrainFront } from "lucide-react";
 import { Badge, ButtonLink, Card, CardBody, CardHeader, Detail, PageHeader, buttonClass } from "@/components/ui";
 import { ConfirmSubmit } from "@/components/confirm-submit";
-import { canManage, requireUser, visibleExecutiveIds } from "@/lib/authz";
+import { EVERYONE, canManage, requireUser, visibleExecutiveIds } from "@/lib/authz";
+import { isStaffUser } from "@/server/staff-view";
+import { StaffTripPage } from "../../_staff/trip";
 import { prisma } from "@/lib/db";
 import { journeyTravelMinutes } from "@/lib/conflicts";
 import { JOURNEY_STATUSES, JOURNEY_STATUS, PICKUP_STATUS, TRAVEL_MODE, directionsUrl } from "@/lib/labels";
@@ -32,9 +35,10 @@ function ModeIcon({ mode }: { mode: string }) {
 }
 
 export default async function JourneyPage({ params }: PageProps<"/travel/[id]">) {
-  const user = await requireUser();
+  const user = await requireUser(EVERYONE);
   const manage = canManage(user);
   const { id } = await params;
+  if (isStaffUser(user)) return <StaffTripPage user={user} id={id} />;
   const j = await prisma.journey
     .findUnique({
       where: { id },
@@ -172,26 +176,26 @@ export default async function JourneyPage({ params }: PageProps<"/travel/[id]">)
                                 </a>
                               )}
                               {manage && next && (
-                                <form action={setPickupStatus}>
+                                <LockForm action={setPickupStatus}>
                                   <input type="hidden" name="id" value={s.id} />
                                   <input type="hidden" name="status" value={next} />
                                   <button type="submit" className={buttonClass("primary", "sm")}>
                                     Mark {PICKUP_STATUS[next].label.toLowerCase()}
                                   </button>
-                                </form>
+                                </LockForm>
                               )}
                               {manage && (
                                 <>
                                   <Link href={`/travel/${j.id}/segments/${s.id}/edit`} className={buttonClass("ghost", "sm")}>
                                     Edit
                                   </Link>
-                                  <form action={deleteSegment}>
+                                  <LockForm action={deleteSegment}>
                                     <input type="hidden" name="id" value={s.id} />
                                     <input type="hidden" name="journeyId" value={j.id} />
                                     <ConfirmSubmit message="Remove this leg?" variant="secondary">
                                       Remove
                                     </ConfirmSubmit>
-                                  </form>
+                                  </LockForm>
                                 </>
                               )}
                             </div>
@@ -248,10 +252,10 @@ export default async function JourneyPage({ params }: PageProps<"/travel/[id]">)
             </CardBody>
           </Card>
           {manage && (
-            <form action={deleteJourney} className="flex justify-end">
+            <LockForm action={deleteJourney} className="flex justify-end">
               <input type="hidden" name="id" value={j.id} />
               <ConfirmSubmit message="Delete this journey and all its legs?">Delete journey</ConfirmSubmit>
-            </form>
+            </LockForm>
           )}
         </div>
       </div>

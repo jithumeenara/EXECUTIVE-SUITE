@@ -1,3 +1,4 @@
+import { LockForm } from "@/components/form";
 import Link from "next/link";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
@@ -6,6 +7,7 @@ import { ConfirmSubmit } from "@/components/confirm-submit";
 import { requireUser } from "@/lib/authz";
 import { prisma } from "@/lib/db";
 import { ROLE_LABELS, USER_MANAGERS, assignableRoles, canManageAccount, type Role } from "@/lib/permissions";
+import { loginLabel } from "@/lib/login-name";
 import { formatDateTime } from "@/lib/time";
 import { adminUnlinkTelegram, setUserBlocked } from "../../actions";
 import { DeleteUserForm, ExecutiveGrantForm, HandOverForm, LimitsForm, ResetPasswordForm, ResetTwoFactorForm, RoleForm, StaffPhoneForm } from "../user-forms";
@@ -23,7 +25,7 @@ export default async function UserPage({ params }: PageProps<"/settings/users/[i
   const { id } = await params;
   const u = await prisma.user.findUnique({
     where: { id },
-    include: { sessions: { orderBy: { updatedAt: "desc" }, take: 5 }, executiveProfile: true, telegramLink: { select: { username: true, linkedAt: true } }, grants: { select: { kind: true } } },
+    include: { sessions: { orderBy: { updatedAt: "desc" }, take: 5 }, executiveProfile: true, telegramLink: { select: { username: true, linkedAt: true } }, grants: { select: { kind: true } }, staffMember: { select: { id: true } } },
   });
   if (!u || u.deletedAt) notFound();
   const self = u.id === me.id;
@@ -36,7 +38,7 @@ export default async function UserPage({ params }: PageProps<"/settings/users/[i
   const editsExecutives = u.grants.some((g) => g.kind === "EDIT_EXECUTIVES");
   return (
     <div className="mx-auto max-w-3xl">
-      <PageHeader title={u.name} description={u.email} back={{ href: "/settings/users", label: "Users" }} />
+      <PageHeader title={u.name} description={loginLabel(u.email)} back={{ href: "/settings/users", label: "Users" }} />
       <div className="grid gap-5 md:grid-cols-2">
         <Card>
           <CardHeader title="Account" action={u.banned ? <Badge tone="danger">Blocked</Badge> : <Badge tone="success">Active</Badge>} />
@@ -57,12 +59,12 @@ export default async function UserPage({ params }: PageProps<"/settings/users/[i
                       Linked{u.telegramLink.username ? ` (@${u.telegramLink.username})` : ""} on {formatDateTime(u.telegramLink.linkedAt)}
                     </span>
                     {editable && (
-                      <form action={adminUnlinkTelegram}>
+                      <LockForm action={adminUnlinkTelegram}>
                         <input type="hidden" name="userId" value={u.id} />
                         <ConfirmSubmit message="Unlink this person's Telegram chat? They stop getting alerts there until they link it again." variant="secondary">
                           Unlink Telegram
                         </ConfirmSubmit>
-                      </form>
+                      </LockForm>
                     )}
                   </span>
                 ) : (
@@ -111,13 +113,13 @@ export default async function UserPage({ params }: PageProps<"/settings/users/[i
             )}
             {editable && (
               <div className="mt-3 flex flex-wrap items-start gap-2">
-                <form action={setUserBlocked}>
+                <LockForm action={setUserBlocked}>
                   <input type="hidden" name="userId" value={u.id} />
                   <input type="hidden" name="blocked" value={u.banned ? "false" : "true"} />
                   <ConfirmSubmit message={u.banned ? "Unblock this account?" : "Block this account? They will be signed out immediately."} variant={u.banned ? "secondary" : "danger"}>
                     {u.banned ? "Unblock account" : "Block account"}
                   </ConfirmSubmit>
-                </form>
+                </LockForm>
                 {canDelete ? (
                   <DialogButton label="Delete account" title={`Delete ${u.name}?`} description="This cannot be undone." icon={<Trash2 className="size-4" aria-hidden="true" />} variant="danger" size="sm">
                     <DeleteUserForm userId={u.id} name={u.name} />
@@ -127,7 +129,7 @@ export default async function UserPage({ params }: PageProps<"/settings/users/[i
                 )}
               </div>
             )}
-            {editable && globalAdmin && !u.banned && (u.role === "admin" || u.role === "pa") && (
+            {editable && globalAdmin && !u.banned && !u.staffMember && (u.role === "admin" || u.role === "pa") && (
               <div className="mt-4 border-t border-line pt-4">
                 <DialogButton label="Make Global Administrator" title={`Hand over to ${u.name}?`} description="There can be only one Global Administrator." icon={<Crown className="size-4" aria-hidden="true" />} variant="secondary" size="sm">
                   <HandOverForm userId={u.id} name={u.name} />
@@ -139,18 +141,28 @@ export default async function UserPage({ params }: PageProps<"/settings/users/[i
         {editable && (
         <div className="space-y-5">
           <Card>
-            <CardHeader title="Photo and phone" />
+            <CardHeader title={u.staffMember ? "Photo" : "Photo and phone"} />
             <CardBody>
               <div className="space-y-5">
                 <StaffPhotoForm userId={u.id} name={u.name} photoVersion={contact.photoVersion} own={false} />
-                <StaffPhoneForm userId={u.id} phone={contact.phone ?? ""} />
+                {!u.staffMember && <StaffPhoneForm userId={u.id} phone={contact.phone ?? ""} />}
               </div>
             </CardBody>
           </Card>
           <Card>
-            <CardHeader title="Role" />
+            <CardHeader title={u.staffMember ? "Staff" : "Role"} />
             <CardBody>
-              <RoleForm userId={u.id} role={u.role ?? "pa"} roles={assignableRoles(me.role)} />
+              {u.staffMember ? (
+                <p className="text-sm text-muted">
+                  Name, phone and what this login may see are set in{" "}
+                  <Link href={`/settings/staff/${u.staffMember.id}`} className="font-semibold text-brand-700 hover:underline">
+                    Settings → Staff
+                  </Link>
+                  .
+                </p>
+              ) : (
+                <RoleForm userId={u.id} role={u.role ?? "pa"} roles={assignableRoles(me.role)} />
+              )}
             </CardBody>
           </Card>
           <Card>

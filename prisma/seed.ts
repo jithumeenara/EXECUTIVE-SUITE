@@ -135,15 +135,26 @@ async function restoreDemoDay() {
     }
   }
 
-  // Journeys, tasks and expenses of the demo day point at the demo programmes again.
+  // Journeys, tasks and expenses of the demo day point at the demo programmes again. A journey whose
+  // programme was deleted is left behind when the demo day moves, so its times are put back as well.
   const relink = [
-    { origin: "Varkala", destination: "Neendakara", fromProgrammeId: ids["Coastal safety review"], toProgrammeId: ids["Fisheries harbour visit"], status: "CONFIRMED" as const },
-    { origin: "Neendakara", destination: "Vadakara", fromProgrammeId: ids["Fisheries harbour visit"], toProgrammeId: ids["Public meeting"], status: "PLANNED" as const },
+    { origin: "Varkala", destination: "Neendakara", fromProgrammeId: ids["Coastal safety review"], toProgrammeId: ids["Fisheries harbour visit"], status: "CONFIRMED" as const, day: 0, legs: [["10:00", "11:00"]] },
+    { origin: "Neendakara", destination: "Vadakara", fromProgrammeId: ids["Fisheries harbour visit"], toProgrammeId: ids["Public meeting"], status: "PLANNED" as const, day: 0, legs: [["12:00", "21:00"]] },
+    { origin: "Thiruvananthapuram", destination: "Kollam", fromProgrammeId: null, toProgrammeId: ids["District development meeting"], status: "BOOKED" as const, day: 1, legs: [["07:15", "08:35"], ["08:50", "09:45"]] },
   ];
   for (const r of relink) {
-    const j = await prisma.journey.findFirst({ where: { executiveId: executive.id, origin: r.origin, destination: r.destination }, orderBy: { createdAt: "asc" } });
-    if (j && (j.fromProgrammeId !== r.fromProgrammeId || j.toProgrammeId !== r.toProgrammeId || j.status !== r.status)) {
-      await prisma.journey.update({ where: { id: j.id }, data: { fromProgrammeId: r.fromProgrammeId, toProgrammeId: r.toProgrammeId, status: r.status, actualDeparture: null, actualArrival: null } });
+    const j = await prisma.journey.findFirst({ where: { executiveId: executive.id, origin: r.origin, destination: r.destination }, orderBy: { createdAt: "asc" }, include: { segments: { orderBy: { position: "asc" } } } });
+    if (!j) continue;
+    const legs = r.legs.map(([from, to]) => ({ departAt: at(addDaysKey(keralaDay, r.day), from), arriveAt: at(addDaysKey(keralaDay, r.day), to) }));
+    const plannedDeparture = legs[0].departAt;
+    const plannedArrival = legs[legs.length - 1].arriveAt;
+    const moved = j.plannedDeparture.getTime() !== plannedDeparture.getTime() || j.plannedArrival.getTime() !== plannedArrival.getTime();
+    if (moved || j.fromProgrammeId !== r.fromProgrammeId || j.toProgrammeId !== r.toProgrammeId || j.status !== r.status) {
+      await prisma.journey.update({
+        where: { id: j.id },
+        data: { fromProgrammeId: r.fromProgrammeId, toProgrammeId: r.toProgrammeId, status: r.status, plannedDeparture, plannedArrival, actualDeparture: null, actualArrival: null },
+      });
+      for (const [i, leg] of legs.entries()) if (j.segments[i]) await prisma.journeySegment.update({ where: { id: j.segments[i].id }, data: leg });
       changes.push(`relinked the ${r.origin}–${r.destination} journey`);
     }
   }

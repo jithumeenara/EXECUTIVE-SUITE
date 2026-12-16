@@ -5,7 +5,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { audit } from "@/lib/audit";
-import { AuthorizationError, MANAGERS, assertExecutiveVisible, authorize } from "@/lib/authz";
+import { AuthorizationError, EVERYONE, MANAGERS, assertExecutiveVisible, authorize } from "@/lib/authz";
 import { extendProgrammeBy, recordProgrammeHeld, setProgrammeStatus } from "@/server/programme-status";
 import { enumOf, errorState, formObject, istDateTime, optionalText, optionalUuid, requiredText, uuid, zodErrors, type FormState } from "@/lib/forms";
 import { PROGRAMME_STATUS, PROGRAMME_STATUSES, PROGRAMME_TRANSITIONS, type ProgrammeStatusValue } from "@/lib/labels";
@@ -19,6 +19,9 @@ import { replaceContacts } from "@/server/programme-contacts";
 import { alertScheduleChange } from "@/server/schedule-alerts";
 import { ON_SCHEDULE } from "@/lib/schedule-alerts";
 import { tooEarly } from "@/lib/programme-timing";
+import { formatTime } from "@/lib/time";
+import { fmt } from "@/i18n";
+import { getDictionary } from "@/i18n/server";
 
 /** A new programme starts as a draft, planned or confirmed; other statuses come from the status table. */
 const CREATE_STATUSES = ["DRAFT", "PLANNED", "CONFIRMED"] as const;
@@ -225,7 +228,8 @@ const StatusSchema = z.object({
 
 export async function changeProgrammeStatus(_: FormState, formData: FormData): Promise<FormState> {
   try {
-    const user = await authorize();
+    // Staff logins too: setProgrammeStatus checks markProgrammes and their range.
+    const user = await authorize(EVERYONE);
     const parsed = StatusSchema.safeParse(formObject(formData));
     if (!parsed.success) return zodErrors(parsed.error);
     const { id, to, note } = parsed.data;
@@ -288,7 +292,7 @@ export async function activateProgramme(_: FormState, formData: FormData): Promi
  */
 export async function confirmProgrammeHeld(_: FormState, formData: FormData): Promise<FormState> {
   try {
-    const user = await authorize();
+    const user = await authorize(EVERYONE);
     const id = uuid.safeParse(formData.get("id"));
     if (!id.success) return { error: "This programme no longer exists." };
     const out = await recordProgrammeHeld(user, id.data);
@@ -479,15 +483,20 @@ export async function withdrawChangeRequest(formData: FormData) {
   revalidatePath("/", "layout");
 }
 
-const ExtendSchema = z.object({ id: uuid, minutes: z.coerce.number().int().min(5).max(600) });
+/** `end`: the end the page showed, so a double tap or an old page cannot add the minutes twice. */
+const ExtendSchema = z.object({ id: uuid, minutes: z.coerce.number().int().min(5).max(600), end: z.iso.datetime() });
 
 /** Record that a programme will run over. Official times stay unchanged; expected end moves. */
 export async function extendProgramme(_: FormState, formData: FormData): Promise<FormState> {
   try {
-    const user = await authorize();
+    const user = await authorize(EVERYONE);
     const parsed = ExtendSchema.safeParse(formObject(formData));
     if (!parsed.success) return { error: "Choose between 5 and 600 minutes." };
-    await extendProgrammeBy(user, parsed.data.id, parsed.data.minutes);
+    const out = await extendProgrammeBy(user, parsed.data.id, parsed.data.minutes, { fromEnd: new Date(parsed.data.end) });
+    if (!out.changed) {
+      revalidatePath("/", "layout");
+      return { error: fmt((await getDictionary()).queue.endChanged, { time: formatTime(out.expectedEnd) }) };
+    }
   } catch (err) {
     return errorState(err);
   }

@@ -7,6 +7,7 @@ import { prisma } from "@/lib/db";
 import { audit } from "@/lib/audit";
 import { authorize } from "@/lib/authz";
 import { USER_MANAGERS } from "@/lib/permissions";
+import { dropTelegramLink } from "@/server/telegram/links";
 import { FIELD, openField, sealField } from "@/lib/field-crypto";
 import { enumOf, errorState, formObject, optionalDate, optionalText, optionalUuid, phone, requiredText, zodErrors, type FormState } from "@/lib/forms";
 
@@ -16,6 +17,9 @@ import { enumOf, errorState, formObject, optionalDate, optionalText, optionalUui
 // Phone and licence numbers are stored encrypted and never written to the audit log. A Telegram
 // link (made when they share their own number with the bot) ends when the number changes or they
 // stop working here.
+
+/** Why a login is blocked when its person is marked as no longer working here. */
+const NOT_WORKING_HERE = "No longer works here";
 
 const StaffSchema = z.object({
   id: optionalUuid,
@@ -74,6 +78,17 @@ export async function saveStaffMember(_: FormState, formData: FormData): Promise
       const phoneChanged = openField(before.phoneSealed, FIELD.driverPhone) !== (v.phone ?? null);
       // The Telegram link was proven with the old number: a new number (or leaving) ends it.
       const endLink = Boolean(before.telegramLink) && (phoneChanged || !data.active);
+      // Their login follows: same name; blocked and signed out when they no longer work here, and
+      // given back when they return (only a block made here, never one by an administrator).
+      if (before.userId) {
+        if (before.name !== data.name) await tx.user.update({ where: { id: before.userId }, data: { name: data.name } });
+        if (before.active && !data.active) {
+          await tx.user.updateMany({ where: { id: before.userId, OR: [{ banned: false }, { banned: null }] }, data: { banned: true, banReason: NOT_WORKING_HERE, banExpires: null } });
+          await tx.session.deleteMany({ where: { userId: before.userId } });
+          await dropTelegramLink(before.userId, "no longer works here", user.id, tx);
+        }
+        if (!before.active && data.active) await tx.user.updateMany({ where: { id: before.userId, banReason: NOT_WORKING_HERE }, data: { banned: false, banReason: null } });
+      }
       if (endLink) await tx.driverTelegramLink.deleteMany({ where: { driverId: v.id } });
       const hadLicence = Boolean(before.licenceNumberSealed || before.licenceExpiry);
       const changed = [
@@ -87,6 +102,7 @@ export async function saveStaffMember(_: FormState, formData: FormData): Promise
         hasLicence && before.licenceExpiry?.getTime() !== data.licenceExpiry?.getTime() && "licence date",
         before.active !== data.active && (data.active ? "made active" : "made inactive"),
         endLink && "Telegram link ended",
+        before.userId && before.active !== data.active && (data.active ? "login given back" : "login blocked"),
       ].filter(Boolean);
       await audit(tx, { actorId: user.id, action: "driver.update", entityType: "driver", entityId: v.id, summary: `Updated ${data.name}${changed.length ? ` (${changed.join(", ")})` : ""}` });
     });

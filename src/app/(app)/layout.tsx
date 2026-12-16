@@ -2,10 +2,11 @@ import { Suspense } from "react";
 import { AppNav } from "@/components/shell/app-nav";
 import { Logo } from "@/components/logo";
 import { OfflineBanner, OfflineDayOwner } from "@/components/offline-day";
-import { requireUser } from "@/lib/authz";
+import { EVERYONE, requireUser } from "@/lib/authz";
 import { prisma } from "@/lib/db";
 import { getOrganisationName } from "@/server/system-settings";
 import { staffContacts } from "@/server/staff";
+import { STAFF_KINDS } from "@/server/staff-view";
 import { LanguageProvider } from "@/i18n/provider";
 
 // The shell (layout frame) is static and loads instantly; the navigation needs the
@@ -30,12 +31,12 @@ export default function AppLayout({ children }: LayoutProps<"/">) {
 }
 
 async function Navigation() {
-  const user = await requireUser();
-  const [orgName, unread, contacts] = await Promise.all([getOrganisationName(), prisma.notification.count({ where: { userId: user.id, readAt: null } }), staffContacts([user.id])]);
+  const user = await requireUser(EVERYONE);
+  const [orgName, unread, contacts] = await Promise.all([getOrganisationName(), prisma.notification.count({ where: { userId: user.id, readAt: null, ...(user.staff ? { OR: STAFF_KINDS } : {}) } }), staffContacts([user.id])]);
   return (
     <>
       <OfflineDayOwner userId={user.id} />
-      <AppNav userId={user.id} name={user.name} role={user.role} orgName={orgName} unread={unread} photoVersion={contacts.get(user.id)?.photoVersion ?? null} editExecutives={user.canEditExecutives} />
+      <AppNav userId={user.id} name={user.name} role={user.role} orgName={orgName} unread={unread} photoVersion={contacts.get(user.id)?.photoVersion ?? null} editExecutives={user.canEditExecutives} todayOnly={user.staff?.range === "TODAY"} />
     </>
   );
 }

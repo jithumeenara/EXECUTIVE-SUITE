@@ -1,3 +1,4 @@
+import { LockForm } from "@/components/form";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { Card, CardBody, PageHeader } from "@/components/ui";
@@ -40,11 +41,11 @@ export default async function EditExpensePage({ params }: PageProps<"/finance/ex
           />
         </CardBody>
       </Card>
-      <form action={deleteFinanceEntry} className="mt-4 flex justify-end">
+      <LockForm action={deleteFinanceEntry} className="mt-4 flex justify-end">
         <input type="hidden" name="id" value={e.id} />
         <input type="hidden" name="kind" value="expense" />
         <ConfirmSubmit message="Delete this expense?">Delete expense</ConfirmSubmit>
-      </form>
+      </LockForm>
     </div>
   );
 }

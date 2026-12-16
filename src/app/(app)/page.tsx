@@ -12,7 +12,8 @@ import { LiveRefresh } from "@/components/live-refresh";
 import { ContactList } from "@/components/contact-list";
 import { Avatar } from "@/components/avatar";
 import { SaveOfflineDay } from "@/components/offline-day";
-import { canManage, executiveFilter, requireUser, taskScope } from "@/lib/authz";
+import { EVERYONE, canManage, executiveFilter, requireUser, taskScope } from "@/lib/authz";
+import { isStaffUser } from "@/server/staff-view";
 import { prisma } from "@/lib/db";
 import { effectiveEnd } from "@/lib/conflicts";
 import { PROGRAMME_STATUS } from "@/lib/labels";
@@ -34,6 +35,7 @@ import { fmt, type Locale } from "@/i18n";
 import { getDictionary, getLocale } from "@/i18n/server";
 import { longDay } from "@/i18n/dates";
 import type { Dictionary } from "@/i18n/dictionaries/en";
+import { StaffToday } from "./_staff/today";
 
 type T = Dictionary;
 
@@ -42,8 +44,9 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 export default async function TodayPage({ searchParams }: PageProps<"/">) {
-  const [user, t, locale] = await Promise.all([requireUser(), getDictionary(), getLocale()]);
+  const [user, t, locale] = await Promise.all([requireUser(EVERYONE), getDictionary(), getLocale()]);
   const sp = await searchParams;
+  if (isStaffUser(user)) return <StaffToday user={user} denied={Boolean(sp.denied)} />;
   const manage = canManage(user);
   const { executive, executives } = await resolveExecutive(user, sp.exec);
   const now = new Date();

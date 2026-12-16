@@ -3,6 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { authClient } from "@/lib/auth-client";
+import { toLoginEmail } from "@/lib/login-name";
 import { safeNext } from "@/lib/safe-next";
 import { Alert, buttonClass } from "@/components/ui";
 import { useLocale, useT } from "@/i18n/client";
@@ -23,7 +24,8 @@ export function LoginForm() {
     const fd = new FormData(e.currentTarget);
     const next = safeNext(new URLSearchParams(window.location.search).get("next"));
     const { data, error } = await authClient.signIn.email({
-      email: String(fd.get("email") ?? "").trim(),
+      // Staff without an email type their user name.
+      email: toLoginEmail(String(fd.get("email") ?? "")),
       password: String(fd.get("password") ?? ""),
       rememberMe: fd.get("remember") === "on",
     });
@@ -52,7 +54,7 @@ export function LoginForm() {
         <label htmlFor="email" className="block text-sm font-semibold text-ink-soft">
           {t.login.email}
         </label>
-        <input id="email" name="email" type="email" autoComplete="username" required className={input} />
+        <input id="email" name="email" type="text" inputMode="email" autoCapitalize="none" autoCorrect="off" spellCheck={false} autoComplete="username" required className={input} />
       </div>
       <div className="space-y-1.5">
         <label htmlFor="password" className="block text-sm font-semibold text-ink-soft">

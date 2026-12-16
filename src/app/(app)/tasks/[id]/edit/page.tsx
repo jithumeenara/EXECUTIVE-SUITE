@@ -1,3 +1,4 @@
+import { LockForm } from "@/components/form";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { Card, CardBody, CardHeader, PageHeader } from "@/components/ui";
@@ -62,10 +63,10 @@ export default async function EditTaskPage({ params }: PageProps<"/tasks/[id]/ed
           )}
         </CardBody>
       </Card>
-      <form action={deleteTask} className="mt-4 flex justify-end">
+      <LockForm action={deleteTask} className="mt-4 flex justify-end">
         <input type="hidden" name="id" value={task.id} />
         <ConfirmSubmit message="Delete this task?">Delete task</ConfirmSubmit>
-      </form>
+      </LockForm>
     </div>
   );
 }

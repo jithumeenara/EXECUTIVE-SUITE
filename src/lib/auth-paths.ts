@@ -18,6 +18,14 @@ export function isAdminPluginPath(pathname: string): boolean {
   return p === null || /^\/api\/auth\/admin(\/|$)/.test(p);
 }
 
+/**
+ * Changing one's own name or picture over HTTP: closed. Names are shown in the audit log and belong
+ * to the office; Settings → Profile goes through its own Server Action (src/app/(app)/settings/actions.ts).
+ */
+export function isSelfEditPath(pathname: string): boolean {
+  return normalizeAuthPath(pathname) === "/api/auth/update-user";
+}
+
 /** Turning two-step verification off, which is refused when the organisation requires it. */
 export function isTwoFactorDisablePath(pathname: string): boolean {
   return normalizeAuthPath(pathname) === "/api/auth/two-factor/disable";

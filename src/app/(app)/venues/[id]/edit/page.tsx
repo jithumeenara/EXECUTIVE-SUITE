@@ -1,3 +1,4 @@
+import { LockForm } from "@/components/form";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -64,10 +65,10 @@ export default async function EditVenuePage({ params }: PageProps<"/venues/[id]/
           )}
         </CardBody>
       </Card>
-      <form action={deleteVenue} className="mt-4 flex justify-end">
+      <LockForm action={deleteVenue} className="mt-4 flex justify-end">
         <input type="hidden" name="id" value={v.id} />
         <ConfirmSubmit message="Delete this venue? Programmes at this venue will show 'No venue'.">Delete venue</ConfirmSubmit>
-      </form>
+      </LockForm>
     </div>
   );
 }

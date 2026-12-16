@@ -4,7 +4,9 @@ import { CarFront, UsersRound, ChevronLeft, ChevronRight, MapPinned, Plus, Route
 import { Badge, ButtonLink, Card, CardBody, CardHeader, EmptyState, PageHeader, buttonClass } from "@/components/ui";
 import { DayTimeline, IssueList } from "@/components/day-timeline";
 import { DateJump, QuerySelect } from "@/components/pickers";
-import { canManage, requireUser } from "@/lib/authz";
+import { EVERYONE, canManage, requireUser } from "@/lib/authz";
+import { isStaffUser } from "@/server/staff-view";
+import { StaffDays } from "../_staff/days";
 import { prisma } from "@/lib/db";
 import { JOURNEY_STATUS, PICKUP_STATUS, TRAVEL_MODE } from "@/lib/labels";
 import { addDaysKey, formatDay, formatLongDay, formatTime, istDayRange, parseDateKey, todayKey } from "@/lib/time";
@@ -14,7 +16,8 @@ import { getDayPlan } from "@/server/day-plan";
 export const metadata: Metadata = { title: "Travel" };
 
 export default async function TravelPage({ searchParams }: PageProps<"/travel">) {
-  const user = await requireUser();
+  const user = await requireUser(EVERYONE);
+  if (isStaffUser(user)) return <StaffDays user={user} what="travel" date={(await searchParams).date} />;
   const manage = canManage(user);
   const sp = await searchParams;
   const { executive, executives } = await resolveExecutive(user, sp.exec);

@@ -1,12 +1,14 @@
-// Settings → Staff → one person without a login: details, Telegram link and (drivers) recent trips.
+// Settings → Staff → one person: details, login (given and set by the Global Administrator), Telegram
+// link and (drivers) recent trips.
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { Send } from "lucide-react";
-import { Card, CardBody, CardHeader, PageHeader } from "@/components/ui";
+import { KeyRound, Send } from "lucide-react";
+import { Badge, Card, CardBody, CardHeader, PageHeader } from "@/components/ui";
 import { executiveFilter, requireUser } from "@/lib/authz";
 import { prisma } from "@/lib/db";
 import { USER_MANAGERS } from "@/lib/permissions";
+import { loginLabel } from "@/lib/login-name";
 import { FIELD, openField } from "@/lib/field-crypto";
 import { formatTime, toInputDate } from "@/lib/time";
 import { fmt } from "@/i18n";
@@ -14,6 +16,19 @@ import { getDictionary, getLocale } from "@/i18n/server";
 import { shortDate, shortDay } from "@/i18n/dates";
 import { CATEGORY_SELECT, categoryView, staffCategories } from "@/server/staff-categories";
 import { EndTelegramButton, StaffForm } from "../staff-form";
+import { AccessForm, GiveLogin } from "../login-forms";
+import type { AccessValues } from "../access-fields";
+
+/** A category's first choices for a login. */
+const ACCESS_DEFAULTS = { accessRange: true, accessTravel: true, accessMarkTrips: true, accessMarkProgrammes: true, accessContacts: true, accessWorksAsPa: true } as const;
+const LOGIN = {
+  id: true,
+  email: true,
+  role: true,
+  banned: true,
+  paAssignments: { select: { executiveId: true } },
+  staffAccess: { select: { range: true, travel: true, markTrips: true, markProgrammes: true, seeContacts: true, executives: { select: { executiveId: true } } } },
+} as const;
 
 const isUuid = (v: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
 
@@ -27,10 +42,27 @@ export default async function StaffMemberPage({ params }: PageProps<"/settings/s
   const { id } = await params;
   if (!isUuid(id)) notFound();
   const [d, categories] = await Promise.all([
-    prisma.driver.findUnique({ where: { id }, include: { telegramLink: { select: { linkedAt: true } }, category: { select: CATEGORY_SELECT } } }),
+    prisma.driver.findUnique({ where: { id }, include: { telegramLink: { select: { linkedAt: true } }, category: { select: { ...CATEGORY_SELECT, ...ACCESS_DEFAULTS } }, user: { select: LOGIN } } }),
     staffCategories(locale),
   ]);
   if (!d) notFound();
+  // The login (Global Administrator only): its choices now, or the category's first choices.
+  const c = d.category;
+  const defaults: AccessValues = {
+    range: c?.accessRange ?? "TODAY",
+    travel: c?.accessTravel ?? "OWN",
+    markTrips: c?.accessMarkTrips ?? true,
+    markProgrammes: c?.accessMarkProgrammes ?? false,
+    seeContacts: c?.accessContacts ?? false,
+    worksAsPa: c?.accessWorksAsPa ?? false,
+  };
+  const a = d.user?.staffAccess;
+  const asPa = d.user?.role === "pa";
+  const access: AccessValues = a ? { range: a.range, travel: a.travel, markTrips: a.markTrips, markProgrammes: a.markProgrammes, seeContacts: a.seeContacts, worksAsPa: false } : { ...defaults, worksAsPa: asPa };
+  const chosen = asPa ? d.user!.paAssignments.map((x) => x.executiveId) : (a?.executives.map((x) => x.executiveId) ?? []);
+  const boss = user.role === "superadmin";
+  const executives = boss ? await prisma.executive.findMany({ where: { active: true }, orderBy: { name: "asc" }, select: { id: true, name: true } }) : [];
+  const l = t.staffLogin;
   const category = d.category ? categoryView(d.category, locale) : null;
   // Recent trips: only those of executives this user may see.
   const trips = d.isDriver
@@ -63,6 +95,34 @@ export default async function StaffMemberPage({ params }: PageProps<"/settings/s
               shownAt: d.updatedAt.toISOString(),
             }}
           />
+        </CardBody>
+      </Card>
+
+      <Card>
+        <CardHeader title={l.title} icon={<KeyRound aria-hidden="true" />} action={d.user?.banned ? <Badge tone="danger">{l.blocked}</Badge> : undefined} />
+        <CardBody className="space-y-4">
+          {d.user ? (
+            <>
+              <p className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-sm">
+                <span className="min-w-0 break-words font-semibold">{fmt(l.signsInAs, { login: loginLabel(d.user.email) })}</span>
+                <Link href={`/settings/users/${d.user.id}`} className="inline-flex min-h-11 items-center font-semibold text-brand-700 hover:underline sm:min-h-0">
+                  {l.account}
+                </Link>
+              </p>
+              {boss ? (
+                <div className="border-t border-line pt-4">
+                  <AccessForm driverId={d.id} values={access} executives={executives} chosen={chosen} />
+                </div>
+              ) : (
+                <p className="text-sm text-muted">{asPa ? l.summaryPa : `${l[access.range]} · ${access.travel === "OWN" ? l.OWN : l.ALL_TRIPS}`}</p>
+              )}
+            </>
+          ) : (
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <p className="text-sm text-muted">{!d.active ? l.inactive : boss ? l.none : l.noneLead}</p>
+              {boss && d.active && <GiveLogin driverId={d.id} name={d.name} defaults={defaults} executives={executives} />}
+            </div>
+          )}
         </CardBody>
       </Card>
 

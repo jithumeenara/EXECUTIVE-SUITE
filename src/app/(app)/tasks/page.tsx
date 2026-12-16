@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Badge, ButtonLink, Card, Chips, EmptyState, PageHeader, cn } from "@/components/ui";
-import { canManage, requireUser, taskScope } from "@/lib/authz";
+import { EVERYONE, canManage, requireUser, taskScope } from "@/lib/authz";
+import { isStaffUser } from "@/server/staff-view";
+import { StaffTasks } from "../_staff/tasks";
 import { prisma } from "@/lib/db";
 import { TASK_PRIORITIES, TASK_PRIORITY, TASK_STATUS } from "@/lib/labels";
 import { addDaysKey, formatDateTime, istDayRange, todayKey } from "@/lib/time";
@@ -19,7 +21,8 @@ type Due = keyof typeof DUE;
 const str = (v: unknown) => (typeof v === "string" ? v : "");
 
 export default async function TasksPage({ searchParams }: PageProps<"/tasks">) {
-  const user = await requireUser();
+  const user = await requireUser(EVERYONE);
+  if (isStaffUser(user)) return <StaffTasks user={user} />;
   const manage = canManage(user);
   const sp = await searchParams;
   const filter: Filter = typeof sp.show === "string" && sp.show in FILTERS ? (sp.show as Filter) : "open";

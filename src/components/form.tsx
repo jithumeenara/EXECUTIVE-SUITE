@@ -1,6 +1,8 @@
 "use client";
 
-import { createContext, startTransition, use, useActionState, useEffect, useId, useRef, type ComponentProps, type ReactNode } from "react";
+import { createContext, startTransition, use, useActionState, useEffect, useId, useRef, type ComponentProps, type FormEvent, type ReactNode, type RefObject } from "react";
+import { useFormStatus } from "react-dom";
+import { LoaderCircle } from "lucide-react";
 import { Alert, buttonClass, cn } from "@/components/ui";
 import type { FormState } from "@/lib/forms";
 import { useT } from "@/i18n/client";
@@ -8,6 +10,38 @@ import { useT } from "@/i18n/client";
 type Action = (state: FormState, formData: FormData) => Promise<FormState>;
 
 const FormCtx = createContext<{ state: FormState; pending: boolean }>({ state: {}, pending: false });
+
+/**
+ * The first tap counts: while a form is being sent everything in it is disabled and its button shows
+ * a spinner (`.sending` in globals.css). `sent` also stops a second tap in the same moment, before
+ * React has disabled the button.
+ */
+function Lock({ sentRef, children }: { sentRef: RefObject<boolean>; children: ReactNode }) {
+  const { pending } = useFormStatus();
+  useEffect(() => {
+    if (!pending) sentRef.current = false;
+  }, [pending, sentRef]);
+  return (
+    <fieldset disabled={pending} className={cn("contents", pending && "sending")}>
+      {children}
+    </fieldset>
+  );
+}
+
+function firstTapOnly(e: FormEvent, sent: RefObject<boolean>) {
+  if (sent.current) e.preventDefault();
+  else sent.current = true;
+}
+
+/** A plain form for a Server Action without an answer (mark as read, delete, pickup steps), locked while it is sent. */
+export function LockForm({ action, children, className }: { action: (formData: FormData) => void | Promise<void>; children: ReactNode; className?: string }) {
+  const sent = useRef(false);
+  return (
+    <form action={action} onSubmit={(e) => firstTapOnly(e, sent)} className={className}>
+      <Lock sentRef={sent}>{children}</Lock>
+    </form>
+  );
+}
 
 /**
  * Form wired to a Server Action with useActionState.
@@ -33,6 +67,10 @@ export function ActionForm({
 }) {
   const [state, formAction, pending] = useActionState(action, {});
   const formRef = useRef<HTMLFormElement>(null);
+  const sent = useRef(false);
+  useEffect(() => {
+    if (!pending) sent.current = false;
+  }, [pending]);
   useEffect(() => {
     if (!state.ok) return;
     if (resetOnSuccess) formRef.current?.reset();
@@ -47,6 +85,8 @@ export function ActionForm({
         noValidate
         onSubmit={(e) => {
           e.preventDefault();
+          if (sent.current) return;
+          sent.current = true;
           const fd = new FormData(e.currentTarget);
           const submitter = (e.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null;
           if (submitter?.name) fd.set(submitter.name, submitter.value);
@@ -68,9 +108,10 @@ export function ActionForm({
  */
 export function QuickActionForm({ action, children, className }: { action: Action; children: ReactNode; className?: string }) {
   const [state, formAction, pending] = useActionState(action, {});
+  const sent = useRef(false);
   return (
-    <form action={formAction} aria-busy={pending} className={className}>
-      {children}
+    <form action={formAction} onSubmit={(e) => firstTapOnly(e, sent)} aria-busy={pending} className={className}>
+      <Lock sentRef={sent}>{children}</Lock>
       {state.error && (
         <p role="alert" className="mt-1.5 max-w-xs basis-full text-sm font-medium text-brand-700">
           {state.error}
@@ -89,6 +130,7 @@ export function SubmitButton({ children, variant = "primary", className, ...prop
   const t = useT();
   return (
     <button type="submit" disabled={pending} aria-busy={pending} className={buttonClass(variant, "md", className)} {...props}>
+      {pending && <LoaderCircle className="size-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />}
       {pending ? t.common.saving : children}
     </button>
   );

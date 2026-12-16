@@ -1,6 +1,6 @@
 import { connection, NextResponse } from "next/server";
 import { z } from "zod";
-import { authorize } from "@/lib/authz";
+import { EVERYONE, authorize } from "@/lib/authz";
 import { prisma } from "@/lib/db";
 import { readStoredFile } from "@/server/attachments";
 import { canSeeStaff } from "@/server/staff";
@@ -14,7 +14,7 @@ export async function GET(_request: Request, ctx: RouteContext<"/api/users/[id]/
   await connection();
   let viewer;
   try {
-    viewer = await authorize();
+    viewer = await authorize(EVERYONE);
   } catch {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401, headers: NO_STORE });
   }

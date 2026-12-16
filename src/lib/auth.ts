@@ -5,7 +5,7 @@ import { APIError, createAuthMiddleware, getIP, isAPIError } from "better-auth/a
 import { nextCookies } from "better-auth/next-js";
 import { admin, haveIBeenPwned, twoFactor } from "better-auth/plugins";
 import { prisma } from "@/lib/db";
-import { ac, adminRole, executiveRole, paRole, superadminRole } from "@/lib/permissions";
+import { ac, adminRole, executiveRole, paRole, staffRole, superadminRole } from "@/lib/permissions";
 import { formatTime } from "@/lib/time";
 import { clearFailedSignIns, clearLockout, lockedUntil, recordFailedSignIn, recordSignIn } from "@/server/security-events";
 import { sendMail } from "@/server/mailer";
@@ -128,7 +128,7 @@ export const auth = betterAuth({
     twoFactor({ issuer: "Executive Suite" }),
     admin({
       ac,
-      roles: { superadmin: superadminRole, admin: adminRole, pa: paRole, executive: executiveRole },
+      roles: { superadmin: superadminRole, admin: adminRole, pa: paRole, executive: executiveRole, staff: staffRole },
       defaultRole: "pa",
       adminRoles: ["superadmin", "admin"],
     }),
