@@ -205,6 +205,7 @@ export default async function CalendarPage({ searchParams }: PageProps<"/calenda
             <DaySheet
               plan={plan}
               date={date}
+              executiveId={executive.id}
               canManage={manage}
               nav={
                 <Link href={link(`date=${date}`, "day")} className="shrink-0 text-sm font-semibold text-brand-700 hover:underline">
@@ -305,6 +306,7 @@ export default async function CalendarPage({ searchParams }: PageProps<"/calenda
             <DaySheet
               plan={plan}
               date={date}
+              executiveId={executive.id}
               canManage={manage}
               today={
                 date !== today && (

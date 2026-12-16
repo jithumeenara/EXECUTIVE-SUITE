@@ -4,6 +4,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { ChevronRight, MapPin, Phone } from "lucide-react";
 import { Alert, Card, CardBody, CardHeader, EmptyState, ButtonLink, buttonClass, cn } from "@/components/ui";
+import { DayPeopleRow } from "@/components/day-people";
 import { DayTimeline, IssueList } from "@/components/day-timeline";
 import { QuerySelect } from "@/components/pickers";
 import { ActionQueue } from "@/components/action-queue";
@@ -73,6 +74,7 @@ export default async function TodayPage({ searchParams }: PageProps<"/">) {
 
   const today = todayKey();
   const plan = await getDayPlan(executive, today);
+  const nothing = plan.programmes.length === 0 && plan.journeys.length === 0;
   const active = plan.analysis.programmes;
 
   // Where the executive is now, from what was marked (status, Departed / Arrived); never live location.
@@ -308,7 +310,10 @@ export default async function TodayPage({ searchParams }: PageProps<"/">) {
                 </Link>
               }
             />
-            <CardBody className="pt-2">{plan.programmes.length === 0 && plan.journeys.length === 0 ? <p className="py-6 text-center text-sm text-muted">{t.today.noProgrammes}</p> : <DayTimeline plan={plan} canManage={manage} />}</CardBody>
+            <CardBody className="space-y-3 pt-2">
+              <DayPeopleRow executiveId={executive.id} date={today} empty={nothing} canManage={manage} />
+              {nothing ? <p className="py-6 text-center text-sm text-muted">{t.today.noProgrammes}</p> : <DayTimeline plan={plan} canManage={manage} />}
+            </CardBody>
           </Card>
         </div>
       </div>

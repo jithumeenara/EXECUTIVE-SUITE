@@ -78,6 +78,7 @@ that device. The values above are the light theme. The dark theme gives the same
 | `QuickActionForm` | one-tap status buttons; a refusal shows under the button |
 | `DialogButton` | native `<dialog>`: from the bottom on phones, 32rem in the middle from 640px |
 | `DaySheet` | one day: date, one green, amber or red line, then the list. Call buttons are the icon alone under 640px |
+| `DayPeopleRow` | who goes along that day: names in one quiet row above the list, the popup (`PeopleEditor`) to tick people, whole day or from/until |
 | `GapEditor` | in the travel row between two programmes: km, hours and tea break in one popup |
 | `Skeleton` | while loading |
 

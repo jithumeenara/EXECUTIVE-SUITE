@@ -57,6 +57,9 @@ model User {
   staffMember      Driver?                  @relation("StaffLogin")
   venueRoutes      VenueRoute[]
   programmeBreaks  ProgrammeBreak[]
+  dayPeople        DayPerson[]              @relation("DayPerson")
+  dayPeopleAdded   DayPerson[]              @relation("DayPersonAddedBy")
+  dayConfirmations DayConfirmation[]
   staffAccess      StaffAccess?
 
   /// Deleted accounts keep only the name, for the history; sign-in data, email, phone, photo,
@@ -332,15 +335,59 @@ model Executive {
   createdAt            DateTime @default(now())
   updatedAt            DateTime @updatedAt
 
-  programmes  Programme[]
-  journeys    Journey[]
-  advances    Advance[]
-  expenses    Expense[]
-  pas         ExecutiveAssignment[]
-  staffAccess StaffAccessExecutive[]
-  invitations EventInvitation[]
+  programmes       Programme[]
+  journeys         Journey[]
+  advances         Advance[]
+  expenses         Expense[]
+  pas              ExecutiveAssignment[]
+  staffAccess      StaffAccessExecutive[]
+  invitations      EventInvitation[]
+  dayPeople        DayPerson[]
+  dayConfirmations DayConfirmation[]
 
   @@map("executives")
+}
+
+/// Who goes with an executive on one day (IST date): the whole day, or from / until a time. Exactly
+/// one of userId (an account) and driverId (a staff row, also when that person has a login).
+model DayPerson {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  executiveId String    @db.Uuid
+  executive   Executive @relation(fields: [executiveId], references: [id], onDelete: Restrict)
+  date        DateTime  @db.Date
+  userId      String?
+  user        User?     @relation("DayPerson", fields: [userId], references: [id], onDelete: Restrict)
+  driverId    String?   @db.Uuid
+  driver      Driver?   @relation(fields: [driverId], references: [id], onDelete: Restrict)
+  startsAt    DateTime?
+  endsAt      DateTime?
+  createdById String?
+  createdBy   User?     @relation("DayPersonAddedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@unique([executiveId, date, userId])
+  @@unique([executiveId, date, driverId])
+  @@index([date])
+  @@index([userId])
+  @@index([driverId])
+  @@map("day_people")
+}
+
+/// The office has checked an executive's day. `fingerprint` is made from what was confirmed, so a
+/// later change shows as "changed since". Confirming never changes a programme.
+model DayConfirmation {
+  id            String    @id @default(uuid(7)) @db.Uuid
+  executiveId   String    @db.Uuid
+  executive     Executive @relation(fields: [executiveId], references: [id], onDelete: Restrict)
+  date          DateTime  @db.Date
+  fingerprint   String    @db.VarChar(64)
+  confirmedById String?
+  confirmedBy   User?     @relation(fields: [confirmedById], references: [id], onDelete: SetNull)
+  confirmedAt   DateTime  @default(now())
+
+  @@unique([executiveId, date])
+  @@map("day_confirmations")
 }
 
 enum AssignmentRole {
@@ -689,6 +736,7 @@ model Driver {
   defaultFor   Vehicle[]           @relation("DefaultDriver")
   segments     JourneySegment[]
   telegramLink DriverTelegramLink?
+  dayPeople    DayPerson[]
 
   @@index([active, name])
   @@map("drivers")

@@ -1,5 +1,6 @@
 import { AlertTriangle, CalendarDays, CheckCircle2, ChevronDown, OctagonAlert } from "lucide-react";
 import { Card, CardBody, cn } from "@/components/ui";
+import { DayPeopleRow } from "@/components/day-people";
 import { DayTimeline, IssueList } from "@/components/day-timeline";
 import type { DayPlan } from "@/server/day-plan";
 import type { Issue } from "@/lib/conflicts";
@@ -11,9 +12,9 @@ import type { Dictionary } from "@/i18n/dictionaries/en";
 
 /**
  * One day on one card: the date, one line that says whether the day works (tap it for what does not),
- * then programmes, travel and drivers in time order.
+ * who goes along, then programmes, travel and drivers in time order.
  */
-export async function DaySheet({ plan, date, canManage, nav, today }: { plan: DayPlan; date: string; canManage: boolean; nav?: React.ReactNode; /** "Today" link, on another day. */ today?: React.ReactNode }) {
+export async function DaySheet({ plan, date, executiveId, canManage, nav, today }: { plan: DayPlan; date: string; executiveId: string; canManage: boolean; nav?: React.ReactNode; /** "Today" link, on another day. */ today?: React.ReactNode }) {
   const locale = await getLocale();
   const t = dictionaryFor(locale);
   const total = plan.analysis.programmes.length;
@@ -36,6 +37,7 @@ export async function DaySheet({ plan, date, canManage, nav, today }: { plan: Da
       </div>
       <CardBody className="space-y-3">
         {total > 0 && <DayState issues={plan.analysis.issues} t={t} />}
+        <DayPeopleRow executiveId={executiveId} date={date} empty={empty} canManage={canManage} />
         {empty ? (
           <div className="flex flex-col items-center gap-2 py-8 text-center text-sm text-muted">
             <CalendarDays className="size-8 text-line-strong" aria-hidden="true" />
