@@ -38,7 +38,7 @@ if (cmd === "create") {
   const load = spawnSync(pgBin("psql"), [...conn, "-d", E2E_DB, "-v", "ON_ERROR_STOP=1", "-q"], { input: dump.stdout, env: { ...process.env, ...env }, stdio: ["pipe", "inherit", "inherit"], maxBuffer: 1 << 30 });
   if (load.status !== 0) process.exit(1);
   // The copy starts clean: no real settings or secrets (bot token, email, maps key), sessions or Telegram chats.
-  run(pgBin("psql"), [...conn, "-d", E2E_DB, "-v", "ON_ERROR_STOP=1", "-q", "-c", "TRUNCATE system_settings, session, telegram_links, telegram_link_codes"], env);
+  run(pgBin("psql"), [...conn, "-d", E2E_DB, "-v", "ON_ERROR_STOP=1", "-q", "-c", "TRUNCATE system_settings, session, telegram_links, telegram_link_codes, telegram_link_requests, driver_telegram_links"], env);
   console.log(`Created ${E2E_DB} from the development database.`);
 } else if (cmd) {
   run(cmd, rest, e2eEnv(), process.platform === "win32");

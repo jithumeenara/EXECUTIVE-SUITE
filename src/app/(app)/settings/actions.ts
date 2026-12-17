@@ -194,7 +194,7 @@ export async function sendTelegramTest(): Promise<FormState> {
       await telegramCall("sendMessage", { chat_id: link.chatId, text: `✅ Test message from Executive Suite for ${user.name}. Reminders and alerts will arrive in this chat.` }, { token });
     } catch (err) {
       if (chatGone(err)) {
-        await dropTelegramLink(user.id, "the chat no longer accepts messages", user.id);
+        await dropTelegramLink(user.id, "the chat no longer accepts messages", user.id, prisma, false);
         revalidatePath("/", "layout");
         return { error: "Telegram says this chat no longer accepts messages (the bot was blocked or the chat deleted). The link has been removed: link Telegram again." };
       }

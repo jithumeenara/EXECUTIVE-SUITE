@@ -18,8 +18,10 @@ import { executiveIdsFor } from "@/server/visibility";
 import type { BotAction } from "./api";
 import { appUrl } from "./outbox";
 import { linkByPhone, linkedDriver, type PhoneLinkResult } from "./phone-link";
+import { tapTrip } from "./staff-chats";
 import { contactLabel } from "@/lib/programme-contacts";
 import { oneLine } from "@/lib/schedule-alerts";
+import type { TripKeyboard } from "@/lib/staff-message";
 
 // Telegram bot logic (one update in, a list of replies out). Used by the long-polling worker
 // (scripts/worker.ts) and by the webhook (/api/telegram/webhook). Every update is untrusted:
@@ -83,7 +85,8 @@ const NOT_LINKED = "This chat is not linked to Executive Suite. Tap “Share my 
 /** A one-tap reply keyboard that shares the person's own phone number. */
 const SHARE_PHONE = { keyboard: [[{ text: "📱 Share my phone number", request_contact: true }]], one_time_keyboard: true, resize_keyboard: true };
 const NO_KEYBOARD = { remove_keyboard: true };
-const DRIVER_HELP = "You are linked to Executive Suite. Your trips and messages from the office will come here. Send /unlink to stop.";
+const DRIVER_HELP = "You are linked to Executive Suite. The days you go along and the trips you drive will come here. Send /unlink to stop.\n\nനിങ്ങൾ കൂടെ പോകുന്ന ദിവസങ്ങളും ഓടിക്കുന്ന യാത്രകളും ഇവിടെ വരും. നിർത്താൻ /unlink അയയ്ക്കുക.";
+const OLD_BUTTON = "ഈ ബട്ടൺ ഇപ്പോൾ പ്രവർത്തിക്കില്ല. · That button is no longer valid.";
 
 const PHONE_REQUEST = `Almost done. If this number belongs to an Executive Suite account, open the app → Settings → Telegram and confirm with your password within ${LINK_REQUEST_MINUTES} minutes.`;
 
@@ -231,7 +234,7 @@ async function programmeButton(user: Linked["user"], choice: Extract<Callback, {
 }
 
 const send = (chatId: string, text: string, reply_markup?: InlineKeyboard | typeof SHARE_PHONE | typeof NO_KEYBOARD): BotAction => ({ method: "sendMessage", params: { chat_id: chatId, text, reply_markup, link_preview_options: { is_disabled: true } } });
-const edit = (chatId: string, messageId: number, text: string, reply_markup?: InlineKeyboard): BotAction => ({ method: "editMessageText", params: { chat_id: chatId, message_id: messageId, text, reply_markup } });
+const edit = (chatId: string, messageId: number, text: string, reply_markup?: InlineKeyboard | TripKeyboard): BotAction => ({ method: "editMessageText", params: { chat_id: chatId, message_id: messageId, text, reply_markup } });
 
 /**
  * What the chat waits for next, kept in pendingMonth (expires after PENDING_MINUTES): a month
@@ -252,11 +255,18 @@ export async function handleUpdate(raw: unknown): Promise<BotAction[]> {
     if (!cb.message || cb.message.chat.type !== "private" || cb.from.is_bot) return [answer];
     const chatId = String(cb.message.chat.id);
     if (rateLimited(chatId)) return [answer];
-    const who = await linkedUser(chatId, String(cb.from.id));
-    if ("refuse" in who) return [send(chatId, who.refuse), answer];
     const choice = parseCallback(cb.data);
     const messageId = cb.message.message_id;
-    if (!choice) return [{ method: "answerCallbackQuery", params: { callback_query_id: cb.id, text: "That button is no longer valid. Type schedule." } }];
+    // A staff chat has one kind of button: a trip they drive. It opens nothing else.
+    const asDriver = await linkedDriver(chatId, String(cb.from.id));
+    if (asDriver) {
+      if (choice?.kind !== "trip") return [{ method: "answerCallbackQuery", params: { callback_query_id: cb.id, text: OLD_BUTTON } }];
+      const r = await tapTrip(asDriver.driver.id, choice.end, choice.journeyId);
+      return [...(r.message ? [edit(chatId, messageId, r.message.text, r.message.keyboard)] : []), { method: "answerCallbackQuery", params: { callback_query_id: cb.id, text: r.note.slice(0, 190), show_alert: r.alert } }];
+    }
+    const who = await linkedUser(chatId, String(cb.from.id));
+    if ("refuse" in who) return [send(chatId, who.refuse), answer];
+    if (!choice || choice.kind === "trip") return [{ method: "answerCallbackQuery", params: { callback_query_id: cb.id, text: "That button is no longer valid. Type schedule." } }];
     if (choice.kind === "programme" && choice.verb === "xoth") {
       // The minutes come as the next message; the end tag keeps "only the first answer counts".
       // Checked now too, so the prompt can name the programme and a stale button says so at once.

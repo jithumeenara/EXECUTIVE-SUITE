@@ -1,0 +1,234 @@
+// What staff get on Telegram (pure): the day sheet of the people who go along, and the message of a
+// trip with its "Departed" / "Arrived" button. Times, places and names only: no phone numbers, no
+// booking numbers and no notes. Both languages in one message: staff without a login have chosen none.
+import { shortDay } from "@/i18n/dates";
+import { directionsUrl } from "./labels";
+import { oneLine } from "./schedule-alerts";
+import { dayAllowed, type StaffAccessView } from "./staff-access";
+import { TELEGRAM_MAX, type InlineButton, type TripEnd } from "./telegram-format";
+import { formatTime, istDateKey, parseISTDateTime } from "./time";
+
+const two = (ml: string, en: string) => `${ml} · ${en}`;
+
+/** Whose chat it is, and the limits of their login (null: no login, or they work as a PA). */
+export interface StaffReach {
+  driverId: string;
+  staff: StaffAccessView | null;
+  /** Executives their login may see; null: every executive (staff without a login: the office chooses the day). */
+  executiveIds: string[] | null;
+}
+
+export type Off = "cancelled" | "postponed" | null;
+
+export interface DayProgramme {
+  id: string;
+  executiveId: string;
+  start: Date;
+  end: Date;
+  title: string;
+  venue: string | null;
+  off: Off;
+}
+
+export interface DayLeg {
+  id: string;
+  executiveId: string;
+  driverId: string | null;
+  start: Date;
+  end: Date;
+  mode: string;
+  from: string;
+  to: string;
+  /** Train or flight number. */
+  reference: string | null;
+  driver: string | null;
+  vehicle: string | null;
+  pickup: string | null;
+  off: Off;
+}
+
+/** Everything of one IST day that the sheets are made from. */
+export interface DayData {
+  executives: { id: string; name: string }[];
+  people: { executiveId: string; driverId: string; from: Date | null; until: Date | null }[];
+  programmes: DayProgramme[];
+  legs: DayLeg[];
+}
+
+export type SheetItem = ({ kind: "programme" } & Omit<DayProgramme, "executiveId">) | ({ kind: "leg"; mine: boolean } & Omit<DayLeg, "executiveId" | "driverId">);
+
+export interface SheetSection {
+  executive: string;
+  from: Date | null;
+  until: Date | null;
+  items: SheetItem[];
+}
+
+/**
+ * One person's day. Put on an executive's day: that day's programmes and trips within their time.
+ * Only driving: their own trips and nothing else. A login's own limits count here too, so Telegram
+ * never shows more than the app would.
+ */
+export function daySheet(who: StaffReach, date: string, today: string, day: DayData): SheetSection[] {
+  if (who.staff && !dayAllowed(who.staff.range, today, date)) return [];
+  const out: SheetSection[] = [];
+  for (const e of day.executives) {
+    if (who.executiveIds !== null && !who.executiveIds.includes(e.id)) continue;
+    const on = day.people.find((p) => p.executiveId === e.id && p.driverId === who.driverId) ?? null;
+    const within = (x: { start: Date; end: Date }) => on !== null && (!on.until || x.start < on.until) && (!on.from || x.end > on.from);
+    const items: SheetItem[] = [];
+    for (const p of day.programmes) {
+      if (p.executiveId === e.id && within(p)) items.push({ kind: "programme", id: p.id, start: p.start, end: p.end, title: p.title, venue: p.venue, off: p.off });
+    }
+    for (const l of day.legs) {
+      if (l.executiveId !== e.id) continue;
+      const mine = l.driverId === who.driverId;
+      if (!mine && (!within(l) || who.staff?.travel === "OWN")) continue;
+      items.push({ kind: "leg", mine, id: l.id, start: l.start, end: l.end, mode: l.mode, from: l.from, to: l.to, reference: l.reference, driver: mine ? null : l.driver, vehicle: l.vehicle, pickup: l.pickup, off: l.off });
+    }
+    if (items.length === 0 && !on) continue;
+    items.sort((a, b) => a.start.getTime() - b.start.getTime() || a.end.getTime() - b.end.getTime() || a.id.localeCompare(b.id));
+    out.push({ executive: e.name, from: on?.from ?? null, until: on?.until ?? null, items });
+  }
+  return out;
+}
+
+/** Something is still going to happen (a first sheet about a day that is over helps nobody). */
+export const stillToCome = (sections: SheetSection[], now: Date) => sections.some((s) => s.items.some((i) => i.off === null && i.end > now));
+
+const CAR = ["ROAD_OWN_CAR", "ROAD_ARRANGED_CAR"];
+const icon = (mode: string) => (mode === "TRAIN" ? "🚆" : mode === "FLIGHT" ? "✈️" : "🚗");
+const line = (v: string | null | undefined) => (v ? oneLine(v).slice(0, 200) : "");
+const span = (a: Date, b: Date) => `${formatTime(a)}–${formatTime(b)}`;
+
+function window(from: Date | null, until: Date | null): string {
+  if (from && until) return ` (${span(from, until)})`;
+  if (from) return ` (${two(`${formatTime(from)} മുതൽ`, `from ${formatTime(from)}`)})`;
+  if (until) return ` (${two(`${formatTime(until)} വരെ`, `until ${formatTime(until)}`)})`;
+  return "";
+}
+
+const OFF = { cancelled: two("❌ റദ്ദാക്കി", "Cancelled"), postponed: two("❌ മാറ്റിവച്ചു", "Postponed") };
+
+function itemLines(i: SheetItem): string[] {
+  if (i.kind === "programme") return [`📍 ${span(i.start, i.end)}  ${line(i.title)}`, i.off ? OFF[i.off] : line(i.venue)];
+  return [
+    `${icon(i.mode)} ${span(i.start, i.end)}  ${line(i.from)} → ${line(i.to)}`,
+    i.off ? OFF[i.off] : "",
+    i.mine && !i.off ? two("നിങ്ങൾ ഓടിക്കും", "You drive") : "",
+    i.off ? "" : [line(i.reference), line(i.vehicle)].filter(Boolean).join(" · "),
+    i.driver && !i.off ? `${two("ഡ്രൈവർ", "Driver")}: ${line(i.driver)}` : "",
+    i.pickup && !i.off ? `${two("കയറുന്ന സ്ഥലം", "Pickup")}: ${line(i.pickup)}` : "",
+  ];
+}
+
+const noon = (key: string) => parseISTDateTime(`${key}T12:00`)!;
+
+/** The sheet as plain text. `changed`: they already have an older one for this day. */
+export function sheetText(date: string, today: string, sections: SheetSection[], changed: boolean): string {
+  const [ml, en] = date === today ? ["ഇന്ന്", "Today"] : ["നാളെ", "Tomorrow"];
+  const out = [...(changed ? [`🔁 ${two("മാറ്റമുണ്ട്", "Changed")}`] : []), `📅 ${two(`${ml}, ${shortDay(noon(date), "ml")}`, `${en}, ${shortDay(noon(date), "en")}`)}`];
+  if (sections.every((s) => s.items.length === 0)) out.push("", two("നിങ്ങൾക്ക് ഈ ദിവസം ഒന്നുമില്ല.", "Nothing for you on this day."));
+  else {
+    for (const s of sections) {
+      if (s.items.length === 0) continue;
+      out.push("", `👤 ${line(s.executive)}${window(s.from, s.until)}`);
+      for (const i of s.items) {
+        const [first, ...rest] = itemLines(i);
+        out.push(first, ...rest.filter(Boolean).map((r) => `   ${r}`));
+      }
+    }
+  }
+  const text = out.join("\n");
+  return text.length <= TELEGRAM_MAX ? text : `${text.slice(0, TELEGRAM_MAX - 40)}\n…`;
+}
+
+/** The same sheet gives the same text: compared with the last one sent, so only a real change is sent. */
+export const sheetKey = (sections: SheetSection[]) => JSON.stringify(sections.filter((s) => s.items.length > 0));
+
+/** An office edit goes out once the day has stayed the same for this long: one message for several edits. */
+export const SETTLE_MIN = 5;
+
+/**
+ * May the first sheet for this day go out now? Tomorrow's from the evening time, today's from the
+ * morning time (people added during the day). Changes to a sheet already sent go out at any hour.
+ */
+export function firstSheetDue(date: string, today: string, minuteOfDay: number, times: { morning: number | null; evening: number | null }): boolean {
+  const from = date === today ? times.morning : times.evening;
+  return from !== null && minuteOfDay >= from;
+}
+
+/** A trip's message goes out from `lead` minutes before it leaves; a late worker still sends it for this long. */
+export const TRIP_LATE_MIN = 120;
+export const tripDue = (leaves: Date, now: Date, lead: number | null) =>
+  lead !== null && now.getTime() >= leaves.getTime() - lead * 60_000 && now.getTime() < leaves.getTime() + TRIP_LATE_MIN * 60_000;
+
+/** Sent when a trip they were told about is called off or given to somebody else, or leaves at another time. */
+export const tripOffText = (leaves: Date) => `❌ ${formatTime(leaves)}  ${two("ഈ യാത്ര നിങ്ങൾ പോകേണ്ടതില്ല.", "You are not going on this trip.")}`;
+export const tripMovedText = (was: Date, leaves: Date) =>
+  `🔁 ${formatTime(was)} → ${istDateKey(was) === istDateKey(leaves) ? "" : `${shortDay(leaves, "en")} `}${formatTime(leaves)}  ${two("യാത്രയുടെ സമയം മാറി.", "This trip leaves at another time.")}`;
+
+/** When the last thing on a sheet ends, in minutes since 1970 (0: nothing on it). */
+export const sheetEnds = (sections: SheetSection[]) => Math.max(0, ...sections.flatMap((s) => s.items.map((i) => Math.floor(i.end.getTime() / 60_000))));
+
+export interface TripCard {
+  id: string;
+  executive: string;
+  plannedDeparture: Date;
+  actualDeparture: Date | null;
+  actualArrival: Date | null;
+  cancelled: boolean;
+  /** The legs this person drives, in order. */
+  legs: { start: Date; end: Date; mode: string; from: string; to: string; vehicle: string | null; pickup: string | null }[];
+  /** The ends this person may mark (first leg: departed, last leg: arrived). */
+  may: Record<TripEnd, boolean>;
+}
+
+/** The next thing this person can mark, or null. Somebody else leaving first does not hide "Arrived". */
+export function nextMark(t: Pick<TripCard, "actualDeparture" | "actualArrival" | "cancelled" | "may">): TripEnd | null {
+  if (t.cancelled || t.actualArrival) return null;
+  if (!t.actualDeparture && t.may.departed) return "departed";
+  return t.may.arrived ? "arrived" : null;
+}
+
+export function tripText(t: TripCard): string {
+  // Another day than the one it was to leave on is said with its date.
+  const at = (d: Date) => (istDateKey(d) === istDateKey(t.plannedDeparture) ? formatTime(d) : `${shortDay(d, "en")} ${formatTime(d)}`);
+  return [
+    ...t.legs.flatMap((l) => [
+      `${icon(l.mode)} ${span(l.start, l.end)}  ${line(l.from)} → ${line(l.to)}`,
+      ...[line(l.vehicle), l.pickup ? `${two("കയറുന്ന സ്ഥലം", "Pickup")}: ${line(l.pickup)}` : ""].filter(Boolean).map((r) => `   ${r}`),
+    ]),
+    `👤 ${line(t.executive)}`,
+    ...(t.cancelled ? ["", two("❌ ഈ യാത്ര റദ്ദാക്കി", "This trip is cancelled")] : []),
+    ...(t.actualDeparture ? ["", `✅ ${two(`${at(t.actualDeparture)}-ന് പുറപ്പെട്ടു`, `Left at ${at(t.actualDeparture)}`)}`] : []),
+    ...(t.actualArrival ? [`🏁 ${two(`${at(t.actualArrival)}-ന് എത്തി`, `Arrived at ${at(t.actualArrival)}`)}`] : []),
+  ]
+    .join("\n")
+    .slice(0, TELEGRAM_MAX);
+}
+
+export type TripKeyboard = { inline_keyboard: (InlineButton | { text: string; url: string })[][] };
+
+export function tripKeyboard(t: TripCard): TripKeyboard {
+  const next = nextMark(t);
+  const road = t.cancelled || t.actualArrival ? undefined : t.legs.find((l) => CAR.includes(l.mode));
+  const rows: TripKeyboard["inline_keyboard"] = [];
+  if (next) rows.push([{ text: next === "departed" ? two("🚗 പുറപ്പെട്ടു", "Departed") : two("🏁 എത്തി", "Arrived"), callback_data: `t:${next === "departed" ? "dep" : "arr"}:${t.id}` }]);
+  // Very long places would make a link Telegram refuses, and the message with it.
+  const url = road && directionsUrl(road.from, road.to);
+  if (url && url.length <= 2000) rows.push([{ text: two("🗺 വഴി", "Directions"), url }]);
+  return { inline_keyboard: rows };
+}
+
+/** Why a mark was refused, in both languages (the codes of TripRefusal). */
+export const TRIP_REFUSED = {
+  gone: two("ഈ യാത്ര ഇപ്പോഴില്ല.", "This trip no longer exists."),
+  "not-yours": two("ഇത് നിങ്ങൾ ഓടിക്കുന്ന യാത്രയല്ല.", "You can mark only your own trips."),
+  cancelled: two("ഈ യാത്ര റദ്ദാക്കി.", "This trip is cancelled."),
+  early: two("ഇപ്പോൾ രേഖപ്പെടുത്താൻ സമയമായിട്ടില്ല.", "It is too early to mark this trip."),
+  "not-left": two("ആദ്യം പുറപ്പെട്ടത് രേഖപ്പെടുത്തണം.", "The departure must be recorded first."),
+  order: two("പുറപ്പെട്ട ഉടനെ എത്തിയതായി രേഖപ്പെടുത്താനാവില്ല.", "The arrival must be after the departure."),
+  busy: two("ഒരേ സമയം മറ്റൊരാൾ മാറ്റി. വീണ്ടും അമർത്തുക.", "Someone changed it at the same moment. Tap again."),
+} as const;
+export type TripRefusalCode = keyof typeof TRIP_REFUSED;

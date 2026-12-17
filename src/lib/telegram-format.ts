@@ -93,7 +93,11 @@ export type Callback =
   | { kind: "month"; month: string }
   | { kind: "day"; date: string }
   | { kind: "months" }
-  | { kind: "programme"; verb: ProgrammeVerb; programmeId: string; fromEnd: Date | null };
+  | { kind: "programme"; verb: ProgrammeVerb; programmeId: string; fromEnd: Date | null }
+  | { kind: "trip"; end: TripEnd; journeyId: string };
+
+/** A driver's tap on the message of their trip. */
+export type TripEnd = "departed" | "arrived";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -109,6 +113,9 @@ export function parseCallback(data: string | undefined): Callback | null {
     if (p[3] && !p[1].startsWith("x")) return null; // only the running-over buttons carry an end
     return { kind: "programme", verb: p[1] as ProgrammeVerb, programmeId: p[2], fromEnd: endFromTag(p[3]) };
   }
+  // t:dep|arr:<journey id>
+  const t = /^t:(dep|arr):(.+)$/.exec(data);
+  if (t) return UUID.test(t[2]) ? { kind: "trip", end: t[1] === "dep" ? "departed" : "arrived", journeyId: t[2] } : null;
   m = /^d:(\d{4})-(\d{2})-(\d{2})$/.exec(data);
   if (m) {
     const date = validDate(+m[1], +m[2], +m[3]);

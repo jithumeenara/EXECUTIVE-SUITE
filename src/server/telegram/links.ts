@@ -17,15 +17,18 @@ export function telegramRole(user: { role: string | null; banned: boolean | null
 }
 
 /**
- * Removes a person's Telegram link, any unused link codes and any waiting phone-share request. Called whenever their access is
+ * Removes a person's Telegram link (a staff member's chat too), any unused link codes and any waiting phone-share request. Called whenever their access is
  * reset (password changed or reset, signed out everywhere, role changed, blocked, two-step reset),
  * so a chat linked from a stolen session does not outlive the reset. Returns true if a link was removed.
+ * `staffChat` false: only this one chat is gone, the access itself was not reset.
  */
-export async function dropTelegramLink(userId: string, why: string, actorId: string | null = userId, tx: Tx = prisma): Promise<boolean> {
+export async function dropTelegramLink(userId: string, why: string, actorId: string | null = userId, tx: Tx = prisma, staffChat = true): Promise<boolean> {
   await tx.telegramLinkCode.deleteMany({ where: { userId, usedAt: null } });
   await tx.telegramLinkRequest.deleteMany({ where: { userId } });
   const res = await tx.telegramLink.deleteMany({ where: { userId } });
-  if (res.count === 0) return false;
+  // A staff member's chat gets their days and can mark their trips: it ends with the rest.
+  const staff = staffChat ? await tx.driverTelegramLink.deleteMany({ where: { driver: { userId } } }) : { count: 0 };
+  if (res.count + staff.count === 0) return false;
   await audit(tx, { actorId, action: "telegram.unlink", entityType: "user", entityId: userId, summary: `Telegram unlinked (${why})` });
   return true;
 }

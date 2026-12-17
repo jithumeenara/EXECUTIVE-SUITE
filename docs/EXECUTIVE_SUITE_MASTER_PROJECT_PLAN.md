@@ -9,7 +9,7 @@ Dec 10, 2026 · @Jithu ACSRT L R
 
 ## Status on 16 December 2026
 
-The daily work of the app runs on the office computer: schedule, travel, pickups, tasks, money, reports, Telegram and staff logins. It is not yet on an internet server. 191 of 255 planned features are done, on 117 pages and sub-pages. The [Malayalam report](https://claude.ai/artifact/Uuu6DXCaZn5BCsmJ6KfqBm) shows how it works, and the Excel tracker lists every feature.
+The daily work of the app runs on the office computer: schedule, travel, pickups, tasks, money, reports, Telegram and staff logins. It is not yet on an internet server. 193 of 255 planned features are done, on 117 pages and sub-pages. The [Malayalam report](https://claude.ai/artifact/Uuu6DXCaZn5BCsmJ6KfqBm) shows how it works, and the Excel tracker lists every feature.
 
 Sections 1 to 33 are the plan of 10 December. Where the app was built differently, this table is the one to follow.
 
@@ -26,6 +26,7 @@ Sections 1 to 33 are the plan of 10 December. Where the app was built differentl
 | Who goes along | Accompanying PA on each programme | Chosen per day, whole day or part of it, from the PAs and the staff list |
 | Confirm the day | Not planned | One tap under the day's list; if the day changes afterwards the app says so and asks again |
 | Alerts | Alert cards on each page | One line with a red and an amber icon; details open on a tap |
+| Staff on Telegram | Messages to the Executive and PAs only | The people who go along get tomorrow's day the evening before, and again when it changes. A driver gets the own trips, with Departed and Arrived buttons |
 | Programme status | A dialog | One line on the programme page: the next step, the rest in a popup; cancelling needs a reason |
 | Programme form | One long form | Title, place, times and status; contacts, notice and notes open on a tap; English and Malayalam |
 | Server interface | REST under `/api/v1` | Server Actions plus a few routes for files, exports, the live check and Telegram. REST waits for the Android app |
@@ -37,7 +38,7 @@ Still open before daily use outside the office:
 
 - Server, HTTPS and encrypted backups with one restore drill
 - Five real days run in parallel by the PA team
-- The day sheet with buttons for drivers on Telegram
+- The Telegram messages tried with a real bot and a real phone
 - Money per staff member, receipts and month lock
 - The remaining forms in Malayalam
 

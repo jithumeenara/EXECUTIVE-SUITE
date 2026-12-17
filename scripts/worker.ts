@@ -1,5 +1,6 @@
 // Background worker: Telegram bot (long polling), forwarding of notifications to Telegram, and
-// timed reminders (morning schedule, leave-by, start/finish questions, end-of-day summary).
+// timed reminders (morning schedule, leave-by, start/finish questions, end-of-day summary), and the
+// day sheets and trip buttons of staff.
 //
 //   npm run worker
 //
@@ -11,6 +12,7 @@ import { botToken, runActions, telegramCall, TelegramError } from "@/server/tele
 import { handleUpdate } from "@/server/telegram/bot";
 import { forwardNotifications } from "@/server/telegram/outbox";
 import { runReminders } from "@/server/reminders";
+import { runStaffMessages } from "@/server/staff-messages";
 import { beat } from "@/server/worker-status";
 import { runAtRiskAlerts, runEscalations, runTaskReminders } from "@/server/schedule-alerts";
 
@@ -99,6 +101,14 @@ async function reminderLoop() {
         const counts = sent.reduce<Record<string, number>>((acc, r) => ({ ...acc, [r.kind]: (acc[r.kind] ?? 0) + 1 }), {});
         const parts = [sent.length > 0 ? `sent ${Object.entries(counts).map(([k, n]) => `${k} ${n}`).join(", ")}` : null, failed > 0 ? `${failed} could not be sent` : null].filter(Boolean);
         return parts.length > 0 ? parts.join("; ") : null;
+      },
+    ],
+    [
+      "Staff on Telegram",
+      async () => {
+        const r = await runStaffMessages(await botToken().catch(() => null));
+        const parts = [r.sheets > 0 ? `day sheet ${r.sheets}` : null, r.trips > 0 ? `trip ${r.trips}` : null, r.failed > 0 ? `${r.failed} could not be sent` : null].filter(Boolean);
+        return parts.length > 0 ? parts.join(", ") : null;
       },
     ],
     ["At-risk alerts", async () => ((n) => (n > 0 ? `${n} notification(s)` : null))(await runAtRiskAlerts())],

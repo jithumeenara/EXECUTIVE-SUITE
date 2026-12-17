@@ -119,6 +119,7 @@ export const en = {
     driver: "driver",
     tripDriver: "Driver, from the trip",
     notListed: "Not on the list? Add them in Staff",
+    telegram: "Staff linked to Telegram get this day as a message the evening before, and again if it changes.",
     whole: "Whole day",
     part: "Part of the day",
     from: "From",

@@ -3,8 +3,10 @@
 //
 //   npm run reminders:check                         (now)
 //   npm run reminders:check -- --at "2026-12-11 06:35"   (IST)
+//   add --text to see the whole day sheets and trip messages of staff
 import "dotenv/config";
 import { previewReminders } from "@/server/reminders";
+import { previewStaffMessages } from "@/server/staff-messages";
 import { previewAtRisk, previewEscalationsAndTasks } from "@/server/schedule-alerts";
 import { prisma } from "@/lib/db";
 
@@ -28,6 +30,11 @@ async function main() {
     const to = "userName" in r ? r.userName : `${r.userIds.length} user(s)`;
     const first = ("text" in r ? r.text : r.title).split("\n")[0];
     console.log(`- ${r.kind.padEnd(9)} → ${to}${r.alreadySent ? " (already sent)" : ""}: ${first}`);
+  }
+  const full = process.argv.includes("--text");
+  for (const r of await previewStaffMessages(at)) {
+    const state = r.alreadySent ? " (already sent)" : r.waits ? " (after a few quiet minutes)" : "";
+    console.log(`- ${r.kind.padEnd(9)} → ${r.name}${state}: ${full ? `\n${r.text.replace(/^/gm, "    ")}` : r.text.split("\n")[0]}`);
   }
   for (const r of await previewAtRisk(at)) {
     console.log(`- at-risk   → ${r.executive}${r.alreadySent ? " (already sent)" : ""}: May be late: ${r.title}, ${r.text}`);

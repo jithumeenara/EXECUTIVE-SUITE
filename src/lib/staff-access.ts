@@ -59,7 +59,7 @@ export function drivesJourney(staff: StaffAccessView, j: { segments: { driverId:
  * only the driver of the first leg says it has left, and only the driver of the last that it is there
  * (car → flight → car: the first driver must not complete it at the airport). Legs in order.
  */
-export function tripEnds(staff: StaffAccessView, j: { segments: { driverId: string | null }[] }): { departed: boolean; arrived: boolean } {
+export function tripEnds(staff: Pick<StaffAccessView, "driverId">, j: { segments: { driverId: string | null }[] }): { departed: boolean; arrived: boolean } {
   const drives = (s: { driverId: string | null } | undefined) => staff.driverId !== null && s?.driverId === staff.driverId;
   return { departed: drives(j.segments[0]), arrived: drives(j.segments[j.segments.length - 1]) };
 }

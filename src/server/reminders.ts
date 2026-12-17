@@ -161,21 +161,27 @@ export async function planReminders(now = new Date()): Promise<PlannedReminder[]
 }
 
 /** Claims a key in the log. False when this reminder was already sent. */
-async function claim(key: string): Promise<boolean> {
-  const res = await prisma.reminderLog.createMany({ data: [{ key }], skipDuplicates: true });
+export async function claim(key: string, sentAt = new Date()): Promise<boolean> {
+  const res = await prisma.reminderLog.createMany({ data: [{ key, sentAt }], skipDuplicates: true });
   return res.count === 1;
 }
 
-/** A passing failure (network, Telegram busy): worth trying again next minute. */
-const retryable = (err: unknown) => !(err instanceof TelegramError) || err.code === 429 || err.code >= 500;
+/** Telegram could not be reached at all: the rest of this run waits for the next minute. */
+export const unreachable = (err: unknown) => err instanceof TelegramError && err.code === 0;
+/**
+ * A passing failure (network, Telegram busy): worth trying again next minute. After a timeout the
+ * message may have arrived all the same and come twice, which is better than not at all.
+ */
+export const retryable = (err: unknown) => !(err instanceof TelegramError) || unreachable(err) || err.code === 429 || err.code >= 500;
 
 /** Sends what is due. With no bot token, only the bell reminders go out. Returns what was sent. */
 export async function runReminders(token: string | null, now = new Date()): Promise<{ sent: PlannedReminder[]; failed: number }> {
   const planned = await planReminders(now);
   const sent: PlannedReminder[] = [];
   let failed = 0;
+  let offline = false;
   for (const r of planned) {
-    if (r.kind !== "departure" && !token) continue;
+    if (r.kind !== "departure" && (!token || offline)) continue;
     if (!(await claim(r.key))) continue;
     try {
       if (r.kind === "departure") {
@@ -186,10 +192,11 @@ export async function runReminders(token: string | null, now = new Date()): Prom
       sent.push(r);
     } catch (err) {
       failed++;
+      offline ||= unreachable(err);
       console.error(`Reminder ${r.kind} failed:`, err instanceof Error ? err.message : err);
       if ("chatId" in r && chatGone(err)) {
         // The person blocked the bot or the chat is gone: stop sending there.
-        await dropTelegramLink(r.userId, "the chat no longer accepts messages", null).catch(() => undefined);
+        await dropTelegramLink(r.userId, "the chat no longer accepts messages", null, prisma, false).catch(() => undefined);
       } else if (retryable(err)) {
         await prisma.reminderLog.deleteMany({ where: { key: r.key } }).catch(() => undefined);
       }

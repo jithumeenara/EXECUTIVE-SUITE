@@ -118,6 +118,7 @@ function PeopleForm(props: PeopleEditorProps) {
         </Link>
       )}
       {options.length > 0 && <SubmitButton className="h-12 w-full text-base">{t.save}</SubmitButton>}
+      {options.length > 0 && <p className="text-sm text-muted">{t.telegram}</p>}
     </ActionForm>
   );
 }

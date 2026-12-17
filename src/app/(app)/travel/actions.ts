@@ -10,15 +10,13 @@ import { audit } from "@/lib/audit";
 import { AuthorizationError, EVERYONE, MANAGERS, assertExecutiveVisible, authorize } from "@/lib/authz";
 import { enumOf, errorState, formObject, istDateTime, optionalText, optionalUuid, phone, requiredText, uuid, zodErrors, type FormState } from "@/lib/forms";
 import { JOURNEY_STATUSES, PICKUP_STATUSES, PICKUP_STATUS, TRAVEL_MODES } from "@/lib/labels";
-import { averageSpeedKmh } from "@/lib/travel-estimate";
 import { FIELD, openField, sealField } from "@/lib/field-crypto";
-import { formatDateTime, formatDuration, formatTime, minutesBetween, todayKey } from "@/lib/time";
+import { formatDateTime, formatTime, todayKey } from "@/lib/time";
 import { journeyAllowed, tripEnds } from "@/lib/staff-access";
 import { JOURNEY_RECORD_LEAD_HOURS, journeyTooEarly } from "@/lib/programme-timing";
 import { fmt } from "@/i18n";
 import { getDictionary } from "@/i18n/server";
-import { getSpeedAlertKmh } from "@/server/system-settings";
-import { isRoadOnly, journeyDistance, safetyAlertRecipients } from "@/server/trip";
+import { markTrip } from "@/server/trip-marks";
 
 const optionalNumber = (label: string, max: number) =>
   z
@@ -309,86 +307,27 @@ async function saveTrip(formData: FormData): Promise<string> {
   // Staff logins too, when allowed to mark trips: only journeys they drive, within their range.
   const user = await authorize(EVERYONE);
   const { id, kind, at } = TripSchema.parse(formObject(formData));
-  const now = new Date();
-  let when = now;
+  let typed: Date | null = null;
   if (at) {
     const parsed = istDateTime("Time").safeParse(at);
     if (!parsed.success) throw new AuthorizationError("Enter a valid date and time.");
-    when = parsed.data;
+    typed = parsed.data;
   }
-  if (when.getTime() > now.getTime() + 2 * 60_000) throw new AuthorizationError("That time is in the future.");
-
-  const j = await prisma.journey.findUnique({
-    where: { id },
-    include: {
-      segments: { orderBy: { position: "asc" }, select: { mode: true, distanceKm: true, driverId: true } },
-      fromProgramme: { select: { venue: { select: { latitude: true, longitude: true } } } },
-      toProgramme: { select: { venue: { select: { latitude: true, longitude: true } } } },
-      executive: { select: { id: true, name: true } },
+  const r = await markTrip({
+    id,
+    kind,
+    at: typed,
+    actorId: user.id,
+    allowed: async (j) => {
+      await assertExecutiveVisible(user, j.executiveId);
+      if (user.role === "staff" && (!user.staff?.markTrips || !journeyAllowed(user.staff, todayKey(), j) || !tripEnds(user.staff, j)[kind])) throw new AuthorizationError("You can mark only your own trips.");
     },
   });
-  if (!j) throw new AuthorizationError("This journey no longer exists.");
-  await assertExecutiveVisible(user, j.executiveId);
-  if (user.role === "staff") {
-    if (!user.staff?.markTrips || !journeyAllowed(user.staff, todayKey(), j) || !tripEnds(user.staff, j)[kind]) throw new AuthorizationError("You can mark only your own trips.");
-  }
-  if (j.status === "CANCELLED") throw new AuthorizationError("This journey is cancelled.");
   const t = (await getDictionary()).staffDay;
   // "Now" never replaces a time already there (an old page, a request sent twice); typing a time does.
-  const recorded = kind === "departed" ? j.actualDeparture : j.actualArrival;
-  if (!at && recorded) throw new AuthorizationError(fmt(kind === "departed" ? t.alreadyLeft : t.alreadyArrived, { time: formatTime(recorded) }));
-  if (when.getTime() < j.plannedDeparture.getTime() - JOURNEY_RECORD_LEAD_HOURS * 3600_000) throw new AuthorizationError("That time is long before the planned departure.");
-
-  const departed = kind === "departed" ? when : j.actualDeparture;
-  const arrived = kind === "arrived" ? when : j.actualArrival;
-  if (kind === "arrived" && !departed) throw new AuthorizationError("Record the departure first.");
-  if (departed && arrived && arrived <= departed) throw new AuthorizationError("Arrival must be after the departure.");
-
-  const distance = isRoadOnly(j) ? journeyDistance(j) : null;
-  const speed = arrived ? averageSpeedKmh(distance?.km, departed, arrived) : null;
-  const limit = await getSpeedAlertKmh();
-  const newlyFast = speed !== null && speed > limit && !(j.averageSpeedKmh !== null && j.averageSpeedKmh > limit);
-
-  await prisma.$transaction(async (tx) => {
-    // Only if nobody marked or cancelled it since it was read above.
-    const res = await tx.journey.updateMany({
-      where: { id, status: j.status, actualDeparture: j.actualDeparture, actualArrival: j.actualArrival },
-      data: {
-        actualDeparture: departed,
-        actualArrival: arrived,
-        averageSpeedKmh: speed,
-        status: arrived ? "COMPLETED" : "IN_PROGRESS",
-      },
-    });
-    if (res.count === 0) throw new AuthorizationError("Someone changed this trip at the same moment. Reload the page and try again.");
-    const trip = `${j.origin} → ${j.destination}`;
-    await audit(tx, {
-      actorId: user.id,
-      action: kind === "departed" ? "journey.departed" : "journey.arrived",
-      entityType: "journey",
-      entityId: id,
-      summary:
-        kind === "departed"
-          ? `Departed ${trip} at ${formatTime(when)}`
-          : `Arrived ${trip} at ${formatTime(when)}${speed !== null ? ` · average ${speed} km/h over ${distance!.km} km` : ""}`,
-      data: { at: when.toISOString(), ...(speed !== null ? { averageSpeedKmh: speed, distanceKm: distance!.km, distanceSource: distance!.source, limitKmh: limit } : {}) },
-    });
-    if (newlyFast && departed && arrived) {
-      // Kept short: no addresses or route in the text (it may later be forwarded to Telegram).
-      const recipients = await safetyAlertRecipients(j.executiveId);
-      await tx.notification.createMany({
-        data: recipients.map((userId) => ({
-          userId,
-          kind: "journey.speed",
-          severity: "critical" as const,
-          title: `Fast trip: ${speed} km/h average`,
-          body: `${j.executive.name}: ${distance!.km} km in ${formatDuration(minutesBetween(departed, arrived))} (limit ${limit} km/h). Please check with the driver.`,
-          href: `/travel/${id}`,
-        })),
-      });
-    }
-  });
-  if (kind === "departed") return fmt(t.savedLeft, { time: formatTime(when) });
-  if (speed === null) return fmt(t.savedArrived, { time: formatTime(when) });
-  return `${fmt(t.savedArrived, { time: formatTime(when) })} Average speed ${speed} km/h${newlyFast ? `, above the ${limit} km/h limit: the office has been alerted` : ""}.`;
+  if ("already" in r) throw new AuthorizationError(fmt(kind === "departed" ? t.alreadyLeft : t.alreadyArrived, { time: formatTime(r.already) }));
+  const time = formatTime(r.at);
+  if (kind === "departed") return fmt(t.savedLeft, { time });
+  if (r.speed === null) return fmt(t.savedArrived, { time });
+  return `${fmt(t.savedArrived, { time })} Average speed ${r.speed} km/h${r.tooFast !== null ? `, above the ${r.tooFast} km/h limit: the office has been alerted` : ""}.`;
 }

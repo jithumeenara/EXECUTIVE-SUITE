@@ -108,7 +108,7 @@ export const SETTING_SECTIONS: SettingSection[] = [
   {
     id: "reminders",
     title: "Reminders",
-    description: "Sent by the worker (npm run worker). Morning schedule, end-of-day summary and the start/finish questions go to Telegram; the reminder before departure goes to the bell (and on to Telegram).",
+    description: "Sent by the worker (npm run worker). Morning schedule, end-of-day summary and the start/finish questions go to Telegram; the reminder before departure goes to the bell (and on to Telegram). Staff linked to Telegram get the days they go along and the trips they drive.",
     status: "In use when the worker runs. Reminders never change a programme.",
     fields: [
       {
@@ -124,7 +124,7 @@ export const SETTING_SECTIONS: SettingSection[] = [
         label: "End-of-day summary at",
         kind: "text",
         max: 5,
-        hint: "Leave empty for 21:00; type off to stop it. Goes to office staff and executives.",
+        hint: "Leave empty for 21:00; type off to stop it. Goes to office staff and executives. Staff who go along get tomorrow's day at the same time.",
         pattern: { regex: "^(off|([01][0-9]|2[0-3]):[0-5][0-9])$", message: "Enter a time like 21:00, or off." },
       },
       {
@@ -132,7 +132,7 @@ export const SETTING_SECTIONS: SettingSection[] = [
         label: "Remind before departure (minutes)",
         kind: "text",
         max: 3,
-        hint: "Leave empty for 30 minutes; 5 to 180, or off. Goes to the executive and their PAs.",
+        hint: "Leave empty for 30 minutes; 5 to 180, or off. Goes to the executive and their PAs; the driver gets the trip with Departed and Arrived buttons.",
         pattern: { regex: "^(off|[5-9]|[1-9][0-9]|1[0-7][0-9]|180)$", message: "Enter 5 to 180, or off." },
       },
     ],
