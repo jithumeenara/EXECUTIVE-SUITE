@@ -1,11 +1,11 @@
 // What staff get on Telegram (pure): the day sheet of the people who go along, and the message of a
-// trip with its "Departed" / "Arrived" button. Times, places and names only: no phone numbers, no
+// trip with its "Departed" / "Arrived" button, and "is it over?" when a programme ends. Times, places and names only: no phone numbers, no
 // booking numbers and no notes. Both languages in one message: staff without a login have chosen none.
 import { shortDay } from "@/i18n/dates";
 import { directionsUrl } from "./labels";
 import { oneLine } from "./schedule-alerts";
 import { dayAllowed, type StaffAccessView } from "./staff-access";
-import { TELEGRAM_MAX, type InlineButton, type TripEnd } from "./telegram-format";
+import { TELEGRAM_MAX, programmeButton, type InlineButton, type InlineKeyboard, type TripEnd } from "./telegram-format";
 import { formatTime, istDateKey, parseISTDateTime } from "./time";
 
 const two = (ml: string, en: string) => `${ml} · ${en}`;
@@ -220,6 +220,81 @@ export function tripKeyboard(t: TripCard): TripKeyboard {
   if (url && url.length <= 2000) rows.push([{ text: two("🗺 വഴി", "Directions"), url }]);
   return { inline_keyboard: rows };
 }
+
+// "Is it over?": asked when a programme is about to end, with buttons.
+
+/** Asked this long before the expected end, so the next trip can be planned in time. */
+export const OVER_ASK_BEFORE_MIN = 5;
+/** A late worker still asks for this long after the end; by then the PAs have been asked too. */
+export const OVER_LATE_MIN = 120;
+/** A button is still taken this long after the end. */
+export const OVER_TAP_WITHIN_MIN = 12 * 60;
+
+/** Never before it starts, however short it is. */
+export const overDue = (p: { start: Date; end: Date }, now: Date) =>
+  now >= p.start && now.getTime() >= p.end.getTime() - OVER_ASK_BEFORE_MIN * 60_000 && now.getTime() < p.end.getTime() + OVER_LATE_MIN * 60_000;
+export const overOpen = (p: { start: Date; end: Date }, now: Date) => now >= p.start && now.getTime() < p.end.getTime() + OVER_TAP_WITHIN_MIN * 60_000;
+
+/** "Over" comes up where "+15" was: a second tap this soon after an answer is not a new answer. */
+export const OVER_AFTER_ANSWER_MS = 60_000;
+
+/**
+ * The staff who are with the executive when a programme ends: put on that day and not gone by then,
+ * or the driver who brings them there or takes them on. `trips`: that executive's, not cancelled, legs
+ * in order. Of trips tied to no programme only the last one to leave before it starts, and the first
+ * one after it ends that leaves before the `next` programme, so no other driver learns where they are.
+ */
+export function staffAtEnd(
+  p: { id: string; start: Date; end: Date; next: Date | null },
+  people: { driverId: string | null; from: Date | null; until: Date | null }[],
+  trips: { fromProgrammeId: string | null; toProgrammeId: string | null; departs: Date; drivers: (string | null)[] }[],
+): Set<string> {
+  const inOrder = [...trips].sort((a, b) => a.departs.getTime() - b.departs.getTime());
+  const before = inOrder.filter((t) => t.departs < p.start).at(-1);
+  const after = inOrder.find((t) => t.departs >= p.end && (!p.next || t.departs < p.next));
+  const loose = (t: (typeof trips)[number] | undefined) => (t && !t.toProgrammeId && !t.fromProgrammeId ? t.drivers : []);
+  const ids = [
+    ...people.filter((x) => (!x.from || x.from < p.end) && (!x.until || x.until >= p.end)).map((x) => x.driverId),
+    // Car, flight, car: the first driver stays behind, the last one is at the programme.
+    ...trips.flatMap((t) => [...(t.toProgrammeId === p.id ? t.drivers.slice(-1) : []), ...(t.fromProgrammeId === p.id ? t.drivers.slice(0, 1) : [])]),
+    ...loose(before).slice(-1),
+    ...loose(after).slice(0, 1),
+  ];
+  return new Set(ids.filter((id) => id !== null));
+}
+
+export interface OverCard {
+  id: string;
+  title: string;
+  venue: string | null;
+  executive: string;
+  start: Date;
+  /** The expected end: the official one, or later when it runs over. */
+  end: Date;
+  state: "ask" | "longer" | "over" | Exclude<Off, null>;
+}
+
+export function overText(c: OverCard): string {
+  const head = {
+    ask: `❓ ${two("കഴിഞ്ഞോ?", "Is it over?")}`,
+    longer: `⏱ ${two(`${formatTime(c.end)} വരെ നീളും`, `Runs over until ${formatTime(c.end)}`)}`,
+    over: `✅ ${two("കഴിഞ്ഞു", "Over")}`,
+    ...OFF,
+  }[c.state];
+  return [head, `📍 ${span(c.start, c.end)}  ${line(c.title)}`, ...(c.venue ? [`   ${line(c.venue)}`] : []), `👤 ${line(c.executive)}`].join("\n");
+}
+
+/**
+ * The running-over buttons carry the end shown, so only the first answer moves it. Once it was made
+ * longer only "Over" stays: a quick second tap adds nothing, and the question comes again later.
+ */
+export function overKeyboard(c: OverCard): InlineKeyboard {
+  if (c.state !== "ask" && c.state !== "longer") return { inline_keyboard: [] };
+  const over = [programmeButton(two("✅ കഴിഞ്ഞു", "Over"), "done", c.id)];
+  return { inline_keyboard: c.state === "longer" ? [over] : [over, [programmeButton("+15 min", "x15", c.id, c.end), programmeButton("+30 min", "x30", c.id, c.end), programmeButton("+45 min", "x45", c.id, c.end)]] };
+}
+
+export const OVER_TOO_SOON = two("ഇപ്പോൾ രേഖപ്പെടുത്തിയതേയുള്ളൂ. കഴിഞ്ഞെങ്കിൽ ഒരു മിനിറ്റിനു ശേഷം അമർത്തുക.", "It was just recorded. If it is over, tap again in a minute.");
 
 /** Why a mark was refused, in both languages (the codes of TripRefusal). */
 export const TRIP_REFUSED = {

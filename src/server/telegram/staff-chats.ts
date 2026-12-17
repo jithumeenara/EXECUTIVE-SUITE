@@ -3,12 +3,14 @@ import { prisma } from "@/lib/db";
 import type { Prisma } from "@/generated/prisma/client";
 import { AuthorizationError } from "@/lib/authz-error";
 import { ROLES, type Role } from "@/lib/permissions";
-import { journeyAllowed, tripEnds } from "@/lib/staff-access";
-import { TRIP_REFUSED, tripKeyboard, tripText, type DayData, type Off, type StaffReach, type TripCard } from "@/lib/staff-message";
+import { effectiveEnd } from "@/lib/conflicts";
+import { journeyAllowed, programmeAllowed, tripEnds } from "@/lib/staff-access";
+import { OVER_AFTER_ANSWER_MS, OVER_TOO_SOON, TRIP_REFUSED, overKeyboard, overOpen, overText, staffAtEnd, tripKeyboard, tripText, type DayData, type Off, type OverCard, type StaffReach, type TripCard, type TripKeyboard } from "@/lib/staff-message";
 import type { TripEnd } from "@/lib/telegram-format";
 import { isTwoFactorRequired } from "@/lib/two-factor-policy";
 import { istDateKey, istDayRange, parseDateKey } from "@/lib/time";
 import { getTwoFactorPolicy } from "@/server/system-settings";
+import { extendProgrammeBy, recordProgrammeHeld, setProgrammeStatus, type Actor } from "@/server/programme-status";
 import { TripRefusal, markTrip } from "@/server/trip-marks";
 import { telegramRole } from "./links";
 
@@ -156,7 +158,101 @@ export function tripCard(who: StaffChat, j: TripRow): TripCard {
   };
 }
 
-type Tapped = { note: string; alert: boolean; message: { text: string; keyboard: ReturnType<typeof tripKeyboard> } | null };
+type Tapped = { note: string; alert: boolean; message: { text: string; keyboard: TripKeyboard } | null };
+
+const PROGRAMME = {
+  id: true,
+  executiveId: true,
+  title: true,
+  officialStart: true,
+  officialEnd: true,
+  expectedEnd: true,
+  status: true,
+  venue: { select: { name: true } },
+  executive: { select: { name: true, active: true } },
+} as const satisfies Prisma.ProgrammeSelect;
+export type ProgrammeRow = Prisma.ProgrammeGetPayload<{ select: typeof PROGRAMME }>;
+type Marked = Pick<ProgrammeRow, "id" | "executiveId" | "officialStart" | "officialEnd" | "expectedEnd" | "status">;
+
+/** On the schedule and not marked as over. */
+const OPEN = ["PLANNED", "CONFIRMED", "EN_ROUTE", "ONGOING"] as const;
+const isOpen = (status: string) => (OPEN as readonly string[]).includes(status);
+
+/** Programmes that have started and may be about to end. */
+export const programmesOn = (now: Date) =>
+  prisma.programme.findMany({ where: { status: { in: [...OPEN] }, executive: { active: true }, officialStart: { lte: now, gt: new Date(now.getTime() - 48 * 3600_000) } }, orderBy: { officialStart: "asc" }, select: PROGRAMME });
+
+/** Staff ids that are with the executive when this programme ends (rule: staffAtEnd). */
+export async function staffThere(p: Pick<Marked, "id" | "executiveId" | "officialStart" | "officialEnd">): Promise<Set<string>> {
+  const date = istDateKey(p.officialStart);
+  const { start, end } = istDayRange(date);
+  const [people, trips, next] = await Promise.all([
+    prisma.dayPerson.findMany({ where: { executiveId: p.executiveId, date: parseDateKey(date)!, driverId: { not: null } }, select: { driverId: true, startsAt: true, endsAt: true } }),
+    prisma.journey.findMany({
+      where: { executiveId: p.executiveId, status: { not: "CANCELLED" }, OR: [{ toProgrammeId: p.id }, { fromProgrammeId: p.id }, { plannedDeparture: { gte: start, lt: end } }] },
+      select: { fromProgrammeId: true, toProgrammeId: true, plannedDeparture: true, segments: { orderBy: { position: "asc" }, select: { driverId: true } } },
+    }),
+    prisma.programme.findFirst({ where: { executiveId: p.executiveId, id: { not: p.id }, status: { notIn: ["DRAFT", "CANCELLED", "POSTPONED"] }, officialStart: { gte: p.officialStart } }, orderBy: { officialStart: "asc" }, select: { officialStart: true } }),
+  ]);
+  return staffAtEnd(
+    { id: p.id, start: p.officialStart, end: p.officialEnd, next: next?.officialStart ?? null },
+    people.map((x) => ({ driverId: x.driverId, from: x.startsAt, until: x.endsAt })),
+    trips.map((t) => ({ ...t, departs: t.plannedDeparture, drivers: t.segments.map((s) => s.driverId) })),
+  );
+}
+
+/** Their login, if any, lets them mark this programme. (Whether they are there: staffThere.) */
+export const loginMarks = (who: StaffChat, p: Marked, now: Date) =>
+  (who.executiveIds === null || who.executiveIds.includes(p.executiveId)) && (!who.staff || (who.staff.markProgrammes && programmeAllowed(who.staff, istDateKey(now), p)));
+
+/** `tapped`: after an answer; a programme that goes on then shows until when. */
+export function overCard(p: ProgrammeRow, tapped: boolean): OverCard {
+  const state = offOf(p.status) ?? (p.status === "COMPLETED" ? "over" : tapped ? "longer" : "ask");
+  return { id: p.id, title: p.title, venue: p.venue?.name ?? null, executive: p.executive.name, start: p.officialStart, end: effectiveEnd(p), state };
+}
+
+const SAVED = "സേവ് ചെയ്തു · Saved";
+const ALREADY = "നേരത്തേ രേഖപ്പെടുത്തി · Already recorded";
+const NOT_SAVED = "സേവ് ആയില്ല. ഓഫീസിനെ അറിയിക്കുക. · Not saved. Please tell the office.";
+
+/**
+ * "Over" (minutes null) or "+15 / +30 / +45" tapped by somebody who is with the executive. Null when it
+ * is not theirs to answer (any more), or not its time. Saved by the same rules as the web, and the
+ * first answer counts: "Over" is refused for a minute after somebody made it longer.
+ */
+export async function tapProgramme(driverId: string, programmeId: string, minutes: number | null, fromEnd: Date | null): Promise<Tapped | null> {
+  const [[who], before] = await Promise.all([staffChats({ driverId }), prisma.programme.findUnique({ where: { id: programmeId }, select: PROGRAMME })]);
+  if (!who || !before || !before.executive.active || before.status === "DRAFT" || (minutes !== null && !fromEnd)) return null;
+  const allows = async (p: Marked) => {
+    const now = new Date();
+    return overOpen({ start: p.officialStart, end: effectiveEnd(p) }, now) && loginMarks(who, p, now) && (await staffThere(p)).has(who.driverId);
+  };
+  if (!(await allows(before))) return null;
+  // The least a staff login may do, also for somebody who works as a PA: their own rights are in the app.
+  const actor: Actor = { id: who.userId, name: who.name, role: "staff", allows };
+  let saved = false;
+  let failed = false;
+  if (isOpen(before.status)) {
+    const last = minutes === null ? await prisma.programmeStatusEvent.findFirst({ where: { programmeId }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], select: { fromStatus: true, toStatus: true, createdAt: true } }) : null;
+    if (last && last.fromStatus === last.toStatus && Date.now() - last.createdAt.getTime() < OVER_AFTER_ANSWER_MS) return { note: OVER_TOO_SOON, alert: true, message: null };
+    try {
+      if (minutes !== null) saved = (await extendProgrammeBy(actor, programmeId, minutes, { channel: "telegram", fromEnd: fromEnd! })).changed;
+      else if (before.status === "ONGOING") saved = (await setProgrammeStatus(actor, programmeId, "COMPLETED", { channel: "telegram" })).result === "changed";
+      else saved = (await recordProgrammeHeld(actor, programmeId, { channel: "telegram", overNow: true })).result === "changed";
+    } catch (err) {
+      if (!(err instanceof AuthorizationError)) console.error("Telegram programme button failed:", err instanceof Error ? err.message : err);
+      failed = true;
+    }
+  }
+  const p = await prisma.programme.findUnique({ where: { id: programmeId }, select: PROGRAMME });
+  if (!p) return null;
+  // Refused because somebody else answered at the same moment: theirs is shown, like any earlier answer.
+  if (failed && p.status === before.status && effectiveEnd(p).getTime() === effectiveEnd(before).getTime()) return { note: NOT_SAVED, alert: true, message: null };
+  // "Over" tapped while somebody changed it: it is still open, so the question stays as it is.
+  if (minutes === null && !saved && isOpen(p.status)) return { note: TRIP_REFUSED.busy, alert: true, message: null };
+  const card = overCard(p, true);
+  return { note: saved ? SAVED : ALREADY, alert: false, message: { text: overText(card), keyboard: overKeyboard(card) } };
+}
 
 /** "Arrived" comes up where "Departed" was: a second tap this soon is not an arrival. */
 const ARRIVE_AFTER_MS = 2 * 60_000;
@@ -165,7 +261,7 @@ const ARRIVE_AFTER_MS = 2 * 60_000;
 export async function tapTrip(driverId: string, end: TripEnd, journeyId: string): Promise<Tapped> {
   const [who] = await staffChats({ driverId });
   if (!who) return { note: TRIP_REFUSED["not-yours"], alert: true, message: null };
-  let note = "സേവ് ചെയ്തു · Saved";
+  let note = SAVED;
   let alert = false;
   try {
     const r = await markTrip({
@@ -179,7 +275,7 @@ export async function tapTrip(driverId: string, end: TripEnd, journeyId: string)
         if (end === "arrived" && j.actualDeparture && Date.now() - j.actualDeparture.getTime() < ARRIVE_AFTER_MS) throw new TripRefusal("order", "Arrival must be after the departure.");
       },
     });
-    if ("already" in r) note = "നേരത്തേ രേഖപ്പെടുത്തി · Already recorded";
+    if ("already" in r) note = ALREADY;
   } catch (err) {
     if (!(err instanceof TripRefusal)) {
       console.error("Telegram trip button failed:", err instanceof Error ? err.message : err);

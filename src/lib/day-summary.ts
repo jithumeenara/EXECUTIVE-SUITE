@@ -20,7 +20,7 @@ export interface SummaryRow {
   outcome: Outcome;
   officialStart: Date;
   officialEnd: Date;
-  /** First time it was marked ongoing. */
+  /** First time it was marked ongoing; null when it was only said to be over (both marks at once). */
   actualStart: Date | null;
   /** Time it was marked completed (last time, if reopened). */
   actualEnd: Date | null;
@@ -38,7 +38,8 @@ export function summariseDay(programmes: SummaryProgramme[], now: Date) {
     .sort((a, b) => a.officialStart.getTime() - b.officialStart.getTime())
     .map((p) => {
       const events = p.events.slice().sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
-      const actualStart = events.find((e) => e.toStatus === "ONGOING")?.createdAt ?? null;
+      const began = events.find((e) => e.toStatus === "ONGOING")?.createdAt ?? null;
+      const actualStart = events.some((e) => e.toStatus === "COMPLETED" && e.createdAt.getTime() === began?.getTime()) ? null : began;
       const actualEnd = p.status === "COMPLETED" ? ([...events].reverse().find((e) => e.toStatus === "COMPLETED")?.createdAt ?? null) : null;
       const outcome: Outcome =
         p.status === "COMPLETED" ? "completed"

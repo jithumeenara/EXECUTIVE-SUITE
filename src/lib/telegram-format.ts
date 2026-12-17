@@ -232,7 +232,7 @@ export const HELP_TEXT = [
   "/stop – unlink this chat",
 ].join("\n");
 
-const button = (text: string, verb: ProgrammeVerb, programmeId: string, fromEnd?: Date): InlineButton => ({
+export const programmeButton = (text: string, verb: ProgrammeVerb, programmeId: string, fromEnd?: Date): InlineButton => ({
   text,
   callback_data: `p:${verb}:${programmeId}${fromEnd ? `:${Math.floor(fromEnd.getTime() / 60_000).toString(36)}` : ""}`,
 });
@@ -243,12 +243,12 @@ export function startQuestion(q: { programmeId: string; title: string; executive
   if (q.ended) {
     return {
       text: `❓ Did “${q.title}”${where} take place? (${q.executive}, ${q.start})`,
-      keyboard: { inline_keyboard: [[button("✅ Yes, it took place", "held", q.programmeId)]] },
+      keyboard: { inline_keyboard: [[programmeButton("✅ Yes, it took place", "held", q.programmeId)]] },
     };
   }
   return {
     text: `❓ Has “${q.title}”${where} started? (${q.executive}, planned ${q.start})`,
-    keyboard: { inline_keyboard: [[button("▶️ Started", "start", q.programmeId)]] },
+    keyboard: { inline_keyboard: [[programmeButton("▶️ Started", "start", q.programmeId)]] },
   };
 }
 
@@ -258,10 +258,10 @@ export function finishQuestion(q: { programmeId: string; title: string; executiv
     text: `❓ Has “${q.title}” finished? (${q.executive}, expected to end ${formatTime(q.end)})`,
     keyboard: {
       inline_keyboard: [
-        [button("✅ Completed", "done", q.programmeId)],
+        [programmeButton("✅ Completed", "done", q.programmeId)],
         // The running-over buttons carry the end shown here, so only the first answer moves it.
-        [button("+15 min", "x15", q.programmeId, q.end), button("+30 min", "x30", q.programmeId, q.end), button("+45 min", "x45", q.programmeId, q.end)],
-        [button("Other…", "xoth", q.programmeId, q.end)],
+        [programmeButton("+15 min", "x15", q.programmeId, q.end), programmeButton("+30 min", "x30", q.programmeId, q.end), programmeButton("+45 min", "x45", q.programmeId, q.end)],
+        [programmeButton("Other…", "xoth", q.programmeId, q.end)],
       ],
     },
   };

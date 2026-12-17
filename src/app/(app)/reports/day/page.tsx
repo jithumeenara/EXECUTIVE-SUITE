@@ -170,7 +170,7 @@ export default async function DayReportPage({ searchParams }: PageProps<"/report
                       Planned {formatTime(r.officialStart)}–{formatTime(r.officialEnd)}
                     </span>
                     <span className={cn("tabular-nums", r.lateStartMinutes >= 10 && "font-semibold text-brand-700")}>
-                      {r.actualStart ? `Actual ${formatTime(r.actualStart)}–${r.actualEnd ? formatTime(r.actualEnd) : "…"}` : "No actual times"}
+                      {r.actualStart ? `Actual ${formatTime(r.actualStart)}–${r.actualEnd ? formatTime(r.actualEnd) : "…"}` : r.actualEnd ? `Over by ${formatTime(r.actualEnd)}` : "No actual times"}
                     </span>
                     <span>
                       <Badge tone={OUTCOME[r.outcome].tone}>{OUTCOME[r.outcome].label}</Badge>

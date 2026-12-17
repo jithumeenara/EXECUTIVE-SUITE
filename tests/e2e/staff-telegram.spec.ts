@@ -292,6 +292,131 @@ test.describe("staff on Telegram", () => {
     expect(to("driver", moved)).toEqual([]);
   });
 
+  test("a programme that ends: the driver alone can answer, and so can who goes along", async ({ request }) => {
+    test.setTimeout(150_000);
+    const user = `e2esheet${run}`;
+    const ist = (d: Date) => new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Kolkata", dateStyle: "short", timeStyle: "short" }).format(d).replace(" ", "T");
+    const minutes = (n: number) => new Date(Math.floor(Date.now() / 60_000) * 60_000 + n * 60_000);
+    const name = `E2E over ${run}`;
+    const end = minutes(3);
+    const add = (status: string, from = minutes(-60), to = end) =>
+      insert(`INSERT INTO programmes (id, "executiveId", title, "officialStart", "officialEnd", status, "updatedAt") VALUES (gen_random_uuid(), $1, $2, $3, $4, $5::"ProgrammeStatus", now())`, [mine, name, from.toISOString(), to.toISOString(), status]);
+    const programme = async (id: string) => (await db.query(`SELECT status, "expectedEnd" AT TIME ZONE 'UTC' AS "expectedEnd", "updatedById" FROM programmes WHERE id = $1`, [id])).rows[0];
+    const asked = (at: Date) => worker(ist(at)).filter((s) => s.text.includes(name));
+    const tag = (d: Date) => Math.floor(d.getTime() / 60_000).toString(36);
+    // "driver" has a limited login that may not mark programmes; "other" drives without a login.
+    const id = await add("CONFIRMED");
+    const cars = [await trip("Beach house", minutes(-120), [ids.driver]), await trip("Beach house", minutes(-120), [ids.other])];
+    for (const car of cars) await db.query(`UPDATE journeys SET "toProgrammeId" = $2 WHERE id = $1`, [car, id]);
+
+    // Nobody goes along: the driver is asked, once, some minutes before the end.
+    expect(asked(minutes(-10))).toEqual([]);
+    const q = asked(minutes(0));
+    expect(q.map((s) => s.chat)).toEqual([String(chatOf.other)]);
+    expect(q[0].text).toContain("Is it over?");
+    expect(q[0].buttons.flat().map((b) => b.callback_data)).toEqual([`p:done:${id}`, `p:x15:${id}:${tag(end)}`, `p:x30:${id}:${tag(end)}`, `p:x45:${id}:${tag(end)}`]);
+    expect(asked(minutes(0))).toEqual([]);
+
+    // Not theirs: not there, a login without the right, another Telegram user, a button of the office.
+    for (const [data, chat, from] of [
+      [`p:done:${id}`, chatOf.gunman, chatOf.gunman],
+      [`p:x15:${id}:${tag(end)}`, chatOf.gunman, chatOf.gunman],
+      [`p:done:${id}`, chatOf.driver, chatOf.driver],
+      [`p:done:${id}`, chatOf.other, chatOf.other + 5],
+      [`p:start:${id}`, chatOf.other, chatOf.other],
+      [`p:held:${id}`, chatOf.other, chatOf.other],
+      [`p:xoth:${id}:${tag(end)}`, chatOf.other, chatOf.other],
+      [`p:x15:${id}`, chatOf.other, chatOf.other],
+    ] as const) {
+      const r = await tap(request, data, chat, from);
+      expect(r.text, data).toMatch(/no longer valid|not linked/);
+      expect(r.text ?? "").not.toContain(name);
+      expect(await programme(id), data).toEqual({ status: "CONFIRMED", expectedEnd: null, updatedById: null });
+    }
+
+    // +15, tapped several times at once: fifteen minutes, not more.
+    const taps = await Promise.all(Array.from({ length: 5 }, () => tap(request, `p:x15:${id}:${tag(end)}`, chatOf.other)));
+    expect(taps.some((r) => r.text?.includes("Runs over until"))).toBe(true);
+    const longer = new Date(end.getTime() + 15 * 60_000);
+    expect((await programme(id)).expectedEnd).toEqual(longer);
+    expect((await db.query(`SELECT summary, "actorId" FROM audit_logs WHERE "entityId" = $1`, [id])).rows).toEqual([{ summary: expect.stringContaining(`(E2E Sheet other ${run}, Telegram)`), actorId: null }]);
+
+    // Asked again at the new end, now also somebody put on the day; the first answer counts for all.
+    await db.query(`INSERT INTO day_people (id, "executiveId", date, "driverId", "updatedAt") VALUES (gen_random_uuid(), $1, $2, $3, now()) ON CONFLICT DO NOTHING`, [mine, ist(minutes(-60)).slice(0, 10), ids.gunman]);
+    expect(asked(new Date(longer.getTime() - 4 * 60_000)).map((s) => s.chat).sort()).toEqual([String(chatOf.gunman), String(chatOf.other)].sort());
+    // A few minutes have passed since "+15" (right after it, "Over" is refused: see the next test).
+    await db.query(`UPDATE programme_status_events SET "createdAt" = "createdAt" - interval '2 minutes' WHERE "programmeId" = $1`, [id]);
+    const over = await tap(request, `p:done:${id}`, chatOf.gunman);
+    expect(over.text).toContain("✅ കഴിഞ്ഞു · Over");
+    expect(over.reply_markup?.inline_keyboard.flat() ?? []).toEqual([]);
+    expect((await programme(id)).status).toBe("COMPLETED");
+    const late = await tap(request, `p:x30:${id}:${tag(longer)}`, chatOf.other);
+    expect(late.text).toContain("✅ കഴിഞ്ഞു · Over");
+    expect(await programme(id)).toMatchObject({ status: "COMPLETED", expectedEnd: longer });
+    const notes = (await db.query(`SELECT "toStatus", note FROM programme_status_events WHERE "programmeId" = $1 ORDER BY "createdAt", id`, [id])).rows;
+    expect(notes.map((n) => n.toStatus)).toEqual(["CONFIRMED", "ONGOING", "COMPLETED"]);
+    expect(notes[2].note).toContain(`E2E Sheet gunman ${run}, via Telegram`);
+
+    // A login that may mark programmes is asked and recorded as itself; a later programme is nobody's to end.
+    await db.query(`UPDATE staff_access SET "markProgrammes" = true WHERE "userId" = $1`, [user]);
+    const going = await add("ONGOING");
+    const later = await add("CONFIRMED", minutes(30), minutes(90));
+    await db.query(`UPDATE journeys SET "fromProgrammeId" = $2, "toProgrammeId" = $3 WHERE id = $1`, [cars[0], going, later]);
+    expect((await tap(request, `p:done:${later}`, chatOf.driver)).text).toContain("no longer valid");
+    expect((await tap(request, `p:done:${going}`, chatOf.driver)).text).toContain("Over");
+    expect(await programme(going)).toMatchObject({ status: "COMPLETED", updatedById: user });
+    expect((await programme(later)).status).toBe("CONFIRMED");
+    // A cancelled one shows that, and stays cancelled.
+    await db.query(`UPDATE programmes SET status = 'CANCELLED', "officialStart" = $2 WHERE id = $1`, [later, minutes(-30).toISOString()]);
+    expect((await tap(request, `p:done:${later}`, chatOf.driver)).text).toContain("Cancelled");
+    expect((await programme(later)).status).toBe("CANCELLED");
+    await db.query(`DELETE FROM day_people WHERE "executiveId" = $1`, [mine]);
+  });
+
+  test.describe("the first answer counts", () => {
+    const minutes = (n: number) => new Date(Math.floor(Date.now() / 60_000) * 60_000 + n * 60_000);
+    const tag = (d: Date) => Math.floor(d.getTime() / 60_000).toString(36);
+    const end = minutes(5);
+    const add = async (what: string) => {
+      const id = await insert(`INSERT INTO programmes (id, "executiveId", title, "officialStart", "officialEnd", status, "updatedAt") VALUES (gen_random_uuid(), $1, $2, $3, $4, 'CONFIRMED', now())`, [mine, `E2E ${what} ${run}`, minutes(-60).toISOString(), end.toISOString()]);
+      await db.query(`UPDATE journeys SET "toProgrammeId" = $2 WHERE id = $1`, [await trip("Beach house", minutes(-120), [ids.other]), id]);
+      return id;
+    };
+    const programme = async (id: string) => (await db.query(`SELECT status, "expectedEnd" AT TIME ZONE 'UTC' AS "expectedEnd" FROM programmes WHERE id = $1`, [id])).rows[0];
+
+    // "Over" takes the place of "+15": a double tap must not end the programme.
+    test("no “Over” right after “+15”", async ({ request }) => {
+      const twice = await add("double tap");
+      const longer = new Date(end.getTime() + 15 * 60_000);
+      expect((await tap(request, `p:x15:${twice}:${tag(end)}`, chatOf.other)).text).toContain("Runs over until");
+      const second = await tap(request, `p:done:${twice}`, chatOf.other);
+      expect(await programme(twice)).toEqual({ status: "CONFIRMED", expectedEnd: longer });
+      expect(second.text).toContain("in a minute");
+      await db.query(`UPDATE programme_status_events SET "createdAt" = "createdAt" - interval '2 minutes' WHERE "programmeId" = $1`, [twice]);
+      expect((await tap(request, `p:done:${twice}`, chatOf.other)).text).toContain("✅ കഴിഞ്ഞു · Over");
+      expect((await programme(twice)).status).toBe("COMPLETED");
+    });
+
+    // Somebody ends it while "+45" is on its way: the tap waits for that row and then finds it over.
+    test("nothing is added to a programme that was just ended", async ({ request }) => {
+      const racing = await add("race");
+      const other = new pg.Client({ connectionString: envValue("DATABASE_URL") });
+      await other.connect();
+      try {
+        await other.query("BEGIN");
+        await other.query(`UPDATE programmes SET status = 'COMPLETED' WHERE id = $1`, [racing]);
+        const late = tap(request, `p:x45:${racing}:${tag(end)}`, chatOf.other);
+        await expect.poll(async () => (await db.query(`SELECT 1 FROM pg_locks WHERE NOT granted`)).rowCount, { timeout: 20_000 }).toBeGreaterThan(0);
+        await other.query("COMMIT");
+        expect((await late).text).toContain("✅ കഴിഞ്ഞു · Over");
+      } finally {
+        await other.end();
+      }
+      expect(await programme(racing)).toEqual({ status: "COMPLETED", expectedEnd: null });
+      expect((await db.query(`SELECT 1 FROM programme_status_events WHERE "programmeId" = $1`, [racing])).rowCount).toBe(0);
+    });
+  });
+
   test("resetting the login ends the staff chat too", async ({ browser }) => {
     const ctx = await browser.newContext({ baseURL: BASE, storageState: authFile("superadmin") });
     const page = await ctx.newPage();

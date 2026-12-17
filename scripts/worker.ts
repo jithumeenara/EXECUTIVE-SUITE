@@ -107,7 +107,7 @@ async function reminderLoop() {
       "Staff on Telegram",
       async () => {
         const r = await runStaffMessages(await botToken().catch(() => null));
-        const parts = [r.sheets > 0 ? `day sheet ${r.sheets}` : null, r.trips > 0 ? `trip ${r.trips}` : null, r.failed > 0 ? `${r.failed} could not be sent` : null].filter(Boolean);
+        const parts = [r.sheets > 0 ? `day sheet ${r.sheets}` : null, r.trips > 0 ? `trip ${r.trips}` : null, r.questions > 0 ? `“is it over?” ${r.questions}` : null, r.failed > 0 ? `${r.failed} could not be sent` : null].filter(Boolean);
         return parts.length > 0 ? parts.join(", ") : null;
       },
     ],

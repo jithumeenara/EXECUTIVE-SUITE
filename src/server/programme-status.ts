@@ -18,11 +18,14 @@ import { alertScheduleChange } from "@/server/schedule-alerts";
 // to its linked account). The same rules apply on both channels; the channel is recorded.
 
 export interface Actor {
-  id: string;
+  /** null: staff without a login, answering in their own Telegram chat. */
+  id: string | null;
   name: string;
   role: Role;
   /** Role "staff": what the login may do (CurrentUser.staff). Missing for a staff actor = nothing. */
   staff?: StaffAccessView | null;
+  /** A staff chat: who may mark this programme is decided there, instead of by the role. */
+  allows?: (p: { id: string; executiveId: string; officialStart: Date; officialEnd: Date; expectedEnd: Date | null; status: ProgrammeStatusValue }) => Promise<boolean> | boolean;
 }
 
 export type Channel = "web" | "telegram";
@@ -30,12 +33,21 @@ export type Channel = "web" | "telegram";
 /** "Changed" when this call made the change; "unchanged" when someone else changed it first. */
 export type Outcome = { result: "changed"; title: string } | { result: "unchanged"; title: string; current: ProgrammeStatusValue };
 
-const via = (channel: Channel, note?: string | null) => (channel === "telegram" ? [note, "via Telegram"].filter(Boolean).join(" · ") : (note ?? null));
+// Without an account the name is written down, so the history still says who it was.
+const via = (actor: Actor, channel: Channel, note?: string | null) =>
+  channel === "telegram" ? [note, actor.id === null ? `${actor.name}, via Telegram` : "via Telegram"].filter(Boolean).join(" · ") : (note ?? null);
+const inTelegram = (actor: Actor, channel: Channel) => (channel !== "telegram" ? "" : actor.id === null ? ` (${actor.name}, Telegram)` : " (Telegram)");
+const isApprover = async (actor: Actor, executiveId: string) => actor.id !== null && isScheduleApprover({ id: actor.id, role: actor.role }, executiveId);
 
 async function loadVisible(actor: Actor, id: string) {
   const p = await prisma.programme.findUnique({ where: { id } });
   if (!p) throw new AuthorizationError("This programme no longer exists.");
-  const visible = await executiveIdsFor(actor);
+  if (actor.allows) {
+    if (!(await actor.allows(p))) throw new AuthorizationError();
+    return p;
+  }
+  if (actor.id === null) throw new AuthorizationError();
+  const visible = await executiveIdsFor({ id: actor.id, role: actor.role });
   if (visible && !visible.includes(p.executiveId)) throw new AuthorizationError();
   // A staff login marks programmes only when allowed, and only within its schedule range.
   if (actor.role === "staff" && !(actor.staff?.markProgrammes && programmeAllowed(actor.staff, todayKey(), p))) throw new AuthorizationError();
@@ -73,15 +85,15 @@ export async function setProgrammeStatus(
     // Postponing takes it off the day like a cancellation: always with a reason, and for a
     // confirmed programme only by an approver (others send a cancellation request instead).
     if ((opts.note ?? "").trim().length < MIN_REASON) throw new AuthorizationError(`Give a reason to postpone (at least ${MIN_REASON} characters).`);
-    if (isProtected(p.status) && !(await isScheduleApprover(actor, p.executiveId))) {
+    if (isProtected(p.status) && !(await isApprover(actor, p.executiveId))) {
       throw new AuthorizationError("Only the Primary PA or Lead PA can postpone a confirmed programme. Ask them, or request a cancellation with a reason.");
     }
   }
-  if (isProtected(p.status) && !isProtected(to) && !(await isScheduleApprover(actor, p.executiveId))) {
+  if (isProtected(p.status) && !isProtected(to) && !(await isApprover(actor, p.executiveId))) {
     throw new AuthorizationError("Only the Primary PA or Lead PA can take a confirmed programme back to planning.");
   }
   // Bringing back a cancelled or postponed programme undoes a decision: approvers only.
-  if ((p.status === "CANCELLED" || p.status === "POSTPONED") && !(await isScheduleApprover(actor, p.executiveId))) {
+  if ((p.status === "CANCELLED" || p.status === "POSTPONED") && !(await isApprover(actor, p.executiveId))) {
     throw new AuthorizationError("Only the Primary PA or Lead PA can bring back a cancelled or postponed programme.");
   }
   // Back on the schedule (from a draft, cancelled or postponed): the same clash check as saving it.
@@ -98,7 +110,7 @@ export async function setProgrammeStatus(
     // The day rule was checked against this start: a programme moved meanwhile is not changed.
     const res = await tx.programme.updateMany({ where: { id, status: p.status, officialStart: p.officialStart }, data: { status: to, updatedById: actor.id, version: { increment: 1 } } });
     if (res.count === 0) return false; // someone changed it at the same moment: keep theirs
-    await tx.programmeStatusEvent.create({ data: { programmeId: id, fromStatus: p.status, toStatus: to, note: via(channel, opts.note), actorId: actor.id } });
+    await tx.programmeStatusEvent.create({ data: { programmeId: id, fromStatus: p.status, toStatus: to, note: via(actor, channel, opts.note), actorId: actor.id } });
     // Postponed, or back on the schedule: the executive and the PAs are told (next 48 hours).
     const alert =
       to === "POSTPONED" && !OFF_SCHEDULE.includes(p.status)
@@ -113,7 +125,7 @@ export async function setProgrammeStatus(
       action: "programme.status",
       entityType: "programme",
       entityId: id,
-      summary: `“${p.title}”: ${PROGRAMME_STATUS[p.status].label} → ${PROGRAMME_STATUS[to].label}${to === "POSTPONED" && opts.note ? `. Reason: ${opts.note.trim()}` : ""}${clashOverride ? ` despite a clash: ${clashOverride.reason}` : ""}${channel === "telegram" ? " (Telegram)" : ""}`,
+      summary: `“${p.title}”: ${PROGRAMME_STATUS[p.status].label} → ${PROGRAMME_STATUS[to].label}${to === "POSTPONED" && opts.note ? `. Reason: ${opts.note.trim()}` : ""}${clashOverride ? ` despite a clash: ${clashOverride.reason}` : ""}${inTelegram(actor, channel)}`,
       ...(clashOverride ? { data: { clashOverride } } : {}),
     });
     return true;
@@ -123,14 +135,17 @@ export async function setProgrammeStatus(
   return { result: "unchanged", title: p.title, current: now?.status ?? p.status };
 }
 
-/** It took place but nobody marked it: Ongoing → Completed in one step, after its end. */
-export async function recordProgrammeHeld(actor: Actor, id: string, opts: { channel?: Channel } = {}): Promise<Outcome> {
+/**
+ * It took place but nobody marked it: Ongoing → Completed in one step, after its end. `overNow`: the
+ * person is there and says it is over, so it only has to have started.
+ */
+export async function recordProgrammeHeld(actor: Actor, id: string, opts: { channel?: Channel; overNow?: boolean } = {}): Promise<Outcome> {
   const channel = opts.channel ?? "web";
   const p = await loadVisible(actor, id);
   if (!["PLANNED", "CONFIRMED", "EN_ROUTE"].includes(p.status)) return { result: "unchanged", title: p.title, current: p.status };
   const end = p.expectedEnd && p.expectedEnd > p.officialEnd ? p.expectedEnd : p.officialEnd;
-  if (end > new Date()) throw new AuthorizationError("This programme has not ended yet.");
-  const note = via(channel, channel === "telegram" ? "Confirmed afterwards" : "Confirmed afterwards from the dashboard");
+  if ((opts.overNow ? p.officialStart : end) > new Date()) throw new AuthorizationError("This programme has not ended yet.");
+  const note = via(actor, channel, opts.overNow ? "Said to be over" : channel === "telegram" ? "Confirmed afterwards" : "Confirmed afterwards from the dashboard");
   const changed = await prisma.$transaction(async (tx) => {
     const res = await tx.programme.updateMany({ where: { id, status: p.status, officialStart: p.officialStart, officialEnd: p.officialEnd }, data: { status: "COMPLETED", updatedById: actor.id, version: { increment: 1 } } });
     if (res.count === 0) return false;
@@ -140,7 +155,7 @@ export async function recordProgrammeHeld(actor: Actor, id: string, opts: { chan
         { programmeId: id, fromStatus: "ONGOING", toStatus: "COMPLETED", actorId: actor.id, note },
       ],
     });
-    await audit(tx, { actorId: actor.id, action: "programme.status", entityType: "programme", entityId: id, summary: `“${p.title}”: ${PROGRAMME_STATUS[p.status].label} → Completed (took place)${channel === "telegram" ? " (Telegram)" : ""}` });
+    await audit(tx, { actorId: actor.id, action: "programme.status", entityType: "programme", entityId: id, summary: `“${p.title}”: ${PROGRAMME_STATUS[p.status].label} → Completed (took place)${inTelegram(actor, channel)}` });
     return true;
   });
   if (changed) return { result: "changed", title: p.title };
@@ -172,11 +187,11 @@ export async function extendProgrammeBy(actor: Actor, id: string, minutes: numbe
   const expectedEnd = addMinutes(base, minutes);
   if (expectedEnd.getTime() - p.officialEnd.getTime() > MAX_RUNNING_OVER_MIN * 60_000) throw new AuthorizationError("It is already recorded as running over by many hours. Check the programme and correct its times.");
   await prisma.$transaction(async (tx) => {
-    // Only if nobody extended it at the same moment (two people tapping +15 must not add 30).
-    const res = await tx.programme.updateMany({ where: { id, expectedEnd: p.expectedEnd, officialStart: p.officialStart, officialEnd: p.officialEnd }, data: { expectedEnd, updatedById: actor.id, version: { increment: 1 } } });
+    // Only if nobody extended or ended it at the same moment (two people tapping +15 must not add 30).
+    const res = await tx.programme.updateMany({ where: { id, status: p.status, expectedEnd: p.expectedEnd, officialStart: p.officialStart, officialEnd: p.officialEnd }, data: { expectedEnd, updatedById: actor.id, version: { increment: 1 } } });
     if (res.count === 0) throw new AuthorizationError("Someone else just changed the end time. Check the programme and try again.");
-    await tx.programmeStatusEvent.create({ data: { programmeId: id, fromStatus: p.status, toStatus: p.status, actorId: actor.id, note: via(channel, `Running over: +${minutes} min, expected end ${formatTime(expectedEnd)}`) } });
-    await audit(tx, { actorId: actor.id, action: "programme.extend", entityType: "programme", entityId: id, summary: `“${p.title}” extended by ${minutes} min (expected end ${formatTime(expectedEnd)})${channel === "telegram" ? " (Telegram)" : ""}` });
+    await tx.programmeStatusEvent.create({ data: { programmeId: id, fromStatus: p.status, toStatus: p.status, actorId: actor.id, note: via(actor, channel, `Running over: +${minutes} min, expected end ${formatTime(expectedEnd)}`) } });
+    await audit(tx, { actorId: actor.id, action: "programme.extend", entityType: "programme", entityId: id, summary: `“${p.title}” extended by ${minutes} min (expected end ${formatTime(expectedEnd)})${inTelegram(actor, channel)}` });
   });
   return { title: p.title, expectedEnd, changed: true };
 }

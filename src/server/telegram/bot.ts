@@ -18,7 +18,7 @@ import { executiveIdsFor } from "@/server/visibility";
 import type { BotAction } from "./api";
 import { appUrl } from "./outbox";
 import { linkByPhone, linkedDriver, type PhoneLinkResult } from "./phone-link";
-import { tapTrip } from "./staff-chats";
+import { tapProgramme, tapTrip } from "./staff-chats";
 import { contactLabel } from "@/lib/programme-contacts";
 import { oneLine } from "@/lib/schedule-alerts";
 import type { TripKeyboard } from "@/lib/staff-message";
@@ -85,7 +85,9 @@ const NOT_LINKED = "This chat is not linked to Executive Suite. Tap “Share my 
 /** A one-tap reply keyboard that shares the person's own phone number. */
 const SHARE_PHONE = { keyboard: [[{ text: "📱 Share my phone number", request_contact: true }]], one_time_keyboard: true, resize_keyboard: true };
 const NO_KEYBOARD = { remove_keyboard: true };
-const DRIVER_HELP = "You are linked to Executive Suite. The days you go along and the trips you drive will come here. Send /unlink to stop.\n\nനിങ്ങൾ കൂടെ പോകുന്ന ദിവസങ്ങളും ഓടിക്കുന്ന യാത്രകളും ഇവിടെ വരും. നിർത്താൻ /unlink അയയ്ക്കുക.";
+const DRIVER_HELP = "You are linked to Executive Suite. The days you go along and the trips you drive will come here, and you are asked when a programme is over. Send /unlink to stop.\n\nനിങ്ങൾ കൂടെ പോകുന്ന ദിവസങ്ങളും ഓടിക്കുന്ന യാത്രകളും ഇവിടെ വരും; പരിപാടി കഴിഞ്ഞോ എന്നും ചോദിക്കും. നിർത്താൻ /unlink അയയ്ക്കുക.";
+/** The programme buttons a staff chat has: over, or so many minutes longer. */
+const STAFF_MINUTES = { done: null, x15: 15, x30: 30, x45: 45 } as const;
 const OLD_BUTTON = "ഈ ബട്ടൺ ഇപ്പോൾ പ്രവർത്തിക്കില്ല. · That button is no longer valid.";
 
 const PHONE_REQUEST = `Almost done. If this number belongs to an Executive Suite account, open the app → Settings → Telegram and confirm with your password within ${LINK_REQUEST_MINUTES} minutes.`;
@@ -257,11 +259,16 @@ export async function handleUpdate(raw: unknown): Promise<BotAction[]> {
     if (rateLimited(chatId)) return [answer];
     const choice = parseCallback(cb.data);
     const messageId = cb.message.message_id;
-    // A staff chat has one kind of button: a trip they drive. It opens nothing else.
+    // A staff chat has two kinds of buttons: a trip they drive, and "is it over?". It opens nothing else.
     const asDriver = await linkedDriver(chatId, String(cb.from.id));
     if (asDriver) {
-      if (choice?.kind !== "trip") return [{ method: "answerCallbackQuery", params: { callback_query_id: cb.id, text: OLD_BUTTON } }];
-      const r = await tapTrip(asDriver.driver.id, choice.end, choice.journeyId);
+      const r =
+        choice?.kind === "trip"
+          ? await tapTrip(asDriver.driver.id, choice.end, choice.journeyId)
+          : choice?.kind === "programme" && choice.verb in STAFF_MINUTES
+            ? await tapProgramme(asDriver.driver.id, choice.programmeId, STAFF_MINUTES[choice.verb as keyof typeof STAFF_MINUTES], choice.fromEnd)
+            : null;
+      if (!r) return [{ method: "answerCallbackQuery", params: { callback_query_id: cb.id, text: OLD_BUTTON } }];
       return [...(r.message ? [edit(chatId, messageId, r.message.text, r.message.keyboard)] : []), { method: "answerCallbackQuery", params: { callback_query_id: cb.id, text: r.note.slice(0, 190), show_alert: r.alert } }];
     }
     const who = await linkedUser(chatId, String(cb.from.id));

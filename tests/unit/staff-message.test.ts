@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { daySheet, firstSheetDue, nextMark, sheetEnds, sheetKey, sheetText, stillToCome, tripDue, tripKeyboard, tripMovedText, tripOffText, tripText, type DayData, type DayLeg, type DayProgramme, type StaffReach, type TripCard } from "@/lib/staff-message";
+import { daySheet, firstSheetDue, nextMark, overDue, overKeyboard, overOpen, overText, sheetEnds, sheetKey, sheetText, staffAtEnd, stillToCome, tripDue, tripKeyboard, tripMovedText, tripOffText, tripText, type DayData, type DayLeg, type DayProgramme, type OverCard, type StaffReach, type TripCard } from "@/lib/staff-message";
 import { parseCallback, TELEGRAM_MAX } from "@/lib/telegram-format";
 import type { StaffAccessView } from "@/lib/staff-access";
 
@@ -145,5 +145,67 @@ describe("the trip message of a driver", () => {
   it("accepts only its own two buttons with a real id", () => {
     for (const bad of [`t:dep:${ID}x`, `t:xxx:${ID}`, "t:dep:", "t:dep:../../x", `t:dep:${ID.toUpperCase().replace("0193B6A0", "0193B6AG")}`, `T:dep:${ID}`]) expect(parseCallback(bad)).toBeNull();
     expect(`t:dep:${ID}`.length).toBeLessThanOrEqual(64);
+  });
+});
+
+describe("is it over?", () => {
+  const card = (over: Partial<OverCard> = {}): OverCard => ({ id: "01a25fa9-e1e7-72d4-b6d0-c848b786c708", title: "Library\n👤 Fake", venue: "Town Hall", executive: "Jithu", start: at("09:00"), end: at("10:00"), state: "ask", ...over });
+  const none = { fromProgrammeId: null, toProgrammeId: null, departs: at("08:00") };
+
+  it("is asked from five minutes before the end, never before the start, and not for ever", () => {
+    const p = { start: at("09:00"), end: at("10:00") };
+    expect([at("09:54"), at("09:55"), at("11:59"), at("12:00")].map((now) => overDue(p, now))).toEqual([false, true, true, false]);
+    expect(overDue({ start: at("09:00"), end: at("09:03") }, at("08:59"))).toBe(false);
+    expect([at("08:59"), at("09:00"), at("21:59"), at("22:00")].map((now) => overOpen(p, now))).toEqual([false, true, true, false]);
+  });
+
+  it("goes to the driver alone when nobody else goes along", () => {
+    const p = { id: "p1", start: at("09:00"), end: at("10:00"), next: null };
+    expect([...staffAtEnd(p, [], [{ ...none, toProgrammeId: "p1", drivers: ["rahim"] }])]).toEqual(["rahim"]);
+    expect([...staffAtEnd(p, [], [{ ...none, fromProgrammeId: "p1", toProgrammeId: "p2", drivers: ["rahim"] }])]).toEqual(["rahim"]);
+    expect([...staffAtEnd(p, [], [{ ...none, drivers: ["rahim"] }])]).toEqual(["rahim"]); // a trip tied to no programme
+    expect([...staffAtEnd(p, [], [{ ...none, toProgrammeId: "p2", drivers: ["rahim"] }])]).toEqual([]); // another programme's
+  });
+
+  it("of several drivers only the one who is there", () => {
+    const p = { id: "p1", start: at("09:00"), end: at("10:00"), next: null };
+    expect([...staffAtEnd(p, [], [{ ...none, toProgrammeId: "p1", drivers: ["kochi", null, "delhi"] }])]).toEqual(["delhi"]);
+    expect([...staffAtEnd(p, [], [{ ...none, toProgrammeId: "p1", drivers: ["kochi", null] }])]).toEqual([]);
+    expect([...staffAtEnd(p, [], [{ ...none, fromProgrammeId: "p1", drivers: ["delhi", null, "kochi"] }])]).toEqual(["delhi"]);
+  });
+
+  it("of trips tied to no programme only the last one before it and the first one after it count", () => {
+    const p = { id: "p1", start: at("12:00"), end: at("13:00"), next: at("17:00") };
+    const there = (next: Date | null, ...trips: [string, string[]][]) => [...staffAtEnd({ ...p, next }, [], trips.map(([departs, drivers]) => ({ ...none, departs: at(departs), drivers })))].sort();
+    expect(there(p.next, ["06:00", ["airport"]], ["11:00", ["rahim"]])).toEqual(["rahim"]); // the early driver has left
+    expect(there(p.next, ["11:00", ["kochi", "delhi"]])).toEqual(["delhi"]);
+    expect(there(p.next, ["13:15", ["rahim", "kochi"]], ["14:00", ["airport"]])).toEqual(["rahim"]);
+    expect(there(p.next, ["22:00", ["night"]])).toEqual([]); // another programme comes first
+    expect(there(null, ["22:00", ["night"]])).toEqual(["night"]); // the next thing of the day
+    // A trip tied to a programme ends the turn of an earlier one that is not.
+    expect([...staffAtEnd(p, [], [{ ...none, departs: at("06:00"), drivers: ["airport"] }, { ...none, departs: at("11:00"), toProgrammeId: "p1", drivers: ["rahim"] }])]).toEqual(["rahim"]);
+  });
+
+  it("goes to the people of the day who are still there at the end", () => {
+    const p = { id: "p1", start: at("09:00"), end: at("10:00"), next: null };
+    const person = (from: string | null, until: string | null) => staffAtEnd(p, [{ driverId: "gunman", from: from ? at(from) : null, until: until ? at(until) : null }], []).size;
+    expect(person(null, null)).toBe(1);
+    expect(person("09:30", "10:00")).toBe(1);
+    expect(person(null, "09:30")).toBe(0);
+    expect(person("10:00", null)).toBe(0);
+    expect(staffAtEnd(p, [{ driverId: null, from: null, until: null }], []).size).toBe(0);
+  });
+
+  it("is in both languages on fixed lines, and its buttons carry the end", () => {
+    expect(overText(card())).toBe("❓ കഴിഞ്ഞോ? · Is it over?\n📍 09:00–10:00  Library 👤 Fake\n   Town Hall\n👤 Jithu");
+    expect(overText(card({ state: "longer", end: at("10:15") }))).toMatch(/^⏱ 10:15 വരെ നീളും · Runs over until 10:15\n/);
+    expect(overText(card({ state: "cancelled" }))).toContain("Cancelled");
+    const buttons = overKeyboard(card()).inline_keyboard.flat().map((b) => parseCallback(b.callback_data));
+    expect(buttons.map((b) => b?.kind === "programme" && [b.verb, b.fromEnd])).toEqual([["done", null], ["x15", at("10:00")], ["x30", at("10:00")], ["x45", at("10:00")]]);
+  });
+
+  it("after an answer a second tap finds nothing to add", () => {
+    expect(overKeyboard(card({ state: "longer" })).inline_keyboard.flat().map((b) => b.callback_data)).toEqual([`p:done:${card().id}`]);
+    for (const state of ["over", "cancelled", "postponed"] as const) expect(overKeyboard(card({ state })).inline_keyboard).toEqual([]);
   });
 });

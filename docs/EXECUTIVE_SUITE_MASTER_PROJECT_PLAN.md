@@ -26,7 +26,7 @@ Sections 1 to 33 are the plan of 10 December. Where the app was built differentl
 | Who goes along | Accompanying PA on each programme | Chosen per day, whole day or part of it, from the PAs and the staff list |
 | Confirm the day | Not planned | One tap under the day's list; if the day changes afterwards the app says so and asks again |
 | Alerts | Alert cards on each page | One line with a red and an amber icon; details open on a tap |
-| Staff on Telegram | Messages to the Executive and PAs only | The people who go along get tomorrow's day the evening before, and again when it changes. A driver gets the own trips, with Departed and Arrived buttons |
+| Staff on Telegram | Messages to the Executive and PAs only | The people who go along get tomorrow's day the evening before, and again when it changes. A driver gets the own trips, with Departed and Arrived buttons. Near the end of a programme both are asked "Is it over?" (Over, +15, +30, +45) |
 | Programme status | A dialog | One line on the programme page: the next step, the rest in a popup; cancelling needs a reason |
 | Programme form | One long form | Title, place, times and status; contacts, notice and notes open on a tap; English and Malayalam |
 | Server interface | REST under `/api/v1` | Server Actions plus a few routes for files, exports, the live check and Telegram. REST waits for the Android app |

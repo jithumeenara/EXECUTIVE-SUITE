@@ -37,4 +37,10 @@ describe("summariseDay", () => {
     expect(late.actualEnd).toEqual(at("12:40"));
     expect(s.totals).toEqual({ completed: 2, missed: 1, cancelledOrPostponed: 1, extended: 1, extendedMinutes: 30, lateStarts: 1 });
   });
+
+  it("a programme only said to be over has no known start, and is not a late start", () => {
+    const s = summariseDay([p("said", "09:00", "10:00", "COMPLETED", [["ONGOING", "09:57"], ["COMPLETED", "09:57"]])], at("18:00"));
+    expect(s.rows[0]).toMatchObject({ actualStart: null, actualEnd: at("09:57"), lateStartMinutes: 0 });
+    expect(s.totals.lateStarts).toBe(0);
+  });
 });

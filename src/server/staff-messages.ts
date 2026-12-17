@@ -3,23 +3,25 @@ import { createHash } from "node:crypto";
 import { prisma } from "@/lib/db";
 import { audit } from "@/lib/audit";
 import { DEFAULT_REMINDERS, istMinuteOfDay, parseClock } from "@/lib/reminders";
-import { SETTLE_MIN, TRIP_LATE_MIN, daySheet, firstSheetDue, nextMark, sheetEnds, sheetKey, sheetText, stillToCome, tripDue, tripKeyboard, tripMovedText, tripOffText, tripText, type TripKeyboard } from "@/lib/staff-message";
+import { SETTLE_MIN, TRIP_LATE_MIN, daySheet, firstSheetDue, nextMark, overDue, overKeyboard, overText, sheetEnds, sheetKey, sheetText, stillToCome, tripDue, tripKeyboard, tripMovedText, tripOffText, tripText, type TripKeyboard } from "@/lib/staff-message";
 import { dayAllowed } from "@/lib/staff-access";
 import { addDaysKey, istDateKey } from "@/lib/time";
 import { claim, retryable, unreachable } from "@/server/reminders";
 import { getReminderSettings } from "@/server/system-settings";
 import { chatGone, telegramCall } from "@/server/telegram/api";
-import { TRIP, drives, loadDay, staffChats, tripCard, type StaffChat } from "@/server/telegram/staff-chats";
+import { TRIP, drives, loadDay, loginMarks, overCard, programmesOn, staffChats, staffThere, tripCard, type StaffChat } from "@/server/telegram/staff-chats";
 
 // Messages to staff on Telegram, run by the worker every minute:
 //   - the day sheet, to the people who go along on that day only (day_people) and the drivers of its
 //     trips: the evening before, and once more when it changed (after SETTLE_MIN minutes of quiet);
-//   - a trip's message with its "Departed" / "Arrived" button, before it leaves.
+//   - a trip's message with its "Departed" / "Arrived" button, before it leaves;
+//   - "Is it over?" when a programme is about to end, to the staff who are with the executive then.
 // What was sent is kept in reminder_log, claimed before sending:
 //   sheet:<day>:<staff>:<number>:<hash>:<ends>   the sheets sent for a day; the last one is compared
 //   sheet-seen:<day>:<staff>:<hash>              since when the day has looked like this
 //   trip:<journey>:<chat link>:<leaves at>       one message for each departure time; removed when
 //                                                the driver is told that the trip is off
+//   ask-over:<programme>:<chat link>:<end>       one question for each expected end
 // They only tell people; nothing here changes a programme or a trip.
 
 export type StaffMessage =
@@ -27,6 +29,7 @@ export type StaffMessage =
   /** A change that has not settled yet: noted now, sent some minutes later if it is still so. */
   | { kind: "sheet"; key: string; who: StaffChat; date: string; text: string; waits: true }
   | { kind: "trip"; key: string; who: StaffChat; text: string; keyboard: TripKeyboard; waits: false }
+  | { kind: "over"; key: string; who: StaffChat; text: string; keyboard: TripKeyboard; waits: false }
   /** About a trip already sent: it is off, or leaves at another time. Claimed by removing the trip's key. */
   | { kind: "trip-off"; key: string; sentAt: Date; who: StaffChat; text: string; waits: false };
 
@@ -124,13 +127,26 @@ async function planTrips(chats: StaffChat[], now: Date, lead: number | null): Pr
   );
 }
 
+async function planQuestions(chats: StaffChat[], now: Date): Promise<StaffMessage[]> {
+  const out: StaffMessage[] = [];
+  for (const p of await programmesOn(now)) {
+    const card = overCard(p, false);
+    if (!overDue(card, now)) continue;
+    const there = await staffThere(p);
+    for (const who of chats) {
+      if (there.has(who.driverId) && loginMarks(who, p, now)) out.push({ kind: "over", waits: false, who, text: overText(card), keyboard: overKeyboard(card), key: `ask-over:${p.id}:${who.linkId}:${card.end.toISOString()}` });
+    }
+  }
+  return out;
+}
+
 /** Everything due at `now`. Trips already sent are still listed (the key decides). */
 async function planStaffMessages(now: Date): Promise<{ messages: StaffMessage[]; stale: string[] }> {
   const chats = await staffChats();
   if (chats.length === 0) return { messages: [], stale: [] };
   const { departureLead: lead, ...times } = await getReminderSettings();
   // Trips first: they are the most urgent.
-  const trips = [...(await planTripsOff(chats, now, lead)), ...(await planTrips(chats, now, lead))];
+  const trips = [...(await planTripsOff(chats, now, lead)), ...(await planTrips(chats, now, lead)), ...(await planQuestions(chats, now))];
   const sheets = await planSheets(chats, now, times);
   return { messages: [...trips, ...sheets.messages], stale: sheets.stale };
 }
@@ -140,16 +156,16 @@ const take = async (m: StaffMessage, now: Date) => (m.kind === "trip-off" ? (awa
 const giveBack = (m: StaffMessage) => (m.kind === "trip-off" ? claim(m.key, m.sentAt) : prisma.reminderLog.deleteMany({ where: { key: m.key } }));
 
 /** Sends what is due. Returns how many of each kind went out. */
-export async function runStaffMessages(token: string | null, now = new Date()): Promise<{ sheets: number; trips: number; failed: number }> {
-  const done = { sheets: 0, trips: 0, failed: 0 };
+export async function runStaffMessages(token: string | null, now = new Date()): Promise<{ sheets: number; trips: number; questions: number; failed: number }> {
+  const done = { sheets: 0, trips: 0, questions: 0, failed: 0 };
   if (!token) return done;
   const { messages, stale } = await planStaffMessages(now);
   if (stale.length > 0) await prisma.reminderLog.deleteMany({ where: { key: { in: stale } } });
   for (const m of messages) {
     if (!(await take(m, now)) || m.waits) continue;
     try {
-      await telegramCall("sendMessage", { chat_id: m.who.chatId, text: m.text, ...(m.kind === "trip" && m.keyboard.inline_keyboard.length > 0 ? { reply_markup: m.keyboard } : {}), link_preview_options: { is_disabled: true } }, { token });
-      done[m.kind === "sheet" ? "sheets" : "trips"]++;
+      await telegramCall("sendMessage", { chat_id: m.who.chatId, text: m.text, ...("keyboard" in m && m.keyboard.inline_keyboard.length > 0 ? { reply_markup: m.keyboard } : {}), link_preview_options: { is_disabled: true } }, { token });
+      done[m.kind === "sheet" ? "sheets" : m.kind === "over" ? "questions" : "trips"]++;
       // Only the newest time counts as told: put back to an earlier one, the trip is sent again.
       if (m.kind === "trip") await prisma.reminderLog.deleteMany({ where: { key: { startsWith: m.key.slice(0, m.key.indexOf(m.who.linkId) + m.who.linkId.length + 1), not: m.key } } });
     } catch (err) {
