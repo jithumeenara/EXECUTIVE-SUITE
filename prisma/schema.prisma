@@ -22,6 +22,8 @@ model User {
   twoFactorEnabled Boolean?    @default(false)
   /// Language for the app, Telegram messages and alerts: "en" or "ml" (src/i18n).
   locale           String      @default("en") @db.VarChar(5)
+  /// Telegram messages: "ml", "en" or "both"; null = the app language (locale). Check constraint in migration 20261217190000.
+  telegramLanguage String?     @db.VarChar(4)
   /// Only one non-deleted "superadmin" (partial unique index one_global_admin, migration 20261211150000).
   role             String?
   banned           Boolean?    @default(false)
@@ -59,8 +61,22 @@ model User {
   programmeBreaks  ProgrammeBreak[]
   dayPeople        DayPerson[]              @relation("DayPerson")
   dayPeopleAdded   DayPerson[]              @relation("DayPersonAddedBy")
+  dayDriversSet    DayDriver[]
+  liveLocation     LiveLocation[]
   dayConfirmations DayConfirmation[]
   staffAccess      StaffAccess?
+  expensesDecided  Expense[]                @relation("ExpenseDecider")
+  expensesPaid     Expense[]                @relation("ExpenseSpender")
+  staffMoney       StaffMoney[]             @relation("StaffMoneyPerson")
+  staffMoneySaved  StaffMoney[]             @relation("StaffMoneySaver")
+  monthsClosed     MonthClosing[]           @relation("MonthCloser")
+  monthsReopened   MonthClosing[]           @relation("MonthReopener")
+  ticketsUploaded  SegmentTicket[]
+  alertPreference  AlertPreference?
+  pushBrowsers     PushSubscription[]
+  promptAnswers    PromptAnswer[]
+  approvalsLent    ApprovalDelegation[]     @relation("ApprovalDelegate")
+  approvalsGiven   ApprovalDelegation[]     @relation("ApprovalDelegator")
 
   /// Deleted accounts keep only the name, for the history; sign-in data, email, phone, photo,
   /// Telegram and assignments are removed (src/server/accounts.ts).
@@ -215,6 +231,34 @@ model DriverTelegramLink {
   @@map("driver_telegram_links")
 }
 
+/// The last position of somebody who shares a live location with the bot now (the executive, a person
+/// of the day or the driver). One row for a chat, written over and then removed: never a trail.
+model LiveLocation {
+  id             String    @id @default(uuid(7)) @db.Uuid
+  chatId         String    @unique
+  /// The Telegram message whose edits bring the new positions.
+  messageId      Int
+  executiveId    String    @db.Uuid
+  executive      Executive @relation(fields: [executiveId], references: [id], onDelete: Cascade)
+  userId         String?
+  user           User?     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  driverId       String?   @db.Uuid
+  driver         Driver?   @relation(fields: [driverId], references: [id], onDelete: Cascade)
+  /// "self", "with" or "driver" (src/lib/live-location.ts).
+  role           String    @db.VarChar(8)
+  /// "latitude,longitude", sealed (FIELD.livePosition).
+  positionSealed String
+  accuracyM      Int?
+  sharedAt       DateTime
+  seenAt         DateTime
+  until          DateTime
+
+  @@index([executiveId])
+  @@index([userId])
+  @@index([driverId])
+  @@map("live_locations")
+}
+
 /// One-time code behind the t.me/<bot>?start=<code> link (stored as SHA-256, valid 10 minutes).
 model TelegramLinkCode {
   codeHash  String    @id
@@ -343,7 +387,13 @@ model Executive {
   staffAccess      StaffAccessExecutive[]
   invitations      EventInvitation[]
   dayPeople        DayPerson[]
+  dayDrivers       DayDriver[]
+  liveLocations    LiveLocation[]
   dayConfirmations DayConfirmation[]
+  staffMoney       StaffMoney[]
+  monthClosings    MonthClosing[]
+  promptAnswers    PromptAnswer[]
+  delegations      ApprovalDelegation[]
 
   @@map("executives")
 }
@@ -372,6 +422,25 @@ model DayPerson {
   @@index([userId])
   @@index([driverId])
   @@map("day_people")
+}
+
+/// Who drives an executive. `everyDay`: from this day on (the usual driver; the latest row counts, so
+/// earlier days keep theirs). Otherwise for this one day only, which wins. No driver: nobody drives.
+model DayDriver {
+  executiveId String    @db.Uuid
+  executive   Executive @relation(fields: [executiveId], references: [id], onDelete: Restrict)
+  date        DateTime  @db.Date
+  everyDay    Boolean   @default(false)
+  driverId    String?   @db.Uuid
+  driver      Driver?   @relation(fields: [driverId], references: [id], onDelete: Restrict)
+  createdById String?
+  createdBy   User?     @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@id([executiveId, date, everyDay])
+  @@index([driverId])
+  @@map("day_drivers")
 }
 
 /// The office has checked an executive's day. `fingerprint` is made from what was confirmed, so a
@@ -415,12 +484,19 @@ model Venue {
   id           String   @id @default(uuid(7)) @db.Uuid
   name         String
   address      String?
+  /// District in India; abroad the city or county. With state and country: src/lib/place-region.ts.
   district     String?
+  /// State in India; abroad the region (emirate, province …).
+  state        String?  @db.VarChar(80)
+  /// Empty means India (venues made before this was asked).
+  country      String?  @db.VarChar(80)
   latitude     Float?
   longitude    Float?
   contactName  String?
   contactPhone String?
   notes        String?
+  /// Google's id of the place, when it was chosen from a Google search or link.
+  placeId      String?  @db.VarChar(255)
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
@@ -480,6 +556,15 @@ enum ProgrammeStatus {
   POSTPONED
 }
 
+/// Official, or a personal function (wedding, birthday, another function). A personal function that
+/// was not attended becomes a task for the Primary PA (src/server/missed-functions.ts).
+enum ProgrammeKind {
+  OFFICIAL
+  WEDDING
+  BIRTHDAY
+  FUNCTION
+}
+
 /// An official engagement. officialStart/officialEnd are never changed by the system;
 /// expectedEnd is the PA's live estimate when a programme runs over.
 model Programme {
@@ -494,6 +579,7 @@ model Programme {
   officialEnd   DateTime
   expectedEnd   DateTime?
   status        ProgrammeStatus @default(PLANNED)
+  kind          ProgrammeKind   @default(OFFICIAL)
   notes         String?
   /// Optimistic locking: every update must send the version it read.
   version       Int             @default(1)
@@ -541,6 +627,9 @@ model ProgrammeStatusEvent {
   fromStatus  ProgrammeStatus?
   toStatus    ProgrammeStatus
   note        String?
+  /// Minutes added ("+15") and the expected end they led to.
+  minutes     Int?
+  newEnd      DateTime?
   actorId     String?
   actor       User?            @relation(fields: [actorId], references: [id], onDelete: SetNull)
   createdAt   DateTime         @default(now())
@@ -652,13 +741,38 @@ model JourneySegment {
   pickupPoint       String?
   pickupStatus      PickupStatus @default(NOT_NEEDED)
   notes             String?
+  /// How late this leg runs, typed by hand. The planned times stay as they were (src/lib/leg-delay.ts).
+  delayMinutes      Int          @default(0)
+  delayNote         String?
+  /// Said to have arrived (train or flight in, car there).
+  arrivedAt         DateTime?
   createdAt         DateTime     @default(now())
   updatedAt         DateTime     @updatedAt
+
+  tickets SegmentTicket[]
 
   @@index([journeyId, position])
   @@index([driverId])
   @@index([vehicleId])
   @@map("journey_segments")
+}
+
+/// A ticket (photo or PDF) of a leg. Kept like ProgrammeAttachment, served through /api/tickets/[id].
+model SegmentTicket {
+  id           String         @id @default(uuid(7)) @db.Uuid
+  segmentId    String         @db.Uuid
+  segment      JourneySegment @relation(fields: [segmentId], references: [id], onDelete: Cascade)
+  fileName     String
+  contentType  String
+  sizeBytes    Int
+  sha256       String
+  storageKey   String         @unique
+  uploadedById String?
+  uploadedBy   User?          @relation(fields: [uploadedById], references: [id], onDelete: SetNull)
+  createdAt    DateTime       @default(now())
+
+  @@index([segmentId])
+  @@map("segment_tickets")
 }
 
 enum DriverKind {
@@ -692,6 +806,8 @@ model StaffAccess {
   markProgrammes Boolean
   /// May see the phone numbers of programme contacts.
   seeContacts    Boolean
+  /// The last day (IST) of a login given for a few days; empty = no end.
+  validUntil     DateTime?     @db.Date
   updatedAt      DateTime      @updatedAt
 
   executives StaffAccessExecutive[]
@@ -723,6 +839,8 @@ model Driver {
   /// Their login, if the Global Administrator gave one (role "staff", or "pa" when they work as a PA).
   userId              String?        @unique
   user                User?          @relation("StaffLogin", fields: [userId], references: [id], onDelete: SetNull)
+  /// Telegram messages of staff without a login: "ml", "en" or "both" (null = both). With a login, the account's choice counts.
+  telegramLanguage    String?        @db.VarChar(4)
   /// The executive's own driver, or a relief driver for days the personal driver is away.
   kind                DriverKind     @default(PERSONAL)
   phoneSealed         String?
@@ -737,6 +855,11 @@ model Driver {
   segments     JourneySegment[]
   telegramLink DriverTelegramLink?
   dayPeople    DayPerson[]
+  dayDrivers   DayDriver[]
+  liveLocation LiveLocation[]
+  expensesPaid Expense[]
+  staffMoney   StaffMoney[]
+  answers      PromptAnswer[]
 
   @@index([active, name])
   @@map("drivers")
@@ -827,17 +950,25 @@ model Task {
 }
 
 /// Money given to the executive's office to spend (cash advance).
+enum PaymentMode {
+  CASH
+  BANK
+  UPI
+}
+
 model Advance {
-  id          String    @id @default(uuid(7)) @db.Uuid
-  executiveId String    @db.Uuid
-  executive   Executive @relation(fields: [executiveId], references: [id], onDelete: Restrict)
+  id          String       @id @default(uuid(7)) @db.Uuid
+  executiveId String       @db.Uuid
+  executive   Executive    @relation(fields: [executiveId], references: [id], onDelete: Restrict)
   amountPaise Int
-  receivedOn  DateTime  @db.Date
+  receivedOn  DateTime     @db.Date
   source      String?
+  /// Null: entered before the mode was asked.
+  mode        PaymentMode?
   note        String?
   createdById String?
-  createdAt   DateTime  @default(now())
-  updatedAt   DateTime  @updatedAt
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
 
   @@index([executiveId, receivedOn])
   @@map("advances")
@@ -849,27 +980,115 @@ enum ExpenseCategory {
   FOOD
   PROGRAMME
   OTHER
+  FUEL
+  TOLL
+  PARKING
+  DRIVER_ALLOWANCE
+}
+
+/// Only approved expenses count in the statements and balances.
+enum ExpenseStatus {
+  PENDING
+  APPROVED
+  REJECTED
 }
 
 model Expense {
-  id          String          @id @default(uuid(7)) @db.Uuid
-  executiveId String          @db.Uuid
-  executive   Executive       @relation(fields: [executiveId], references: [id], onDelete: Restrict)
-  amountPaise Int
-  spentOn     DateTime        @db.Date
-  category    ExpenseCategory
-  description String
-  paidTo      String?
-  programmeId String?         @db.Uuid
-  programme   Programme?      @relation(fields: [programmeId], references: [id], onDelete: SetNull)
-  journeyId   String?         @db.Uuid
-  journey     Journey?        @relation(fields: [journeyId], references: [id], onDelete: SetNull)
-  createdById String?
-  createdAt   DateTime        @default(now())
-  updatedAt   DateTime        @updatedAt
+  id              String          @id @default(uuid(7)) @db.Uuid
+  executiveId     String          @db.Uuid
+  executive       Executive       @relation(fields: [executiveId], references: [id], onDelete: Restrict)
+  amountPaise     Int
+  spentOn         DateTime        @db.Date
+  category        ExpenseCategory
+  description     String
+  paidTo          String?
+  programmeId     String?         @db.Uuid
+  programme       Programme?      @relation(fields: [programmeId], references: [id], onDelete: SetNull)
+  journeyId       String?         @db.Uuid
+  journey         Journey?        @relation(fields: [journeyId], references: [id], onDelete: SetNull)
+  mode            PaymentMode?
+  status          ExpenseStatus   @default(APPROVED)
+  decidedById     String?
+  decidedBy       User?           @relation("ExpenseDecider", fields: [decidedById], references: [id], onDelete: SetNull)
+  decidedAt       DateTime?
+  decisionNote    String?
+  /// Who paid it from their own hands: an account or a staff row, never both. Neither: the office.
+  spentByUserId   String?
+  spentByUser     User?           @relation("ExpenseSpender", fields: [spentByUserId], references: [id], onDelete: Restrict)
+  spentByDriverId String?         @db.Uuid
+  spentByDriver   Driver?         @relation(fields: [spentByDriverId], references: [id], onDelete: Restrict)
+  /// The bill: one photo or PDF under UPLOAD_DIR, served through /api/receipts/[id].
+  receiptKey      String?         @unique
+  receiptName     String?
+  receiptType     String?
+  receiptBytes    Int?
+  createdById     String?
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
 
+  @@index([status])
+  @@index([spentByUserId])
+  @@index([spentByDriverId])
   @@index([executiveId, spentOn])
   @@map("expenses")
+}
+
+enum StaffMoneyKind {
+  /// The office gave money to the person.
+  GIVEN
+  /// The person handed back what was left.
+  RETURNED
+  /// The office paid the person back what they spent themselves.
+  PAID_BACK
+}
+
+/// Money between the office and one person, per executive. Balance in the person's hands =
+/// given + paid back - returned - their approved expenses (src/lib/staff-money.ts).
+model StaffMoney {
+  id          String         @id @default(uuid(7)) @db.Uuid
+  executiveId String         @db.Uuid
+  executive   Executive      @relation(fields: [executiveId], references: [id], onDelete: Restrict)
+  kind        StaffMoneyKind
+  userId      String?
+  user        User?          @relation("StaffMoneyPerson", fields: [userId], references: [id], onDelete: Restrict)
+  driverId    String?        @db.Uuid
+  driver      Driver?        @relation(fields: [driverId], references: [id], onDelete: Restrict)
+  amountPaise Int
+  onDate      DateTime       @db.Date
+  mode        PaymentMode
+  note        String?
+  createdById String?
+  createdBy   User?          @relation("StaffMoneySaver", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+
+  @@index([executiveId, onDate])
+  @@index([userId])
+  @@index([driverId])
+  @@map("staff_money")
+}
+
+/// A closed month with the figures it was closed with. At most one in force per executive and month
+/// (partial unique index month_closings_in_force); opening it again sets reopenedAt.
+model MonthClosing {
+  id           String    @id @default(uuid(7)) @db.Uuid
+  executiveId  String    @db.Uuid
+  executive    Executive @relation(fields: [executiveId], references: [id], onDelete: Restrict)
+  /// First day of the month.
+  month        DateTime  @db.Date
+  openingPaise BigInt
+  advancePaise BigInt
+  expensePaise BigInt
+  closingPaise BigInt
+  closedById   String?
+  closedBy     User?     @relation("MonthCloser", fields: [closedById], references: [id], onDelete: SetNull)
+  closedAt     DateTime  @default(now())
+  reopenedById String?
+  reopenedBy   User?     @relation("MonthReopener", fields: [reopenedById], references: [id], onDelete: SetNull)
+  reopenedAt   DateTime?
+
+  @@index([executiveId, month])
+  @@map("month_closings")
 }
 
 /// Append-only record of every change. The app role (es_app) cannot UPDATE or DELETE rows here.
@@ -919,10 +1138,80 @@ model Notification {
   /// Forwarded to the linked Telegram chat (src/server/telegram/outbox.ts).
   telegramSentAt   DateTime?
   telegramAttempts Int       @default(0)
+  /// Sent to the person's browsers (src/server/push.ts).
+  pushSentAt       DateTime?
+  pushAttempts     Int       @default(0)
 
   @@index([userId, readAt])
   @@index([createdAt])
   @@map("notifications")
+}
+
+/// A person's own choices for alerts. No row: every channel, no quiet hours. The quiet time is in
+/// minutes after midnight IST and may run over midnight; critical alerts come all the same.
+model AlertPreference {
+  userId     String   @id
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  quietFrom  Int?
+  quietUntil Int?
+  telegram   Boolean  @default(true)
+  push       Boolean  @default(true)
+  updatedAt  DateTime @updatedAt
+
+  @@map("alert_preferences")
+}
+
+/// A browser that asked for push messages. Endpoint and keys are sealed (FIELD.pushEndpoint).
+model PushSubscription {
+  id           String    @id @default(uuid(7)) @db.Uuid
+  userId       String
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  endpointHash String    @unique @db.VarChar(64)
+  sealed       String
+  label        String
+  createdAt    DateTime  @default(now())
+  lastSentAt   DateTime?
+  failures     Int       @default(0)
+
+  @@index([userId])
+  @@map("push_subscriptions")
+}
+
+/// An answered question on Telegram: when it was sent and when it was answered (Reports).
+model PromptAnswer {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  executiveId String    @db.Uuid
+  executive   Executive @relation(fields: [executiveId], references: [id], onDelete: Cascade)
+  /// "over", "departed", "arrived", "station" (src/server/prompt-answers.ts).
+  kind        String    @db.VarChar(20)
+  userId      String?
+  user        User?     @relation(fields: [userId], references: [id], onDelete: SetNull)
+  driverId    String?   @db.Uuid
+  driver      Driver?   @relation(fields: [driverId], references: [id], onDelete: SetNull)
+  askedAt     DateTime
+  answeredAt  DateTime
+
+  @@index([executiveId, askedAt])
+  @@map("prompt_answers")
+}
+
+/// The right to approve changes for an executive, lent to another account for some IST days.
+model ApprovalDelegation {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  executiveId String    @db.Uuid
+  executive   Executive @relation(fields: [executiveId], references: [id], onDelete: Cascade)
+  userId      String
+  user        User      @relation("ApprovalDelegate", fields: [userId], references: [id], onDelete: Cascade)
+  startsOn    DateTime  @db.Date
+  endsOn      DateTime  @db.Date
+  createdById String?
+  createdBy   User?     @relation("ApprovalDelegator", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt   DateTime  @default(now())
+  endedAt     DateTime?
+
+  @@index([executiveId, endsOn])
+  @@index([userId])
+  @@map("approval_delegations")
 }
 
 // Browsers a user has signed in from, to warn about sign-ins from a new device.

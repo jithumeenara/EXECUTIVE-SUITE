@@ -5,11 +5,13 @@ import Link from "next/link";
 import { ChevronRight, MapPin, Phone } from "lucide-react";
 import { Alert, Card, CardBody, CardHeader, EmptyState, ButtonLink, cn } from "@/components/ui";
 import { ConfirmDay } from "@/components/day-confirm";
+import { DayDriverRow } from "@/components/day-driver";
 import { DayPeopleRow } from "@/components/day-people";
 import { DayTimeline, IssueBar } from "@/components/day-timeline";
 import { QuerySelect } from "@/components/pickers";
 import { ActionQueue } from "@/components/action-queue";
 import { Countdown } from "@/components/countdown";
+import { LivePosition } from "@/components/live-position";
 import { LiveRefresh } from "@/components/live-refresh";
 import { CallButton } from "@/components/call-buttons";
 import { ContactList } from "@/components/contact-list";
@@ -32,10 +34,13 @@ import { nextProgramme, whereNow, type WhereNow, type WhereProgramme } from "@/l
 import { resolveExecutive } from "@/server/executives";
 import { CONFIRM_FROM_HOUR } from "@/lib/day-confirm";
 import { getDayConfirmation } from "@/server/day-confirmation";
+import { liveNow } from "@/server/live-location";
 import { getDayPlan } from "@/server/day-plan";
 import { venueOptions } from "@/server/options";
+import { mapsReady } from "@/server/google-maps";
 import { quickStart } from "@/lib/quick-add";
 import { QuickAdd } from "./programmes/quick-add";
+import { getTravelDefaults } from "@/server/system-settings";
 import { contactsFor } from "@/server/programme-contacts";
 import { approvableExecutiveIds } from "@/server/change-requests";
 import { staffContacts } from "@/server/staff";
@@ -101,6 +106,9 @@ export default async function TodayPage({ searchParams }: PageProps<"/">) {
   const nextPlanned = nextProgramme(whereProgrammes, now, where.kind === "at" || where.kind === "scheduled" ? where.programmeId : null);
   const next = nextPlanned ? active.find((p) => p.id === nextPlanned.id) : undefined;
   const nextGap = next ? plan.analysis.gaps.find((g) => g.toId === next.id) : undefined;
+  // Who shares a live location now (Telegram): for the office only. The distance is to where they go now.
+  const live = manage ? await liveNow(executive.id, now) : [];
+  const goingTo = plan.programmes.find((p) => p.id === (where.kind === "travelling" ? (where.programmeId ?? next?.id) : next?.id))?.venue;
   const contactIds = [...new Set([hereId, next?.id].filter((v): v is string => Boolean(v)))];
   const cardContacts = await contactsFor(contactIds);
   // People to call, grouped under the programme they belong to (now, then next).
@@ -134,8 +142,8 @@ export default async function TodayPage({ searchParams }: PageProps<"/">) {
   // From the afternoon: has tomorrow been looked through?
   const tomorrow = addDaysKey(today, 1);
   const tomorrowPlan = manage && h >= CONFIRM_FROM_HOUR ? await getDayPlan(executive, tomorrow) : null;
-  const tomorrowState = tomorrowPlan && (await getDayConfirmation(executive.id, tomorrow, tomorrowPlan));
-  const confirmation = await getDayConfirmation(executive.id, today, plan);
+  const tomorrowState = tomorrowPlan && (await getDayConfirmation(executive.id, tomorrow, tomorrowPlan, user.role));
+  const confirmation = await getDayConfirmation(executive.id, today, plan, user.role);
   const paContacts = await staffContacts(myPas.map((a) => a.user.id));
   const queue = buildActionQueue({
     programmes: active,
@@ -187,7 +195,7 @@ export default async function TodayPage({ searchParams }: PageProps<"/">) {
       <Heading
         date={longDay(now, locale)}
         hello={hello}
-        add={manage && <QuickAdd executive={{ id: executive.id, name: executive.name }} showName={executives.length > 1} venues={venues} date={today} start={quickStart(true, formatTime(now))} today={today} label={t.today.add} />}
+        add={manage && <QuickAdd google={await mapsReady()} executive={{ id: executive.id, name: executive.name }} showName={executives.length > 1} venues={venues} date={today} start={quickStart(true, formatTime(now))} today={today} label={t.today.add} minutes={(await getTravelDefaults()).programmeMinutes} />}
         picker={executives.length > 1 ? <QuerySelect param="exec" value={executive.id} label={t.today.executive} options={executives.map((e) => ({ value: e.id, label: e.name }))} /> : undefined}
       />
       <LiveRefresh />
@@ -210,6 +218,7 @@ export default async function TodayPage({ searchParams }: PageProps<"/">) {
               </h2>
               <NowLine where={where} now={now} t={t} locale={locale} />
             </div>
+            <LivePosition executiveId={executive.id} people={live} to={goingTo?.latitude != null && goingTo.longitude != null ? { name: goingTo.name, latitude: goingTo.latitude, longitude: goingTo.longitude } : null} />
             {next && (
               <div className="border-t border-line bg-canvas/60 px-4 py-3.5 sm:px-5">
                 <p className="text-xs font-semibold uppercase tracking-wide text-muted">{t.today.next}</p>
@@ -309,6 +318,7 @@ export default async function TodayPage({ searchParams }: PageProps<"/">) {
             />
             <CardBody className="space-y-3 pt-2">
               <IssueBar issues={plan.analysis.issues} />
+              <DayDriverRow executiveId={executive.id} date={today} empty={nothing} canManage={manage} />
               <DayPeopleRow executiveId={executive.id} date={today} empty={nothing} canManage={manage} />
               {nothing ? <p className="py-6 text-center text-sm text-muted">{t.today.noProgrammes}</p> : <DayTimeline plan={plan} canManage={manage} />}
               <ConfirmDay confirmation={confirmation} executiveId={executive.id} date={today} canManage={manage} clashes={plan.analysis.issues.filter((i) => i.severity === "critical").length} ask={false} />

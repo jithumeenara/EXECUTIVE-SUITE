@@ -1,5 +1,6 @@
 import "server-only";
 import { getSecret } from "@/server/system-settings";
+import { plainOf } from "@/lib/tg-html";
 
 // Minimal Telegram Bot API client (https://core.telegram.org/bots/api). The token comes from
 // System configuration (stored sealed) and is never logged: errors carry only the method name.
@@ -21,7 +22,24 @@ export async function botToken(): Promise<string | null> {
   return getSecret("telegram.botToken");
 }
 
+/** Messages are HTML (src/lib/tg-html.ts: everything people typed is escaped). */
+const MESSAGE = new Set(["sendMessage", "editMessageText"]);
+
 export async function telegramCall<T = unknown>(method: string, params: Record<string, unknown>, opts: { token?: string; timeoutMs?: number } = {}): Promise<T> {
+  if (!MESSAGE.has(method) || typeof params.text !== "string") return call<T>(method, params, opts);
+  try {
+    return await call<T>(method, { ...params, parse_mode: "HTML" }, opts);
+  } catch (err) {
+    // A message Telegram cannot read as HTML still goes out, as the same words in plain text.
+    if (!(err instanceof TelegramError && err.code === 400 && /can't parse entities/i.test(err.description))) throw err;
+    console.error(`Telegram ${method}: HTML refused, sent as plain text.`);
+    const plain: Record<string, unknown> = { ...params, text: plainOf(params.text) };
+    delete plain.parse_mode;
+    return call<T>(method, plain, opts);
+  }
+}
+
+async function call<T>(method: string, params: Record<string, unknown>, opts: { token?: string; timeoutMs?: number }): Promise<T> {
   const token = opts.token ?? (await botToken());
   if (!token) throw new TelegramError(method, 0, "no bot token configured");
   let res: Response;
@@ -47,8 +65,8 @@ export const chatGone = (err: unknown) =>
 
 /** What the bot wants to do in reply to one update. */
 export type BotAction =
-  | { method: "sendMessage"; params: { chat_id: string; text: string; reply_markup?: unknown; link_preview_options?: { is_disabled: boolean } } }
-  | { method: "editMessageText"; params: { chat_id: string; message_id: number; text: string; reply_markup?: unknown } }
+  | { method: "sendMessage"; params: { chat_id: string; text: string; parse_mode?: "HTML"; reply_markup?: unknown; link_preview_options?: { is_disabled: boolean } } }
+  | { method: "editMessageText"; params: { chat_id: string; message_id: number; text: string; parse_mode?: "HTML"; reply_markup?: unknown } }
   | { method: "answerCallbackQuery"; params: { callback_query_id: string; text?: string; show_alert?: boolean } };
 
 export async function runActions(actions: BotAction[], token?: string) {

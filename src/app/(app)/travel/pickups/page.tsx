@@ -6,28 +6,34 @@ import { CallButton } from "@/components/call-buttons";
 import { Badge, Card, CardBody, CardHeader, Chips, PageHeader, buttonClass, cn } from "@/components/ui";
 import { MANAGERS, executiveFilter, requireUser } from "@/lib/authz";
 import { prisma } from "@/lib/db";
-import { PICKUP_STATUS } from "@/lib/labels";
 import { pickupCard } from "@/lib/pickup-card";
-import { addDaysKey, formatDay, formatTime, istDayRange, todayKey } from "@/lib/time";
+import { addDaysKey, formatTime, istDayRange, todayKey } from "@/lib/time";
+import { fmt } from "@/i18n";
+import { getDictionary, getLocale } from "@/i18n/server";
+import { shortDay } from "@/i18n/dates";
 import { resendPickupCard, setPickupStatus } from "../actions";
 import { segmentPhone } from "@/lib/field-crypto";
 
-export const metadata: Metadata = { title: "Pickup board" };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: (await getDictionary()).travel.pickups.title };
+}
 
 const COLUMNS = ["PENDING", "CONFIRMED", "DRIVER_ARRIVED", "PICKED_UP"] as const;
 type Column = (typeof COLUMNS)[number];
-const NEXT: Partial<Record<Column, { to: Column; label: string }>> = {
-  PENDING: { to: "CONFIRMED", label: "Driver confirmed" },
-  CONFIRMED: { to: "DRIVER_ARRIVED", label: "Driver arrived" },
-  DRIVER_ARRIVED: { to: "PICKED_UP", label: "Picked up" },
+const NEXT: Partial<Record<Column, { to: Column; label: "driverConfirmed" | "driverArrived" | "pickedUp" }>> = {
+  PENDING: { to: "CONFIRMED", label: "driverConfirmed" },
+  CONFIRMED: { to: "DRIVER_ARRIVED", label: "driverArrived" },
+  DRIVER_ARRIVED: { to: "PICKED_UP", label: "pickedUp" },
 };
-const RANGES = { today: "Today", tomorrow: "Tomorrow", week: "Next 7 days" } as const;
-type Range = keyof typeof RANGES;
+const RANGES = ["today", "tomorrow", "week"] as const;
+type Range = (typeof RANGES)[number];
 
 export default async function PickupBoardPage({ searchParams }: PageProps<"/travel/pickups">) {
-  const user = await requireUser(MANAGERS);
+  const [user, dict, locale] = await Promise.all([requireUser(MANAGERS), getDictionary(), getLocale()]);
+  const tr = dict.travel;
+  const t = tr.pickups;
   const sp = await searchParams;
-  const range: Range = typeof sp.range === "string" && sp.range in RANGES ? (sp.range as Range) : "today";
+  const range: Range = typeof sp.range === "string" && (RANGES as readonly string[]).includes(sp.range) ? (sp.range as Range) : "today";
   const today = todayKey();
   const startKey = range === "tomorrow" ? addDaysKey(today, 1) : today;
   const endKey = range === "week" ? addDaysKey(today, 7) : addDaysKey(startKey, 1);
@@ -46,30 +52,30 @@ export default async function PickupBoardPage({ searchParams }: PageProps<"/trav
 
   return (
     <>
-      <PageHeader title="Pickup board" description="Every arranged-car pickup by status. Tap the next step as it happens." back={{ href: "/travel", label: "Travel" }} />
-      <Chips items={(Object.keys(RANGES) as Range[]).map((r) => ({ href: `/travel/pickups?range=${r}`, label: RANGES[r], active: r === range }))} />
+      <PageHeader title={t.title} description={t.desc} back={{ href: "/travel", label: tr.title }} />
+      <Chips items={RANGES.map((r) => ({ href: `/travel/pickups?range=${r}`, label: t[r], active: r === range }))} />
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
         {COLUMNS.map((col) => {
           const items = legs.filter((l) => l.pickupStatus === col);
           return (
             <Card key={col}>
-              <CardHeader title={PICKUP_STATUS[col].label} description={`${items.length} pickup${items.length === 1 ? "" : "s"}`} />
+              <CardHeader title={tr.pickupStatus[col]} description={items.length === 1 ? t.one : fmt(t.count, { count: items.length })} />
               <CardBody>
                 {items.length === 0 ? (
-                  <p className="text-sm text-muted">None.</p>
+                  <p className="text-sm text-muted">{t.none}</p>
                 ) : (
                   <ul className="space-y-3">
                     {items.map((l) => {
                       const late = col !== "PICKED_UP" && l.departAt < now;
                       const next = NEXT[col];
                       const phone = segmentPhone(l);
-                      const card = pickupCard(l);
+                      const card = pickupCard(l, dict.messages.pickup);
                       return (
                         <li key={l.id} className={cn("rounded-lg border p-3", late ? "border-brand-200 bg-brand-50/40" : "border-line")}>
                           <div className="flex items-start justify-between gap-2">
                             <div className="min-w-0">
                               <p className="font-semibold tabular-nums">
-                                {range === "week" ? `${formatDay(l.departAt)} · ` : ""}
+                                {range === "week" ? `${shortDay(l.departAt, locale)} · ` : ""}
                                 {formatTime(l.departAt)}
                               </p>
                               <Link href={`/travel/${l.journey.id}`} className="block text-sm font-medium hover:underline">
@@ -77,32 +83,32 @@ export default async function PickupBoardPage({ searchParams }: PageProps<"/trav
                               </Link>
                               <p className="text-xs text-muted">{l.journey.executive.name}</p>
                             </div>
-                            {late && <Badge tone="danger">Late</Badge>}
+                            {late && <Badge tone="danger">{t.late}</Badge>}
                           </div>
                           <p className="mt-2 flex items-center gap-1.5 text-sm">
                             <CarFront className="size-4 shrink-0 text-muted" aria-hidden="true" />
                             <span className="min-w-0 break-words">
-                              {l.driverName || "No driver entered"}
+                              {l.driverName || t.noDriver}
                               {l.vehicleNumber ? ` · ${l.vehicleNumber}` : ""}
                             </span>
                           </p>
                           <div className="mt-3 flex flex-wrap gap-2">
                             {phone && (
-                              <CallButton phone={phone} size="md" label={`Call ${l.driverName ?? "driver"}`}>
-                                Call
+                              <CallButton phone={phone} size="md" label={fmt(t.callDriver, { name: l.driverName ?? t.driverWord })}>
+                                {t.call}
                               </CallButton>
                             )}
                             {next && (
                               <LockForm action={setPickupStatus}>
                                 <input type="hidden" name="id" value={l.id} />
                                 <input type="hidden" name="status" value={next.to} />
-                                <button className={buttonClass("primary")}>{next.label}</button>
+                                <button className={buttonClass("primary")}>{t[next.label]}</button>
                               </LockForm>
                             )}
                           </div>
                           {(col === "CONFIRMED" || col === "DRIVER_ARRIVED") && (
                             <details className="mt-3 text-sm">
-                              <summary className="cursor-pointer font-semibold text-brand-700">Card for the executive</summary>
+                              <summary className="cursor-pointer font-semibold text-brand-700">{t.cardFor}</summary>
                               <div className="mt-2 rounded-lg bg-canvas p-3">
                                 <p className="font-semibold">{card.title}</p>
                                 <p className="whitespace-pre-line text-ink-soft">{card.body}</p>
@@ -111,12 +117,12 @@ export default async function PickupBoardPage({ searchParams }: PageProps<"/trav
                                 (l.journey.executive.userId ? (
                                   <LockForm action={resendPickupCard} className="mt-2">
                                     <input type="hidden" name="id" value={l.id} />
-                                    <button className={buttonClass("secondary", "sm")}>Send again</button>
+                                    <button className={buttonClass("secondary", "sm")}>{t.sendAgain}</button>
                                   </LockForm>
                                 ) : (
-                                  <p className="mt-2 text-xs text-muted">The executive has no login linked, so nothing is sent.</p>
+                                  <p className="mt-2 text-xs text-muted">{t.noLogin}</p>
                                 ))}
-                              {col === "CONFIRMED" && <p className="mt-2 text-xs text-muted">Sent automatically when you tap “Driver arrived”.</p>}
+                              {col === "CONFIRMED" && <p className="mt-2 text-xs text-muted">{t.sentAuto}</p>}
                             </details>
                           )}
                         </li>

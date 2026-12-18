@@ -1,21 +1,24 @@
 "use client";
 
 import { useState } from "react";
-import { Clock, ExternalLink } from "lucide-react";
+import { Clock, ExternalLink, LoaderCircle, Route as RouteIcon } from "lucide-react";
 import { ActionForm, SubmitButton, TextField, useFormCtx } from "@/components/form";
 import { DialogButton } from "@/components/dialog";
+import { buttonClass, cn } from "@/components/ui";
+import { useOneAtATime } from "@/components/use-one-at-a-time";
 import { useLocale, useT } from "@/i18n/client";
 import { fmt } from "@/i18n";
 import { BREAK_LENGTHS, readRoute, routeKey, teaKey, type Route } from "@/lib/day-gap";
 import { durationText } from "@/lib/issue-text";
 import { AVERAGE_SPEED_KMH, minutesForKm } from "@/lib/travel-estimate";
+import { roadFromGoogle } from "../venues/google-actions";
 import { saveGap } from "./gap-actions";
 
 export interface GapEditorProps {
   from: { id: string; title: string };
   to: { id: string; title: string };
   /** Set when there is a road to type: two places and no planned journey. */
-  road: { places: string; own: Route | null; estimate: number | null; mapsHref: string | null } | null;
+  road: { places: string; own: Route | null; estimate: number | null; mapsHref: string | null; /** Both places are on the map and the office has a Google key. */ google: boolean } | null;
   /** Why there is no road to type, if that needs saying. */
   note: "journey" | "noPlace" | null;
   tea: { minutes: number; place: string | null } | null;
@@ -55,7 +58,7 @@ function GapForm(props: GapEditorProps) {
       <input type="hidden" name="from" value={from.id} />
       <input type="hidden" name="to" value={to.id} />
       <input type="hidden" name="teaWas" value={teaKey(tea)} />
-      {road ? <Road road={road} /> : note && <p className="rounded-xl bg-canvas px-3 py-2.5 text-sm text-ink-soft">{t[note]}</p>}
+      {road ? <Road road={road} from={from.id} to={to.id} /> : note && <p className="rounded-xl bg-canvas px-3 py-2.5 text-sm text-ink-soft">{t[note]}</p>}
       <fieldset>
         <legend className="mb-1.5 text-sm font-semibold text-ink-soft">{t.tea}</legend>
         <div className="grid grid-cols-4 gap-2">
@@ -73,14 +76,28 @@ function GapForm(props: GapEditorProps) {
   );
 }
 
-function Road({ road }: { road: NonNullable<GapEditorProps["road"]> }) {
+function Road({ road, from, to }: { road: NonNullable<GapEditorProps["road"]>; from: string; to: string }) {
   const t = useT().gap;
+  const m = useT().maps;
   const locale = useLocale();
   const { state } = useFormCtx();
   const own = road.own;
   const [km, setKm] = useState(own?.distanceKm?.toString() ?? "");
   const [hours, setHours] = useState(own?.minutes ? String(Math.floor(own.minutes / 60) || "") : "");
   const [minutes, setMinutes] = useState(own?.minutes ? String(own.minutes % 60) : "");
+  const [asking, start] = useOneAtATime();
+  const [said, setSaid] = useState<{ ok: boolean; text: string } | null>(null);
+  // Only fills the boxes: the person looks at it and saves it, or changes it first.
+  const ask = () =>
+    start(async () => {
+      const r = await roadFromGoogle(from, to).catch(() => null);
+      if (r?.ok) {
+        setKm(String(r.km));
+        setHours(String(Math.floor(r.minutes / 60) || ""));
+        setMinutes(String(r.minutes % 60));
+      }
+      setSaid(r?.ok ? { ok: true, text: m.roadDone } : { ok: false, text: r?.error ?? m.busy });
+    });
   const read = readRoute(km, hours, minutes);
   const route = "route" in read ? read.route : null;
   // What the app will count with, while typing.
@@ -104,6 +121,15 @@ function Road({ road }: { road: NonNullable<GapEditorProps["road"]> }) {
         <TextField label={t.hours} name="hours" inputMode="numeric" maxLength={2} value={hours} onChange={(e) => setHours(e.target.value)} autoComplete="off" />
         <TextField label={t.minutes} name="minutes" inputMode="numeric" maxLength={4} value={minutes} onChange={(e) => setMinutes(e.target.value)} autoComplete="off" />
       </div>
+      {road.google && (
+        <button type="button" onClick={ask} disabled={asking} aria-busy={asking} className={buttonClass("secondary", "md", "w-full")}>
+          {asking ? <LoaderCircle className="size-4 shrink-0 animate-spin motion-reduce:animate-none" aria-hidden="true" /> : <RouteIcon className="size-4 shrink-0" aria-hidden="true" />}
+          {asking ? m.finding : m.road}
+        </button>
+      )}
+      <p role="status" className={cn("text-sm font-medium empty:hidden", said?.ok ? "text-ink-soft" : "text-brand-700")}>
+        {said?.text ?? ""}
+      </p>
       {!wrong && (
         <p aria-live="polite" className="text-sm font-semibold text-ink-soft">
           {counts}

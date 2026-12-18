@@ -89,7 +89,7 @@ test.describe("Users and roles", () => {
     await a.goto("/settings/executives");
     await expect(a.getByRole("link", { name: "Add executive" })).toHaveCount(0);
     await a.getByRole("link", { name: /Hon\. Executive/ }).first().click();
-    await expect(a.getByText("Only a Global Administrator, or someone they allowed, can change these details.")).toBeVisible();
+    await expect(a.getByText("You may not change these details. Contact an admin.")).toBeVisible();
     await expect(a.getByRole("button", { name: "Save", exact: true })).toHaveCount(0);
     await expect(a.getByRole("button", { name: "Save PAs" })).toBeVisible();
 
@@ -98,7 +98,7 @@ test.describe("Users and roles", () => {
     await expect(a.getByText("Create: 0 of 1 used (1 left)")).toBeVisible();
     const paUrl = await addUser(a, `E2E Limited PA ${id}`, `e2e-lim-${id}@test.local`, "Personal Assistant", strongPassword());
     await a.goto("/settings/users");
-    await expect(a.getByText(/Create: 1 of 1 used\. Ask a Global Administrator/)).toBeVisible();
+    await expect(a.getByText(/Create: 1 of 1 used\. Contact an admin to raise it/)).toBeVisible();
     await a.getByRole("button", { name: "Add user" }).click();
     await expect(a.getByRole("dialog").getByText("You have used all the accounts you may create.")).toBeVisible();
     await a.keyboard.press("Escape");

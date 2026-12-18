@@ -10,18 +10,25 @@ import { ConfirmSubmit } from "@/components/confirm-submit";
 import { IssueBar } from "@/components/day-timeline";
 import { canManage, requireUser, visibleExecutiveIds } from "@/lib/authz";
 import { prisma } from "@/lib/db";
-import { INVITATION_CHANNEL, INVITATION_STATUS, INVITATION_TRANSITIONS, REPLY_URGENCY, inviter, replyUrgency } from "@/lib/invitations";
+import { INVITATION_STATUS, INVITATION_TRANSITIONS, REPLY_URGENCY, inviter, replyUrgency } from "@/lib/invitations";
 import { PROGRAMME_STATUS } from "@/lib/labels";
-import { addMinutes, formatDate, formatDateTime, formatLongDay, formatTime, toInputDate, todayKey } from "@/lib/time";
+import { addMinutes, formatTime, toInputDate, todayKey } from "@/lib/time";
+import { fmt } from "@/i18n";
+import { getDictionary, getLocale } from "@/i18n/server";
+import { longDay, shortDate } from "@/i18n/dates";
 import { changeLog } from "@/server/change-log";
 import { checkProgrammeSlot } from "@/server/day-plan";
 import { deleteInvitation, markInvitationReplied } from "../actions";
 import { InvitationDecisionForm } from "../invitation-forms";
 
-export const metadata: Metadata = { title: "Invitation" };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: (await getDictionary()).invitations.editPage.back };
+}
 
 export default async function InvitationPage({ params }: PageProps<"/invitations/[id]">) {
-  const user = await requireUser();
+  const [user, dict, locale] = await Promise.all([requireUser(), getDictionary(), getLocale()]);
+  const t = dict.invitations.detail;
+  const dt = (d: Date) => `${shortDate(d, locale)}, ${formatTime(d)}`;
   const manage = canManage(user);
   const { id } = await params;
   const inv = await prisma.eventInvitation
@@ -50,24 +57,24 @@ export default async function InvitationPage({ params }: PageProps<"/invitations
   const travelUnchecked = Boolean(day && !inv.venueId && day.others.length > 0);
   const allowed = manage && !inv.programmeId ? INVITATION_TRANSITIONS[inv.status] : [];
   const decided = inv.status === "ACCEPTED" || inv.status === "DECLINED";
-  const history = manage ? await changeLog({ invitationIds: [inv.id] }, 20) : [];
+  const history = manage ? await changeLog({ invitationIds: [inv.id] }, user.role, 20) : [];
 
   return (
     <>
       <PageHeader
         title={inv.eventTitle}
-        description={`Invitation from ${inviter(inv)}`}
-        back={{ href: "/invitations", label: "Invitations" }}
+        description={fmt(t.from, { who: inviter(inv) })}
+        back={{ href: "/invitations", label: dict.invitations.title }}
         actions={
           manage && (
             <div className="flex flex-wrap gap-2">
               {inv.status === "ACCEPTED" && !inv.programme && (
                 <ButtonLink href={`/programmes/new?invitation=${inv.id}`}>
-                  <CalendarPlus className="size-4" aria-hidden="true" /> Add to schedule
+                  <CalendarPlus className="size-4" aria-hidden="true" /> {t.addToSchedule}
                 </ButtonLink>
               )}
               <ButtonLink href={`/invitations/${inv.id}/edit`} variant="secondary">
-                <Pencil className="size-4" aria-hidden="true" /> Edit
+                <Pencil className="size-4" aria-hidden="true" /> {dict.common.edit}
               </ButtonLink>
             </div>
           )
@@ -77,30 +84,30 @@ export default async function InvitationPage({ params }: PageProps<"/invitations
       <div className="grid gap-5 lg:grid-cols-3">
         <div className="min-w-0 space-y-5 lg:col-span-2">
           {inv.programme && (
-            <Alert tone="success" title="On the schedule">
+            <Alert tone="success" title={t.onSchedule}>
               <Link href={`/programmes/${inv.programme.id}`} className="font-semibold underline">
                 {inv.programme.title}
               </Link>
-              , {formatLongDay(inv.programme.officialStart)} at {formatTime(inv.programme.officialStart)} ({PROGRAMME_STATUS[inv.programme.status].label.toLowerCase()}).
+              {fmt(t.onScheduleRest, { day: longDay(inv.programme.officialStart, locale), time: formatTime(inv.programme.officialStart), status: dict.status[inv.programme.status].toLowerCase() })}
             </Alert>
           )}
           {inv.status === "ACCEPTED" && !inv.programme && manage && (
-            <Alert tone="info">Accepted but not on the schedule yet. Use “Add to schedule”: the programme form opens with these details and checks for clashes.</Alert>
+            <Alert tone="info">{t.notScheduled}</Alert>
           )}
 
           <Card>
-            <CardHeader title="Decision" icon={<Mail />} action={<Badge tone={st.tone}>{st.label}</Badge>} />
+            <CardHeader title={t.decision} icon={<Mail />} action={<Badge tone={st.tone}>{dict.invitations.status[inv.status]}</Badge>} />
             <CardBody className="space-y-4">
               <dl>
-                {inv.decisionNote && <Detail label="Note">{inv.decisionNote}</Detail>}
-                {inv.decidedAt && <Detail label="Decided">{formatDateTime(inv.decidedAt)}</Detail>}
-                <Detail label="Reply to organisers">
+                {inv.decisionNote && <Detail label={t.note}>{inv.decisionNote}</Detail>}
+                {inv.decidedAt && <Detail label={t.decided}>{dt(inv.decidedAt)}</Detail>}
+                <Detail label={t.replyToOrganisers}>
                   {inv.repliedAt ? (
-                    `Sent ${formatDateTime(inv.repliedAt)}`
+                    fmt(t.sentAt, { when: dt(inv.repliedAt) })
                   ) : (
                     <span className="inline-flex flex-wrap items-center gap-2">
-                      {inv.replyBy ? `Not sent yet. Reply by ${formatDate(inv.replyBy)}` : "Not sent yet"}
-                      {urgency && <Badge tone={REPLY_URGENCY[urgency].tone}>{REPLY_URGENCY[urgency].label}</Badge>}
+                      {inv.replyBy ? fmt(t.notSentBy, { date: shortDate(inv.replyBy, locale) }) : t.notSent}
+                      {urgency && <Badge tone={REPLY_URGENCY[urgency].tone}>{dict.invitations.urgency[urgency]}</Badge>}
                     </span>
                   )}
                 </Detail>
@@ -110,27 +117,27 @@ export default async function InvitationPage({ params }: PageProps<"/invitations
                   <input type="hidden" name="id" value={inv.id} />
                   <input type="hidden" name="sent" value={inv.repliedAt ? "0" : "1"} />
                   <button type="submit" className={buttonClass(inv.repliedAt ? "secondary" : "primary", "sm")}>
-                    {inv.repliedAt ? "Mark reply as not sent" : `Mark ${inv.status === "ACCEPTED" ? "acceptance" : "regret"} as sent`}
+                    {inv.repliedAt ? t.markNotSent : inv.status === "ACCEPTED" ? t.markAcceptanceSent : t.markRegretSent}
                   </button>
                 </LockForm>
               )}
               {allowed.length > 0 && <InvitationDecisionForm id={inv.id} allowed={allowed} />}
-              {manage && inv.programme && <p className="text-sm text-muted">The decision is fixed once the programme exists. To call it off, cancel or postpone the programme.</p>}
+              {manage && inv.programme && <p className="text-sm text-muted">{t.fixed}</p>}
             </CardBody>
           </Card>
 
           {day && (
             <Card>
               <CardHeader
-                title="That day"
+                title={t.thatDay}
                 icon={<CalendarDays />}
-                description={`${inv.executive.name}'s schedule on ${formatLongDay(inv.eventStart!)}${inv.eventEnd ? "" : ". The end time is not known, so one hour is assumed."}`}
+                description={fmt(t.dayDesc, { name: inv.executive.name, day: longDay(inv.eventStart!, locale) }) + (inv.eventEnd ? "" : t.endUnknown)}
               />
               <CardBody className="space-y-4">
-                {issues.length > 0 ? <IssueBar issues={issues} /> : <p className="text-sm font-semibold text-success-600">No clash with the schedule.</p>}
-                {travelUnchecked && <p className="text-sm text-muted">The place is not in the venue list, so travel time to and from the other programmes cannot be checked.</p>}
+                {issues.length > 0 ? <IssueBar issues={issues} /> : <p className="text-sm font-semibold text-success-600">{t.noClash}</p>}
+                {travelUnchecked && <p className="text-sm text-muted">{t.travelUnchecked}</p>}
                 {day.others.length === 0 ? (
-                  <p className="text-sm text-muted">Nothing else on the schedule that day.</p>
+                  <p className="text-sm text-muted">{t.nothingElse}</p>
                 ) : (
                   <ul className="divide-y divide-line text-sm">
                     {day.others.map((o) => (
@@ -142,7 +149,7 @@ export default async function InvitationPage({ params }: PageProps<"/invitations
                           {o.title}
                           {o.venueName && <span className="text-muted"> · {o.venueName}</span>}
                         </Link>
-                        <Badge tone={PROGRAMME_STATUS[o.status].tone}>{PROGRAMME_STATUS[o.status].label}</Badge>
+                        <Badge tone={PROGRAMME_STATUS[o.status].tone}>{dict.status[o.status]}</Badge>
                       </li>
                     ))}
                   </ul>
@@ -153,7 +160,7 @@ export default async function InvitationPage({ params }: PageProps<"/invitations
 
           {history.length > 0 && (
             <Card>
-              <CardHeader title="History" icon={<History />} />
+              <CardHeader title={t.history} icon={<History />} />
               <CardBody>
                 <ChangeList entries={history} show={10} />
               </CardBody>
@@ -163,48 +170,48 @@ export default async function InvitationPage({ params }: PageProps<"/invitations
 
         <div className="space-y-5">
           <Card>
-            <CardHeader title="Details" />
+            <CardHeader title={t.details} />
             <CardBody>
               <dl>
-                <Detail label="Executive">{inv.executive.name}</Detail>
-                <Detail label="When">
+                <Detail label={t.executive}>{inv.executive.name}</Detail>
+                <Detail label={t.when}>
                   {inv.eventStart ? (
                     <>
-                      {formatLongDay(inv.eventStart)}
+                      {longDay(inv.eventStart, locale)}
                       <span className="block tabular-nums">
                         {formatTime(inv.eventStart)}
                         {inv.eventEnd ? `–${formatTime(inv.eventEnd)}` : ""}
                       </span>
                     </>
                   ) : (
-                    "Date not fixed"
+                    t.dateNotFixed
                   )}
                 </Detail>
-                <Detail label="Where">
+                <Detail label={t.where}>
                   {inv.venue ? (
                     <>
                       {inv.venue.name}
                       {inv.venue.address && <span className="block text-sm font-normal text-muted">{inv.venue.address}</span>}
                     </>
                   ) : (
-                    (inv.place ?? "Not given")
+                    (inv.place ?? t.notGiven)
                   )}
                 </Detail>
-                <Detail label="Invited by">{inv.fromName}</Detail>
-                {inv.organisation && <Detail label="Organisation">{inv.organisation}</Detail>}
+                <Detail label={t.invitedBy}>{inv.fromName}</Detail>
+                {inv.organisation && <Detail label={t.organisation}>{inv.organisation}</Detail>}
                 {inv.contactPhone && (
-                  <Detail label="Phone">
+                  <Detail label={t.phone}>
                     <a href={`tel:${inv.contactPhone.replace(/\s/g, "")}`} className="inline-flex items-center gap-1.5 text-success-600 hover:underline">
                       <CallIcon /> {inv.contactPhone}
                     </a>
                   </Detail>
                 )}
-                <Detail label="Received">
-                  {formatDate(inv.receivedOn)} · {INVITATION_CHANNEL[inv.channel]}
+                <Detail label={t.received}>
+                  {shortDate(inv.receivedOn, locale)} · {dict.invitations.channel[inv.channel]}
                 </Detail>
-                {inv.reference && <Detail label="Letter or file number">{inv.reference}</Detail>}
+                {inv.reference && <Detail label={t.reference}>{inv.reference}</Detail>}
                 {inv.notes && (
-                  <Detail label="Notes">
+                  <Detail label={t.notes}>
                     <span className="whitespace-pre-line font-normal">{inv.notes}</span>
                   </Detail>
                 )}
@@ -214,7 +221,7 @@ export default async function InvitationPage({ params }: PageProps<"/invitations
           {manage && !inv.programmeId && (
             <LockForm action={deleteInvitation}>
               <input type="hidden" name="id" value={inv.id} />
-              <ConfirmSubmit message={`Delete the invitation “${inv.eventTitle}” from the register?`}>Delete invitation</ConfirmSubmit>
+              <ConfirmSubmit message={fmt(t.confirmDelete, { title: inv.eventTitle })}>{t.delete}</ConfirmSubmit>
             </LockForm>
           )}
         </div>

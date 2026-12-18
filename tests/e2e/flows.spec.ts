@@ -152,9 +152,14 @@ test.describe("Executive", () => {
 test.describe("Admin (Lead PA)", () => {
   test.use({ storageState: authFile("admin") });
 
-  test("audit log records changes", async ({ page }) => {
+  // 17 Dec 2026: the audit log is the Global Administrator's alone.
+  test("has no audit log", async ({ page }) => {
+    await page.goto("/settings");
+    await expect(page.getByRole("heading", { level: 1, name: "Settings" }).filter({ visible: true })).toBeVisible();
+    await expect(page.getByRole("link", { name: /^Audit log/ })).toHaveCount(0);
     await page.goto("/settings/audit");
-    await expect(page.getByRole("heading", { name: "Audit log" })).toBeVisible();
+    await expect(page).not.toHaveURL(/\/settings\/audit/);
+    expect((await page.request.get("/api/audit/export", { maxRedirects: 0 })).status()).toBe(403);
   });
 
   test("finance export is a CSV", async ({ page }) => {
@@ -182,10 +187,13 @@ test.describe("Admin (Lead PA) limits", () => {
     expect(await invite.getByLabel("Role").locator("option").allTextContents()).toEqual(["Personal Assistant", "Executive"]);
   });
 
-  test("cannot change the Global Administrator's account", async ({ page }) => {
+  // The Global Administrator is hidden from everybody else (tests/e2e/hidden-global-admin.spec.ts has the rest).
+  test("does not see the Global Administrator's account", async ({ page }) => {
     await page.goto("/settings/users");
-    await page.getByText("globaladmin@demo.local").click();
-    await expect(page.getByText("Only a Global Administrator can change this account.")).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    await expect(page.getByText("globaladmin@demo.local")).toHaveCount(0);
+    await page.goto("/settings/users?q=globaladmin");
+    await expect(page.getByText("globaladmin@demo.local")).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Save role" })).toHaveCount(0);
   });
 
@@ -217,7 +225,7 @@ test.describe("Global Administrator", () => {
     await telegram.getByRole("button", { name: "Save", exact: true }).click();
     await expect(telegram.getByText("That does not look like a bot token")).toBeVisible();
 
-    const fake = "123456789:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+    const fake = "123456789:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"; // secret-scan: example
     await telegram.getByLabel("Bot token", { exact: true }).fill(fake);
     await telegram.getByRole("button", { name: "Save", exact: true }).click();
     await expect(telegram.getByText("Saved.")).toBeVisible();

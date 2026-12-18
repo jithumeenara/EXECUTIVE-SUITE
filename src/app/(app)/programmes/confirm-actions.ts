@@ -29,7 +29,7 @@ export async function confirmDay(_: FormState, formData: FormData): Promise<Form
     await assertExecutiveVisible(user, id.data);
     const executive = await prisma.executive.findUniqueOrThrow({ where: { id: id.data }, select: { id: true, name: true, defaultBufferMinutes: true } });
     const plan = await getDayPlan(executive, date);
-    const { fingerprint } = await getDayConfirmation(executive.id, date, plan);
+    const { fingerprint } = await getDayConfirmation(executive.id, date, plan, user.role);
     const clashes = plan.analysis.issues.filter((i) => i.severity === "critical").length;
     // An estimate can make a clash without any change to the day itself.
     const seen = Number(formData.get("clashes") ?? 0);

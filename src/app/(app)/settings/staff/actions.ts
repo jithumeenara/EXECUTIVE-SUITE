@@ -5,9 +5,15 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { audit } from "@/lib/audit";
-import { authorize } from "@/lib/authz";
-import { USER_MANAGERS } from "@/lib/permissions";
+import { AuthorizationError, authorize } from "@/lib/authz";
+import { USER_MANAGERS, canManageAccount, type Role } from "@/lib/permissions";
+import { lockAccountChanges } from "@/server/accounts";
 import { dropTelegramLink } from "@/server/telegram/links";
+import { staffChats } from "@/server/telegram/staff-chats";
+import { sendTestMessage } from "@/server/telegram/test-message";
+import { getSecret } from "@/server/system-settings";
+import { langOrNull } from "@/lib/tg-lang";
+import { getDictionary } from "@/i18n/server";
 import { FIELD, openField, sealField } from "@/lib/field-crypto";
 import { enumOf, errorState, formObject, optionalDate, optionalText, optionalUuid, phone, requiredText, zodErrors, type FormState } from "@/lib/forms";
 
@@ -38,6 +44,11 @@ const StaffSchema = z.object({
   shownAt: z.string().max(40).optional(),
 });
 
+/** Their name, phone and work here carry over to their login: one that is an Admin's is the Global Administrator's to change. */
+function assertMayChange(actor: Role, login: { role: string | null } | null) {
+  if (login && login.role !== "staff" && !canManageAccount(actor, login.role)) throw new AuthorizationError("This person works as an Admin. Contact an admin to change their details.");
+}
+
 export async function saveStaffMember(_: FormState, formData: FormData): Promise<FormState> {
   try {
     const user = await authorize(USER_MANAGERS);
@@ -45,6 +56,7 @@ export async function saveStaffMember(_: FormState, formData: FormData): Promise
     if (!parsed.success) return zodErrors(parsed.error);
     const v = parsed.data;
     await prisma.$transaction(async (tx) => {
+      if (v.id) await lockAccountChanges(tx); // their login may follow, and its role must not change meanwhile
       // The category is read under a share lock: a change to it (drives, licence) waits for this
       // save, and this save sees a change that came first, so "isDriver" never drifts from it.
       const [category] = await tx.$queryRaw<{ id: string; name: string; licenceLabel: string | null; drives: boolean }[]>`
@@ -69,9 +81,10 @@ export async function saveStaffMember(_: FormState, formData: FormData): Promise
         await audit(tx, { actorId: user.id, action: "driver.create", entityType: "driver", entityId: d.id, summary: `Added ${category.name} ${data.name}` });
         return;
       }
-      const before = await tx.driver.findUnique({ where: { id: v.id }, include: { telegramLink: { select: { id: true } }, category: { select: { name: true } } } });
+      const before = await tx.driver.findUnique({ where: { id: v.id }, include: { telegramLink: { select: { id: true } }, category: { select: { name: true } }, user: { select: { role: true } } } });
       if (!before) throw new Error("missing");
       if (v.shownAt !== before.updatedAt.toISOString()) throw new Error("stale");
+      assertMayChange(user.role, before.user);
       await tx.driver.update({ where: { id: v.id }, data });
       // Someone who no longer drives (or works here) is no longer any vehicle's usual driver.
       if (!data.active || !data.isDriver) await tx.vehicle.updateMany({ where: { defaultDriverId: v.id }, data: { defaultDriverId: null } });
@@ -90,6 +103,8 @@ export async function saveStaffMember(_: FormState, formData: FormData): Promise
         if (!before.active && data.active) await tx.user.updateMany({ where: { id: before.userId, banReason: NOT_WORKING_HERE }, data: { banned: false, banReason: null } });
       }
       if (endLink) await tx.driverTelegramLink.deleteMany({ where: { driverId: v.id } });
+      // A request made with the old number can no longer be confirmed.
+      if (phoneChanged && before.userId) await tx.telegramLinkRequest.deleteMany({ where: { userId: before.userId } });
       const hadLicence = Boolean(before.licenceNumberSealed || before.licenceExpiry);
       const changed = [
         before.name !== data.name && "name",
@@ -123,9 +138,11 @@ export async function endStaffTelegram(_: FormState, formData: FormData): Promis
     const parsed = z.object({ id: z.uuid() }).safeParse(formObject(formData));
     if (!parsed.success) return { error: "Choose a valid person." };
     const done = await prisma.$transaction(async (tx) => {
-      const link = await tx.driverTelegramLink.findUnique({ where: { driverId: parsed.data.id }, include: { driver: { select: { name: true } } } });
+      const link = await tx.driverTelegramLink.findUnique({ where: { driverId: parsed.data.id }, include: { driver: { select: { name: true, userId: true, user: { select: { role: true } } } } } });
       if (!link) return false;
+      assertMayChange(user.role, link.driver.user);
       await tx.driverTelegramLink.delete({ where: { id: link.id } });
+      if (link.driver.userId) await tx.telegramLinkRequest.deleteMany({ where: { userId: link.driver.userId } });
       await audit(tx, { actorId: user.id, action: "driver.telegram", entityType: "driver", entityId: parsed.data.id, summary: `Ended the Telegram link of ${link.driver.name}` });
       return true;
     });
@@ -135,4 +152,72 @@ export async function endStaffTelegram(_: FormState, formData: FormData): Promis
   }
   revalidatePath("/", "layout");
   return { ok: true };
+}
+
+/**
+ * The office sends a test message to a staff member's chat (their own, or their PA/Admin login's),
+ * with "I got it" under it; the tap shows on this page. Same limits as editing the person.
+ */
+export async function sendStaffTelegramTest(_: FormState, formData: FormData): Promise<FormState> {
+  try {
+    const user = await authorize(USER_MANAGERS);
+    const dict = await getDictionary();
+    const t = dict.account.telegram;
+    const id = z.uuid().safeParse(formData.get("id"));
+    if (!id.success) return { error: "Choose a valid person." };
+    const d = await prisma.driver.findUnique({ where: { id: id.data }, select: { id: true, name: true, userId: true, user: { select: { role: true } } } });
+    if (!d) return { error: "Choose a valid person." };
+    assertMayChange(user.role, d.user);
+    const [chat] = await staffChats(d.id);
+    if (!chat) return { error: (await prisma.driverTelegramLink.count({ where: { driverId: d.id } })) || d.userId ? dict.staff.telegramNoChat : t.testNoLink };
+    const token = await getSecret("telegram.botToken");
+    if (!token) return { error: t.testNoBot };
+    const sent = await sendTestMessage({ owner: { driverId: d.id, userId: d.userId }, actorId: user.id, chatId: chat.chatId, name: d.name, lang: chat.lang, token, summary: `Sent a Telegram test message to ${d.name}` });
+    if (sent === "gone") {
+      // Like the worker: a chat that blocked the bot is let go, and the office links it again.
+      if (chat.office && d.userId) await dropTelegramLink(d.userId, "the chat no longer accepts messages", user.id, prisma, false);
+      else await prisma.$transaction(async (tx) => {
+        const res = await tx.driverTelegramLink.deleteMany({ where: { id: chat.linkId } });
+        if (res.count) await audit(tx, { actorId: user.id, action: "driver.telegram", entityType: "driver", entityId: d.id, summary: `Ended the Telegram link of ${d.name}: the chat no longer accepts messages` });
+      });
+      revalidatePath("/", "layout");
+      return { error: t.testGone };
+    }
+    revalidatePath(`/settings/staff/${d.id}`);
+    if (sent === "too-soon") return { error: t.testTooSoon };
+    if (sent === "bad-token") return { error: t.testBadToken };
+    if (sent === "unreachable") return { error: t.testUnreachable };
+    return { ok: true, message: dict.staff.telegramTestSent };
+  } catch (err) {
+    return errorState(err);
+  }
+}
+
+/**
+ * The language of a staff member's Telegram messages, set by the office. With a login it is the
+ * account's own choice (one value per person); an Admin login only by the Global Administrator.
+ */
+export async function saveStaffTelegramLanguage(_: FormState, formData: FormData): Promise<FormState> {
+  try {
+    const user = await authorize(USER_MANAGERS);
+    const t = (await getDictionary()).account.telegram;
+    const id = z.uuid().safeParse(formData.get("id"));
+    const lang = langOrNull(formData.get("language"));
+    if (!id.success || !lang) return { error: t.langPick };
+    const done = await prisma.$transaction(async (tx) => {
+      const person = await tx.driver.findUnique({ where: { id: id.data }, select: { name: true, userId: true, user: { select: { role: true, deletedAt: true } } } });
+      if (!person) return false;
+      const login = person.user && !person.user.deletedAt ? person.user : null;
+      assertMayChange(user.role, login);
+      if (login && person.userId) await tx.user.update({ where: { id: person.userId }, data: { telegramLanguage: lang } });
+      else await tx.driver.update({ where: { id: id.data }, data: { telegramLanguage: lang } });
+      await audit(tx, { actorId: user.id, action: "driver.telegram_language", entityType: "driver", entityId: id.data, summary: `Telegram language of ${person.name}: ${lang}` });
+      return true;
+    });
+    if (!done) return { error: "This person no longer exists." };
+    revalidatePath("/", "layout");
+    return { ok: true, message: t.langSaved };
+  } catch (err) {
+    return errorState(err);
+  }
 }

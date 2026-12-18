@@ -4,6 +4,8 @@ import { useState } from "react";
 import QRCode from "qrcode";
 import { authClient } from "@/lib/auth-client";
 import { Alert, buttonClass } from "@/components/ui";
+import { useT } from "@/i18n/client";
+import type { ClientDictionary } from "@/i18n/dictionaries/en";
 
 const input =
   "block h-11 w-full rounded-lg border border-line-strong bg-surface px-3 text-ink focus:border-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-100";
@@ -19,13 +21,14 @@ function Field({ id, label, ...props }: { id: string; label: string } & React.Co
   );
 }
 
-function freshMessage(status?: number, fallback = "That did not work. Check the details and try again.") {
-  if (status === 429) return "Too many attempts. Please wait a minute.";
-  if (status === 403) return "For security, sign out and sign in again, then retry within 15 minutes.";
+function freshMessage(t: ClientDictionary["account"]["security"], status?: number, fallback = t.didNotWork) {
+  if (status === 429) return t.tooMany;
+  if (status === 403) return t.signInAgain;
   return fallback;
 }
 
 export function ChangePasswordForm() {
+  const t = useT().account.security;
   const [msg, setMsg] = useState<{ tone: "danger" | "success"; text: string } | null>(null);
   const [pending, setPending] = useState(false);
   return (
@@ -36,25 +39,25 @@ export function ChangePasswordForm() {
         const form = e.currentTarget;
         const fd = new FormData(form);
         const next = String(fd.get("newPassword"));
-        if (next.length < 12) return setMsg({ tone: "danger", text: "New password must have at least 12 characters." });
-        if (next !== fd.get("confirm")) return setMsg({ tone: "danger", text: "The new passwords do not match." });
+        if (next.length < 12) return setMsg({ tone: "danger", text: t.shortPassword });
+        if (next !== fd.get("confirm")) return setMsg({ tone: "danger", text: t.mismatch });
         setPending(true);
         const { error } = await authClient.changePassword({ currentPassword: String(fd.get("currentPassword")), newPassword: next, revokeOtherSessions: true });
         setPending(false);
-        if (error) return setMsg({ tone: "danger", text: freshMessage(error.status, "Current password is incorrect.") });
+        if (error) return setMsg({ tone: "danger", text: freshMessage(t, error.status, t.wrongCurrent) });
         form.reset();
-        setMsg({ tone: "success", text: "Password changed. Other devices were signed out." });
+        setMsg({ tone: "success", text: t.changed });
       }}
     >
       {msg && <Alert tone={msg.tone}>{msg.text}</Alert>}
-      <Field id="currentPassword" label="Current password" type="password" autoComplete="current-password" required />
+      <Field id="currentPassword" label={t.currentPassword} type="password" autoComplete="current-password" required />
       <div className="grid gap-4 sm:grid-cols-2">
-        <Field id="newPassword" label="New password" type="password" autoComplete="new-password" minLength={12} required />
-        <Field id="confirm" label="Repeat new password" type="password" autoComplete="new-password" minLength={12} required />
+        <Field id="newPassword" label={t.newPassword} type="password" autoComplete="new-password" minLength={12} required />
+        <Field id="confirm" label={t.repeatPassword} type="password" autoComplete="new-password" minLength={12} required />
       </div>
-      <p className="text-xs text-muted">At least 12 characters. A short sentence is easy to remember and hard to guess.</p>
+      <p className="text-xs text-muted">{t.passwordRule}</p>
       <button type="submit" disabled={pending} className={buttonClass("primary")}>
-        {pending ? "Saving…" : "Change password"}
+        {pending ? t.saving : t.change}
       </button>
     </form>
   );
@@ -77,6 +80,7 @@ function downloadBackupCodes(codes: string[]) {
  * `doneHref`: where to go after setup (default: reload this page).
  */
 export function TwoFactorSettings({ enabled, required = false, doneHref }: { enabled: boolean; required?: boolean; doneHref?: string }) {
+  const t = useT().account.security;
   const [step, setStep] = useState<"idle" | "scan" | "done">("idle");
   const [qr, setQr] = useState<string | null>(null);
   const [secret, setSecret] = useState<string | null>(null);
@@ -88,7 +92,7 @@ export function TwoFactorSettings({ enabled, required = false, doneHref }: { ena
   if (enabled && step !== "done" && required) {
     return (
       <Alert tone="success">
-        Two-step verification is on. Your organisation requires it, so it cannot be turned off. If you lose your phone, use a backup code or ask an administrator to reset it.
+        {t.requiredOn}
       </Alert>
     );
   }
@@ -96,25 +100,25 @@ export function TwoFactorSettings({ enabled, required = false, doneHref }: { ena
   if (enabled && step !== "done") {
     return (
       <div className="space-y-3">
-        <Alert tone="success">Two-step verification is on. You will be asked for a code from your authenticator app when you sign in.</Alert>
+        <Alert tone="success">{t.isOn}</Alert>
         <form
           className="flex flex-col gap-2 sm:flex-row sm:items-end"
           onSubmit={async (e) => {
             e.preventDefault();
-            if (!window.confirm("Turn off two-step verification? Your account will be protected by the password only.")) return;
+            if (!window.confirm(t.confirmOff)) return;
             setPending(true);
             const fd = new FormData(e.currentTarget);
             const { error } = await authClient.twoFactor.disable({ password: String(fd.get("pw")) });
             setPending(false);
-            if (error) return setError(freshMessage(error.status, "Password is incorrect."));
+            if (error) return setError(freshMessage(t, error.status, t.wrongPassword));
             window.location.reload();
           }}
         >
           <div className="flex-1">
-            <Field id="pw" label="Password (to turn off)" type="password" autoComplete="current-password" required />
+            <Field id="pw" label={t.passwordToOff} type="password" autoComplete="current-password" required />
           </div>
           <button type="submit" disabled={pending} className={buttonClass("danger")}>
-            Turn off
+            {t.turnOff}
           </button>
         </form>
         {error && <Alert tone="danger">{error}</Alert>}
@@ -125,8 +129,8 @@ export function TwoFactorSettings({ enabled, required = false, doneHref }: { ena
   if (step === "done") {
     return (
       <div className="space-y-3">
-        <Alert tone="success" title="Two-step verification is on">
-          Save these backup codes somewhere safe (not on this phone). Each code works once if you lose your phone.
+        <Alert tone="success" title={t.isOnTitle}>
+          {t.saveCodes}
         </Alert>
         <ul className="grid grid-cols-2 gap-2 rounded-lg border border-line bg-canvas p-3 font-mono text-sm sm:grid-cols-3">
           {backupCodes.map((c) => (
@@ -135,7 +139,7 @@ export function TwoFactorSettings({ enabled, required = false, doneHref }: { ena
         </ul>
         <div className="flex flex-wrap gap-2">
           <button type="button" className={buttonClass("secondary")} onClick={() => downloadBackupCodes(backupCodes)}>
-            Download as text file
+            {t.download}
           </button>
           <button
             type="button"
@@ -149,10 +153,10 @@ export function TwoFactorSettings({ enabled, required = false, doneHref }: { ena
               }
             }}
           >
-            {copied ? "Copied" : "Copy"}
+            {copied ? t.copied : t.copy}
           </button>
           <button type="button" className={buttonClass("primary")} onClick={() => (doneHref ? window.location.assign(doneHref) : window.location.reload())}>
-            I have saved them
+            {t.saved}
           </button>
         </div>
       </div>
@@ -170,26 +174,26 @@ export function TwoFactorSettings({ enabled, required = false, doneHref }: { ena
           const code = String(new FormData(e.currentTarget).get("code") ?? "").replace(/\s/g, "");
           const { error } = await authClient.twoFactor.verifyTotp({ code });
           setPending(false);
-          if (error) return setError("That code is not valid. Check that your phone's time is set automatically, then try the next code.");
+          if (error) return setError(t.badCode);
           setStep("done");
         }}
       >
-        <p className="text-sm">1. Open an authenticator app (Google Authenticator, Microsoft Authenticator, 1Password…) and scan this code.</p>
+        <p className="text-sm">{t.step1}</p>
         {/* eslint-disable-next-line @next/next/no-img-element -- local data: URL, nothing to optimise */}
-        {qr && <img src={qr} alt="QR code for your authenticator app" width={200} height={200} className="rounded-lg border border-line" />}
+        {qr && <img src={qr} alt={t.qrAlt} width={200} height={200} className="rounded-lg border border-line" />}
         {secret && (
           <p className="text-xs text-muted">
-            Cannot scan? Enter this key: <span className="break-all font-mono text-ink">{secret}</span>
+            {t.cannotScan} <span className="break-all font-mono text-ink">{secret}</span>
           </p>
         )}
-        <p className="text-sm">2. Enter the 6-digit code the app shows.</p>
+        <p className="text-sm">{t.step2}</p>
         {error && <Alert tone="danger">{error}</Alert>}
         <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
           <div className="sm:w-48">
-            <Field id="code" label="Code" inputMode="numeric" autoComplete="one-time-code" maxLength={6} required />
+            <Field id="code" label={t.codeLabel} inputMode="numeric" autoComplete="one-time-code" maxLength={6} required />
           </div>
           <button type="submit" disabled={pending} className={buttonClass("primary")}>
-            {pending ? "Checking…" : "Turn on"}
+            {pending ? t.checking : t.turnOn}
           </button>
         </div>
       </form>
@@ -205,7 +209,7 @@ export function TwoFactorSettings({ enabled, required = false, doneHref }: { ena
         setError(null);
         const { data, error } = await authClient.twoFactor.enable({ password: String(new FormData(e.currentTarget).get("pw")) });
         setPending(false);
-        if (error || !data) return setError(freshMessage(error?.status, "Password is incorrect."));
+        if (error || !data) return setError(freshMessage(t, error?.status, t.wrongPassword));
         const uri = (data as { totpURI: string }).totpURI;
         setBackupCodes((data as { backupCodes: string[] }).backupCodes ?? []);
         setSecret(new URL(uri).searchParams.get("secret"));
@@ -213,14 +217,14 @@ export function TwoFactorSettings({ enabled, required = false, doneHref }: { ena
         setStep("scan");
       }}
     >
-      {!required && <Alert tone="warning">Two-step verification is off. Administrators and PAs should turn it on.</Alert>}
+      {!required && <Alert tone="warning">{t.offWarning}</Alert>}
       {error && <Alert tone="danger">{error}</Alert>}
       <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
         <div className="flex-1">
-          <Field id="pw" label="Confirm your password" type="password" autoComplete="current-password" required />
+          <Field id="pw" label={t.confirmPassword} type="password" autoComplete="current-password" required />
         </div>
         <button type="submit" disabled={pending} className={buttonClass("primary")}>
-          {pending ? "Starting…" : "Set up"}
+          {pending ? t.starting : t.setUp}
         </button>
       </div>
     </form>
@@ -229,13 +233,14 @@ export function TwoFactorSettings({ enabled, required = false, doneHref }: { ena
 
 /** Signs this user out everywhere except this browser (Better Auth revokes the other sessions). */
 export function SignOutOtherDevices({ others }: { others: number }) {
+  const t = useT().account.security;
   const [state, setState] = useState<"idle" | "done" | "error">("idle");
   const [pending, setPending] = useState(false);
-  if (others === 0) return <p className="text-sm text-muted">No other devices are signed in.</p>;
+  if (others === 0) return <p className="text-sm text-muted">{t.noOthers}</p>;
   return (
     <div className="space-y-2">
-      {state === "done" && <Alert tone="success">Other devices were signed out.</Alert>}
-      {state === "error" && <Alert tone="danger">That did not work. Sign out and sign in again, then retry.</Alert>}
+      {state === "done" && <Alert tone="success">{t.othersSignedOut}</Alert>}
+      {state === "error" && <Alert tone="danger">{t.othersFailed}</Alert>}
       <button
         type="button"
         disabled={pending || state === "done"}
@@ -248,7 +253,7 @@ export function SignOutOtherDevices({ others }: { others: number }) {
           if (!error) window.location.reload();
         }}
       >
-        Sign out all other devices
+        {t.signOutOthers}
       </button>
     </div>
   );

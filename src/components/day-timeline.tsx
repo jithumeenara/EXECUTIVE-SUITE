@@ -8,7 +8,9 @@ import { effectiveEnd } from "@/lib/conflicts";
 import { PROGRAMME_STATUS, directionsUrl, mapsUrl } from "@/lib/labels";
 import { placePair } from "@/lib/day-gap";
 import { GapEditor } from "@/app/(app)/programmes/gap-editor";
-import { formatTime, istDateKey } from "@/lib/time";
+import { mapsReady } from "@/server/google-maps";
+import { formatTime, istDateKey, toInputDateTime } from "@/lib/time";
+import { gapFixes } from "@/lib/gap-fixes";
 import { shortDay } from "@/i18n/dates";
 import { JourneyCars, hasCar } from "@/components/journey-cars";
 import { durationText, issueText } from "@/lib/issue-text";
@@ -176,7 +178,7 @@ type Place = NonNullable<DayProgramme["venue"]>;
 /** For Google Maps directions: the exact point, else the name. */
 const spot = (v: Place) => (v.latitude !== null && v.longitude !== null ? `${v.latitude},${v.longitude}` : [v.name, v.district].filter(Boolean).join(", "));
 
-function GapRow({ gap, from, to, canManage, t, locale }: { gap: Gap; from: DayProgramme; to: DayProgramme; canManage: boolean; t: Dictionary; locale: Locale }) {
+async function GapRow({ gap, from, to, canManage, t, locale }: { gap: Gap; from: DayProgramme; to: DayProgramme; canManage: boolean; t: Dictionary; locale: Locale }) {
   const s = gapStyle[gap.status];
   const d = (m: number) => durationText(m, locale);
   const travel = gap.travelMinutes === null ? t.timeline.travelUnknown : gap.travelMinutes === 0 ? t.timeline.sameVenue : fmt(t.timeline.travel, { time: d(gap.travelMinutes) });
@@ -190,6 +192,11 @@ function GapRow({ gap, from, to, canManage, t, locale }: { gap: Gap; from: DayPr
   const tea = gap.breakMinutes > 0 ? fmt(t.timeline.tea, { time: d(gap.breakMinutes) }) : null;
   const samePlace = from.venueId !== null && from.venueId === to.venueId;
   const road = !gap.journeyId && !samePlace && from.venue && to.venue ? { a: from.venue, b: to.venue } : null;
+  const pinned = (v: Place) => v.latitude !== null && v.longitude !== null;
+  const google = canManage && road !== null && pinned(road.a) && pinned(road.b) && (await mapsReady());
+  // Ways to fix it, offered only: each opens the normal form with the time filled in.
+  const fixes = canManage && gap.status !== "ok" ? gapFixes(gap, { ...from, start: from.officialStart }, { ...to, start: to.officialStart }) : [];
+  const edit = (id: string, s: Date, e: Date) => `/programmes/${id}/edit?start=${encodeURIComponent(toInputDateTime(s))}&end=${encodeURIComponent(toInputDateTime(e))}`;
   return (
     <details className="group mt-1 rounded-xl bg-canvas text-sm">
       <summary className={cn(SUMMARY, "flex min-h-10 items-center gap-2 px-3 py-1.5 pointer-coarse:min-h-[44px]")}>
@@ -231,13 +238,31 @@ function GapRow({ gap, from, to, canManage, t, locale }: { gap: Gap; from: DayPr
           </span>
         )}
         <span>{gap.availableMinutes >= 0 ? fmt(t.timeline.free, { time: d(gap.availableMinutes) }) : fmt(t.timeline.overlap, { time: d(-gap.availableMinutes) })}</span>
+        {fixes.length > 0 && (
+          <div className="w-full pt-1">
+            <p className="text-xs font-semibold text-muted">{t.timeline.fixes}</p>
+            <ul className="mt-0.5">
+              {fixes.map((f) => (
+                <li key={f.kind}>
+                  {f.kind === "mode" ? (
+                    <span className="inline-flex min-h-9 items-center pointer-coarse:min-h-[44px]">{t.timeline.fixMode}</span>
+                  ) : (
+                    <Link href={edit(f.programmeId, f.start, f.end)} className="inline-flex min-h-9 items-center font-semibold text-brand-700 underline underline-offset-2 pointer-coarse:min-h-[44px]">
+                      {f.kind === "move" ? fmt(t.timeline.fixMove, { title: to.title, from: formatTime(f.start), to: formatTime(f.end) }) : fmt(t.timeline.fixShorten, { title: from.title, time: formatTime(f.end) })}
+                    </Link>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
         {(canManage || link) && (
           <div className="flex w-full flex-wrap items-center justify-between gap-x-4 gap-y-1 pt-1">
             {canManage && (
               <GapEditor
                 from={{ id: from.id, title: from.title }}
                 to={{ id: to.id, title: to.title }}
-                road={road && { places: placePair(road.a.id, road.b.id).join(" "), own: own?.own ?? null, estimate: own ? null : (gap.estimate?.minutes ?? null), mapsHref: directionsUrl(spot(road.a), spot(road.b)) }}
+                road={road && { places: placePair(road.a.id, road.b.id).join(" "), own: own?.own ?? null, estimate: own ? null : (gap.estimate?.minutes ?? null), mapsHref: directionsUrl(spot(road.a), spot(road.b)), google }}
                 note={road || samePlace ? null : gap.journeyId ? "journey" : "noPlace"}
                 tea={from.breakAfter}
               />

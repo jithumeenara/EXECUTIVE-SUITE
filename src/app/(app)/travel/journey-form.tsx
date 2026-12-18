@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { ActionForm, FormActions, SelectField, SubmitButton, TextAreaField, TextField } from "@/components/form";
 import { buttonClass } from "@/components/ui";
-import { JOURNEY_STATUSES, JOURNEY_STATUS, directionsUrl } from "@/lib/labels";
+import { JOURNEY_STATUSES, directionsUrl } from "@/lib/labels";
+import { useT } from "@/i18n/client";
 import { saveJourney } from "./actions";
 import { SegmentFields, emptySegment, type FleetOptions } from "./segment-fields";
 
@@ -27,6 +28,7 @@ export function JourneyForm({
   cancelHref,
   hint,
   fleet,
+  driverId,
 }: {
   values: JourneyFormValues;
   executives: { value: string; label: string }[];
@@ -34,44 +36,48 @@ export function JourneyForm({
   cancelHref: string;
   hint?: string;
   fleet?: FleetOptions;
+  /** The driver of the day: chosen from the start, and can be changed. */
+  driverId?: string;
 }) {
+  const tr = useT().travel;
+  const t = tr.journeyForm;
   const directions = values.origin && values.destination ? directionsUrl(values.origin, values.destination) : null;
   return (
     <ActionForm action={saveJourney}>
       {values.id && <input type="hidden" name="id" value={values.id} />}
       {executives.length > 1 ? (
-        <SelectField label="Executive" name="executiveId" defaultValue={values.executiveId} options={executives} />
+        <SelectField label={t.executive} name="executiveId" defaultValue={values.executiveId} options={executives} />
       ) : (
         <input type="hidden" name="executiveId" value={values.executiveId} />
       )}
       <div className="grid gap-4 sm:grid-cols-2">
-        <SelectField label="After programme" name="fromProgrammeId" defaultValue={values.fromProgrammeId} placeholder="None (start of day / other)" options={programmes} />
-        <SelectField label="Before programme" name="toProgrammeId" defaultValue={values.toProgrammeId} placeholder="None (end of day / other)" options={programmes} />
+        <SelectField label={t.after} name="fromProgrammeId" defaultValue={values.fromProgrammeId} placeholder={t.afterNone} options={programmes} />
+        <SelectField label={t.before} name="toProgrammeId" defaultValue={values.toProgrammeId} placeholder={t.beforeNone} options={programmes} />
       </div>
       <div className="grid gap-4 sm:grid-cols-2">
-        <TextField label="From" name="origin" required defaultValue={values.origin} placeholder="e.g. Varkala" />
-        <TextField label="To" name="destination" required defaultValue={values.destination} placeholder="e.g. Neendakara" />
+        <TextField label={t.from} name="origin" required defaultValue={values.origin} placeholder={t.fromPlaceholder} />
+        <TextField label={t.to} name="destination" required defaultValue={values.destination} placeholder={t.toPlaceholder} />
       </div>
       {directions && (
         <p className="-mt-2 text-sm">
           <a href={directions} target="_blank" rel="noreferrer" className="font-semibold text-brand-700 hover:underline">
-            Check drive time on Google Maps ↗
+            {t.directions}
           </a>{" "}
-          <span className="text-muted">then enter the times below.</span>
+          <span className="text-muted">{t.thenEnter}</span>
         </p>
       )}
       <div className="grid gap-4 sm:grid-cols-2">
-        <TextField label="Departure" name="plannedDeparture" type="datetime-local" required defaultValue={values.plannedDeparture} hint="India time (IST)" />
-        <TextField label="Arrival" name="plannedArrival" type="datetime-local" required defaultValue={values.plannedArrival} hint={hint ?? "Include realistic traffic time"} />
+        <TextField label={t.departure} name="plannedDeparture" type="datetime-local" required defaultValue={values.plannedDeparture} hint={t.ist} />
+        <TextField label={t.arrival} name="plannedArrival" type="datetime-local" required defaultValue={values.plannedArrival} hint={hint ?? t.arrivalHint} />
       </div>
-      <SelectField label="Status" name="status" defaultValue={values.status} options={JOURNEY_STATUSES.map((s) => ({ value: s, label: JOURNEY_STATUS[s].label }))} />
-      {!values.id && <SegmentFields values={emptySegment} fleet={fleet} />}
-      <TextAreaField label="Notes" name="notes" defaultValue={values.notes} />
+      <SelectField label={t.status} name="status" defaultValue={values.status} options={JOURNEY_STATUSES.map((s) => ({ value: s, label: tr.journeyStatus[s] }))} />
+      {!values.id && <SegmentFields values={{ ...emptySegment, driverId }} fleet={fleet} />}
+      <TextAreaField label={t.notes} name="notes" defaultValue={values.notes} />
       <FormActions>
         <Link href={cancelHref} className={buttonClass("secondary")}>
-          Cancel
+          {t.cancel}
         </Link>
-        <SubmitButton>{values.id ? "Save journey" : "Plan journey"}</SubmitButton>
+        <SubmitButton>{values.id ? t.save : t.plan}</SubmitButton>
       </FormActions>
     </ActionForm>
   );

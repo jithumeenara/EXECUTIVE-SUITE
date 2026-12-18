@@ -10,13 +10,23 @@ export function workerState(beatAt: Date | null | undefined, now = new Date()): 
   return now.getTime() - beatAt.getTime() <= WORKER_STALE_MS ? "running" : "stopped";
 }
 
-/** "12 s ago", "4 min ago", "3 h ago", "2 days ago". */
-export function agoText(then: Date, now = new Date()): string {
+export interface AgoWords {
+  s: string;
+  min: string;
+  h: string;
+  days: string;
+}
+
+const AGO_EN: AgoWords = { s: "{n} s ago", min: "{n} min ago", h: "{n} h ago", days: "{n} days ago" };
+
+/** "12 s ago", "4 min ago", "3 h ago", "2 days ago" (or the same in the words given). */
+export function agoText(then: Date, now = new Date(), w: AgoWords = AGO_EN): string {
+  const say = (template: string, n: number) => template.replace("{n}", String(n));
   const s = Math.max(0, Math.round((now.getTime() - then.getTime()) / 1000));
-  if (s < 60) return `${s} s ago`;
+  if (s < 60) return say(w.s, s);
   const m = Math.round(s / 60);
-  if (m < 60) return `${m} min ago`;
+  if (m < 60) return say(w.min, m);
   const h = Math.round(m / 60);
-  if (h < 48) return `${h} h ago`;
-  return `${Math.round(h / 24)} days ago`;
+  if (h < 48) return say(w.h, h);
+  return say(w.days, Math.round(h / 24));
 }

@@ -100,7 +100,7 @@ test.describe("staff on Telegram", () => {
     expect(driver).toContain("You drive");
     expect(driver).not.toContain(title);
     expect(gunman).toContain("Guest house → Town Hall");
-    expect(gunman).toContain(`09:30–10:30  ${title}`);
+    expect(gunman).toContain(`<b>09:30–10:30</b>  ${title}`);
     for (const text of [driver, gunman]) expect(text).not.toMatch(/SECRET/);
     expect(worker("2027-08-09T21:20")).toEqual([]);
   });
@@ -114,8 +114,8 @@ test.describe("staff on Telegram", () => {
     const changed = worker("2027-08-09T21:38");
     // The driver does not see the programme, so nothing changed for them.
     expect(changed.map((s) => s.chat)).toEqual([String(chatOf.gunman)]);
-    expect(changed[0].text).toMatch(/^🔁 മാറ്റമുണ്ട് · Changed\n/);
-    expect(changed[0].text).toContain(`10:30–11:30  ${title}`);
+    expect(changed[0].text).toMatch(/^🔁 <b>മാറ്റമുണ്ട് · Changed<\/b>\n/);
+    expect(changed[0].text).toContain(`<b>10:30–11:30</b>  ${title}`);
 
     await db.query(`DELETE FROM day_people WHERE "executiveId" = $1`, [mine]);
     expect(worker("2027-08-09T21:40")).toEqual([]);
@@ -131,7 +131,7 @@ test.describe("staff on Telegram", () => {
     const [m, ...more] = worker(`${DAY}T08:00`);
     expect(more).toEqual([]);
     expect(m.chat).toBe(String(chatOf.driver));
-    expect(m.text).toContain("08:30–09:15  Guest house → Town Hall");
+    expect(m.text).toContain("<b>08:30–09:15</b>  Guest house → Town Hall");
     expect(m.text).not.toMatch(/SECRET/);
     expect(m.buttons.flat().map((b) => b.callback_data).filter(Boolean)).toEqual([`t:dep:${ids.trip}`]);
     expect(worker(`${DAY}T08:01`)).toEqual([]);
@@ -206,6 +206,11 @@ test.describe("staff on Telegram", () => {
     expect(mineNow[0].buttons.flat().some((b) => b.callback_data)).toBe(false);
 
     await db.query(`UPDATE staff_access SET "markTrips" = true WHERE "userId" = $1`, [user]);
+    // A login for a few days that is over: the buttons stop too, and nothing is sent.
+    await db.query(`UPDATE staff_access SET "validUntil" = '2026-01-01' WHERE "userId" = $1`, [user]);
+    expect((await tap(request, `t:dep:${id}`, chatOf.driver)).text).toContain("You can mark only your own trips");
+    expect((await journey(id)).status).toBe("PLANNED");
+    await db.query(`UPDATE staff_access SET "validUntil" = NULL WHERE "userId" = $1`, [user]);
     await db.query(`UPDATE "user" SET banned = true WHERE id = $1`, [user]);
     expect((await tap(request, `t:dep:${id}`, chatOf.driver)).text).toContain("You can mark only your own trips");
     expect((await journey(id)).status).toBe("PLANNED");
@@ -271,12 +276,12 @@ test.describe("staff on Telegram", () => {
       if (leg === 1) await db.query(`UPDATE journeys SET "plannedDeparture" = $2 WHERE id = $1`, [id, `${day}T${hm}:00Z`]);
     };
     const to = (k: "driver" | "other", sent: Sent[]) => sent.filter((s) => s.chat === String(chatOf[k]) && !s.text.includes("📅")).map((s) => s.text);
-    expect(to("driver", worker(`${day}T08:00`))[0]).toContain("🚗 08:30");
+    expect(to("driver", worker(`${day}T08:00`))[0]).toContain("🚗 <b>08:30");
     await move(1, "02:55");
-    expect(to("driver", worker(`${day}T08:02`))[0]).toContain("🚗 08:25");
+    expect(to("driver", worker(`${day}T08:02`))[0]).toContain("🚗 <b>08:25");
     // Put back: the newest message must not keep the wrong time.
     await move(1, "03:00");
-    expect(to("driver", worker(`${day}T08:04`))[0]).toContain("🚗 08:30");
+    expect(to("driver", worker(`${day}T08:04`))[0]).toContain("🚗 <b>08:30");
     expect(to("driver", worker(`${day}T08:05`))).toEqual([]);
     // Far later: there is no button yet, only the new time.
     await move(1, "05:00");
@@ -285,7 +290,7 @@ test.describe("staff on Telegram", () => {
     // The car has left; the driver of the next leg is told 11:00, then it becomes 12:30.
     await db.query(`INSERT INTO journey_segments (id, "journeyId", position, mode, "fromPlace", "toPlace", "departAt", "arriveAt", "driverId", "updatedAt") VALUES (gen_random_uuid(), $1, 2, 'ROAD_OWN_CAR', 'Kochi airport', 'Town Hall', $2, $3, $4, now())`, [id, `${day}T05:30:00Z`, `${day}T08:00:00Z`, ids.other]);
     await db.query(`UPDATE journeys SET status = 'IN_PROGRESS', "actualDeparture" = $2, "plannedArrival" = $3 WHERE id = $1`, [id, `${day}T05:00:00Z`, `${day}T08:00:00Z`]);
-    expect(to("other", worker(`${day}T10:35`))[0]).toContain("🚗 11:00");
+    expect(to("other", worker(`${day}T10:35`))[0]).toContain("🚗 <b>11:00");
     await move(2, "07:00");
     const moved = worker(`${day}T10:37`);
     expect(to("other", moved)[0]).toContain("11:00 → 12:30");
@@ -347,11 +352,11 @@ test.describe("staff on Telegram", () => {
     // A few minutes have passed since "+15" (right after it, "Over" is refused: see the next test).
     await db.query(`UPDATE programme_status_events SET "createdAt" = "createdAt" - interval '2 minutes' WHERE "programmeId" = $1`, [id]);
     const over = await tap(request, `p:done:${id}`, chatOf.gunman);
-    expect(over.text).toContain("✅ കഴിഞ്ഞു · Over");
+    expect(over.text).toContain("✅ <b>കഴിഞ്ഞു · Over</b>");
     expect(over.reply_markup?.inline_keyboard.flat() ?? []).toEqual([]);
     expect((await programme(id)).status).toBe("COMPLETED");
     const late = await tap(request, `p:x30:${id}:${tag(longer)}`, chatOf.other);
-    expect(late.text).toContain("✅ കഴിഞ്ഞു · Over");
+    expect(late.text).toContain("✅ <b>കഴിഞ്ഞു · Over</b>");
     expect(await programme(id)).toMatchObject({ status: "COMPLETED", expectedEnd: longer });
     const notes = (await db.query(`SELECT "toStatus", note FROM programme_status_events WHERE "programmeId" = $1 ORDER BY "createdAt", id`, [id])).rows;
     expect(notes.map((n) => n.toStatus)).toEqual(["CONFIRMED", "ONGOING", "COMPLETED"]);
@@ -393,7 +398,7 @@ test.describe("staff on Telegram", () => {
       expect(await programme(twice)).toEqual({ status: "CONFIRMED", expectedEnd: longer });
       expect(second.text).toContain("in a minute");
       await db.query(`UPDATE programme_status_events SET "createdAt" = "createdAt" - interval '2 minutes' WHERE "programmeId" = $1`, [twice]);
-      expect((await tap(request, `p:done:${twice}`, chatOf.other)).text).toContain("✅ കഴിഞ്ഞു · Over");
+      expect((await tap(request, `p:done:${twice}`, chatOf.other)).text).toContain("✅ <b>കഴിഞ്ഞു · Over</b>");
       expect((await programme(twice)).status).toBe("COMPLETED");
     });
 
@@ -408,13 +413,52 @@ test.describe("staff on Telegram", () => {
         const late = tap(request, `p:x45:${racing}:${tag(end)}`, chatOf.other);
         await expect.poll(async () => (await db.query(`SELECT 1 FROM pg_locks WHERE NOT granted`)).rowCount, { timeout: 20_000 }).toBeGreaterThan(0);
         await other.query("COMMIT");
-        expect((await late).text).toContain("✅ കഴിഞ്ഞു · Over");
+        expect((await late).text).toContain("✅ <b>കഴിഞ്ഞു · Over</b>");
       } finally {
         await other.end();
       }
       expect(await programme(racing)).toEqual({ status: "COMPLETED", expectedEnd: null });
       expect((await db.query(`SELECT 1 FROM programme_status_events WHERE "programmeId" = $1`, [racing])).rowCount).toBe(0);
     });
+  });
+
+  test("a driver who works as a PA has one chat for both: the trips and the schedule", async ({ request }) => {
+    test.setTimeout(90_000);
+    const user = `e2esheet${run}`;
+    const ist = (d: Date) => new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Kolkata", dateStyle: "short", timeStyle: "short" }).format(d).replace(" ", "T");
+    const say = async (text: string) =>
+      (await (await request.post(`${BASE}/api/telegram/webhook`, { headers: { "x-telegram-bot-api-secret-token": webhookSecret() }, data: { update_id: updateId++, message: { message_id: 50, chat: { id: chatOf.driver, type: "private" }, from: { id: chatOf.driver, is_bot: false }, text } } })).json()) as Reply;
+    await db.query(`UPDATE "user" SET role = 'pa' WHERE id = $1`, [user]);
+    await db.query(`INSERT INTO executive_assignments (id, "userId", "executiveId", role) VALUES (gen_random_uuid(), $1, $2, 'BACKUP')`, [user, mine]);
+    await db.query(`DELETE FROM driver_telegram_links WHERE "driverId" = $1`, [ids.driver]);
+    await db.query(`INSERT INTO telegram_links (id, "userId", "chatId", "telegramUserId") VALUES (gen_random_uuid(), $1, $2, $2)`, [user, String(chatOf.driver)]);
+    try {
+      const soon = new Date(Date.now() + 10 * 60_000);
+      const id = await trip("Both chats", soon, [ids.driver]);
+      const sent = worker(ist(new Date())).filter((s) => s.text.includes("Both chats"));
+      expect(sent.map((s) => s.chat)).toEqual([String(chatOf.driver)]);
+      expect(sent[0].buttons.flat().some((b) => b.callback_data === `t:dep:${id}`)).toBe(true);
+      expect((await tap(request, `t:dep:${id}`, chatOf.driver)).text).toContain("Left at");
+      expect((await journey(id)).status).toBe("IN_PROGRESS");
+      expect((await db.query(`SELECT "actorId" FROM audit_logs WHERE "entityId" = $1`, [id])).rows).toEqual([{ actorId: user }]);
+      // The office's commands work in the same chat, for their executive.
+      const end = new Date(Math.floor(Date.now() / 60_000) * 60_000 + 3 * 60_000);
+      const p = await insert(`INSERT INTO programmes (id, "executiveId", title, "officialStart", "officialEnd", status, "updatedAt") VALUES (gen_random_uuid(), $1, $2, $3, $4, 'CONFIRMED', now())`, [mine, `E2E both ${run}`, new Date(end.getTime() - 3_600_000).toISOString(), end.toISOString()]);
+      expect((await say("today")).text).toContain(`E2E both ${run}`);
+      // "Is it over?" for the driver who brings them there, answered here too.
+      await db.query(`UPDATE journeys SET "toProgrammeId" = $2 WHERE id = $1`, [id, p]);
+      expect((await tap(request, `p:done:${p}`, chatOf.driver)).text).toContain("✅ <b>കഴിഞ്ഞു · Over</b>");
+      expect((await db.query(`SELECT status, "updatedById" FROM programmes WHERE id = $1`, [p])).rows).toEqual([{ status: "COMPLETED", updatedById: user }]);
+      // Somebody else's trip stays somebody else's.
+      const theirs = await trip("Other car", soon, [ids.other]);
+      await tap(request, `t:dep:${theirs}`, chatOf.driver);
+      expect((await journey(theirs)).status).toBe("PLANNED");
+    } finally {
+      await db.query(`DELETE FROM telegram_links WHERE "userId" = $1`, [user]);
+      await db.query(`DELETE FROM executive_assignments WHERE "userId" = $1`, [user]);
+      await db.query(`UPDATE "user" SET role = 'staff' WHERE id = $1`, [user]);
+      await db.query(`INSERT INTO driver_telegram_links (id, "driverId", "chatId", "telegramUserId", "linkedAt") VALUES (gen_random_uuid(), $1, $2, $2, '2026-01-01')`, [ids.driver, String(chatOf.driver)]);
+    }
   });
 
   test("resetting the login ends the staff chat too", async ({ browser }) => {

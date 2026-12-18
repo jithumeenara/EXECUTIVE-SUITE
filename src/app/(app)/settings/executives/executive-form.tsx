@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { ActionForm, FormActions, SelectField, SubmitButton, TextField } from "@/components/form";
 import { buttonClass } from "@/components/ui";
+import { useT } from "@/i18n/client";
 import { saveExecutive, saveExecutivePas } from "../actions";
 
 export interface ExecutiveFormValues {
@@ -17,51 +18,52 @@ export interface ExecutiveFormValues {
 
 /** `accounts` null: the person may edit details but not the linked login (shown as `linkedLogin`). */
 export function ExecutiveForm({ values, accounts, linkedLogin }: { values: ExecutiveFormValues; accounts: { value: string; label: string }[] | null; linkedLogin?: string | null }) {
+  const t = useT().executives.form;
   return (
     <ActionForm action={saveExecutive}>
       {values.id && <input type="hidden" name="id" value={values.id} />}
-      <TextField label="Name" name="name" required defaultValue={values.name} />
+      <TextField label={t.name} name="name" required defaultValue={values.name} />
       <div className="grid gap-4 sm:grid-cols-2">
-        <TextField label="Designation" name="designation" defaultValue={values.designation} placeholder="e.g. Minister for Fisheries" />
-        <TextField label="Phone" name="phone" type="tel" defaultValue={values.phone} />
+        <TextField label={t.designation} name="designation" defaultValue={values.designation} placeholder={t.designationPlaceholder} />
+        <TextField label={t.phone} name="phone" type="tel" defaultValue={values.phone} />
       </div>
       <div className="grid gap-4 sm:grid-cols-2">
         {accounts ? (
           <SelectField
-            label="Linked login"
+            label={t.linkedLogin}
             name="userId"
             defaultValue={values.userId}
-            placeholder="No login (PA manages everything)"
+            placeholder={t.noLoginPlaceholder}
             options={accounts}
-            hint="Only accounts with the Executive role are listed."
+            hint={t.accountsHint}
           />
         ) : (
           <div>
-            <p className="text-sm font-semibold text-ink-soft">Linked login</p>
-            <p className="mt-2 text-ink">{linkedLogin ?? "No login"}</p>
-            <p className="mt-1 text-xs text-muted">Only a Global Administrator or an Admin can change this.</p>
+            <p className="text-sm font-semibold text-ink-soft">{t.linkedLogin}</p>
+            <p className="mt-2 text-ink">{linkedLogin ?? t.noLogin}</p>
+            <p className="mt-1 text-xs text-muted">{t.onlyAdmin}</p>
           </div>
         )}
         <TextField
-          label="Buffer before programmes (minutes)"
+          label={t.buffer}
           name="defaultBufferMinutes"
           type="number"
           min={0}
           max={180}
           required
           defaultValue={values.defaultBufferMinutes}
-          hint="Spare time kept before each programme for parking, security and greeting."
+          hint={t.bufferHint}
         />
       </div>
       <label className="flex items-center gap-2 text-sm font-medium">
         <input type="checkbox" name="active" defaultChecked={values.active} className="size-4 accent-fill" />
-        Active (shown in schedules)
+        {t.activeBox}
       </label>
       <FormActions>
         <Link href="/settings/executives" className={buttonClass("secondary")}>
-          Cancel
+          {t.cancel}
         </Link>
-        <SubmitButton>{values.id ? "Save" : "Add executive"}</SubmitButton>
+        <SubmitButton>{values.id ? t.save : t.add}</SubmitButton>
       </FormActions>
     </ActionForm>
   );
@@ -69,13 +71,14 @@ export function ExecutiveForm({ values, accounts, linkedLogin }: { values: Execu
 
 /** Primary and backup PAs for one executive (administrators). */
 export function PaAssignmentForm({ executiveId, pas, primary, backups }: { executiveId: string; pas: { value: string; label: string }[]; primary: string; backups: string[] }) {
+  const t = useT().executives.pa;
   return (
     <ActionForm action={saveExecutivePas}>
       <input type="hidden" name="executiveId" value={executiveId} />
-      <SelectField label="Primary PA" name="primary" defaultValue={primary} options={[{ value: "", label: "No primary PA" }, ...pas]} hint="The executive sees this PA as their contact." />
+      <SelectField label={t.primary} name="primary" defaultValue={primary} options={[{ value: "", label: t.noPrimary }, ...pas]} hint={t.primaryHint} />
       <fieldset className="space-y-2">
-        <legend className="text-sm font-semibold text-ink-soft">Backup PAs</legend>
-        {pas.length === 0 && <p className="text-sm text-muted">No PA accounts yet.</p>}
+        <legend className="text-sm font-semibold text-ink-soft">{t.backups}</legend>
+        {pas.length === 0 && <p className="text-sm text-muted">{t.noPas}</p>}
         {pas.map((p) => (
           <label key={p.value} className="flex min-h-11 pointer-coarse:min-h-[44px] items-center gap-3 rounded-lg border border-line px-3 text-sm">
             <input type="checkbox" name="backups" value={p.value} defaultChecked={backups.includes(p.value)} className="size-4 accent-fill" />
@@ -83,8 +86,8 @@ export function PaAssignmentForm({ executiveId, pas, primary, backups }: { execu
           </label>
         ))}
       </fieldset>
-      <p className="text-xs text-muted">Only PAs listed here see this executive&apos;s programmes, travel and finance. Administrators see everything.</p>
-      <SubmitButton>Save PAs</SubmitButton>
+      <p className="text-xs text-muted">{t.note}</p>
+      <SubmitButton>{t.save}</SubmitButton>
     </ActionForm>
   );
 }

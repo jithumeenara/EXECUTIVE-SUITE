@@ -7,11 +7,15 @@ import { toInputDate, toInputDateTime } from "@/lib/time";
 import { listVisibleExecutives } from "@/server/executives";
 import { venueOptions } from "@/server/options";
 import { InvitationForm } from "../../invitation-forms";
+import { getDictionary } from "@/i18n/server";
 
-export const metadata: Metadata = { title: "Edit invitation" };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: (await getDictionary()).invitations.editPage.title };
+}
 
 export default async function EditInvitationPage({ params }: PageProps<"/invitations/[id]/edit">) {
-  const user = await requireUser(MANAGERS);
+  const [user, { invitations }] = await Promise.all([requireUser(MANAGERS), getDictionary()]);
+  const t = invitations.editPage;
   const { id } = await params;
   const inv = await prisma.eventInvitation.findUnique({ where: { id } }).catch(() => null);
   const visible = await visibleExecutiveIds(user);
@@ -19,7 +23,7 @@ export default async function EditInvitationPage({ params }: PageProps<"/invitat
   const [executives, venues] = await Promise.all([listVisibleExecutives(user), venueOptions()]);
   return (
     <div className="mx-auto max-w-2xl">
-      <PageHeader title="Edit invitation" back={{ href: `/invitations/${inv.id}`, label: "Invitation" }} />
+      <PageHeader title={t.title} back={{ href: `/invitations/${inv.id}`, label: t.back }} />
       <Card>
         <CardBody className="pt-4 sm:pt-5">
           <InvitationForm

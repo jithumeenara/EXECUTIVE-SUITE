@@ -1,0 +1,10 @@
+[Unit]
+Description=Executive Suite backup: a real restore, the first of every month at 04:00 IST
+
+[Timer]
+OnCalendar=*-*-01 22:30:00 UTC
+Persistent=true
+Unit=executive-suite-backup@drill.service
+
+[Install]
+WantedBy=timers.target

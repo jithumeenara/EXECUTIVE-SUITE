@@ -10,6 +10,7 @@ import { durationText } from "@/lib/issue-text";
 import { formatTime, minutesBetween } from "@/lib/time";
 import { changeProgrammeStatus, clearExtension, extendProgramme } from "../actions";
 import { ActivateProgrammeForm, CancelProgrammeForm, PostponeProgrammeForm } from "./change-request-forms";
+import { addMinutesImpact, type ExtensionImpact } from "@/lib/extension-impact";
 
 const ADD = [15, 30, 45, 60];
 
@@ -27,6 +28,7 @@ export async function StatusCard({
   canExtend,
   canReset,
   notYet,
+  impact = { kind: "none" },
 }: {
   programme: { id: string; status: ProgrammeStatusValue; officialStart: Date; officialEnd: Date; expectedEnd: Date | null };
   allowed: ProgrammeStatusValue[];
@@ -39,6 +41,8 @@ export async function StatusCard({
   canReset: boolean;
   /** Its day has not come: nothing that happened can be recorded. */
   notYet: boolean;
+  /** What adding minutes does to the next programme, shown before anybody taps (PRG-05). */
+  impact?: ExtensionImpact;
 }) {
   const locale = await getLocale();
   const dictionary = dictionaryFor(locale);
@@ -47,6 +51,21 @@ export async function StatusCard({
   const extended = p.expectedEnd !== null && p.expectedEnd > p.officialEnd ? p.expectedEnd : null;
   const shownEnd = (extended ?? p.officialEnd).toISOString();
   const others = more.length > 0 || canPostpone || cancel !== "no";
+  const ti = dictionary.programme.impact;
+  const impactLine =
+    impact.kind === "none"
+      ? ti.none
+      : impact.kind === "unknown"
+        ? fmt(ti.unknown, { title: impact.next.title, time: formatTime(impact.next.start) })
+        : impact.spare > 0
+          ? fmt(ti.spare, { title: impact.next.title, time: formatTime(impact.next.start), spare: durationText(impact.spare, locale) })
+          : fmt(ti.noSpare, { title: impact.next.title, time: formatTime(impact.next.start) });
+  // Said in words as well as colour: a button that makes the next programme late says by how much.
+  const effect = (m: number) => {
+    const e = addMinutesImpact(impact, m);
+    if (impact.kind !== "known" || e.tone === "ok" || e.tone === "unknown") return { tone: e.tone, text: "" };
+    return { tone: e.tone, text: e.tone === "late" ? fmt(ti.late, { title: impact.next.title, late: durationText(e.lateBy, locale) }) : fmt(ti.tight, { title: impact.next.title }) };
+  };
   const clashing = (to: ProgrammeStatusValue) => clashes.length > 0 && (to === "PLANNED" || to === "CONFIRMED");
 
   const step = (to: ProgrammeStatusValue, variant: "primary" | "secondary", className: string) =>
@@ -93,23 +112,40 @@ export async function StatusCard({
         )}
         {canExtend && (
           <div className="border-t border-line pt-3">
-            <p className="mb-2 text-sm text-muted">{fmt(t.over, { time: formatTime(p.officialEnd) })}</p>
+            <p className="text-sm text-muted">{fmt(t.over, { time: formatTime(p.officialEnd) })}</p>
+            <p className="mb-2 text-sm text-muted">{impactLine}</p>
             <div className="flex gap-2">
-              {ADD.map((m) => (
-                <QuickActionForm key={m} action={extendProgramme} className="min-w-0 flex-1 sm:flex-none">
-                  <input type="hidden" name="id" value={p.id} />
-                  <input type="hidden" name="minutes" value={m} />
-                  <input type="hidden" name="end" value={shownEnd} />
-                  <button type="submit" aria-label={fmt(t.plus, { n: m })} className={buttonClass("secondary", "sm", "w-full px-0 tabular-nums sm:px-3")}>
-                    <span className="sm:hidden">+{m}</span>
-                    <span className="hidden sm:inline">{fmt(t.plus, { n: m })}</span>
-                  </button>
-                </QuickActionForm>
-              ))}
+              {ADD.map((m) => {
+                const e = effect(m);
+                return (
+                  <QuickActionForm key={m} action={extendProgramme} className="min-w-0 flex-1 sm:flex-none">
+                    <input type="hidden" name="id" value={p.id} />
+                    <input type="hidden" name="minutes" value={m} />
+                    <input type="hidden" name="end" value={shownEnd} />
+                    {e.text && (
+                      <span id={`extend-${p.id}-${m}`} className="sr-only">
+                        {e.text}
+                      </span>
+                    )}
+                    <button
+                      type="submit"
+                      aria-label={fmt(t.plus, { n: m })}
+                      aria-describedby={e.text ? `extend-${p.id}-${m}` : undefined}
+                      title={e.text || undefined}
+                      data-impact={e.tone}
+                      className={buttonClass("secondary", "sm", cn("w-full px-0 tabular-nums sm:px-3", e.tone === "late" && "border-brand-600 text-brand-700", e.tone === "tight" && "border-warning-600 text-warning-600"))}
+                    >
+                      <span className="sm:hidden">+{m}</span>
+                      <span className="hidden sm:inline">{fmt(t.plus, { n: m })}</span>
+                    </button>
+                  </QuickActionForm>
+                );
+              })}
               <DialogButton label="" ariaLabel={t.other} title={t.other} icon={<Ellipsis className="size-5 shrink-0" aria-hidden="true" />} variant="secondary" size="sm" className="w-11 shrink-0 gap-0 px-0 pointer-coarse:w-[44px]">
                 <ActionForm action={extendProgramme} closeOnSuccess resetOnSuccess>
                   <input type="hidden" name="id" value={p.id} />
                   <input type="hidden" name="end" value={shownEnd} />
+                  <p className="mb-3 text-sm text-muted">{impactLine}</p>
                   <TextField label={t.minutes} name="minutes" type="number" inputMode="numeric" min={5} max={600} step={5} required />
                   <SubmitButton>{t.add}</SubmitButton>
                 </ActionForm>

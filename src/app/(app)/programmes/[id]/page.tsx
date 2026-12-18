@@ -1,75 +1,51 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import {
-  FileText,
-  History,
-  Image as ImageIcon,
-  MapPin,
-  MapPinned,
-  Paperclip,
-  Pencil,
-} from "lucide-react";
-import {
-  Badge,
-  ButtonLink,
-  Card,
-  CardBody,
-  CardHeader,
-  Detail,
-  PageHeader,
-  buttonClass,
-} from "@/components/ui";
+import { FileText, History, Image as ImageIcon, MapPin, MapPinned, Paperclip, Pencil, Users } from "lucide-react";
+import { Badge, ButtonLink, Card, CardBody, CardHeader, Detail, PageHeader, buttonClass } from "@/components/ui";
 import { ConfirmSubmit } from "@/components/confirm-submit";
 import { IssueBar } from "@/components/day-timeline";
 import { EVERYONE, canManage, requireUser, visibleExecutiveIds } from "@/lib/authz";
 import { isStaffUser } from "@/server/staff-view";
 import { StaffProgrammePage } from "../../_staff/programme";
 import { prisma } from "@/lib/db";
-import {
-  EXECUTIVE_TRANSITIONS,
-  JOURNEY_STATUS,
-  PROGRAMME_STATUS,
-  PROGRAMME_TRANSITIONS,
-  TASK_STATUS,
-  formatPaise,
-  mapsUrl,
-} from "@/lib/labels";
-import {
-  formatDateTime,
-  formatDuration,
-  formatLongDay,
-  formatTime,
-  istDateKey,
-  minutesBetween,
-} from "@/lib/time";
-import { getDayPlan } from "@/server/day-plan";
+import { EXECUTIVE_TRANSITIONS, JOURNEY_STATUS, PROGRAMME_TRANSITIONS, TASK_STATUS, formatPaise, mapsUrl } from "@/lib/labels";
+import { formatTime, istDateKey, minutesBetween } from "@/lib/time";
+import { getDayPlan, checkProgrammeSlot } from "@/server/day-plan";
 import { formatBytes } from "@/lib/attachment-rules";
-import {
-  deleteProgramme,
-  deleteProgrammeAttachment,
-  withdrawChangeRequest,
-} from "../actions";
+import { deleteProgramme, deleteProgrammeAttachment, withdrawChangeRequest } from "../actions";
 import { DecideRequestForm } from "./change-request-forms";
 import { StatusCard } from "./status-card";
 import { scheduleClashes } from "@/server/programme-status";
 import { fromStored, isProtected } from "@/lib/change-requests";
 import { describeSlot, isScheduleApprover } from "@/server/change-requests";
-import { checkProgrammeSlot } from "@/server/day-plan";
 import { AttachmentForm } from "./attachment-form";
 import { LockForm } from "@/components/form";
+import { MapFold } from "@/components/map-fold";
+import { placeMapUrl } from "@/lib/google-maps";
+import { embedKey } from "@/server/google-maps";
 import { Avatar } from "@/components/avatar";
 import { NO_CONTACT, staffContacts } from "@/server/staff";
 import { contactsFor } from "@/server/programme-contacts";
 import { CallButton } from "@/components/call-buttons";
 import { ContactList } from "@/components/contact-list";
 import { beforeItsDay, tooEarly } from "@/lib/programme-timing";
+import { fmt, type Locale } from "@/i18n";
+import { longDay, shortDay } from "@/i18n/dates";
+import { dictionaryFor, getLocale } from "@/i18n/server";
+import type { Dictionary } from "@/i18n/dictionaries/en";
+import { durationText } from "@/lib/issue-text";
+import { extensionImpact } from "@/lib/extension-impact";
+import { getDayPeople } from "@/server/day-people";
+import { changeLog, type ChangeLogEntry } from "@/server/change-log";
+import { actorName } from "@/lib/hidden-admin";
+import type { FieldChange } from "@/lib/programme-changes";
 
-export const metadata: Metadata = { title: "Programme" };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: dictionaryFor(await getLocale()).programme.title };
+}
 
-export default async function ProgrammePage({
-  params,
-}: PageProps<"/programmes/[id]">) {
+export default async function ProgrammePage({ params }: PageProps<"/programmes/[id]">) {
   const user = await requireUser(EVERYONE);
   const manage = canManage(user);
   const { id } = await params;
@@ -79,96 +55,57 @@ export default async function ProgrammePage({
       where: { id },
       include: {
         venue: true,
-        executive: {
-          include: {
-            pas: {
-              include: { user: { select: { id: true, name: true } } },
-              orderBy: { role: "asc" },
-            },
-          },
-        },
-        statusEvents: {
-          include: { actor: { select: { name: true } } },
-          orderBy: { createdAt: "desc" },
-          take: 30,
-        },
+        executive: { include: { pas: { include: { user: { select: { id: true, name: true } } }, orderBy: { role: "asc" } } } },
+        statusEvents: { include: { actor: { select: { name: true, role: true } } }, orderBy: { createdAt: "desc" }, take: 30 },
         tasks: { orderBy: { dueAt: "asc" } },
-        expenses: { orderBy: { spentOn: "desc" } },
-        attachments: {
-          orderBy: { createdAt: "asc" },
-          select: {
-            id: true,
-            fileName: true,
-            contentType: true,
-            sizeBytes: true,
-            createdAt: true,
-          },
-        },
+        expenses: { where: { status: "APPROVED" }, orderBy: { spentOn: "desc" } },
+        attachments: { orderBy: { createdAt: "asc" }, select: { id: true, fileName: true, contentType: true, sizeBytes: true, createdAt: true } },
       },
     })
     .catch(() => null);
   const visible = await visibleExecutiveIds(user);
   if (!p || (visible && !visible.includes(p.executiveId))) notFound();
-  const contacts = (await contactsFor([p.id])).get(p.id) ?? [];
 
-  // PAs of this executive: anyone who may see the programme may see them (src/server/staff.ts).
-  const paContacts = await staffContacts(p.executive.pas.map((a) => a.user.id));
+  const locale = await getLocale();
+  const dictionary = dictionaryFor(locale);
+  const t = dictionary.programme;
+  const dateKey = istDateKey(p.officialStart);
+  const [contactMap, paContacts, approver, pending, plan, day, changes] = await Promise.all([
+    contactsFor([p.id]),
+    // PAs of this executive: anyone who may see the programme may see them (src/server/staff.ts).
+    staffContacts(p.executive.pas.map((a) => a.user.id)),
+    manage ? isScheduleApprover(user, p.executiveId) : false,
+    prisma.programmeChangeRequest.findMany({ where: { programmeId: p.id, status: "PENDING" }, include: { requestedBy: { select: { name: true, role: true } } }, orderBy: { createdAt: "asc" } }),
+    getDayPlan(p.executive, dateKey),
+    getDayPeople(p.executiveId, dateKey, locale),
+    // What changed is for the office (the same as the brief's change log).
+    manage ? changeLog({ programmeIds: [p.id] }, user.role, 30) : Promise.resolve([] as ChangeLogEntry[]),
+  ]);
+  const contacts = contactMap.get(p.id) ?? [];
+
   // Changes waiting for approval (src/lib/change-requests.ts).
-  const approver = manage && (await isScheduleApprover(user, p.executiveId));
-  const pending = await prisma.programmeChangeRequest.findMany({
-    where: { programmeId: p.id, status: "PENDING" },
-    include: { requestedBy: { select: { name: true } } },
-    orderBy: { createdAt: "asc" },
-  });
   const pendingViews = await Promise.all(
     pending.map(async (r) => {
       const before = fromStored(r.before);
       const proposed = r.kind === "RESCHEDULE" ? fromStored(r.proposed) : null;
-      const proposedVenue = proposed?.venueId
-        ? ((
-            await prisma.venue.findUnique({
-              where: { id: proposed.venueId },
-              select: { name: true },
-            })
-          )?.name ?? "A removed venue")
-        : null;
-      const issues =
-        approver && proposed
-          ? (
-              await checkProgrammeSlot(p.executive, {
-                id: p.id,
-                title: p.title,
-                start: proposed.officialStart,
-                end: proposed.officialEnd,
-                venueId: proposed.venueId,
-              })
-            ).issues
-          : [];
-      const clashes = Array.isArray(r.clashes)
-        ? r.clashes.filter((c): c is string => typeof c === "string")
-        : [];
+      const proposedVenue = proposed?.venueId ? ((await prisma.venue.findUnique({ where: { id: proposed.venueId }, select: { name: true } }))?.name ?? t.request.removedVenue) : null;
+      const issues = approver && proposed ? (await checkProgrammeSlot(p.executive, { id: p.id, title: p.title, start: proposed.officialStart, end: proposed.officialEnd, venueId: proposed.venueId })).issues : [];
+      const clashes = Array.isArray(r.clashes) ? r.clashes.filter((c): c is string => typeof c === "string") : [];
       return { r, before, proposed, proposedVenue, issues, clashes };
     }),
   );
-  const plan = await getDayPlan(p.executive, istDateKey(p.officialStart));
-  const issues = plan.analysis.issues.filter((i) =>
-    i.programmeIds.includes(p.id),
-  );
+
+  const issues = plan.analysis.issues.filter((i) => i.programmeIds.includes(p.id));
   const journeysIn = plan.journeys.filter((j) => j.toProgrammeId === p.id);
   const journeysOut = plan.journeys.filter((j) => j.fromProgrammeId === p.id);
   const gapIn = plan.analysis.gaps.find((g) => g.toId === p.id);
   const gapOut = plan.analysis.gaps.find((g) => g.fromId === p.id);
+  const nextUp = gapOut ? plan.analysis.programmes.find((x) => x.id === gapOut.toId) : undefined;
+  const impact = extensionImpact(gapOut, nextUp ? { id: nextUp.id, title: nextUp.title, start: nextUp.start } : null);
 
   const forecast = plan.analysis.forecast[p.id];
-  const lateBy =
-    forecast &&
-    forecast.lateMinutes > 0 &&
-    ["DRAFT", "PLANNED", "CONFIRMED", "EN_ROUTE"].includes(p.status)
-      ? forecast
-      : null;
-  const lateCause = lateBy?.causeId
-    ? plan.analysis.programmes.find((x) => x.id === lateBy.causeId)
-    : undefined;
+  const lateBy = forecast && forecast.lateMinutes > 0 && ["DRAFT", "PLANNED", "CONFIRMED", "EN_ROUTE"].includes(p.status) ? forecast : null;
+  const lateCause = lateBy?.causeId ? plan.analysis.programmes.find((x) => x.id === lateBy.causeId) : undefined;
   // The expected start is one of the alerts, unless the day's check already says it.
   const alerts = [
     ...issues,
@@ -190,46 +127,38 @@ export default async function ProgrammePage({
       (approver || (p.status !== "CANCELLED" && p.status !== "POSTPONED")),
   );
   // Back on the schedule from a draft, cancelled or postponed: a clash needs "Save anyway" and a reason.
-  const offSchedule =
-    p.status === "DRAFT" ||
-    p.status === "CANCELLED" ||
-    p.status === "POSTPONED";
-  const activationClashes =
-    manage &&
-    offSchedule &&
-    allowed.some((s) => s === "PLANNED" || s === "CONFIRMED")
-      ? await scheduleClashes(p)
-      : [];
+  const offSchedule = p.status === "DRAFT" || p.status === "CANCELLED" || p.status === "POSTPONED";
+  const activationClashes = manage && offSchedule && allowed.some((s) => s === "PLANNED" || s === "CONFIRMED") ? await scheduleClashes(p) : [];
   // Postponing needs a reason; a confirmed programme only by an approver (src/server/programme-status.ts).
-  const canPostpone =
-    manage &&
-    PROGRAMME_TRANSITIONS[p.status].includes("POSTPONED") &&
-    (approver || !isProtected(p.status));
-  const canDelete =
-    manage && (approver || p.status === "DRAFT" || p.status === "PLANNED");
-  const canCancel =
-    manage && PROGRAMME_TRANSITIONS[p.status].includes("CANCELLED");
-  const canExtend =
-    !notYet &&
-    p.status !== "COMPLETED" &&
-    p.status !== "CANCELLED" &&
-    p.status !== "POSTPONED";
+  const canPostpone = manage && PROGRAMME_TRANSITIONS[p.status].includes("POSTPONED") && (approver || !isProtected(p.status));
+  const canDelete = manage && (approver || p.status === "DRAFT" || p.status === "PLANNED");
+  const canCancel = manage && PROGRAMME_TRANSITIONS[p.status].includes("CANCELLED");
+  const canExtend = !notYet && p.status !== "COMPLETED" && p.status !== "CANCELLED" && p.status !== "POSTPONED";
   const map = p.venue ? mapsUrl(p.venue) : null;
+  const mapOnPage = placeMapUrl(await embedKey(), p.venue);
+
+  // Who is with the executive during this programme (the day's people whose time covers it), and who drives.
+  const end = p.expectedEnd && p.expectedEnd > p.officialEnd ? p.expectedEnd : p.officialEnd;
+  const along = day.people.filter((x) => !x.gone && (!x.from || x.from < end) && (!x.until || x.until > p.officialStart));
+  const driverName = day.dayDriver ? (day.options.find((o) => o.key === day.dayDriver)?.name ?? null) : null;
+  const primary = p.executive.pas.find((a) => a.role === "PRIMARY");
+  const otherPas = p.executive.pas.filter((a) => a.role !== "PRIMARY");
+  const dur = (m: number) => durationText(m, locale);
 
   return (
     <>
       <PageHeader
         title={p.title}
-        description={`${formatLongDay(p.officialStart)} · ${formatTime(p.officialStart)}–${formatTime(p.officialEnd)}`}
-        back={{ href: "/programmes", label: "Programmes" }}
+        description={`${p.kind === "OFFICIAL" ? "" : `${dictionary.programmeForm.kinds[p.kind]} · `}${longDay(p.officialStart, locale)} · ${formatTime(p.officialStart)}–${formatTime(p.officialEnd)}`}
+        back={{ href: "/programmes", label: t.back }}
         actions={
           <div className="flex flex-wrap gap-2">
             <ButtonLink href={`/programmes/${p.id}/brief`} variant="secondary">
-              <FileText className="size-4" aria-hidden="true" /> Brief
+              <FileText className="size-4" aria-hidden="true" /> {t.brief}
             </ButtonLink>
             {manage && (
               <ButtonLink href={`/programmes/${p.id}/edit`} variant="secondary">
-                <Pencil className="size-4" aria-hidden="true" /> Edit
+                <Pencil className="size-4" aria-hidden="true" /> {t.edit}
               </ButtonLink>
             )}
           </div>
@@ -240,74 +169,50 @@ export default async function ProgrammePage({
         <div className="min-w-0 space-y-5 lg:col-span-2">
           <IssueBar issues={alerts} />
 
-          {pendingViews.map(
-            ({ r, before, proposed, proposedVenue, issues, clashes }) => (
-              <Card key={r.id}>
-                <CardHeader
-                  title={
-                    r.kind === "CANCEL"
-                      ? "Cancellation waiting for approval"
-                      : "New time waiting for approval"
-                  }
-                  icon={<History />}
-                  action={<Badge tone="warning">Pending</Badge>}
-                />
-                <CardBody className="space-y-4">
-                  <dl>
-                    {before && (
-                      <Detail label="Now">
-                        {describeSlot(before)}
-                        {p.venue ? ` · ${p.venue.name}` : ""}
-                      </Detail>
-                    )}
-                    {proposed && (
-                      <Detail label="Proposed">
-                        {describeSlot(proposed)}
-                        {proposed.venueId !== before?.venueId
-                          ? ` · ${proposedVenue ?? "No venue"}`
-                          : p.venue
-                            ? ` · ${p.venue.name}`
-                            : ""}
-                      </Detail>
-                    )}
-                    <Detail label="Reason">{r.reason}</Detail>
-                    <Detail label="Asked by">
-                      {r.requestedBy.name}, {formatDateTime(r.createdAt)}
+          {pendingViews.map(({ r, before, proposed, proposedVenue, issues, clashes }) => (
+            <Card key={r.id}>
+              <CardHeader title={r.kind === "CANCEL" ? t.request.cancel : t.request.move} icon={<History />} action={<Badge tone="warning">{t.request.pending}</Badge>} />
+              <CardBody className="space-y-4">
+                <dl>
+                  {before && (
+                    <Detail label={t.request.now}>
+                      {describeSlot(before)}
+                      {p.venue ? ` · ${p.venue.name}` : ""}
                     </Detail>
-                    {clashes.length > 0 && (
-                      <Detail label="Clashes accepted">
-                        {clashes.join(" ")}
-                      </Detail>
-                    )}
-                  </dl>
-                  {approver && r.requestedById !== user.id ? (
-                    <>
-                      <IssueBar issues={issues} open />
-                      <DecideRequestForm requestId={r.id} />
-                    </>
-                  ) : (
-                    <div className="flex flex-wrap items-center gap-3">
-                      <p className="text-sm text-muted">
-                        Waiting for the Primary PA or Lead PA. Nothing changes
-                        until they approve.
-                      </p>
-                      {r.requestedById === user.id && (
-                        <LockForm action={withdrawChangeRequest}>
-                          <input type="hidden" name="id" value={r.id} />
-                          <button
-                            type="submit"
-                            className={buttonClass("secondary", "sm")}
-                          >
-                            Withdraw request
-                          </button>
-                        </LockForm>
-                      )}
-                    </div>
                   )}
-                </CardBody>
-              </Card>
-            ),
-          )}
+                  {proposed && (
+                    <Detail label={t.request.proposed}>
+                      {describeSlot(proposed)}
+                      {proposed.venueId !== before?.venueId ? ` · ${proposedVenue ?? t.request.noVenue}` : p.venue ? ` · ${p.venue.name}` : ""}
+                    </Detail>
+                  )}
+                  <Detail label={t.request.reason}>{r.reason}</Detail>
+                  <Detail label={t.request.askedBy}>
+                    {[actorName(r.requestedBy, user.role), `${shortDay(r.createdAt, locale)} ${formatTime(r.createdAt)}`].filter(Boolean).join(", ")}
+                  </Detail>
+                  {clashes.length > 0 && <Detail label={t.request.clashes}>{clashes.join(" ")}</Detail>}
+                </dl>
+                {approver && r.requestedById !== user.id ? (
+                  <>
+                    <IssueBar issues={issues} open />
+                    <DecideRequestForm requestId={r.id} />
+                  </>
+                ) : (
+                  <div className="flex flex-wrap items-center gap-3">
+                    <p className="text-sm text-muted">{t.request.waiting}</p>
+                    {r.requestedById === user.id && (
+                      <LockForm action={withdrawChangeRequest}>
+                        <input type="hidden" name="id" value={r.id} />
+                        <button type="submit" className={buttonClass("secondary", "sm")}>
+                          {t.request.withdraw}
+                        </button>
+                      </LockForm>
+                    )}
+                  </div>
+                )}
+              </CardBody>
+            </Card>
+          ))}
 
           <StatusCard
             programme={p}
@@ -318,92 +223,112 @@ export default async function ProgrammePage({
             canExtend={canExtend}
             canReset={manage}
             notYet={notYet}
+            impact={impact}
           />
 
           <Card>
             <CardHeader
-              title="Travel"
-              icon={<MapPinned />}
-              description="Journeys to and from this programme"
+              title={t.people.title}
+              icon={<Users />}
+              action={
+                manage && (
+                  <Link href={`/calendar?view=day&date=${dateKey}&exec=${p.executiveId}`} className="text-sm font-semibold text-brand-700 hover:underline">
+                    {t.people.change}
+                  </Link>
+                )
+              }
             />
+            <CardBody>
+              <dl>
+                <Detail label={t.people.inCharge}>
+                  {primary ? <PaRow pa={primary.user} contact={paContacts.get(primary.user.id) ?? NO_CONTACT} t={t} /> : <span className="font-normal text-muted">{t.people.noPrimary}</span>}
+                </Detail>
+                <Detail label={fmt(t.people.with, { name: p.executive.name })}>
+                  {along.length === 0 && !driverName && day.drivers.length === 0 ? (
+                    <span className="font-normal text-muted">{t.people.nobody}</span>
+                  ) : (
+                    <ul className="space-y-1">
+                      {driverName && (
+                        <li>
+                          {driverName} <span className="font-normal text-muted">· {t.people.driver}</span>
+                        </li>
+                      )}
+                      {day.drivers.map((d) => (
+                        <li key={d.key}>
+                          {d.name} <span className="font-normal text-muted">· {t.people.drives}</span>
+                        </li>
+                      ))}
+                      {along.map((x) => (
+                        <li key={x.key}>
+                          {x.name}
+                          {(x.from || x.until) && (
+                            <span className="font-normal text-muted">
+                              {" "}
+                              · {x.from ? formatTime(x.from) : ""}–{x.until ? formatTime(x.until) : ""}
+                            </span>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </Detail>
+                {otherPas.length > 0 && (
+                  <Detail label={t.people.otherPas}>
+                    <ul className="space-y-2">
+                      {otherPas.map((a) => (
+                        <li key={a.id}>
+                          <PaRow pa={a.user} contact={paContacts.get(a.user.id) ?? NO_CONTACT} t={t} />
+                        </li>
+                      ))}
+                    </ul>
+                  </Detail>
+                )}
+              </dl>
+            </CardBody>
+          </Card>
+
+          <Card>
+            <CardHeader title={t.travel.title} icon={<MapPinned />} description={t.travel.desc} />
             <CardBody className="space-y-3">
               <TravelLink
-                label="Arriving"
+                label={t.travel.arriving}
                 journeys={journeysIn}
-                gapText={gapIn ? gapSummary(gapIn) : null}
-                planHref={
-                  gapIn &&
-                  !gapIn.journeyId &&
-                  gapIn.travelMinutes !== 0 &&
-                  manage
-                    ? `/travel/new?from=${gapIn.fromId}&to=${p.id}`
-                    : null
-                }
+                gapText={gapIn ? gapSummary(gapIn, t, dur) : null}
+                planHref={gapIn && !gapIn.journeyId && gapIn.travelMinutes !== 0 && manage ? `/travel/new?from=${gapIn.fromId}&to=${p.id}` : null}
+                t={t}
               />
               <TravelLink
-                label="Leaving"
+                label={t.travel.leaving}
                 journeys={journeysOut}
-                gapText={gapOut ? gapSummary(gapOut) : null}
-                planHref={
-                  gapOut &&
-                  !gapOut.journeyId &&
-                  gapOut.travelMinutes !== 0 &&
-                  manage
-                    ? `/travel/new?from=${p.id}&to=${gapOut.toId}`
-                    : null
-                }
+                gapText={gapOut ? gapSummary(gapOut, t, dur) : null}
+                planHref={gapOut && !gapOut.journeyId && gapOut.travelMinutes !== 0 && manage ? `/travel/new?from=${p.id}&to=${gapOut.toId}` : null}
+                t={t}
               />
             </CardBody>
           </Card>
 
           {(p.attachments.length > 0 || manage) && (
             <Card>
-              <CardHeader
-                title="Attachments"
-                icon={<Paperclip />}
-                description="Notices, letters, photos and PDFs for this programme"
-              />
+              <CardHeader title={t.files.title} icon={<Paperclip />} description={t.files.desc} />
               <CardBody className="space-y-4">
                 {p.attachments.length === 0 ? (
-                  <p className="text-sm text-muted">Nothing attached yet.</p>
+                  <p className="text-sm text-muted">{t.files.none}</p>
                 ) : (
                   <ul className="divide-y divide-line">
                     {p.attachments.map((a) => (
                       <li key={a.id} className="flex items-center gap-3 py-2">
-                        {a.contentType.startsWith("image/") ? (
-                          <ImageIcon
-                            className="size-5 shrink-0 text-muted"
-                            aria-hidden="true"
-                          />
-                        ) : (
-                          <FileText
-                            className="size-5 shrink-0 text-muted"
-                            aria-hidden="true"
-                          />
-                        )}
-                        <a
-                          href={`/api/attachments/${a.id}`}
-                          target="_blank"
-                          rel="noopener"
-                          className="min-w-0 flex-1 break-words text-sm font-semibold text-brand-700 hover:underline"
-                        >
+                        {a.contentType.startsWith("image/") ? <ImageIcon className="size-5 shrink-0 text-muted" aria-hidden="true" /> : <FileText className="size-5 shrink-0 text-muted" aria-hidden="true" />}
+                        <a href={`/api/attachments/${a.id}`} target="_blank" rel="noopener" className="min-w-0 flex-1 break-words text-sm font-semibold text-brand-700 hover:underline">
                           {a.fileName}
                           <span className="block text-xs font-normal text-muted">
-                            {a.contentType === "application/pdf"
-                              ? "PDF"
-                              : "Photo"}{" "}
-                            · {formatBytes(a.sizeBytes)} ·{" "}
-                            {formatDateTime(a.createdAt)}
+                            {a.contentType === "application/pdf" ? t.files.pdf : t.files.photo} · {formatBytes(a.sizeBytes)} · {shortDay(a.createdAt, locale)} {formatTime(a.createdAt)}
                           </span>
                         </a>
                         {manage && (
                           <LockForm action={deleteProgrammeAttachment}>
                             <input type="hidden" name="id" value={a.id} />
-                            <ConfirmSubmit
-                              message={`Remove “${a.fileName}”?`}
-                              variant="secondary"
-                            >
-                              Remove
+                            <ConfirmSubmit message={fmt(t.files.removeAsk, { name: a.fileName })} variant="secondary">
+                              {t.files.remove}
                             </ConfirmSubmit>
                           </LockForm>
                         )}
@@ -419,42 +344,24 @@ export default async function ProgrammePage({
           {(p.tasks.length > 0 || manage) && (
             <Card>
               <CardHeader
-                title="Tasks"
+                title={t.tasks.title}
                 action={
                   manage && (
-                    <Link
-                      href={`/tasks/new?programme=${p.id}`}
-                      className="text-sm font-semibold text-brand-700 hover:underline"
-                    >
-                      + Add task
+                    <Link href={`/tasks/new?programme=${p.id}`} className="text-sm font-semibold text-brand-700 hover:underline">
+                      {t.tasks.add}
                     </Link>
                   )
                 }
               />
               <CardBody>
                 {p.tasks.length === 0 ? (
-                  <p className="text-sm text-muted">
-                    No tasks for this programme.
-                  </p>
+                  <p className="text-sm text-muted">{t.tasks.none}</p>
                 ) : (
                   <ul className="divide-y divide-line">
-                    {p.tasks.map((t) => (
-                      <li
-                        key={t.id}
-                        className="flex items-center justify-between gap-2 py-2 text-sm"
-                      >
-                        <span
-                          className={
-                            t.status === "DONE"
-                              ? "text-muted line-through"
-                              : "font-medium"
-                          }
-                        >
-                          {t.title}
-                        </span>
-                        <Badge tone={TASK_STATUS[t.status].tone}>
-                          {TASK_STATUS[t.status].label}
-                        </Badge>
+                    {p.tasks.map((task) => (
+                      <li key={task.id} className="flex items-center justify-between gap-2 py-2 text-sm">
+                        <span className={task.status === "DONE" ? "text-muted line-through" : "font-medium"}>{task.title}</span>
+                        <Badge tone={TASK_STATUS[task.status].tone}>{t.taskStatus[task.status]}</Badge>
                       </li>
                     ))}
                   </ul>
@@ -465,20 +372,13 @@ export default async function ProgrammePage({
 
           {manage && p.expenses.length > 0 && (
             <Card>
-              <CardHeader
-                title="Expenses"
-                description={formatPaise(
-                  p.expenses.reduce((s, e) => s + e.amountPaise, 0),
-                )}
-              />
+              <CardHeader title={t.money.title} description={formatPaise(p.expenses.reduce((s, e) => s + e.amountPaise, 0))} />
               <CardBody>
                 <ul className="divide-y divide-line text-sm">
                   {p.expenses.map((e) => (
-                    <li key={e.id} className="flex justify-between py-2">
-                      <span>{e.description}</span>
-                      <span className="font-semibold tabular-nums">
-                        {formatPaise(e.amountPaise)}
-                      </span>
+                    <li key={e.id} className="flex justify-between gap-3 py-2">
+                      <span className="min-w-0 break-words">{e.description}</span>
+                      <span className="font-semibold tabular-nums">{formatPaise(e.amountPaise)}</span>
                     </li>
                   ))}
                 </ul>
@@ -487,95 +387,44 @@ export default async function ProgrammePage({
           )}
         </div>
 
-        <div className="space-y-5">
+        <div className="min-w-0 space-y-5">
           <Card>
-            <CardHeader title="Details" icon={<MapPin />} />
+            <CardHeader title={t.details.title} icon={<MapPin />} />
             <CardBody>
               <dl>
-                <Detail label="Executive">{p.executive.name}</Detail>
-                <Detail label="PAs">
-                  {p.executive.pas.length === 0 ? (
-                    "None assigned"
-                  ) : (
-                    <ul className="space-y-2">
-                      {p.executive.pas.map((a) => {
-                        const c = paContacts.get(a.user.id) ?? NO_CONTACT;
-                        return (
-                          <li key={a.id} className="flex items-center gap-3">
-                            <Avatar
-                              userId={a.user.id}
-                              name={a.user.name}
-                              photoVersion={c.photoVersion}
-                              size="sm"
-                            />
-                            <span className="min-w-0 flex-1 truncate">
-                              {a.user.name}
-                              {a.role === "PRIMARY" && (
-                                <span className="font-normal text-muted">
-                                  {" "}
-                                  (primary)
-                                </span>
-                              )}
-                            </span>
-                            {c.phone && (
-                              <CallButton phone={c.phone} label={`Call ${a.user.name}`}>
-                                Call
-                              </CallButton>
-                            )}
-                          </li>
-                        );
-                      })}
-                    </ul>
-                  )}
-                </Detail>
-                <Detail label="Venue">
+                <Detail label={t.details.executive}>{p.executive.name}</Detail>
+                <Detail label={t.details.venue}>
                   {p.venue ? (
                     <>
                       {p.venue.name}
-                      {p.venue.address && (
-                        <span className="block text-sm font-normal text-muted">
-                          {p.venue.address}
-                        </span>
-                      )}
+                      {p.venue.address && <span className="block text-sm font-normal text-muted">{p.venue.address}</span>}
                       {map && (
-                        <a
-                          href={map}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="mt-1 inline-block text-sm font-semibold text-brand-700 hover:underline"
-                        >
-                          Open in Google Maps
+                        <a href={map} target="_blank" rel="noreferrer" className="mt-1 inline-block text-sm font-semibold text-brand-700 hover:underline">
+                          {t.details.maps}
                         </a>
                       )}
+                      <MapFold url={mapOnPage} name={p.venue.name} />
                     </>
                   ) : (
-                    <span className="text-warning-600">No venue yet</span>
+                    <span className="text-warning-600">{t.details.noVenue}</span>
                   )}
                 </Detail>
-                <Detail label="Official time">
-                  {formatTime(p.officialStart)} – {formatTime(p.officialEnd)} (
-                  {formatDuration(
-                    minutesBetween(p.officialStart, p.officialEnd),
-                  )}
-                  )
+                <Detail label={t.details.time}>
+                  {formatTime(p.officialStart)} – {formatTime(p.officialEnd)} ({dur(minutesBetween(p.officialStart, p.officialEnd))})
                 </Detail>
                 {contacts.length > 0 && (
-                  <Detail label="People to contact">
+                  <Detail label={t.details.contacts}>
                     <ContactList contacts={contacts} />
                   </Detail>
                 )}
                 {p.description && (
-                  <Detail label="Description">
-                    <span className="whitespace-pre-line font-normal">
-                      {p.description}
-                    </span>
+                  <Detail label={t.details.description}>
+                    <span className="whitespace-pre-line font-normal">{p.description}</span>
                   </Detail>
                 )}
                 {p.notes && (
-                  <Detail label="Notes">
-                    <span className="whitespace-pre-line font-normal">
-                      {p.notes}
-                    </span>
+                  <Detail label={t.details.notes}>
+                    <span className="whitespace-pre-line font-normal">{p.notes}</span>
                   </Detail>
                 )}
               </dl>
@@ -583,39 +432,69 @@ export default async function ProgrammePage({
           </Card>
 
           <Card>
-            <CardHeader title="History" icon={<History />} />
-            <CardBody>
-              <ol className="space-y-3 border-l border-line pl-4">
-                {p.statusEvents.map((e) => (
-                  <li key={e.id} className="relative text-sm">
-                    <span
-                      className="absolute -left-[21px] top-1.5 size-2.5 rounded-full bg-brand-600"
-                      aria-hidden="true"
-                    />
-                    <p className="font-semibold">
-                      {e.fromStatus && e.fromStatus !== e.toStatus
-                        ? `${PROGRAMME_STATUS[e.fromStatus].label} → ${PROGRAMME_STATUS[e.toStatus].label}`
-                        : (e.note ?? PROGRAMME_STATUS[e.toStatus].label)}
-                    </p>
-                    {e.fromStatus && e.fromStatus !== e.toStatus && e.note && (
-                      <p className="text-muted">{e.note}</p>
-                    )}
-                    <p className="text-xs text-muted">
-                      {formatDateTime(e.createdAt)}
-                      {e.actor ? ` · ${e.actor.name}` : ""}
-                    </p>
-                  </li>
-                ))}
-              </ol>
+            <CardHeader title={t.history.title} icon={<History />} />
+            <CardBody className="space-y-5">
+              <section aria-label={t.history.status}>
+                {manage && <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted">{t.history.status}</h3>}
+                <ol className="space-y-3 border-l border-line pl-4">
+                  {p.statusEvents.map((e) => (
+                    <li key={e.id} className="relative text-sm">
+                      <span className="absolute -left-[21px] top-1.5 size-2.5 rounded-full bg-brand-600" aria-hidden="true" />
+                      <p className="font-semibold">
+                        {e.minutes && e.newEnd
+                          ? fmt(t.history.added, { n: e.minutes, time: formatTime(e.newEnd) })
+                          : e.fromStatus && e.fromStatus !== e.toStatus
+                            ? `${dictionary.status[e.fromStatus]} → ${dictionary.status[e.toStatus]}`
+                            : !e.fromStatus && e.note === "Created"
+                              ? `${t.history.created} · ${dictionary.status[e.toStatus]}`
+                              : (e.note ?? dictionary.status[e.toStatus])}
+                      </p>
+                      {e.fromStatus && e.fromStatus !== e.toStatus && e.note && <p className="break-words text-muted">{e.note}</p>}
+                      <p className="text-xs text-muted">
+                        {shortDay(e.createdAt, locale)} {formatTime(e.createdAt)}
+                        {actorName(e.actor, user.role) ? ` · ${actorName(e.actor, user.role)}` : ""}
+                      </p>
+                    </li>
+                  ))}
+                </ol>
+              </section>
+              {manage && (
+                <section aria-label={t.history.changes}>
+                  <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted">{t.history.changes}</h3>
+                  {changes.length === 0 ? (
+                    <p className="text-sm text-muted">{t.history.noChanges}</p>
+                  ) : (
+                    <ul className="divide-y divide-line">
+                      {changes.map((c) => (
+                        <li key={c.id} className="py-2 text-sm">
+                          {c.changes.length > 0 ? (
+                            <ul className="space-y-0.5">
+                              {c.changes.map((f) => (
+                                <li key={f.field} className="break-words">
+                                  <span className="font-semibold">{t.history.field[f.field]}:</span> {changeText(f, t, locale)}
+                                </li>
+                              ))}
+                            </ul>
+                          ) : (
+                            <p className="break-words">{c.summary}</p>
+                          )}
+                          <p className="text-xs text-muted">
+                            {shortDay(c.at, locale)} {formatTime(c.at)}
+                            {c.actor && ` · ${c.actor === "System" ? t.history.system : c.actor}`}
+                          </p>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </section>
+              )}
             </CardBody>
           </Card>
 
           {canDelete && (
             <LockForm action={deleteProgramme} className="flex justify-end">
               <input type="hidden" name="id" value={p.id} />
-              <ConfirmSubmit message="Delete this programme permanently? Prefer 'Cancel programme' to keep the record.">
-                Delete programme
-              </ConfirmSubmit>
+              <ConfirmSubmit message={t.removeAsk}>{t.remove}</ConfirmSubmit>
             </LockForm>
           )}
         </div>
@@ -624,18 +503,46 @@ export default async function ProgrammePage({
   );
 }
 
-function gapSummary(g: {
-  status: string;
-  availableMinutes: number;
-  travelMinutes: number | null;
-  breakMinutes: number;
-  leaveBy: Date | null;
-}) {
-  const tea = g.breakMinutes ? ` · tea break ${formatDuration(g.breakMinutes)}` : "";
-  if (g.travelMinutes === null)
-    return `${formatDuration(Math.max(0, g.availableMinutes))} between programmes, travel not planned${tea}`;
-  if (g.travelMinutes === 0) return `Same venue as the other programme${tea}`;
-  return `Travel ${formatDuration(g.travelMinutes)}${tea} · ${g.availableMinutes >= 0 ? `${formatDuration(g.availableMinutes)} free` : "overlap"}${g.leaveBy && g.travelMinutes ? ` · leave by ${formatTime(g.leaveBy)}` : ""}`;
+type T = Dictionary["programme"];
+
+function PaRow({ pa, contact, t }: { pa: { id: string; name: string }; contact: typeof NO_CONTACT; t: T }) {
+  return (
+    <span className="flex items-center gap-3">
+      <Avatar userId={pa.id} name={pa.name} photoVersion={contact.photoVersion} size="sm" />
+      <span className="min-w-0 flex-1 truncate">{pa.name}</span>
+      {contact.phone && (
+        <CallButton phone={contact.phone} label={fmt(t.people.call, { name: pa.name })}>
+          {t.people.callShort}
+        </CallButton>
+      )}
+    </span>
+  );
+}
+
+/** "Start: 10:00 → 10:30"; a time on another day carries its day. Description and notes: "changed". */
+function changeText(f: FieldChange, t: T, locale: Locale): string {
+  if (f.field === "description" || f.field === "notes") return t.history.changed;
+  const show = (v: string | null, other: string | null) => {
+    if (v === null) return t.history.empty;
+    if (f.field !== "officialStart" && f.field !== "officialEnd") return v;
+    const d = new Date(v);
+    if (Number.isNaN(d.getTime())) return v;
+    const sameDay = other !== null && !Number.isNaN(new Date(other).getTime()) && istDateKey(new Date(other)) === istDateKey(d);
+    return sameDay ? formatTime(d) : `${shortDay(d, locale)} ${formatTime(d)}`;
+  };
+  return fmt(t.history.fromTo, { before: show(f.before, f.after), after: show(f.after, f.before) });
+}
+
+function gapSummary(
+  g: { status: string; availableMinutes: number; travelMinutes: number | null; breakMinutes: number; leaveBy: Date | null },
+  t: T,
+  dur: (m: number) => string,
+) {
+  const tea = g.breakMinutes ? ` · ${fmt(t.travel.tea, { tea: dur(g.breakMinutes) })}` : "";
+  if (g.travelMinutes === null) return fmt(t.travel.unplanned, { free: dur(Math.max(0, g.availableMinutes)) }) + tea;
+  if (g.travelMinutes === 0) return t.travel.sameVenue + tea;
+  const free = g.availableMinutes >= 0 ? fmt(t.travel.free, { free: dur(g.availableMinutes) }) : t.travel.overlap;
+  return `${fmt(t.travel.trip, { travel: dur(g.travelMinutes) })}${tea} · ${free}${g.leaveBy && g.travelMinutes ? ` · ${fmt(t.travel.leaveBy, { time: formatTime(g.leaveBy) })}` : ""}`;
 }
 
 function TravelLink({
@@ -643,54 +550,36 @@ function TravelLink({
   journeys,
   gapText,
   planHref,
+  t,
 }: {
   label: string;
-  journeys: {
-    id: string;
-    origin: string;
-    destination: string;
-    plannedDeparture: Date;
-    status: keyof typeof JOURNEY_STATUS;
-  }[];
+  journeys: { id: string; origin: string; destination: string; plannedDeparture: Date; status: keyof typeof JOURNEY_STATUS }[];
   gapText: string | null;
   planHref: string | null;
+  t: T;
 }) {
   return (
     <div className="rounded-lg border border-line p-3">
-      <p className="text-xs font-semibold uppercase tracking-wide text-muted">
-        {label}
-      </p>
+      <p className="text-xs font-semibold uppercase tracking-wide text-muted">{label}</p>
       {journeys.length > 0 ? (
         journeys.map((j) => (
-          <Link
-            key={j.id}
-            href={`/travel/${j.id}`}
-            className="mt-1 flex items-center justify-between gap-2 hover:underline"
-          >
-            <span className="text-sm font-semibold">
+          <Link key={j.id} href={`/travel/${j.id}`} className="mt-1 flex items-center justify-between gap-2 hover:underline">
+            <span className="min-w-0 break-words text-sm font-semibold">
               {j.origin} → {j.destination} · {formatTime(j.plannedDeparture)}
             </span>
-            <Badge tone={JOURNEY_STATUS[j.status].tone}>
-              {JOURNEY_STATUS[j.status].label}
-            </Badge>
+            <Badge tone={JOURNEY_STATUS[j.status].tone}>{t.journeyStatus[j.status]}</Badge>
           </Link>
         ))
       ) : (
-        <p className="mt-1 text-sm text-muted">
-          {gapText ?? "No connected programme that day."}
-        </p>
+        <p className="mt-1 text-sm text-muted">{gapText ?? t.travel.noLink}</p>
       )}
-      {journeys.length > 0 && gapText && (
-        <p className="mt-1 text-xs text-muted">{gapText}</p>
-      )}
+      {journeys.length > 0 && gapText && <p className="mt-1 text-xs text-muted">{gapText}</p>}
       {planHref && (
-        <Link
-          href={planHref}
-          className="mt-1 inline-block text-sm font-semibold text-brand-700 hover:underline"
-        >
-          Plan travel
+        <Link href={planHref} className="mt-1 inline-block text-sm font-semibold text-brand-700 hover:underline">
+          {t.travel.plan}
         </Link>
       )}
     </div>
   );
 }
+

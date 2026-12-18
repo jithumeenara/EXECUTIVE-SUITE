@@ -10,7 +10,7 @@ function Rows({ entries }: { entries: ChangeLogEntry[] }) {
             {formatDateTime(c.at)}
           </time>
           <p className="min-w-0 break-words">
-            {c.summary} <span className="text-muted">· {c.actor}</span>
+            {c.summary} {c.actor && <span className="text-muted">· {c.actor}</span>}
           </p>
         </li>
       ))}

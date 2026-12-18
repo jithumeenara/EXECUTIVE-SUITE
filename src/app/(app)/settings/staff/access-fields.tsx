@@ -1,8 +1,9 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useId, useState, type ReactNode } from "react";
+import { TextField } from "@/components/form";
 import { cn } from "@/components/ui";
-import { SCHEDULE_RANGES, TRAVEL_SCOPES, type ScheduleRange, type TravelScope } from "@/lib/staff-access";
+import { SCHEDULE_RANGES, TRAVEL_SCOPES, type LoginKind, type ScheduleRange, type TravelScope } from "@/lib/staff-access";
 import { useT } from "@/i18n/client";
 
 export interface AccessValues {
@@ -11,7 +12,15 @@ export interface AccessValues {
   markTrips: boolean;
   markProgrammes: boolean;
   seeContacts: boolean;
-  worksAsPa: boolean;
+  kind: LoginKind;
+}
+
+/** How long one person's login works: until a day, or with no end. */
+export interface LoginEnd {
+  lasts: "until" | "always";
+  /** The last day, or the day offered first. */
+  day: string;
+  today: string;
 }
 
 /** One choice out of two or three, as equal tiles (real radio buttons underneath). */
@@ -52,25 +61,45 @@ function Tick({ name, label, hint, checked }: { name: string; label: string; hin
 /**
  * What a staff login sees and may do. Used for one person (Settings → Staff) and for the first
  * values of a category (System configuration). "Works as PA" hides the rest: a PA sees it all.
+ * `end`: for one person, never a whole category. They can also work as an Admin, and a limited login
+ * can be for a few days. `children` (for whom) are hidden for an Admin, who works for every executive.
+ * `allowAdmin`: "Works as Admin" is offered only to the Global Administrator (the server checks it too).
  */
-export function AccessFields({ values }: { values: AccessValues }) {
+export function AccessFields({ values, end, allowAdmin = false, children }: { values: AccessValues; end?: LoginEnd; allowAdmin?: boolean; children?: ReactNode }) {
   const t = useT().staffLogin;
-  const [pa, setPa] = useState(values.worksAsPa);
+  const [kind, setKind] = useState<string>(values.kind);
+  const [lasts, setLasts] = useState<string>(end?.lasts ?? "always");
   const may = useId();
   return (
     <div className="space-y-4">
       <Choice
         legend={t.kind}
-        name="worksAsPa"
-        value={values.worksAsPa ? "on" : ""}
-        onChange={(v) => setPa(v === "on")}
+        name="kind"
+        value={values.kind}
+        onChange={setKind}
         options={[
-          { value: "", label: t.kindOwn, hint: t.kindOwnHint },
-          { value: "on", label: t.kindPa, hint: t.kindPaHint },
+          { value: "limited", label: t.kindOwn, hint: t.kindOwnHint },
+          { value: "pa", label: t.kindPa, hint: t.kindPaHint },
+          ...(end && allowAdmin ? [{ value: "admin", label: t.kindAdmin, hint: t.kindAdminHint }] : []),
         ]}
       />
       {/* Kept in the page when hidden, so the choices are still sent and come back when switched. */}
-      <div className={cn("space-y-4", pa && "hidden")}>
+      <div className={cn("space-y-4", kind !== "limited" && "hidden")}>
+        {end && (
+          <div className="space-y-3">
+            <Choice
+              legend={t.lasts}
+              name="lasts"
+              value={end.lasts}
+              onChange={setLasts}
+              options={[
+                { value: "until", label: t.lastsUntil, hint: t.lastsUntilHint },
+                { value: "always", label: t.lastsAlways, hint: t.lastsAlwaysHint },
+              ]}
+            />
+            {lasts === "until" && <TextField label={t.until} name="until" type="date" required={kind === "limited"} min={end.today} defaultValue={end.day} hint={t.untilHint} />}
+          </div>
+        )}
         <Choice legend={t.range} name="range" value={values.range} options={SCHEDULE_RANGES.map((r) => ({ value: r, label: t[r] }))} />
         <Choice legend={t.travel} name="travel" value={values.travel} options={TRAVEL_SCOPES.map((s) => ({ value: s, label: s === "OWN" ? t.OWN : t.ALL_TRIPS }))} />
         <div role="group" aria-labelledby={may}>
@@ -84,6 +113,7 @@ export function AccessFields({ values }: { values: AccessValues }) {
           </div>
         </div>
       </div>
+      {children && <div className={cn(kind === "admin" && "hidden")}>{children}</div>}
     </div>
   );
 }

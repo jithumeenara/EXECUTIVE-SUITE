@@ -9,16 +9,17 @@ import { loginLabel } from "@/lib/login-name";
 import { DialogButton } from "@/components/dialog";
 import { requireUser } from "@/lib/authz";
 import { prisma } from "@/lib/db";
-import { ROLE_LABELS, ROLES, USER_MANAGERS, assignableRoles, canManageAccount, type Role } from "@/lib/permissions";
+import { ROLES, USER_MANAGERS, assignableRoles, canManageAccount, type Role } from "@/lib/permissions";
 import { ConfirmSubmit } from "@/components/confirm-submit";
 import { revokeInvitation } from "../actions";
-import { formatDate } from "@/lib/time";
+import { shortDate } from "@/i18n/dates";
 import { limitUse, remaining } from "@/server/accounts";
 import { cn } from "@/components/ui";
 import { CreateUserForm, DeleteUserForm, EditUserForm, InviteForm } from "./user-forms";
 import { fmt } from "@/i18n";
 import { getDictionary, getLocale } from "@/i18n/server";
 import { staffCategories } from "@/server/staff-categories";
+import { seesGlobalAdmin, visibleAccounts } from "@/lib/hidden-admin";
 
 export async function generateMetadata(): Promise<Metadata> {
   return { title: (await getDictionary()).users.title };
@@ -30,29 +31,32 @@ const COLS = "md:grid md:grid-cols-[minmax(0,2.4fr)_minmax(0,1.3fr)_minmax(0,1.2
 const PAGE = 100;
 
 export default async function UsersPage({ searchParams }: PageProps<"/settings/users">) {
-  const [me, t] = await Promise.all([requireUser(USER_MANAGERS), getDictionary()]);
+  const [me, t, locale] = await Promise.all([requireUser(USER_MANAGERS), getDictionary(), getLocale()]);
   const u_ = t.users;
   const sp = await searchParams;
   const q = typeof sp.q === "string" ? sp.q.trim().slice(0, 100) : "";
   const roleFilter = typeof sp.role === "string" && (ROLES as readonly string[]).includes(sp.role) ? (sp.role as Role) : null;
   const deleted = sp.deleted === "1";
   const rank = (r: string | null) => (ROLES as readonly string[]).indexOf(r ?? "");
+  // Only the Global Administrator sees the Global Administrator (rows, counts, the filter).
+  const shownRoles = ROLES.filter((r) => r !== "superadmin" || seesGlobalAdmin(me.role));
   const where = {
     deletedAt: null,
+    AND: [visibleAccounts(me.role)],
     ...(roleFilter ? { role: roleFilter } : {}),
     ...(q ? { OR: [{ name: { contains: q, mode: "insensitive" as const } }, { email: { contains: q, mode: "insensitive" as const } }] } : {}),
   };
   const [found, total, counts, invites, limits] = await Promise.all([
     prisma.user.findMany({ where, orderBy: { name: "asc" }, take: PAGE, include: { telegramLink: { select: { userId: true } }, staffMember: { select: { id: true } } } }),
     prisma.user.count({ where }),
-    prisma.user.groupBy({ by: ["role"], where: { deletedAt: null }, _count: true }),
-    prisma.invitation.findMany({ where: { acceptedAt: null, revokedAt: null, expiresAt: { gt: new Date() } }, orderBy: { createdAt: "desc" }, include: { createdBy: { select: { name: true } } } }),
+    prisma.user.groupBy({ by: ["role"], where: { deletedAt: null, AND: [visibleAccounts(me.role)] }, _count: true }),
+    prisma.invitation.findMany({ where: { acceptedAt: null, revokedAt: null, expiresAt: { gt: new Date() } }, orderBy: { createdAt: "desc" } }),
     me.role === "admin" ? limitUse(me.id) : null,
   ]);
   const users = found.sort((a, b) => rank(a.role) - rank(b.role) || a.name.localeCompare(b.name));
   const contacts = await staffContacts(users.map((u) => u.id));
   const roles = assignableRoles(me.role);
-  const categories = (await staffCategories(await getLocale())).map((c) => ({ value: c.id, label: c.label }));
+  const categories = (await staffCategories(locale)).map((c) => ({ value: c.id, label: c.label }));
   const canCreate = !limits || remaining(limits.createLimit, limits.created) !== 0;
   const canDeleteAny = !limits || remaining(limits.deleteLimit, limits.deleted) !== 0;
   const countOf = (r: Role | null) => (r ? (counts.find((c) => c.role === r)?._count ?? 0) : counts.reduce((s, c) => s + c._count, 0));
@@ -73,20 +77,20 @@ export default async function UsersPage({ searchParams }: PageProps<"/settings/u
         actions={
           // Always rendered: when the last allowed invitation is made, the popup must stay open to show its link.
           <>
-            <DialogButton label="Invite" title="Invite someone" description="Recommended: they choose their own password from a one-time link." icon={<UserPlus className="size-4" aria-hidden="true" />} size="sm" className="sm:h-11 sm:px-4">
-              {!canCreate && <LimitReached />}
+            <DialogButton label={u_.invite} title={u_.inviteTitle} description={u_.inviteDesc} icon={<UserPlus className="size-4" aria-hidden="true" />} size="sm" className="sm:h-11 sm:px-4">
+              {!canCreate && <LimitReached text={u_.limitReached} />}
               <InviteForm roles={roles} />
             </DialogButton>
             <DialogButton
-              label="Add user"
-              title="Add a user with a temporary password"
-              description="Use when the person cannot open a link. Share the password securely, never by email."
+              label={u_.addUser}
+              title={u_.addUserTitle}
+              description={u_.addUserDesc}
               icon={<KeyRound className="size-4" aria-hidden="true" />}
               variant="secondary"
               size="sm"
               className="sm:h-11 sm:px-4"
             >
-              {!canCreate && <LimitReached />}
+              {!canCreate && <LimitReached text={u_.limitReached} />}
               <CreateUserForm roles={roles} />
             </DialogButton>
           </>
@@ -95,20 +99,21 @@ export default async function UsersPage({ searchParams }: PageProps<"/settings/u
 
       {deleted && (
         <div className="mb-4">
-          <Alert tone="success">The account was deleted. Their name stays in the history.</Alert>
+          <Alert tone="success">{u_.deleted}</Alert>
         </div>
       )}
       {limits && (limits.createLimit !== null || limits.deleteLimit !== null) && (
         <div className="mb-4">
-          <Alert tone={canCreate ? "info" : "warning"} title="Your limits">
+          <Alert tone={canCreate ? "info" : "warning"} title={u_.yourLimits}>
             {limits.createLimit !== null && (
               <span className="block">
-                Create: {limits.created} of {limits.createLimit} used{canCreate ? ` (${remaining(limits.createLimit, limits.created)} left)` : ". Ask a Global Administrator to raise it."}
+                {fmt(u_.createUse, { used: limits.created, limit: limits.createLimit })}
+                {canCreate ? fmt(u_.createLeft, { left: remaining(limits.createLimit, limits.created) ?? "" }) : u_.createAsk}
               </span>
             )}
             {limits.deleteLimit !== null && (
               <span className="block">
-                Delete: {limits.deleted} of {limits.deleteLimit} used
+                {fmt(u_.deleteUse, { used: limits.deleted, limit: limits.deleteLimit })}
               </span>
             )}
           </Alert>
@@ -125,9 +130,9 @@ export default async function UsersPage({ searchParams }: PageProps<"/settings/u
           <input id="user-search" name="q" type="search" defaultValue={q} placeholder={u_.search} className="block h-11 w-full rounded-lg border border-line-strong bg-surface pl-9 pr-3 focus:border-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-100" />
         </div>
       </form>
-      <nav aria-label="Filter by role" className="-mx-4 mb-4 overflow-x-auto px-4">
+      <nav aria-label={u_.filterRole} className="-mx-4 mb-4 overflow-x-auto px-4">
         <ul className="flex gap-2 whitespace-nowrap">
-          {[null, ...ROLES].map((r) => (
+          {[null, ...shownRoles].map((r) => (
             <li key={r ?? "all"}>
               <Link
                 href={filterHref(r)}
@@ -243,9 +248,9 @@ export default async function UsersPage({ searchParams }: PageProps<"/settings/u
                         {manageable && canDeleteAny ? (
                           <DialogButton
                             label={null}
-                            ariaLabel={`Delete ${u.name}`}
-                            title={`Delete ${u.name}?`}
-                            description="This cannot be undone."
+                            ariaLabel={fmt(u_.delete, { name: u.name })}
+                            title={fmt(u_.deleteAsk, { name: u.name })}
+                            description={u_.cannotUndo}
                             icon={<Trash2 className="size-4" aria-hidden="true" />}
                             variant="secondary"
                             size="sm"
@@ -268,7 +273,7 @@ export default async function UsersPage({ searchParams }: PageProps<"/settings/u
 
       {invites.length > 0 && (
         <Card className="mt-5">
-          <CardHeader title="Waiting to accept" description={`${invites.length} open invitation${invites.length === 1 ? "" : "s"}`} />
+          <CardHeader title={u_.waiting} description={invites.length === 1 ? u_.oneInvite : fmt(u_.openInvites, { count: invites.length })} />
           <CardBody>
             <ul className="divide-y divide-line">
               {invites.map((i) => (
@@ -276,14 +281,14 @@ export default async function UsersPage({ searchParams }: PageProps<"/settings/u
                   <div className="min-w-0 flex-1">
                     <p className="truncate font-semibold">{i.name}</p>
                     <p className="truncate text-sm text-muted">
-                      {i.email} · {ROLE_LABELS[i.role as Role] ?? i.role} · valid until {formatDate(i.expiresAt)}
+                      {i.email} · {t.roles[i.role as Role] ?? i.role} · {fmt(u_.validUntil, { date: shortDate(i.expiresAt, locale) })}
                     </p>
                   </div>
                   {canManageAccount(me.role, i.role) && (
                     <LockForm action={revokeInvitation}>
                       <input type="hidden" name="id" value={i.id} />
-                      <ConfirmSubmit message={`Cancel the invitation for ${i.name}? The link stops working.`} variant="secondary">
-                        Cancel
+                      <ConfirmSubmit message={fmt(u_.cancelInvite, { name: i.name })} variant="secondary">
+                        {t.common.cancel}
                       </ConfirmSubmit>
                     </LockForm>
                   )}
@@ -297,10 +302,10 @@ export default async function UsersPage({ searchParams }: PageProps<"/settings/u
   );
 }
 
-function LimitReached() {
+function LimitReached({ text }: { text: string }) {
   return (
     <div className="mb-4">
-      <Alert tone="warning">You have used all the accounts you may create. Ask a Global Administrator to raise your limit.</Alert>
+      <Alert tone="warning">{text}</Alert>
     </div>
   );
 }

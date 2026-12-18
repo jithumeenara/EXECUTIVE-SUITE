@@ -1,8 +1,9 @@
 import "server-only";
 import { cookies } from "next/headers";
 import { DEFAULT_LOCALE, LOCALE_COOKIE, isLocale, type Locale } from "./index";
-import { en, type Dictionary } from "./dictionaries/en";
+import { en, type ClientDictionary, type Dictionary } from "./dictionaries/en";
 import { ml } from "./dictionaries/ml";
+import { clientWords } from "./client-words";
 
 const DICTIONARIES: Record<Locale, Dictionary> = { en, ml };
 
@@ -14,6 +15,11 @@ export async function getLocale(): Promise<Locale> {
 
 export function dictionaryFor(locale: Locale): Dictionary {
   return DICTIONARIES[locale];
+}
+
+/** What the browser gets: without the areas only the server uses. */
+export function clientDictionary(locale: Locale, forGlobalAdmin: boolean): ClientDictionary {
+  return clientWords(DICTIONARIES[locale], forGlobalAdmin);
 }
 
 /** The words for this request: `const t = await getDictionary()`. */

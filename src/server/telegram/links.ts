@@ -28,6 +28,8 @@ export async function dropTelegramLink(userId: string, why: string, actorId: str
   const res = await tx.telegramLink.deleteMany({ where: { userId } });
   // A staff member's chat gets their days and can mark their trips: it ends with the rest.
   const staff = staffChat ? await tx.driverTelegramLink.deleteMany({ where: { driver: { userId } } }) : { count: 0 };
+  // Access reset: the browsers turned on for phone alerts go too (they are asked again after sign-in).
+  if (staffChat) await tx.pushSubscription.deleteMany({ where: { userId } });
   if (res.count + staff.count === 0) return false;
   await audit(tx, { actorId, action: "telegram.unlink", entityType: "user", entityId: userId, summary: `Telegram unlinked (${why})` });
   return true;

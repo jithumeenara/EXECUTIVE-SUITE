@@ -4,6 +4,8 @@ import type { CurrentUser } from "@/lib/authz";
 import { segmentPhone } from "@/lib/field-crypto";
 import { drivesJourney, journeyAllowed, programmeAllowed, tripEnds, type StaffAccessView } from "@/lib/staff-access";
 import { istDateKey, istDayRange, todayKey } from "@/lib/time";
+import { listVisibleExecutives } from "@/server/executives";
+import { staffLines } from "@/server/finance";
 
 // Everything a staff login (role "staff") reads: its own small queries, so the office pages' data
 // (notes, money, bookings, tasks of others, other days) is never loaded for it. Every function
@@ -165,3 +167,31 @@ export const listedOn = (at: Date, from: string) => {
   const key = istDateKey(at);
   return key < from ? from : key;
 };
+
+/**
+ * "My money" (/finance/mine) for any login: only the person's own expenses and own balance line per
+ * executive they see. A staff login is its staff row (`d:`), everybody else their account (`u:`);
+ * a staff login without a staff row has nothing to show (`null`). Only the fields the page shows.
+ */
+export async function myMoney(user: CurrentUser) {
+  const driverId = user.role === "staff" ? (user.staff?.driverId ?? null) : null;
+  if (user.role === "staff" && !driverId) return null;
+  const key = driverId ? `d:${driverId}` : `u:${user.id}`;
+  const who = driverId ? { spentByDriverId: driverId } : { spentByUserId: user.id };
+  const executives = await listVisibleExecutives(user);
+  if (executives.length === 0) return { executives, expenses: [], lines: [] };
+  const [expenses, lines] = await Promise.all([
+    prisma.expense.findMany({
+      where: { ...who, executiveId: { in: executives.map((e) => e.id) } },
+      select: { id: true, executiveId: true, spentOn: true, description: true, category: true, mode: true, status: true, decisionNote: true, receiptKey: true, amountPaise: true },
+      orderBy: [{ spentOn: "desc" }, { createdAt: "desc" }],
+      take: 100,
+    }),
+    Promise.all(executives.map(async (e) => ({ executive: e, line: (await staffLines(e.id)).find((l) => l.key === key) ?? null }))),
+  ]);
+  return {
+    executives,
+    expenses: expenses.map(({ receiptKey, decisionNote, ...e }) => ({ ...e, hasReceipt: receiptKey !== null, decisionNote: e.status === "REJECTED" ? decisionNote : null })),
+    lines,
+  };
+}

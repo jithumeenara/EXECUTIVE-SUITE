@@ -87,14 +87,24 @@ export const TASK_STATUS: Record<(typeof TASK_STATUSES)[number], { label: string
   DONE: { label: "Done", tone: "success" },
 };
 
-export const EXPENSE_CATEGORIES = ["TRAVEL", "ACCOMMODATION", "FOOD", "PROGRAMME", "OTHER"] as const;
-export const EXPENSE_CATEGORY: Record<(typeof EXPENSE_CATEGORIES)[number], string> = {
+export const EXPENSE_CATEGORIES = ["TRAVEL", "FUEL", "TOLL", "PARKING", "DRIVER_ALLOWANCE", "FOOD", "ACCOMMODATION", "PROGRAMME", "OTHER"] as const;
+export type ExpenseCategoryValue = (typeof EXPENSE_CATEGORIES)[number];
+/** English names; the money pages show the words of `money.category` in the chosen language. */
+export const EXPENSE_CATEGORY: Record<ExpenseCategoryValue, string> = {
   TRAVEL: "Travel",
-  ACCOMMODATION: "Accommodation",
+  FUEL: "Fuel",
+  TOLL: "Toll",
+  PARKING: "Parking",
+  DRIVER_ALLOWANCE: "Driver allowance",
   FOOD: "Food",
+  ACCOMMODATION: "Stay",
   PROGRAMME: "Programme",
   OTHER: "Other",
 };
+
+export const PAYMENT_MODES = ["CASH", "BANK", "UPI"] as const;
+export type PaymentModeValue = (typeof PAYMENT_MODES)[number];
+export const PAYMENT_MODE: Record<PaymentModeValue, string> = { CASH: "Cash", BANK: "Bank", UPI: "UPI" };
 
 const inr = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 2, minimumFractionDigits: 0 });
 

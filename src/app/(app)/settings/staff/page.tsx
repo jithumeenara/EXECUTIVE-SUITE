@@ -10,8 +10,10 @@ import { CallIcon, WhatsAppLogo } from "@/components/call-buttons";
 import { PageHeader, cn } from "@/components/ui";
 import { Avatar } from "@/components/avatar";
 import { requireUser } from "@/lib/authz";
+import { seesGlobalAdmin } from "@/lib/hidden-admin";
 import { prisma } from "@/lib/db";
 import { USER_MANAGERS } from "@/lib/permissions";
+import { loginOver } from "@/lib/staff-access";
 import { FIELD, openField } from "@/lib/field-crypto";
 import { telHref, whatsAppHref } from "@/lib/programme-contacts";
 import { todayKey, parseDateKey } from "@/lib/time";
@@ -36,7 +38,7 @@ export default async function StaffPage({ searchParams }: PageProps<"/settings/s
   const [people, noLogin] = await Promise.all([
     prisma.user.findMany({
       // A staff member with a login (also one who works as a PA) is listed once, as staff below.
-      where: { deletedAt: null, role: { in: OFFICE_ROLES }, staffMember: null },
+      where: { deletedAt: null, role: { in: OFFICE_ROLES.filter((r) => r !== "superadmin" || seesGlobalAdmin(user.role)) }, staffMember: null },
       select: {
         id: true,
         name: true,
@@ -50,17 +52,22 @@ export default async function StaffPage({ searchParams }: PageProps<"/settings/s
     }),
     prisma.driver.findMany({
       orderBy: [{ kind: "asc" }, { name: "asc" }],
-      select: { id: true, name: true, phoneSealed: true, licenceExpiry: true, isDriver: true, kind: true, active: true, telegramLink: { select: { id: true } }, category: { select: CATEGORY_SELECT }, user: { select: { role: true, banned: true, telegramLink: { select: { id: true } } } } },
+      select: { id: true, name: true, phoneSealed: true, licenceExpiry: true, isDriver: true, kind: true, active: true, telegramLink: { select: { id: true } }, category: { select: CATEGORY_SELECT }, user: { select: { role: true, banned: true, telegramLink: { select: { id: true } }, staffAccess: { select: { validUntil: true } } } } },
     }),
   ]);
   const contacts = await staffContacts(people.map((p) => p.id));
   /** "Login" (or "Works as a PA", "Blocked") for staff who can sign in. */
-  const loginTag = (u: { role: string | null; banned: boolean | null } | null) =>
-    u && (
-      <Tag key="login" tone={u.banned ? "danger" : undefined}>
-        {u.banned ? t.users.blocked : u.role === "pa" ? t.staffLogin.summaryPa : t.staffLogin.title}
+  const loginTag = (u: { role: string | null; banned: boolean | null; staffAccess: { validUntil: Date | null } | null } | null) => {
+    if (!u) return null;
+    const until = u.role === "staff" ? (u.staffAccess?.validUntil ?? null) : null;
+    const over = loginOver(until, new Date());
+    const l = t.staffLogin;
+    return (
+      <Tag key="login" tone={u.banned || over ? "danger" : undefined}>
+        {u.banned ? t.users.blocked : u.role === "admin" ? l.summaryAdmin : u.role === "pa" ? l.summaryPa : until ? fmt(over ? l.endedOn : l.worksUntil, { date: shortDate(until, locale) }) : l.title}
       </Tag>
     );
+  };
   const label = (c: Parameters<typeof categoryView>[0] | null | undefined) => (c ? categoryView(c, locale).label : null);
   const current = noLogin.filter((d) => d.active);
   const former = noLogin.filter((d) => !d.active);

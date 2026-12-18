@@ -13,6 +13,8 @@ import { ContactFields, type ContactFormValue } from "./contact-fields";
 import { saveProgramme } from "./actions";
 import { SlotCheck } from "./slot-check";
 import { VenueField } from "./venue-field";
+import { KindChoice, useKind } from "./kind-choice";
+import type { ProgrammeKind } from "@/lib/programme-kind";
 
 export interface ProgrammeFormValues {
   id?: string;
@@ -23,6 +25,7 @@ export interface ProgrammeFormValues {
   officialStart: string;
   officialEnd: string;
   status: string;
+  kind: ProgrammeKind;
   contacts: ContactFormValue[];
   description: string;
   notes: string;
@@ -43,6 +46,7 @@ export function ProgrammeForm({
   cancelHref,
   approvalNeeded = false,
   invitationId,
+  google,
 }: {
   values: ProgrammeFormValues;
   /** Confirmed programme, edited by someone who is not an approver: a new time or venue goes for approval. */
@@ -52,10 +56,14 @@ export function ProgrammeForm({
   executives: { value: string; label: string }[];
   venues: { value: string; label: string }[];
   cancelHref: string;
+  /** The office has a Google Maps key: a new place can be found by its name. */
+  google: boolean;
 }) {
   const t = useT();
   const f = t.programmeForm;
   const [noticeTooBig, setNoticeTooBig] = useState(false);
+  // A new programme guesses its kind from the title until somebody picks one.
+  const kind = useKind(values.kind, !values.id);
   return (
     <ActionForm action={saveProgramme}>
       {values.id && <input type="hidden" name="id" value={values.id} />}
@@ -66,11 +74,13 @@ export function ProgrammeForm({
       ) : (
         <input type="hidden" name="executiveId" value={values.executiveId} />
       )}
-      <TextField label={f.name} name="title" required defaultValue={values.title} maxLength={200} placeholder={f.namePlaceholder} autoComplete="off" />
+      <TextField label={f.name} name="title" required defaultValue={values.title} maxLength={200} placeholder={f.namePlaceholder} autoComplete="off" onChange={(e) => kind.guess(e.currentTarget.value)} />
+      <KindChoice value={kind.kind} onPick={kind.pick} />
       <div>
         <VenueField
           venues={venues}
           defaultValue={values.venueId}
+          google={google}
           text={{ label: f.venue, choose: f.chooseVenue, search: f.searchVenue, placeholder: f.searchPlaceholder, none: f.noVenue, one: f.oneVenue, many: f.venues }}
         />
         <Link href="/venues/new" className="mt-1 inline-flex items-center gap-1 text-sm font-semibold text-brand-700 hover:underline pointer-coarse:min-h-[44px]">

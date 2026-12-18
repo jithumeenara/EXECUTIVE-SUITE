@@ -5,17 +5,22 @@ import { headers } from "next/headers";
 import { z } from "zod";
 import { auth } from "@/lib/auth";
 import { audit } from "@/lib/audit";
-import { AuthorizationError, SYSTEM_ADMINS, authorize } from "@/lib/authz";
+import { AuthorizationError, authorize } from "@/lib/authz";
+import { USER_MANAGERS } from "@/lib/permissions";
+import { isGlobalAdmin } from "@/lib/hidden-admin";
 import { prisma } from "@/lib/db";
-import { errorState, formObject, zodErrors, type FormState } from "@/lib/forms";
+import { errorState, formObject, optionalDate, zodErrors, type FormState } from "@/lib/forms";
 import { USER_NAME, isUserNameLogin, toLoginEmail } from "@/lib/login-name";
-import { SCHEDULE_RANGES, TRAVEL_SCOPES } from "@/lib/staff-access";
-import { DELETED_EMAIL_DOMAIN, assertStillGlobalAdmin, lockAccountChanges } from "@/server/accounts";
-import { applyStaffAccess } from "@/server/staff-login";
-import { dropTelegramLink } from "@/server/telegram/links";
+import { LOGIN_KINDS, SCHEDULE_RANGES, TRAVEL_SCOPES } from "@/lib/staff-access";
+import { DELETED_EMAIL_DOMAIN, assertStillRole, giveBackCreate, lockAccountChanges, takeCreate } from "@/server/accounts";
+import { addDaysKey, parseDateKey, todayKey } from "@/lib/time";
+import { getDictionary } from "@/i18n/server";
+import { applyStaffAccess, type AccessInput } from "@/server/staff-login";
 
-// Settings → Staff → a person → Login (Global Administrator only): whether they sign in at all,
-// and what they see and may do. Their category gives the first values; the person's own are final.
+// Settings → Staff → a person → Login (Global Administrator and Admin (Lead PA)): whether they sign in
+// at all, and what they see and may do. Their category gives the first values; the person's own are
+// final. Only the Global Administrator makes a login work as an Admin or changes one that does; for an
+// Admin a new login counts against their account limit.
 
 const tick = z
   .string()
@@ -29,7 +34,10 @@ const AccessSchema = z.object({
   markTrips: tick,
   markProgrammes: tick,
   seeContacts: tick,
-  worksAsPa: tick,
+  kind: z.enum(LOGIN_KINDS, "Choose what the login is for."),
+  /** A login for a few days, or with no end. */
+  lasts: z.enum(["until", "always"], "Choose how long the login works."),
+  until: optionalDate("Last day"),
 });
 
 const LoginSchema = AccessSchema.extend({
@@ -52,34 +60,56 @@ function executiveIds(formData: FormData): string[] | null {
   const ids = z.array(z.uuid()).min(1).max(100).safeParse([...new Set(formData.getAll("executiveIds").map(String))]);
   return ids.success ? ids.data : null;
 }
+
+/** Only a limited login can end by itself: today or later, a year ahead at most. */
+async function lastDay(v: { kind: AccessInput["kind"]; lasts: "until" | "always"; until: Date | null }): Promise<{ until: Date | null } | { refused: FormState }> {
+  if (v.kind !== "limited" || v.lasts === "always") return { until: null };
+  const today = todayKey();
+  if (v.until && v.until >= parseDateKey(today)! && v.until <= parseDateKey(addDaysKey(today, 366))!) return { until: v.until };
+  const text = (await getDictionary()).staffLogin.wrongUntil;
+  return { refused: { error: text, fieldErrors: { until: text } } };
+}
+const ONLY_LIMITED_OR_PA = "You cannot give this kind of login. Contact an admin.";
 const NO_EXECUTIVE: FormState = { error: "Choose at least one executive.", fieldErrors: { executiveIds: "Choose at least one executive." } };
 
 export async function giveStaffLogin(_: FormState, formData: FormData): Promise<FormState> {
   try {
-    const actor = await authorize(SYSTEM_ADMINS);
+    const actor = await authorize(USER_MANAGERS);
     const parsed = LoginSchema.safeParse(formObject(formData));
     if (!parsed.success) return zodErrors(parsed.error);
-    const { driverId, login, password, ...access } = parsed.data;
-    const executives = executiveIds(formData);
+    const { driverId, login, password, lasts, until, ...access } = parsed.data;
+    if (access.kind === "admin" && !isGlobalAdmin(actor.role)) return { error: ONLY_LIMITED_OR_PA };
+    const last = await lastDay({ kind: access.kind, lasts, until });
+    if ("refused" in last) return last.refused;
+    const executives = access.kind === "admin" ? [] : executiveIds(formData);
     if (!executives) return NO_EXECUTIVE;
     const person = await prisma.driver.findUnique({ where: { id: driverId }, select: { name: true, active: true, userId: true } });
     if (!person || !person.active) return { error: "Only someone who works here can get a login." };
     if (person.userId) return { error: "This person already has a login. Reload the page." };
     if (await prisma.user.findUnique({ where: { email: login }, select: { id: true } })) return { error: "This user name or email is already used.", fieldErrors: { login: "Already in use." } };
+    // An Admin's limit is taken first and given back if the login cannot be made.
+    await takeCreate(actor);
     // Made as a limited staff login: until the transaction below has linked it, it sees nothing.
-    const { user } = await auth.api.createUser({ body: { name: person.name, email: login, password, role: "staff" }, headers: await headers() });
+    let user: { id: string };
+    try {
+      ({ user } = await auth.api.createUser({ body: { name: person.name, email: login, password, role: "staff" }, headers: await headers() }));
+    } catch (err) {
+      await giveBackCreate(isGlobalAdmin(actor.role) ? null : actor.id);
+      throw err;
+    }
     try {
       await prisma.$transaction(async (tx) => {
         await lockAccountChanges(tx);
-        await assertStillGlobalAdmin(tx, actor.id);
+        await assertStillRole(tx, actor);
         const linked = await tx.driver.updateMany({ where: { id: driverId, userId: null, active: true }, data: { userId: user.id } });
         if (linked.count === 0) throw new AuthorizationError("Someone just changed this person. Reload the page and try again.");
         await audit(tx, { actorId: actor.id, action: "staff.login", entityType: "user", entityId: user.id, summary: `Gave ${person.name} a login` });
-        await applyStaffAccess(tx, actor.id, user.id, { ...access, executiveIds: executives });
+        await applyStaffAccess(tx, actor.id, user.id, { ...access, until: last.until, executiveIds: executives });
       });
     } catch (err) {
       // Nobody has used the account yet: take it away again, so the name can be used next time.
       await prisma.user.delete({ where: { id: user.id } });
+      await giveBackCreate(isGlobalAdmin(actor.role) ? null : actor.id);
       throw err;
     }
   } catch (err) {
@@ -91,23 +121,24 @@ export async function giveStaffLogin(_: FormState, formData: FormData): Promise<
 
 export async function saveStaffAccess(_: FormState, formData: FormData): Promise<FormState> {
   try {
-    const actor = await authorize(SYSTEM_ADMINS);
+    const actor = await authorize(USER_MANAGERS);
     const parsed = AccessSchema.safeParse(formObject(formData));
     if (!parsed.success) return zodErrors(parsed.error);
-    const { driverId, ...access } = parsed.data;
-    const executives = executiveIds(formData);
+    const { driverId, lasts, until, ...access } = parsed.data;
+    if (access.kind === "admin" && !isGlobalAdmin(actor.role)) return { error: ONLY_LIMITED_OR_PA };
+    const last = await lastDay({ kind: access.kind, lasts, until });
+    if ("refused" in last) return last.refused;
+    const executives = access.kind === "admin" ? [] : executiveIds(formData);
     if (!executives) return NO_EXECUTIVE;
-    const { userId, roleChanged } = await prisma.$transaction(async (tx) => {
+    await prisma.$transaction(async (tx) => {
       await lockAccountChanges(tx);
-      await assertStillGlobalAdmin(tx, actor.id);
-      const person = await tx.driver.findUnique({ where: { id: driverId }, select: { userId: true } });
+      await assertStillRole(tx, actor);
+      const person = await tx.driver.findUnique({ where: { id: driverId }, select: { userId: true, user: { select: { role: true } } } });
       if (!person?.userId) throw new AuthorizationError("This person has no login any more. Reload the page.");
-      return { userId: person.userId, ...(await applyStaffAccess(tx, actor.id, person.userId, { ...access, executiveIds: executives })) };
+      // A login that works as an Admin is the Global Administrator's to change (read under the lock).
+      if (person.user?.role === "admin" && !isGlobalAdmin(actor.role)) throw new AuthorizationError("You cannot change this account. Contact an admin.");
+      await applyStaffAccess(tx, actor.id, person.userId, { ...access, until: last.until, executiveIds: executives });
     });
-    if (roleChanged) {
-      await auth.api.revokeUserSessions({ body: { userId }, headers: await headers() });
-      await dropTelegramLink(userId, "role changed", actor.id);
-    }
   } catch (err) {
     return errorState(err);
   }

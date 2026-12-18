@@ -9,21 +9,28 @@ import { RestrictedMark } from "@/components/restricted-mark";
 import { canManage, requireUser, visibleExecutiveIds } from "@/lib/authz";
 import { prisma } from "@/lib/db";
 import { segmentPhone } from "@/lib/field-crypto";
-import { PICKUP_STATUS, PROGRAMME_STATUS, TASK_STATUS, TRAVEL_MODE } from "@/lib/labels";
-import { formatDuration, formatLongDay, formatTime, istDateKey } from "@/lib/time";
+import { PROGRAMME_STATUS } from "@/lib/labels";
+import { fmt } from "@/i18n";
+import type { Dictionary } from "@/i18n/dictionaries/en";
+import { getDictionary, getLocale } from "@/i18n/server";
+import { longDay } from "@/i18n/dates";
+import { formatDuration, formatTime, istDateKey } from "@/lib/time";
 import { changeLog } from "@/server/change-log";
 import { getDayPlan } from "@/server/day-plan";
 import { NO_CONTACT, staffContacts } from "@/server/staff";
 import { contactsFor } from "@/server/programme-contacts";
 import { ContactList } from "@/components/contact-list";
 
-export const metadata: Metadata = { title: "Programme brief" };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: (await getDictionary()).programmes.brief.title };
+}
 
 type PlanJourney = Awaited<ReturnType<typeof getDayPlan>>["journeys"][number];
 
-function Legs({ journeys }: { journeys: PlanJourney[] }) {
+function Legs({ journeys, dict }: { journeys: PlanJourney[]; dict: Dictionary }) {
+  const t = dict.programmes.brief;
   const legs = journeys.flatMap((j) => j.segments);
-  if (legs.length === 0) return <span className="font-normal text-muted">Not planned</span>;
+  if (legs.length === 0) return <span className="font-normal text-muted">{t.notPlanned}</span>;
   return (
     <ul className="space-y-1.5 font-normal">
       {legs.map((s) => (
@@ -31,12 +38,12 @@ function Legs({ journeys }: { journeys: PlanJourney[] }) {
           <span className="tabular-nums">
             {formatTime(s.departAt)}–{formatTime(s.arriveAt)}
           </span>{" "}
-          <span className="font-semibold">{TRAVEL_MODE[s.mode]}</span>: {s.fromPlace} → {s.toPlace}
+          <span className="font-semibold">{dict.travel.mode[s.mode]}</span>: {s.fromPlace} → {s.toPlace}
           {s.reference ? ` · ${s.reference}` : ""}
           {(s.driverName || s.vehicleNumber || s.pickupPoint) && (
             <span className="block text-muted">
-              {[s.driverName && `Driver ${s.driverName}${segmentPhone(s) ? ` (${segmentPhone(s)})` : ""}`, s.vehicleNumber, s.pickupPoint && `pickup: ${s.pickupPoint}`].filter(Boolean).join(" · ")}
-              {s.pickupStatus !== "NOT_NEEDED" && ` · ${PICKUP_STATUS[s.pickupStatus].label}`}
+              {[s.driverName && `${fmt(t.driver, { name: s.driverName })}${segmentPhone(s) ? ` (${segmentPhone(s)})` : ""}`, s.vehicleNumber, s.pickupPoint && fmt(t.pickupAt, { point: s.pickupPoint })].filter(Boolean).join(" · ")}
+              {s.pickupStatus !== "NOT_NEEDED" && ` · ${dict.travel.pickupStatus[s.pickupStatus]}`}
             </span>
           )}
         </li>
@@ -47,7 +54,8 @@ function Legs({ journeys }: { journeys: PlanJourney[] }) {
 
 /** One-page brief for a programme: when, where, who to call, how to get there and back. Printable. */
 export default async function ProgrammeBriefPage({ params }: PageProps<"/programmes/[id]/brief">) {
-  const user = await requireUser();
+  const [user, dict, locale] = await Promise.all([requireUser(), getDictionary(), getLocale()]);
+  const t = dict.programmes.brief;
   const manage = canManage(user);
   const { id } = await params;
   const p = await prisma.programme
@@ -75,16 +83,16 @@ export default async function ProgrammeBriefPage({ params }: PageProps<"/program
   const late = forecast && forecast.lateMinutes > 0 && ["DRAFT", "PLANNED", "CONFIRMED", "EN_ROUTE"].includes(p.status) ? forecast : null;
   const paContacts = await staffContacts(p.executive.pas.map((a) => a.user.id));
   // The change log comes from the audit log: office staff only.
-  const changes = manage ? await changeLog({ programmeIds: [p.id], journeyIds: [...journeysIn, ...journeysOut].map((j) => j.id) }, 15) : [];
+  const changes = manage ? await changeLog({ programmeIds: [p.id], journeyIds: [...journeysIn, ...journeysOut].map((j) => j.id) }, user.role, 15) : [];
   const now = new Date();
   const st = PROGRAMME_STATUS[p.status];
 
   return (
     <div className="mx-auto max-w-3xl">
       <PageHeader
-        title={`Brief: ${p.title}`}
-        description={`${p.executive.name} · ${formatLongDay(p.officialStart)}`}
-        back={{ href: `/programmes/${p.id}`, label: "Programme" }}
+        title={fmt(t.heading, { title: p.title })}
+        description={`${p.executive.name} · ${longDay(p.officialStart, locale)}`}
+        back={{ href: `/programmes/${p.id}`, label: t.back }}
         actions={<PrintButton />}
       />
       <RestrictedMark name={user.name} at={now} />
@@ -92,36 +100,36 @@ export default async function ProgrammeBriefPage({ params }: PageProps<"/program
       <div className="space-y-5">
         {issues.length > 0 && <IssueSheet issues={issues} />}
         <Card className="print:break-inside-avoid">
-          <CardHeader title="At a glance" action={<Badge tone={st.tone}>{st.label}</Badge>} />
+          <CardHeader title={t.glance} action={<Badge tone={st.tone}>{dict.status[p.status]}</Badge>} />
           <CardBody>
             <dl>
-              <Detail label="When">
-                {formatLongDay(p.officialStart)}, {formatTime(p.officialStart)}–{formatTime(p.officialEnd)} (official)
+              <Detail label={t.when}>
+                {longDay(p.officialStart, locale)}, {formatTime(p.officialStart)}–{formatTime(p.officialEnd)} {t.official}
                 {late && (
                   <span className="block font-normal text-warning-600">
-                    Expected to start about {formatTime(late.start)}, {formatDuration(late.lateMinutes)} late
+                    {fmt(t.lateStart, { time: formatTime(late.start), late: formatDuration(late.lateMinutes) })}
                   </span>
                 )}
-                {p.expectedEnd && p.expectedEnd > p.officialEnd && <span className="block font-normal text-warning-600">Expected to end {formatTime(p.expectedEnd)}</span>}
+                {p.expectedEnd && p.expectedEnd > p.officialEnd && <span className="block font-normal text-warning-600">{fmt(t.expectedEnd, { time: formatTime(p.expectedEnd) })}</span>}
               </Detail>
-              <Detail label="Where">
+              <Detail label={t.where}>
                 {p.venue ? (
                   <>
                     {p.venue.name}
                     {p.venue.address && <span className="block font-normal text-muted">{p.venue.address}</span>}
                   </>
                 ) : (
-                  "No venue entered"
+                  t.noVenue
                 )}
               </Detail>
               {contacts.length > 0 && (
-                <Detail label="People to contact">
+                <Detail label={t.contacts}>
                   <ContactList contacts={contacts} />
                 </Detail>
               )}
-              <Detail label="Office contacts">
+              <Detail label={t.office}>
                 {p.executive.pas.length === 0 ? (
-                  "None assigned"
+                  t.noneAssigned
                 ) : (
                   <ul className="space-y-0.5">
                     {p.executive.pas.map((a) => {
@@ -129,7 +137,7 @@ export default async function ProgrammeBriefPage({ params }: PageProps<"/program
                       return (
                         <li key={a.id}>
                           {a.user.name}
-                          {a.role === "PRIMARY" && <span className="font-normal text-muted"> (primary PA)</span>}
+                          {a.role === "PRIMARY" && <span className="font-normal text-muted">{t.primaryPa}</span>}
                           {c.phone && <span className="font-normal">, {c.phone}</span>}
                         </li>
                       );
@@ -143,16 +151,16 @@ export default async function ProgrammeBriefPage({ params }: PageProps<"/program
 
         {(p.description || p.notes) && (
           <Card className="print:break-inside-avoid">
-            <CardHeader title="About the programme" />
+            <CardHeader title={t.about} />
             <CardBody>
               <dl>
                 {p.description && (
-                  <Detail label="Description">
+                  <Detail label={t.description}>
                     <span className="whitespace-pre-line font-normal">{p.description}</span>
                   </Detail>
                 )}
                 {p.notes && (
-                  <Detail label="Notes">
+                  <Detail label={t.notes}>
                     <span className="whitespace-pre-line font-normal">{p.notes}</span>
                   </Detail>
                 )}
@@ -162,21 +170,21 @@ export default async function ProgrammeBriefPage({ params }: PageProps<"/program
         )}
 
         <Card className="print:break-inside-avoid">
-          <CardHeader title="Travel" />
+          <CardHeader title={t.travel} />
           <CardBody>
             <dl>
-              <Detail label="Getting there">
-                <Legs journeys={journeysIn} />
+              <Detail label={t.gettingThere}>
+                <Legs journeys={journeysIn} dict={dict} />
               </Detail>
-              <Detail label="Afterwards">
-                <Legs journeys={journeysOut} />
+              <Detail label={t.afterwards}>
+                <Legs journeys={journeysOut} dict={dict} />
                 {next && (
                   <span className="mt-1 block font-normal">
-                    Next: {next.title} at {formatTime(next.officialStart)}
+                    {fmt(t.next, { title: next.title, time: formatTime(next.officialStart) })}
                     {gapOut?.status === "conflict"
-                      ? ". Clash: not enough time to get there."
+                      ? t.clash
                       : gapOut?.leaveBy && gapOut.travelMinutes
-                        ? `. Leave by ${formatTime(gapOut.leaveBy)}.`
+                        ? fmt(t.leaveBy, { time: formatTime(gapOut.leaveBy) })
                         : "."}
                   </span>
                 )}
@@ -187,11 +195,11 @@ export default async function ProgrammeBriefPage({ params }: PageProps<"/program
 
         {((manage && p.tasks.length > 0) || p.attachments.length > 0) && (
           <Card className="print:break-inside-avoid">
-            <CardHeader title="Papers and open tasks" />
+            <CardHeader title={t.papersAndTasks} />
             <CardBody>
               <dl>
                 {p.attachments.length > 0 && (
-                  <Detail label="Papers">
+                  <Detail label={t.papers}>
                     <ul className="font-normal">
                       {p.attachments.map((a) => (
                         <li key={a.id}>{a.fileName}</li>
@@ -200,11 +208,11 @@ export default async function ProgrammeBriefPage({ params }: PageProps<"/program
                   </Detail>
                 )}
                 {manage && p.tasks.length > 0 && (
-                  <Detail label="Open tasks">
+                  <Detail label={t.openTasks}>
                     <ul className="font-normal">
-                      {p.tasks.map((t) => (
-                        <li key={t.id}>
-                          {t.title} <span className="text-muted">({TASK_STATUS[t.status].label})</span>
+                      {p.tasks.map((tk) => (
+                        <li key={tk.id}>
+                          {tk.title} <span className="text-muted">({dict.tasks.status[tk.status]})</span>
                         </li>
                       ))}
                     </ul>
@@ -217,7 +225,7 @@ export default async function ProgrammeBriefPage({ params }: PageProps<"/program
 
         {changes.length > 0 && (
           <Card className="print:break-inside-avoid">
-            <CardHeader title="Latest changes" icon={<History />} description="Newest first. A printed brief is out of date if something changed after the time above." />
+            <CardHeader title={t.latest} icon={<History />} description={t.latestDesc} />
             <CardBody>
               <ChangeList entries={changes} show={10} />
             </CardBody>

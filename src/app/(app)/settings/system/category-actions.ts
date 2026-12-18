@@ -33,7 +33,8 @@ const CategorySchema = z.object({
   markTrips: tick,
   markProgrammes: tick,
   seeContacts: tick,
-  worksAsPa: tick,
+  // Never an Admin: that is decided for one person, not for a category.
+  kind: z.enum(["limited", "pa"], "Choose what the login is for."),
 });
 
 export async function saveStaffCategory(_: FormState, formData: FormData): Promise<FormState> {
@@ -41,8 +42,8 @@ export async function saveStaffCategory(_: FormState, formData: FormData): Promi
     const actor = await authorize(SYSTEM_ADMINS);
     const parsed = CategorySchema.safeParse(formObject(formData));
     if (!parsed.success) return zodErrors(parsed.error);
-    const { id, range, travel, markTrips, markProgrammes, seeContacts, worksAsPa, ...own } = parsed.data;
-    const login = { accessRange: range, accessTravel: travel, accessMarkTrips: markTrips, accessMarkProgrammes: markProgrammes, accessContacts: seeContacts, accessWorksAsPa: worksAsPa };
+    const { id, range, travel, markTrips, markProgrammes, seeContacts, kind, ...own } = parsed.data;
+    const login = { accessRange: range, accessTravel: travel, accessMarkTrips: markTrips, accessMarkProgrammes: markProgrammes, accessContacts: seeContacts, accessWorksAsPa: kind === "pa" };
     const data = { ...own, ...login };
     const same = await prisma.staffCategory.findFirst({ where: { name: { equals: data.name, mode: "insensitive" }, ...(id ? { id: { not: id } } : {}) }, select: { id: true } });
     if (same) return { error: "There is already a category with this name.", fieldErrors: { name: "Already in the list." } };

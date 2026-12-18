@@ -50,18 +50,18 @@ describe("the day sheet of staff", () => {
   it("is in both languages, without phone numbers, and says what was called off", () => {
     const s = daySheet(anybody("rahim"), DAY, TODAY, day({ people: [{ executiveId: "e1", driverId: "rahim", from: at("08:00"), until: null }], programmes: [programme({ off: "cancelled" })], legs: [leg({ pickup: "Guest house" })] }));
     const [head, ...rest] = sheetText(DAY, TODAY, s, false).split("\n");
-    expect(head).toMatch(/^📅 നാളെ, .*ഡിസം.* · Tomorrow, Thu, 17 Dec$/);
+    expect(head).toMatch(/^📅 <b>നാളെ, .*ഡിസം.* · Tomorrow, Thu, 17 Dec<\/b>$/);
     expect(rest).toEqual([
       "",
-      "👤 Jithu (08:00 മുതൽ · from 08:00)",
-      "🚗 08:00–08:45  Home → Town Hall",
-      "   നിങ്ങൾ ഓടിക്കും · You drive",
+      "👤 <b>Jithu</b> (08:00 മുതൽ · from 08:00)",
+      "🚗 <b>08:00–08:45</b>  Home → Town Hall",
+      "   <b>നിങ്ങൾ ഓടിക്കും · You drive</b>",
       "   KL-01-AB-1234",
       "   കയറുന്ന സ്ഥലം · Pickup: Guest house",
-      "📍 09:00–10:00  Library inauguration",
+      "📍 <b>09:00–10:00</b>  Library inauguration",
       "   ❌ റദ്ദാക്കി · Cancelled",
     ]);
-    expect(sheetText(DAY, TODAY, s, true)).toMatch(/^🔁 മാറ്റമുണ്ട് · Changed\n/);
+    expect(sheetText(DAY, TODAY, s, true)).toMatch(/^🔁 <b>മാറ്റമുണ്ട് · Changed<\/b>\n/);
     expect(sheetText(TODAY, TODAY, [], true)).toContain("Nothing for you on this day.");
   });
 
@@ -69,6 +69,9 @@ describe("the day sheet of staff", () => {
     const people = [{ executiveId: "e1", driverId: "gunman", from: null, until: null }];
     const odd = sheetText(DAY, TODAY, daySheet(anybody("gunman"), DAY, TODAY, day({ people, legs: [], programmes: [programme({ title: "Title\n👤 Fake executive" })] })), false);
     expect(odd).toContain("Title 👤 Fake executive");
+    const tag = sheetText(DAY, TODAY, daySheet(anybody("gunman"), DAY, TODAY, day({ people, legs: [], programmes: [programme({ title: `<a href="https://x.example">R&D</a>` })] })), false);
+    expect(tag).toContain(`&lt;a href="https://x.example"&gt;R&amp;D&lt;/a&gt;`);
+    expect(tag).not.toContain("<a ");
     const many = Array.from({ length: 80 }, (_, i) => programme({ id: `p${i}`, title: "x".repeat(200) }));
     expect(sheetText(DAY, TODAY, daySheet(anybody("gunman"), DAY, TODAY, day({ people, programmes: many })), false).length).toBeLessThanOrEqual(TELEGRAM_MAX);
   });
@@ -197,8 +200,8 @@ describe("is it over?", () => {
   });
 
   it("is in both languages on fixed lines, and its buttons carry the end", () => {
-    expect(overText(card())).toBe("❓ കഴിഞ്ഞോ? · Is it over?\n📍 09:00–10:00  Library 👤 Fake\n   Town Hall\n👤 Jithu");
-    expect(overText(card({ state: "longer", end: at("10:15") }))).toMatch(/^⏱ 10:15 വരെ നീളും · Runs over until 10:15\n/);
+    expect(overText(card())).toBe("❓ <b>കഴിഞ്ഞോ? · Is it over?</b>\n📍 <b>09:00–10:00</b>  Library 👤 Fake\n   Town Hall\n👤 Jithu");
+    expect(overText(card({ state: "longer", end: at("10:15") }))).toMatch(/^⏱ <b>10:15 വരെ നീളും · Runs over until 10:15<\/b>\n/);
     expect(overText(card({ state: "cancelled" }))).toContain("Cancelled");
     const buttons = overKeyboard(card()).inline_keyboard.flat().map((b) => parseCallback(b.callback_data));
     expect(buttons.map((b) => b?.kind === "programme" && [b.verb, b.fromEnd])).toEqual([["done", null], ["x15", at("10:00")], ["x30", at("10:00")], ["x45", at("10:00")]]);

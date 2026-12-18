@@ -5,18 +5,22 @@ import { todayKey } from "@/lib/time";
 import { resolveExecutive } from "@/server/executives";
 import { venueOptions } from "@/server/options";
 import { InvitationForm } from "../invitation-forms";
+import { getDictionary } from "@/i18n/server";
 
-export const metadata: Metadata = { title: "New invitation" };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: (await getDictionary()).invitations.newPage.title };
+}
 
 export default async function NewInvitationPage({ searchParams }: PageProps<"/invitations/new">) {
-  const user = await requireUser(MANAGERS);
+  const [user, { invitations }] = await Promise.all([requireUser(MANAGERS), getDictionary()]);
+  const t = invitations.newPage;
   const sp = await searchParams;
   const { executive, executives } = await resolveExecutive(user, sp.exec);
-  if (!executive) return <EmptyState title="Add the executive's profile first" action={<ButtonLink href="/settings/executives/new">Add executive</ButtonLink>} />;
+  if (!executive) return <EmptyState title={t.noExecutive} action={<ButtonLink href="/settings/executives/new">{t.addExecutive}</ButtonLink>} />;
   const venues = await venueOptions();
   return (
     <div className="mx-auto max-w-2xl">
-      <PageHeader title="New invitation" description="Register it when it arrives. Nothing goes on the schedule until it is accepted." back={{ href: "/invitations", label: "Invitations" }} />
+      <PageHeader title={t.title} description={t.desc} back={{ href: "/invitations", label: t.back }} />
       <Card>
         <CardBody className="pt-4 sm:pt-5">
           <InvitationForm

@@ -7,9 +7,9 @@ Executive Daily Schedule, Programme Monitoring and Smart Journey Coordination Sy
 
 Dec 10, 2026 · @Jithu ACSRT L R
 
-## Status on 16 December 2026
+## Status on 18 December 2026
 
-The daily work of the app runs on the office computer: schedule, travel, pickups, tasks, money, reports, Telegram and staff logins. It is not yet on an internet server. 193 of 255 planned features are done, on 117 pages and sub-pages. The [Malayalam report](https://claude.ai/artifact/Uuu6DXCaZn5BCsmJ6KfqBm) shows how it works, and the Excel tracker lists every feature.
+The daily work of the app runs: schedule, travel, pickups, tasks, money, reports, Telegram and staff logins. Since 17 December it also runs on a test internet server (HTTPS, the Telegram webhook, encrypted backups every night and every 5 minutes; a restore drill and going back to an earlier minute were both tried there). The office's own server uses the same set-up script. 240 of 257 planned features are done, on 117 pages and sub-pages: every feature of phases 0 to 3, except the traffic-aware Google times (they wait for a decision on the dearer Google tier) and the train and flight status labels, which moved to phase 4 with the status services. The 15 others are phases 4 and 5 (live location, AI). The [Malayalam report](https://claude.ai/artifact/Uuu6DXCaZn5BCsmJ6KfqBm) shows how it works, and the Excel tracker lists every feature.
 
 Sections 1 to 33 are the plan of 10 December. Where the app was built differently, this table is the one to follow.
 
@@ -18,7 +18,8 @@ Sections 1 to 33 are the plan of 10 December. Where the app was built differentl
 | Language | English only | English and Malayalam, chosen by each person |
 | Theme | Light; dark optional later | System, Light or Dark, chosen on each device |
 | Roles | Admin, Primary, Backup, Assigned and Accompanying PA, Executive, Viewer | Global Admin (one person), Admin (Lead PA), PA, Executive, Staff. Primary and Backup are set per executive |
-| Staff and drivers | Driver details typed on each pickup | One staff list with categories and licences; optional login with permissions set by the Global Admin |
+| Global Admin | Runs the office | Only System configuration and the audit log; hidden from everybody else (not in lists, history, money or messages, which read "An admin"). The Admin (Lead PA) runs everything else |
+| Staff and drivers | Driver details typed on each pickup | One staff list with categories and licences; optional login with permissions set by the Admin (Lead PA); only the Global Admin makes a login work as an Admin |
 | Menu | Separate dashboard, calendar and planner | Today, Schedule, Travel, Tasks; the rest under More |
 | Adding a programme | Full form | Popup with five fields and an instant green, amber or red answer; full form still available |
 | Travel time | Google Routes API in Phase 2 | Office's own km or time, planned trips, earlier trips, then distance. Routes API waits for the Google Maps key |
@@ -26,6 +27,13 @@ Sections 1 to 33 are the plan of 10 December. Where the app was built differentl
 | Who goes along | Accompanying PA on each programme | Chosen per day, whole day or part of it, from the PAs and the staff list |
 | Confirm the day | Not planned | One tap under the day's list; if the day changes afterwards the app says so and asks again |
 | Alerts | Alert cards on each page | One line with a red and an amber icon; details open on a tap |
+| Alerts and messages | English | Each person gets them in their own language (English or Malayalam); every form answer from the server too |
+| Approvals while away | Not planned | An approver hands the right to approve to a Backup PA for chosen days, and can end it at once |
+| Weddings and functions | Not planned | A programme is Official, Wedding, Birthday or Other function (guessed from the title). One the executive missed becomes a task for the Primary PA to send wishes, call or plan a visit |
+| Notifications | A list of every notice | New, Critical and Earlier (read in the last 30 days); a notice that is opened leaves the list; nothing is deleted |
+| Sign out | In Settings | The photo at the top opens a small menu: Profile, Sign out |
+| Telegram test | Not planned | Every person can send a test to their linked chat and tap “I got it”, so the office knows the number works |
+| Google | On when the key is entered | A switch in System configuration stops every call to Google at once; today's look-ups against the daily limit are shown |
 | Staff on Telegram | Messages to the Executive and PAs only | The people who go along get tomorrow's day the evening before, and again when it changes. A driver gets the own trips, with Departed and Arrived buttons. Near the end of a programme both are asked "Is it over?" (Over, +15, +30, +45) |
 | Programme status | A dialog | One line on the programme page: the next step, the rest in a popup; cancelling needs a reason |
 | Programme form | One long form | Title, place, times and status; contacts, notice and notes open on a tap; English and Malayalam |
@@ -39,8 +47,6 @@ Still open before daily use outside the office:
 - Server, HTTPS and encrypted backups with one restore drill
 - Five real days run in parallel by the PA team
 - The Telegram messages tried with a real bot and a real phone
-- Money per staff member, receipts and month lock
-- The remaining forms in Malayalam
 
 ## 1. Executive Summary
 

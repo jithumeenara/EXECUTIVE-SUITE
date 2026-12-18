@@ -4,13 +4,19 @@ import { notFound } from "next/navigation";
 import { Card, CardBody, CardHeader, PageHeader } from "@/components/ui";
 import { MANAGERS, executiveFilter, requireUser } from "@/lib/authz";
 import { prisma } from "@/lib/db";
-import { formatDateTime, toInputDate } from "@/lib/time";
+import { formatTime, toInputDate } from "@/lib/time";
+import { getDictionary, getLocale } from "@/i18n/server";
+import { shortDate } from "@/i18n/dates";
 import { VehicleForm } from "../../fleet-forms";
 
-export const metadata: Metadata = { title: "Vehicle" };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: (await getDictionary()).travel.fleet.vehicle };
+}
 
 export default async function VehiclePage({ params }: PageProps<"/travel/fleet/vehicles/[id]">) {
-  const user = await requireUser(MANAGERS);
+  const [user, dict, locale] = await Promise.all([requireUser(MANAGERS), getDictionary(), getLocale()]);
+  const t = dict.travel.fleet;
+  const dt = (d: Date) => `${shortDate(d, locale)}, ${formatTime(d)}`;
   const { id } = await params;
   const v = await prisma.vehicle.findUnique({ where: { id } }).catch(() => null);
   if (!v) notFound();
@@ -25,7 +31,7 @@ export default async function VehiclePage({ params }: PageProps<"/travel/fleet/v
   ]);
   return (
     <div className="mx-auto max-w-2xl space-y-5">
-      <PageHeader title={v.registration} description={v.model ?? undefined} back={{ href: "/travel/fleet", label: "Drivers & vehicles" }} />
+      <PageHeader title={v.registration} description={v.model ?? undefined} back={{ href: "/travel/fleet", label: t.title }} />
       <Card>
         <CardBody className="pt-4 sm:pt-5">
           <VehicleForm
@@ -48,20 +54,20 @@ export default async function VehiclePage({ params }: PageProps<"/travel/fleet/v
         </CardBody>
       </Card>
       <Card>
-        <CardHeader title="Recent trips" />
+        <CardHeader title={t.recent} />
         <CardBody>
           {trips.length === 0 ? (
-            <p className="text-sm text-muted">No trips yet.</p>
+            <p className="text-sm text-muted">{t.noTrips}</p>
           ) : (
             <ul className="divide-y divide-line text-sm">
-              {trips.map((t) => (
-                <li key={t.id} className="py-2">
-                  <Link href={`/travel/${t.journeyId}`} className="font-semibold hover:underline">
-                    {t.fromPlace} → {t.toPlace}
+              {trips.map((tr) => (
+                <li key={tr.id} className="py-2">
+                  <Link href={`/travel/${tr.journeyId}`} className="font-semibold hover:underline">
+                    {tr.fromPlace} → {tr.toPlace}
                   </Link>
                   <span className="block text-muted">
-                    {formatDateTime(t.departAt)}
-                    {t.driverName ? ` · ${t.driverName}` : ""}
+                    {dt(tr.departAt)}
+                    {tr.driverName ? ` · ${tr.driverName}` : ""}
                   </span>
                 </li>
               ))}

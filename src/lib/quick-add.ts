@@ -27,7 +27,7 @@ export function quickStart(isToday: boolean, now: string): string {
 /** clash = red, tight = amber, ok = green, unknown = no travel time to say it with. */
 export type SlotTone = "ok" | "tight" | "clash" | "unknown";
 
-const TIGHT: Issue["kind"][] = ["TIGHT_BUFFER", "LATE_ARRIVAL", "EARLY_DEPARTURE", "KNOCK_ON_DELAY"];
+const TIGHT: Issue["kind"][] = ["TIGHT_BUFFER", "LATE_ARRIVAL", "EARLY_DEPARTURE", "KNOCK_ON_DELAY", "DUPLICATE"];
 
 /** The issues worth showing in the popup: a missing place or an unplanned journey is normal at this point. */
 export const shownIssues = <T extends Pick<Issue, "kind" | "severity">>(issues: T[]): T[] => issues.filter((i) => i.severity === "critical" || TIGHT.includes(i.kind));

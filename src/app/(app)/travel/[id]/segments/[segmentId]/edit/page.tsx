@@ -7,18 +7,22 @@ import { toInputDateTime } from "@/lib/time";
 import { fleetOptions } from "@/server/options";
 import { SegmentForm } from "../../../../segment-form";
 import { segmentPhone } from "@/lib/field-crypto";
+import { getDictionary } from "@/i18n/server";
 
-export const metadata: Metadata = { title: "Edit leg" };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: (await getDictionary()).travel.legPage.editTitle };
+}
 
 export default async function EditSegmentPage({ params }: PageProps<"/travel/[id]/segments/[segmentId]/edit">) {
-  const user = await requireUser(MANAGERS);
+  const [user, dict] = await Promise.all([requireUser(MANAGERS), getDictionary()]);
+  const t = dict.travel.legPage;
   const { id, segmentId } = await params;
   const s = await prisma.journeySegment.findFirst({ where: { id: segmentId, journeyId: id }, include: { journey: true } }).catch(() => null);
   const visible = await visibleExecutiveIds(user);
   if (!s || (visible && !visible.includes(s.journey.executiveId))) notFound();
   return (
     <div className="mx-auto max-w-2xl">
-      <PageHeader title="Edit leg" back={{ href: `/travel/${id}`, label: "Journey" }} />
+      <PageHeader title={t.editTitle} back={{ href: `/travel/${id}`, label: t.back }} />
       <Card>
         <CardBody className="pt-4 sm:pt-5">
           <SegmentForm

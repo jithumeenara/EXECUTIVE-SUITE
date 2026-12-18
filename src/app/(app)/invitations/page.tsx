@@ -5,22 +5,28 @@ import { Badge, ButtonLink, Card, Chips, EmptyState, PageHeader } from "@/compon
 import { canManage, executiveFilter, requireUser } from "@/lib/authz";
 import { prisma } from "@/lib/db";
 import { INVITATION_STATUS, OPEN_STATUSES, REPLY_URGENCY, inviter, replyUrgency } from "@/lib/invitations";
-import { formatDate, formatDay, formatTime, toInputDate, todayKey } from "@/lib/time";
+import { formatTime, toInputDate, todayKey } from "@/lib/time";
+import { fmt } from "@/i18n";
+import { getDictionary, getLocale } from "@/i18n/server";
+import { shortDate, shortDay } from "@/i18n/dates";
 import type { Prisma } from "@/generated/prisma/client";
 
-export const metadata: Metadata = { title: "Invitations" };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: (await getDictionary()).invitations.title };
+}
 
 const VIEWS = {
-  open: { label: "Open", where: { status: { in: OPEN_STATUSES } } },
-  reply: { label: "Reply not sent", where: { status: { in: ["ACCEPTED", "DECLINED"] }, repliedAt: null } },
-  accepted: { label: "Accepted", where: { status: "ACCEPTED" } },
-  declined: { label: "Declined", where: { status: "DECLINED" } },
-  all: { label: "All", where: {} },
-} satisfies Record<string, { label: string; where: Prisma.EventInvitationWhereInput }>;
+  open: { where: { status: { in: OPEN_STATUSES } } },
+  reply: { where: { status: { in: ["ACCEPTED", "DECLINED"] }, repliedAt: null } },
+  accepted: { where: { status: "ACCEPTED" } },
+  declined: { where: { status: "DECLINED" } },
+  all: { where: {} },
+} satisfies Record<string, { where: Prisma.EventInvitationWhereInput }>;
 type View = keyof typeof VIEWS;
 
 export default async function InvitationsPage({ searchParams }: PageProps<"/invitations">) {
-  const user = await requireUser();
+  const [user, dict, locale] = await Promise.all([requireUser(), getDictionary(), getLocale()]);
+  const t = dict.invitations;
   const manage = canManage(user);
   const sp = await searchParams;
   const view: View = typeof sp.view === "string" && sp.view in VIEWS ? (sp.view as View) : "open";
@@ -45,31 +51,31 @@ export default async function InvitationsPage({ searchParams }: PageProps<"/invi
   return (
     <>
       <PageHeader
-        title="Invitations"
-        description="Invitation register: what came in, the decision and the reply to the organisers."
-        add={manage && { href: "/invitations/new", label: "Add invitation" }}
+        title={t.title}
+        description={t.desc}
+        add={manage && { href: "/invitations/new", label: t.add }}
       />
       <div className="mb-4 space-y-3">
-        <Chips items={(Object.keys(VIEWS) as View[]).map((v, i) => ({ href: `/invitations?view=${v}${q ? `&q=${encodeURIComponent(q)}` : ""}`, label: VIEWS[v].label, active: v === view, count: counts[i] }))} />
+        <Chips items={(Object.keys(VIEWS) as View[]).map((v, i) => ({ href: `/invitations?view=${v}${q ? `&q=${encodeURIComponent(q)}` : ""}`, label: t.view[v], active: v === view, count: counts[i] }))} />
         <form role="search">
           <input type="hidden" name="view" value={view} />
           <label htmlFor="inv-q" className="sr-only">
-            Search invitations
+            {t.list.searchLabel}
           </label>
           <input
             id="inv-q"
             name="q"
             defaultValue={q}
-            placeholder="Search by event, organiser, place or letter number"
+            placeholder={t.list.searchPlaceholder}
             className="h-11 w-full rounded-lg border border-line-strong bg-surface px-3 focus:border-brand-600 focus:outline-none sm:max-w-md"
           />
         </form>
       </div>
       {rows.length === 0 ? (
         <EmptyState
-          title={q ? "No invitations match your search" : view === "open" ? "No open invitations" : "Nothing here"}
-          description={manage && view === "open" && !q ? "Register each invitation when it arrives, so the decision and the reply are not missed." : undefined}
-          action={manage && <ButtonLink href="/invitations/new">Add invitation</ButtonLink>}
+          title={q ? t.list.noMatch : view === "open" ? t.list.noOpen : t.list.nothing}
+          description={manage && view === "open" && !q ? t.list.emptyHint : undefined}
+          action={manage && <ButtonLink href="/invitations/new">{t.add}</ButtonLink>}
         />
       ) : (
         <Card>
@@ -88,23 +94,23 @@ export default async function InvitationsPage({ searchParams }: PageProps<"/invi
                     </Link>
                     <p className="text-sm text-muted break-words">
                       {inviter(r)}
-                      {showExecutive ? ` · for ${r.executive.name}` : ""}
+                      {showExecutive ? fmt(t.list.forExecutive, { name: r.executive.name }) : ""}
                     </p>
                     <p className="mt-0.5 text-sm">
                       {r.eventStart ? (
                         <span className="tabular-nums">
-                          {formatDay(r.eventStart)}, {formatTime(r.eventStart)}
+                          {shortDay(r.eventStart, locale)}, {formatTime(r.eventStart)}
                         </span>
                       ) : (
-                        <span className="text-muted">Date not fixed</span>
+                        <span className="text-muted">{t.list.dateNotFixed}</span>
                       )}
                       {(r.venue?.name ?? r.place) && <span className="text-muted"> · {r.venue?.name ?? r.place}</span>}
                     </p>
                     <div className="mt-1.5 flex flex-wrap gap-1.5">
-                      <Badge tone={st.tone}>{st.label}</Badge>
-                      {urgency && <Badge tone={REPLY_URGENCY[urgency].tone}>{REPLY_URGENCY[urgency].label}</Badge>}
-                      {r.replyBy && !r.repliedAt && <span className="text-xs text-muted">Reply by {formatDate(r.replyBy)}</span>}
-                      {r.repliedAt && <span className="text-xs text-muted">Reply sent</span>}
+                      <Badge tone={st.tone}>{t.status[r.status]}</Badge>
+                      {urgency && <Badge tone={REPLY_URGENCY[urgency].tone}>{t.urgency[urgency]}</Badge>}
+                      {r.replyBy && !r.repliedAt && <span className="text-xs text-muted">{fmt(t.list.replyBy, { date: shortDate(r.replyBy, locale) })}</span>}
+                      {r.repliedAt && <span className="text-xs text-muted">{t.list.replySent}</span>}
                     </div>
                   </div>
                 </li>

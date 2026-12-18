@@ -46,7 +46,7 @@ export async function takeCreate(actor: Pick<CurrentUser, "id" | "role">, db: Db
     ON CONFLICT ("userId") DO UPDATE SET "created" = "account_limits"."created" + 1, "updatedAt" = now()
       WHERE "account_limits"."createLimit" IS NULL OR "account_limits"."created" < "account_limits"."createLimit"
     RETURNING "created"`;
-  if (rows.length === 0) throw new AuthorizationError("You have used all the accounts you may create. Ask a Global Administrator to raise your limit.");
+  if (rows.length === 0) throw new AuthorizationError("You have used all the accounts you may create. Contact an admin to raise your limit.");
 }
 
 /** Gives one "create" back (the account could not be made, or the invitation was cancelled unused). */
@@ -62,7 +62,7 @@ export async function takeDelete(actor: Pick<CurrentUser, "id" | "role">, db: Db
     ON CONFLICT ("userId") DO UPDATE SET "deleted" = "account_limits"."deleted" + 1, "updatedAt" = now()
       WHERE "account_limits"."deleteLimit" IS NULL OR "account_limits"."deleted" < "account_limits"."deleteLimit"
     RETURNING "deleted"`;
-  if (rows.length === 0) throw new AuthorizationError("You have used all the deletions you may make. Ask a Global Administrator to raise your limit.");
+  if (rows.length === 0) throw new AuthorizationError("You have used all the deletions you may make. Contact an admin to raise your limit.");
 }
 
 // ── Delete ──────────────────────────────────────────────────
@@ -88,6 +88,12 @@ export async function lockAccountChanges(tx: Tx): Promise<void> {
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(724100001)`;
 }
 
+/** After lockAccountChanges: the actor still has the role they acted with, and may still sign in. */
+export async function assertStillRole(tx: Tx, actor: Pick<CurrentUser, "id" | "role">): Promise<void> {
+  const me = await tx.user.findUnique({ where: { id: actor.id }, select: { role: true, banned: true, deletedAt: true } });
+  if (!me || me.deletedAt || me.banned || me.role !== actor.role) throw new AuthorizationError("Your account changed. Sign in again.");
+}
+
 /** After lockAccountChanges: the actor is still the Global Administrator (the role may just have been handed over). */
 export async function assertStillGlobalAdmin(tx: Tx, actorId: string): Promise<void> {
   const me = await tx.user.findUnique({ where: { id: actorId }, select: { role: true, banned: true, deletedAt: true } });
@@ -111,7 +117,7 @@ async function recheck(tx: Tx, actor: Pick<CurrentUser, "id" | "role">, targetId
   if (!me || me.deletedAt || me.banned || me.role !== actor.role) throw new AuthorizationError("Your account changed. Sign in again.");
   if (!target) throw new AuthorizationError("Unknown user.");
   if (target.deletedAt) throw new AuthorizationError("This account was already deleted.");
-  if (!canManageAccount(actor.role, target.role)) throw new AuthorizationError("Only a Global Administrator can change this account.");
+  if (!canManageAccount(actor.role, target.role)) throw new AuthorizationError("You cannot change this account. Contact an admin.");
   return target;
 }
 
@@ -119,7 +125,7 @@ export async function deleteAccount(tx: Tx, actor: Pick<CurrentUser, "id" | "rol
   if (targetRef.id === actor.id) throw new AuthorizationError("You cannot delete your own account.");
   await lockAccountChanges(tx);
   const target = await recheck(tx, actor, targetRef.id);
-  await assertNotLastGlobalAdmin(tx, target.id, "This is the last Global Administrator. Make someone else Global Administrator first.");
+  await assertNotLastGlobalAdmin(tx, target.id, "Hand over your role to someone else first.");
   await takeDelete(actor, tx);
 
   const profile = await tx.staffProfile.findUnique({ where: { userId: target.id }, select: { photoKey: true } });

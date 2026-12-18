@@ -8,10 +8,12 @@ import { EXECUTIVE_TRANSITIONS, PROGRAMME_STATUS, PROGRAMME_TRANSITIONS, type Pr
 import type { Role } from "@/lib/permissions";
 import { addMinutes, formatTime, todayKey } from "@/lib/time";
 import { tooEarlyMessage } from "@/lib/programme-timing";
-import { describeSlot, isScheduleApprover } from "@/server/change-requests";
+import { isScheduleApprover } from "@/server/change-requests";
 import { executiveIdsFor } from "@/server/visibility";
 import { checkProgrammeSlot } from "@/server/day-plan";
-import { alertScheduleChange } from "@/server/schedule-alerts";
+import { alertScheduleChange, type AlertWords } from "@/server/schedule-alerts";
+import { slotText } from "@/lib/slot-text";
+import { fmt } from "@/i18n";
 
 // Programme status changes shared by the web (Server Actions in programmes/actions.ts, after
 // authorize()) and the Telegram buttons (src/server/telegram/bot.ts, after the chat is matched
@@ -112,14 +114,14 @@ export async function setProgrammeStatus(
     if (res.count === 0) return false; // someone changed it at the same moment: keep theirs
     await tx.programmeStatusEvent.create({ data: { programmeId: id, fromStatus: p.status, toStatus: to, note: via(actor, channel, opts.note), actorId: actor.id } });
     // Postponed, or back on the schedule: the executive and the PAs are told (next 48 hours).
-    const alert =
+    const alert: AlertWords | null =
       to === "POSTPONED" && !OFF_SCHEDULE.includes(p.status)
-        ? `Postponed: ${describeSlot(p)}. Reason: ${opts.note?.trim() ?? ""}`
+        ? (t, l) => ({ body: fmt(t.messages.schedule.postponed, { slot: slotText(p, l), reason: opts.note?.trim() ?? "" }) })
         : OFF_SCHEDULE.includes(p.status) && !OFF_SCHEDULE.includes(to)
-          ? `${p.status === "DRAFT" ? "Added to the schedule" : "Back on the schedule"}: ${describeSlot(p)}.`
+          ? (t, l) => ({ body: fmt(p.status === "DRAFT" ? t.messages.schedule.fromDraft : t.messages.schedule.back, { slot: slotText(p, l) }) })
           : null;
     // Confirmed programmes are always announced, like approved changes.
-    if (alert) await alertScheduleChange(tx, { executiveId: p.executiveId, programmeId: id, title: p.title, starts: [p.officialStart], body: alert, actorId: actor.id, always: isProtected(p.status) || isProtected(to) });
+    if (alert) await alertScheduleChange(tx, { executiveId: p.executiveId, programmeId: id, title: p.title, starts: [p.officialStart], say: alert, actorId: actor.id, always: isProtected(p.status) || isProtected(to) });
     await audit(tx, {
       actorId: actor.id,
       action: "programme.status",
@@ -190,7 +192,7 @@ export async function extendProgrammeBy(actor: Actor, id: string, minutes: numbe
     // Only if nobody extended or ended it at the same moment (two people tapping +15 must not add 30).
     const res = await tx.programme.updateMany({ where: { id, status: p.status, expectedEnd: p.expectedEnd, officialStart: p.officialStart, officialEnd: p.officialEnd }, data: { expectedEnd, updatedById: actor.id, version: { increment: 1 } } });
     if (res.count === 0) throw new AuthorizationError("Someone else just changed the end time. Check the programme and try again.");
-    await tx.programmeStatusEvent.create({ data: { programmeId: id, fromStatus: p.status, toStatus: p.status, actorId: actor.id, note: via(actor, channel, `Running over: +${minutes} min, expected end ${formatTime(expectedEnd)}`) } });
+    await tx.programmeStatusEvent.create({ data: { programmeId: id, fromStatus: p.status, toStatus: p.status, minutes, newEnd: expectedEnd, actorId: actor.id, note: via(actor, channel, `Running over: +${minutes} min, expected end ${formatTime(expectedEnd)}`) } });
     await audit(tx, { actorId: actor.id, action: "programme.extend", entityType: "programme", entityId: id, summary: `“${p.title}” extended by ${minutes} min (expected end ${formatTime(expectedEnd)})${inTelegram(actor, channel)}` });
   });
   return { title: p.title, expectedEnd, changed: true };

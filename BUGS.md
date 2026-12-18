@@ -35,6 +35,9 @@ None known (16 Dec 2026).
   (and for a while after later demo programmes end): "Needs you" groups older unmarked programmes, as
   designed, and the test's own one lands in the group. It then leaves its programme in the demo day, so
   up to 7 other tests fail too. The test should use its own executive (`tests/e2e/dashboard.spec.ts`).
+- The browser test `tests/e2e/live-location.spec.ts` fails when run after about 22:30 IST: the
+  programme it makes 90 minutes ahead falls on tomorrow, so it is not on today's page. The app is
+  right; the test should make its programme earlier in the day (or on a fixed day).
 - Week view: a trip squeezed beside an overlapping programme can be a smaller target than 24px.
 - Deletes ask with the browser's own question box, which cannot be shown in the app's style.
 

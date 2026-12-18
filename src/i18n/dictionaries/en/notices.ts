@@ -1,0 +1,21 @@
+// The bell list page (the notices themselves are written when they are made).
+export const notices = {
+  title: "Notifications",
+  unread: "{count} unread",
+  caughtUp: "All caught up",
+  markAll: "Mark all as read",
+  filter: "Filter",
+  all: "All",
+  unreadFilter: "Unread",
+  critical: "Critical",
+  none: "Nothing new",
+  noneHint: "New alerts appear here. Once opened or read, they move to Earlier.",
+  earlier: "Earlier",
+  noneEarlier: "Nothing read lately",
+  noneEarlierHint: "Notifications you opened or read in the last {days} days are listed here.",
+  new: "New",
+  callDriver: "Call {name}",
+  driver: "driver",
+  open: "Open",
+  markRead: "Mark as read",
+};

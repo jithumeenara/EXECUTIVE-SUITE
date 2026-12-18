@@ -8,11 +8,17 @@ import { prisma } from "@/lib/db";
 import { FIELD, maskPhone, openField } from "@/lib/field-crypto";
 import { VEHICLE_DOCUMENTS } from "@/lib/fleet";
 import { ExpiryBadge } from "./expiry-badge";
+import { fmt } from "@/i18n";
+import { getDictionary } from "@/i18n/server";
 
-export const metadata: Metadata = { title: "Drivers & vehicles" };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: (await getDictionary()).travel.fleet.title };
+}
 
 export default async function FleetPage() {
-  const user = await requireUser(MANAGERS);
+  const [user, dict] = await Promise.all([requireUser(MANAGERS), getDictionary()]);
+  const tr = dict.travel;
+  const t = tr.fleet;
   // Staff (drivers included) are added and edited in Settings → Staff by administrators only.
   const staffAdmin = USER_MANAGERS.includes(user.role);
   const [drivers, vehicles] = await Promise.all([
@@ -22,24 +28,24 @@ export default async function FleetPage() {
 
   return (
     <>
-      <PageHeader title="Drivers & vehicles" description="The office's drivers and cars. Pick them when planning a car leg." back={{ href: "/travel", label: "Travel" }} />
+      <PageHeader title={t.title} description={t.desc} back={{ href: "/travel", label: tr.title }} />
       <div className="grid gap-5 lg:grid-cols-2">
         <Card>
           <CardHeader
-            title="Drivers"
+            title={t.drivers}
             icon={<UserRound />}
-            description={`${drivers.filter((d) => d.active).length} active`}
+            description={fmt(t.active, { count: drivers.filter((d) => d.active).length })}
             action={
               staffAdmin && (
                 <ButtonLink href="/settings/staff/new?category=driver" variant="secondary" size="sm">
-                  <Plus className="size-4" aria-hidden="true" /> Add driver
+                  <Plus className="size-4" aria-hidden="true" /> {t.addDriver}
                 </ButtonLink>
               )
             }
           />
           <CardBody>
             {drivers.length === 0 ? (
-              <p className="text-sm text-muted">No drivers yet. Add the drivers you book often; their phone numbers are stored encrypted.</p>
+              <p className="text-sm text-muted">{t.noDrivers}</p>
             ) : (
               <ul className="divide-y divide-line">
                 {drivers.map((d) => (
@@ -52,14 +58,14 @@ export default async function FleetPage() {
                       ) : (
                         <span className="font-semibold">{d.name}</span>
                       )}
-                      {!d.active && <Badge>Inactive</Badge>}
+                      {!d.active && <Badge>{t.inactive}</Badge>}
                     </div>
                     <p className="text-sm text-muted">
-                      {maskPhone(openField(d.phoneSealed, FIELD.driverPhone)) ?? "No phone"} · {d._count.segments} trip{d._count.segments === 1 ? "" : "s"}
+                      {maskPhone(openField(d.phoneSealed, FIELD.driverPhone)) ?? t.noPhone} · {d._count.segments === 1 ? t.oneTrip : fmt(t.trips, { count: d._count.segments })}
                     </p>
                     {d.active && (
                       <div className="mt-1 flex flex-wrap gap-1">
-                        <ExpiryBadge label="Licence" date={d.licenceExpiry} />
+                        <ExpiryBadge label={t.licence} date={d.licenceExpiry} />
                       </div>
                     )}
                   </li>
@@ -71,18 +77,18 @@ export default async function FleetPage() {
 
         <Card>
           <CardHeader
-            title="Vehicles"
+            title={t.vehicles}
             icon={<Car />}
-            description={`${vehicles.filter((v) => v.active).length} active`}
+            description={fmt(t.active, { count: vehicles.filter((v) => v.active).length })}
             action={
               <ButtonLink href="/travel/fleet/vehicles/new" variant="secondary" size="sm">
-                <Plus className="size-4" aria-hidden="true" /> Add vehicle
+                <Plus className="size-4" aria-hidden="true" /> {t.addVehicle}
               </ButtonLink>
             }
           />
           <CardBody>
             {vehicles.length === 0 ? (
-              <p className="text-sm text-muted">No vehicles yet. Add cars with their insurance, fitness, PUC and permit dates to get reminders.</p>
+              <p className="text-sm text-muted">{t.noVehicles}</p>
             ) : (
               <ul className="divide-y divide-line">
                 {vehicles.map((v) => (
@@ -91,15 +97,15 @@ export default async function FleetPage() {
                       <Link href={`/travel/fleet/vehicles/${v.id}`} className="font-semibold tabular-nums hover:underline">
                         {v.registration}
                       </Link>
-                      {!v.active && <Badge>Inactive</Badge>}
+                      {!v.active && <Badge>{t.inactive}</Badge>}
                     </div>
                     <p className="text-sm text-muted">
-                      {[v.model, v.seats && `${v.seats} seats`, v.defaultDriver && `usually ${v.defaultDriver.name}`].filter(Boolean).join(" · ") || "No details"}
+                      {[v.model, v.seats && fmt(t.seats, { count: v.seats }), v.defaultDriver && fmt(t.usually, { name: v.defaultDriver.name })].filter(Boolean).join(" · ") || t.noDetails}
                     </p>
                     {v.active && (
                       <div className="mt-1 flex flex-wrap gap-1">
                         {VEHICLE_DOCUMENTS.map((doc) => (
-                          <ExpiryBadge key={doc.field} label={doc.label} date={v[doc.field]} />
+                          <ExpiryBadge key={doc.field} label={t.docs[doc.field]} date={v[doc.field]} />
                         ))}
                       </div>
                     )}

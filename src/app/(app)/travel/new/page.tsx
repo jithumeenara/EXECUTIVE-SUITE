@@ -4,15 +4,21 @@ import { MANAGERS, executiveFilter, requireUser } from "@/lib/authz";
 import { prisma } from "@/lib/db";
 import { effectiveEnd, gapKey } from "@/lib/conflicts";
 import { estimateGaps } from "@/server/travel-estimates";
-import { addMinutes, formatTime, parseDateKey, toInputDateTime } from "@/lib/time";
+import { addMinutes, formatTime, istDateKey, parseDateKey, toInputDateTime, todayKey } from "@/lib/time";
 import { resolveExecutive } from "@/server/executives";
+import { driverOfDay } from "@/server/day-drivers";
 import { fleetOptions, programmeOptions } from "@/server/options";
 import { JourneyForm } from "../journey-form";
+import { fmt } from "@/i18n";
+import { getDictionary } from "@/i18n/server";
 
-export const metadata: Metadata = { title: "Plan journey" };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: (await getDictionary()).travel.newPage.title };
+}
 
 export default async function NewJourneyPage({ searchParams }: PageProps<"/travel/new">) {
-  const user = await requireUser(MANAGERS);
+  const [user, dict] = await Promise.all([requireUser(MANAGERS), getDictionary()]);
+  const t = dict.travel.newPage;
   const sp = await searchParams;
   const str = (v: unknown) => (typeof v === "string" ? v : undefined);
 
@@ -23,24 +29,27 @@ export default async function NewJourneyPage({ searchParams }: PageProps<"/trave
   const asked = (id: unknown) => linked.find((p) => p.id === str(id));
 
   const { executive, executives } = await resolveExecutive(user, asked(sp.from)?.executiveId ?? asked(sp.to)?.executiveId ?? sp.exec);
-  if (!executive) return <EmptyState title="Add the executive's profile first" />;
+  if (!executive) return <EmptyState title={t.noExecutive} />;
   // Both of the same executive, the one shown in the form.
   const [from, to] = [asked(sp.from), asked(sp.to)].map((p) => (p?.executiveId === executive.id ? p : undefined));
   const [programmes, fleet] = await Promise.all([programmeOptions(user, executive.id), fleetOptions()]);
 
   const date = str(sp.date) && parseDateKey(str(sp.date)!) ? str(sp.date) : null;
+  const day = date ?? (from ?? to ? istDateKey((from ?? to)!.officialStart) : todayKey());
+  const driver = await driverOfDay(executive.id, day);
   const departure = from ? addMinutes(effectiveEnd(from), from.breakAfter?.minutes ?? 0) : null;
   // Arrival is filled in only from the PA's own travel time, never from a guess.
   const own = from && to ? (await estimateGaps([from, to].map((p) => ({ id: p.id, start: p.officialStart, status: p.status, venueId: p.venueId, venue: p.venue })), new Set()))[gapKey(from.id, to.id)] : undefined;
-  const hint = to ? `Must arrive by ${formatTime(addMinutes(to.officialStart, -executive.defaultBufferMinutes))} to keep the ${executive.defaultBufferMinutes}-min buffer` : undefined;
+  const hint = to ? fmt(t.hint, { time: formatTime(addMinutes(to.officialStart, -executive.defaultBufferMinutes)), min: executive.defaultBufferMinutes }) : undefined;
 
   return (
     <div className="mx-auto max-w-2xl">
-      <PageHeader title="Plan journey" description="Times are checked against the connected programmes." back={{ href: "/travel", label: "Travel" }} />
+      <PageHeader title={t.title} description={t.desc} back={{ href: "/travel", label: dict.travel.title }} />
       <Card>
         <CardBody className="pt-4 sm:pt-5">
           <JourneyForm
             fleet={fleet}
+            driverId={driver?.id}
             cancelHref="/travel"
             executives={executives.map((e) => ({ value: e.id, label: e.name }))}
             programmes={programmes}

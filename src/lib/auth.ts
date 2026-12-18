@@ -6,6 +6,7 @@ import { nextCookies } from "better-auth/next-js";
 import { admin, haveIBeenPwned, twoFactor } from "better-auth/plugins";
 import { prisma } from "@/lib/db";
 import { ac, adminRole, executiveRole, paRole, staffRole, superadminRole } from "@/lib/permissions";
+import { loginOver } from "@/lib/staff-access";
 import { formatTime } from "@/lib/time";
 import { clearFailedSignIns, clearLockout, lockedUntil, recordFailedSignIn, recordSignIn } from "@/server/security-events";
 import { sendMail } from "@/server/mailer";
@@ -55,6 +56,18 @@ export const auth = betterAuth({
     updateAge: 60 * 60 * 24, // extend at most once a day
     freshAge: 60 * 15, // password / 2FA changes need a login in the last 15 minutes
     cookieCache: { enabled: true, maxAge: 60 }, // short, so revoked sessions end quickly
+  },
+
+  databaseHooks: {
+    session: {
+      create: {
+        // A staff login given until a day: after it there is no sign-in. Said only after the right password.
+        before: async (session) => {
+          const user = await prisma.user.findUnique({ where: { id: session.userId }, select: { role: true, staffAccess: { select: { validUntil: true } } } });
+          if (user?.role === "staff" && loginOver(user.staffAccess?.validUntil, new Date())) throw new APIError("FORBIDDEN", { code: "LOGIN_ENDED", message: "This login has ended. Ask the office." });
+        },
+      },
+    },
   },
 
   rateLimit: {

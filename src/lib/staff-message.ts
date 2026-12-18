@@ -3,12 +3,16 @@
 // booking numbers and no notes. Both languages in one message: staff without a login have chosen none.
 import { shortDay } from "@/i18n/dates";
 import { directionsUrl } from "./labels";
+import { liveHint } from "./live-location";
+import { say, type TgLang } from "./tg-lang";
 import { oneLine } from "./schedule-alerts";
 import { dayAllowed, type StaffAccessView } from "./staff-access";
 import { TELEGRAM_MAX, programmeButton, type InlineButton, type InlineKeyboard, type TripEnd } from "./telegram-format";
 import { formatTime, istDateKey, parseISTDateTime } from "./time";
+import { b, esc, fitLines } from "./tg-html";
 
-const two = (ml: string, en: string) => `${ml} · ${en}`;
+/** Words in the person's language (src/lib/tg-lang.ts); the builders default to both. */
+type Say = (ml: string, en: string) => string;
 
 /** Whose chat it is, and the limits of their login (null: no login, or they work as a PA). */
 export interface StaffReach {
@@ -70,7 +74,7 @@ export interface SheetSection {
  * never shows more than the app would.
  */
 export function daySheet(who: StaffReach, date: string, today: string, day: DayData): SheetSection[] {
-  if (who.staff && !dayAllowed(who.staff.range, today, date)) return [];
+  if (who.staff && !dayAllowed(who.staff, today, date)) return [];
   const out: SheetSection[] = [];
   for (const e of day.executives) {
     if (who.executiveIds !== null && !who.executiveIds.includes(e.id)) continue;
@@ -98,24 +102,27 @@ export const stillToCome = (sections: SheetSection[], now: Date) => sections.som
 
 const CAR = ["ROAD_OWN_CAR", "ROAD_ARRANGED_CAR"];
 const icon = (mode: string) => (mode === "TRAIN" ? "🚆" : mode === "FLIGHT" ? "✈️" : "🚗");
-const line = (v: string | null | undefined) => (v ? oneLine(v).slice(0, 200) : "");
-const span = (a: Date, b: Date) => `${formatTime(a)}–${formatTime(b)}`;
+/** What people typed: one line, escaped for Telegram's HTML. */
+const line = (v: string | null | undefined) => (v ? esc(oneLine(v).slice(0, 200)) : "");
+const span = (x: Date, y: Date) => `${formatTime(x)}–${formatTime(y)}`;
+const when = (x: Date, y: Date) => b(span(x, y));
 
-function window(from: Date | null, until: Date | null): string {
+function window(from: Date | null, until: Date | null, two: Say): string {
   if (from && until) return ` (${span(from, until)})`;
   if (from) return ` (${two(`${formatTime(from)} മുതൽ`, `from ${formatTime(from)}`)})`;
   if (until) return ` (${two(`${formatTime(until)} വരെ`, `until ${formatTime(until)}`)})`;
   return "";
 }
 
-const OFF = { cancelled: two("❌ റദ്ദാക്കി", "Cancelled"), postponed: two("❌ മാറ്റിവച്ചു", "Postponed") };
+const offWords = (two: Say) => ({ cancelled: `❌ ${two("റദ്ദാക്കി", "Cancelled")}`, postponed: `❌ ${two("മാറ്റിവച്ചു", "Postponed")}` });
 
-function itemLines(i: SheetItem): string[] {
-  if (i.kind === "programme") return [`📍 ${span(i.start, i.end)}  ${line(i.title)}`, i.off ? OFF[i.off] : line(i.venue)];
+function itemLines(i: SheetItem, two: Say): string[] {
+  const OFF = offWords(two);
+  if (i.kind === "programme") return [`📍 ${when(i.start, i.end)}  ${line(i.title)}`, i.off ? OFF[i.off] : line(i.venue)];
   return [
-    `${icon(i.mode)} ${span(i.start, i.end)}  ${line(i.from)} → ${line(i.to)}`,
+    `${icon(i.mode)} ${when(i.start, i.end)}  ${line(i.from)} → ${line(i.to)}`,
     i.off ? OFF[i.off] : "",
-    i.mine && !i.off ? two("നിങ്ങൾ ഓടിക്കും", "You drive") : "",
+    i.mine && !i.off ? b(two("നിങ്ങൾ ഓടിക്കും", "You drive")) : "",
     i.off ? "" : [line(i.reference), line(i.vehicle)].filter(Boolean).join(" · "),
     i.driver && !i.off ? `${two("ഡ്രൈവർ", "Driver")}: ${line(i.driver)}` : "",
     i.pickup && !i.off ? `${two("കയറുന്ന സ്ഥലം", "Pickup")}: ${line(i.pickup)}` : "",
@@ -124,23 +131,23 @@ function itemLines(i: SheetItem): string[] {
 
 const noon = (key: string) => parseISTDateTime(`${key}T12:00`)!;
 
-/** The sheet as plain text. `changed`: they already have an older one for this day. */
-export function sheetText(date: string, today: string, sections: SheetSection[], changed: boolean): string {
+/** The sheet (HTML). `changed`: they already have an older one for this day. */
+export function sheetText(date: string, today: string, sections: SheetSection[], changed: boolean, lang: TgLang = "both"): string {
+  const two = say(lang);
   const [ml, en] = date === today ? ["ഇന്ന്", "Today"] : ["നാളെ", "Tomorrow"];
-  const out = [...(changed ? [`🔁 ${two("മാറ്റമുണ്ട്", "Changed")}`] : []), `📅 ${two(`${ml}, ${shortDay(noon(date), "ml")}`, `${en}, ${shortDay(noon(date), "en")}`)}`];
+  const out = [...(changed ? [`🔁 ${b(two("മാറ്റമുണ്ട്", "Changed"))}`] : []), `📅 ${b(two(`${ml}, ${shortDay(noon(date), "ml")}`, `${en}, ${shortDay(noon(date), "en")}`))}`];
   if (sections.every((s) => s.items.length === 0)) out.push("", two("നിങ്ങൾക്ക് ഈ ദിവസം ഒന്നുമില്ല.", "Nothing for you on this day."));
   else {
     for (const s of sections) {
       if (s.items.length === 0) continue;
-      out.push("", `👤 ${line(s.executive)}${window(s.from, s.until)}`);
+      out.push("", `👤 <b>${line(s.executive)}</b>${window(s.from, s.until, two)}`);
       for (const i of s.items) {
-        const [first, ...rest] = itemLines(i);
+        const [first, ...rest] = itemLines(i, two);
         out.push(first, ...rest.filter(Boolean).map((r) => `   ${r}`));
       }
     }
   }
-  const text = out.join("\n");
-  return text.length <= TELEGRAM_MAX ? text : `${text.slice(0, TELEGRAM_MAX - 40)}\n…`;
+  return fitLines(out, TELEGRAM_MAX, "…");
 }
 
 /** The same sheet gives the same text: compared with the last one sent, so only a real change is sent. */
@@ -164,9 +171,10 @@ export const tripDue = (leaves: Date, now: Date, lead: number | null) =>
   lead !== null && now.getTime() >= leaves.getTime() - lead * 60_000 && now.getTime() < leaves.getTime() + TRIP_LATE_MIN * 60_000;
 
 /** Sent when a trip they were told about is called off or given to somebody else, or leaves at another time. */
-export const tripOffText = (leaves: Date) => `❌ ${formatTime(leaves)}  ${two("ഈ യാത്ര നിങ്ങൾ പോകേണ്ടതില്ല.", "You are not going on this trip.")}`;
-export const tripMovedText = (was: Date, leaves: Date) =>
-  `🔁 ${formatTime(was)} → ${istDateKey(was) === istDateKey(leaves) ? "" : `${shortDay(leaves, "en")} `}${formatTime(leaves)}  ${two("യാത്രയുടെ സമയം മാറി.", "This trip leaves at another time.")}`;
+const dayIn = (d: Date, lang: TgLang) => shortDay(d, lang === "ml" ? "ml" : "en");
+export const tripOffText = (leaves: Date, lang: TgLang = "both") => `❌ ${b(formatTime(leaves))}  ${say(lang)("ഈ യാത്ര നിങ്ങൾ പോകേണ്ടതില്ല.", "You are not going on this trip.")}`;
+export const tripMovedText = (was: Date, leaves: Date, lang: TgLang = "both") =>
+  `🔁 ${b(`${formatTime(was)} → ${istDateKey(was) === istDateKey(leaves) ? "" : `${dayIn(leaves, lang)} `}${formatTime(leaves)}`)}  ${say(lang)("യാത്രയുടെ സമയം മാറി.", "This trip leaves at another time.")}`;
 
 /** When the last thing on a sheet ends, in minutes since 1970 (0: nothing on it). */
 export const sheetEnds = (sections: SheetSection[]) => Math.max(0, ...sections.flatMap((s) => s.items.map((i) => Math.floor(i.end.getTime() / 60_000))));
@@ -191,33 +199,35 @@ export function nextMark(t: Pick<TripCard, "actualDeparture" | "actualArrival" |
   return t.may.arrived ? "arrived" : null;
 }
 
-export function tripText(t: TripCard): string {
+export function tripText(t: TripCard, lang: TgLang = "both"): string {
+  const two = say(lang);
   // Another day than the one it was to leave on is said with its date.
-  const at = (d: Date) => (istDateKey(d) === istDateKey(t.plannedDeparture) ? formatTime(d) : `${shortDay(d, "en")} ${formatTime(d)}`);
-  return [
+  const at = (d: Date) => (istDateKey(d) === istDateKey(t.plannedDeparture) ? formatTime(d) : `${dayIn(d, lang)} ${formatTime(d)}`);
+  const lines = [
     ...t.legs.flatMap((l) => [
-      `${icon(l.mode)} ${span(l.start, l.end)}  ${line(l.from)} → ${line(l.to)}`,
+      `${icon(l.mode)} ${when(l.start, l.end)}  ${line(l.from)} → ${line(l.to)}`,
       ...[line(l.vehicle), l.pickup ? `${two("കയറുന്ന സ്ഥലം", "Pickup")}: ${line(l.pickup)}` : ""].filter(Boolean).map((r) => `   ${r}`),
     ]),
     `👤 ${line(t.executive)}`,
-    ...(t.cancelled ? ["", two("❌ ഈ യാത്ര റദ്ദാക്കി", "This trip is cancelled")] : []),
-    ...(t.actualDeparture ? ["", `✅ ${two(`${at(t.actualDeparture)}-ന് പുറപ്പെട്ടു`, `Left at ${at(t.actualDeparture)}`)}`] : []),
-    ...(t.actualArrival ? [`🏁 ${two(`${at(t.actualArrival)}-ന് എത്തി`, `Arrived at ${at(t.actualArrival)}`)}`] : []),
-  ]
-    .join("\n")
-    .slice(0, TELEGRAM_MAX);
+    ...(t.cancelled ? ["", b(`❌ ${two("ഈ യാത്ര റദ്ദാക്കി", "This trip is cancelled")}`)] : []),
+    ...(t.actualDeparture ? ["", `✅ ${b(two(`${at(t.actualDeparture)}-ന് പുറപ്പെട്ടു`, `Left at ${at(t.actualDeparture)}`))}`] : []),
+    ...(t.actualArrival ? [`🏁 ${b(two(`${at(t.actualArrival)}-ന് എത്തി`, `Arrived at ${at(t.actualArrival)}`))}`] : []),
+    ...(t.cancelled || t.actualArrival || !t.legs.some((l) => CAR.includes(l.mode)) ? [] : ["", `<i>${esc(liveHint(lang))}</i>`]),
+  ];
+  return fitLines(lines, TELEGRAM_MAX, "…");
 }
 
 export type TripKeyboard = { inline_keyboard: (InlineButton | { text: string; url: string })[][] };
 
-export function tripKeyboard(t: TripCard): TripKeyboard {
+export function tripKeyboard(t: TripCard, lang: TgLang = "both"): TripKeyboard {
+  const two = say(lang);
   const next = nextMark(t);
   const road = t.cancelled || t.actualArrival ? undefined : t.legs.find((l) => CAR.includes(l.mode));
   const rows: TripKeyboard["inline_keyboard"] = [];
-  if (next) rows.push([{ text: next === "departed" ? two("🚗 പുറപ്പെട്ടു", "Departed") : two("🏁 എത്തി", "Arrived"), callback_data: `t:${next === "departed" ? "dep" : "arr"}:${t.id}` }]);
+  if (next) rows.push([{ text: next === "departed" ? `🚗 ${two("പുറപ്പെട്ടു", "Departed")}` : `🏁 ${two("എത്തി", "Arrived")}`, callback_data: `t:${next === "departed" ? "dep" : "arr"}:${t.id}` }]);
   // Very long places would make a link Telegram refuses, and the message with it.
   const url = road && directionsUrl(road.from, road.to);
-  if (url && url.length <= 2000) rows.push([{ text: two("🗺 വഴി", "Directions"), url }]);
+  if (url && url.length <= 2000) rows.push([{ text: `🗺 ${two("വഴി", "Directions")}`, url }]);
   return { inline_keyboard: rows };
 }
 
@@ -274,36 +284,39 @@ export interface OverCard {
   state: "ask" | "longer" | "over" | Exclude<Off, null>;
 }
 
-export function overText(c: OverCard): string {
+export function overText(c: OverCard, lang: TgLang = "both"): string {
+  const two = say(lang);
   const head = {
-    ask: `❓ ${two("കഴിഞ്ഞോ?", "Is it over?")}`,
-    longer: `⏱ ${two(`${formatTime(c.end)} വരെ നീളും`, `Runs over until ${formatTime(c.end)}`)}`,
-    over: `✅ ${two("കഴിഞ്ഞു", "Over")}`,
-    ...OFF,
+    ask: `❓ ${b(two("കഴിഞ്ഞോ?", "Is it over?"))}`,
+    longer: `⏱ ${b(two(`${formatTime(c.end)} വരെ നീളും`, `Runs over until ${formatTime(c.end)}`))}`,
+    over: `✅ ${b(two("കഴിഞ്ഞു", "Over"))}`,
+    ...offWords(two),
   }[c.state];
-  return [head, `📍 ${span(c.start, c.end)}  ${line(c.title)}`, ...(c.venue ? [`   ${line(c.venue)}`] : []), `👤 ${line(c.executive)}`].join("\n");
+  return [head, `📍 ${when(c.start, c.end)}  ${line(c.title)}`, ...(c.venue ? [`   ${line(c.venue)}`] : []), `👤 ${line(c.executive)}`].join("\n");
 }
 
 /**
  * The running-over buttons carry the end shown, so only the first answer moves it. Once it was made
  * longer only "Over" stays: a quick second tap adds nothing, and the question comes again later.
  */
-export function overKeyboard(c: OverCard): InlineKeyboard {
+export function overKeyboard(c: OverCard, lang: TgLang = "both"): InlineKeyboard {
   if (c.state !== "ask" && c.state !== "longer") return { inline_keyboard: [] };
-  const over = [programmeButton(two("✅ കഴിഞ്ഞു", "Over"), "done", c.id)];
+  const over = [programmeButton(`✅ ${say(lang)("കഴിഞ്ഞു", "Over")}`, "done", c.id)];
   return { inline_keyboard: c.state === "longer" ? [over] : [over, [programmeButton("+15 min", "x15", c.id, c.end), programmeButton("+30 min", "x30", c.id, c.end), programmeButton("+45 min", "x45", c.id, c.end)]] };
 }
 
-export const OVER_TOO_SOON = two("ഇപ്പോൾ രേഖപ്പെടുത്തിയതേയുള്ളൂ. കഴിഞ്ഞെങ്കിൽ ഒരു മിനിറ്റിനു ശേഷം അമർത്തുക.", "It was just recorded. If it is over, tap again in a minute.");
+export const overTooSoon = (lang: TgLang) => say(lang)("ഇപ്പോൾ രേഖപ്പെടുത്തിയതേയുള്ളൂ. കഴിഞ്ഞെങ്കിൽ ഒരു മിനിറ്റിനു ശേഷം അമർത്തുക.", "It was just recorded. If it is over, tap again in a minute.");
 
-/** Why a mark was refused, in both languages (the codes of TripRefusal). */
-export const TRIP_REFUSED = {
-  gone: two("ഈ യാത്ര ഇപ്പോഴില്ല.", "This trip no longer exists."),
-  "not-yours": two("ഇത് നിങ്ങൾ ഓടിക്കുന്ന യാത്രയല്ല.", "You can mark only your own trips."),
-  cancelled: two("ഈ യാത്ര റദ്ദാക്കി.", "This trip is cancelled."),
-  early: two("ഇപ്പോൾ രേഖപ്പെടുത്താൻ സമയമായിട്ടില്ല.", "It is too early to mark this trip."),
-  "not-left": two("ആദ്യം പുറപ്പെട്ടത് രേഖപ്പെടുത്തണം.", "The departure must be recorded first."),
-  order: two("പുറപ്പെട്ട ഉടനെ എത്തിയതായി രേഖപ്പെടുത്താനാവില്ല.", "The arrival must be after the departure."),
-  busy: two("ഒരേ സമയം മറ്റൊരാൾ മാറ്റി. വീണ്ടും അമർത്തുക.", "Someone changed it at the same moment. Tap again."),
+/** Why a mark was refused (the codes of TripRefusal). */
+const t = (ml: string, en: string) => [ml, en] as const;
+const TRIP_REFUSED = {
+  gone: t("ഈ യാത്ര ഇപ്പോഴില്ല.", "This trip no longer exists."),
+  "not-yours": t("ഇത് നിങ്ങൾ ഓടിക്കുന്ന യാത്രയല്ല.", "You can mark only your own trips."),
+  cancelled: t("ഈ യാത്ര റദ്ദാക്കി.", "This trip is cancelled."),
+  early: t("ഇപ്പോൾ രേഖപ്പെടുത്താൻ സമയമായിട്ടില്ല.", "It is too early to mark this trip."),
+  "not-left": t("ആദ്യം പുറപ്പെട്ടത് രേഖപ്പെടുത്തണം.", "The departure must be recorded first."),
+  order: t("പുറപ്പെട്ട ഉടനെ എത്തിയതായി രേഖപ്പെടുത്താനാവില്ല.", "The arrival must be after the departure."),
+  busy: t("ഒരേ സമയം മറ്റൊരാൾ മാറ്റി. വീണ്ടും അമർത്തുക.", "Someone changed it at the same moment. Tap again."),
 } as const;
 export type TripRefusalCode = keyof typeof TRIP_REFUSED;
+export const tripRefused = (code: TripRefusalCode, lang: TgLang) => say(lang)(...TRIP_REFUSED[code]);

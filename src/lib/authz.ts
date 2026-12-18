@@ -5,7 +5,8 @@ import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { NOT_STAFF, ROLES, SYSTEM_ADMIN_ROLES, type Role } from "@/lib/permissions";
-import { type StaffAccessView } from "@/lib/staff-access";
+import { loginOver, type StaffAccessView } from "@/lib/staff-access";
+import { istDateKey } from "@/lib/time";
 import { executiveIdsFor } from "@/server/visibility";
 import { isTwoFactorRequired } from "@/lib/two-factor-policy";
 import { getTwoFactorPolicy } from "@/server/system-settings";
@@ -52,7 +53,7 @@ export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
       twoFactorEnabled: true,
       grants: { select: { kind: true } },
       staffMember: { select: { id: true, active: true } },
-      staffAccess: { select: { range: true, travel: true, markTrips: true, markProgrammes: true, seeContacts: true, executives: { select: { executiveId: true } } } },
+      staffAccess: { select: { range: true, travel: true, markTrips: true, markProgrammes: true, seeContacts: true, validUntil: true, executives: { select: { executiveId: true } } } },
     },
   });
   if (!fresh || fresh.banned || fresh.deletedAt) return null;
@@ -60,14 +61,16 @@ export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
   if (!role) return null;
   // A staff member who no longer works here (Settings → Staff → not active) cannot use their login.
   if (fresh.staffMember && !fresh.staffMember.active) return null;
-  // A staff login without its access row sees nothing (no executives).
+  // A staff login without its access row sees nothing (no executives); one given until a day ends by itself.
   const a = fresh.staffAccess;
+  if (role === "staff" && loginOver(a?.validUntil, new Date())) return null;
   const staff: StaffAccessView | null =
     role !== "staff"
       ? null
       : {
           driverId: fresh.staffMember?.id ?? null,
           range: a?.range ?? "TODAY",
+          until: a?.validUntil ? istDateKey(a.validUntil) : null,
           travel: a?.travel ?? "OWN",
           markTrips: a?.markTrips ?? false,
           markProgrammes: a?.markProgrammes ?? false,

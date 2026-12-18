@@ -1,8 +1,15 @@
-import { LockForm } from "@/components/form";
+import { LivePosition } from "@/components/live-position";
+import { LiveRefresh } from "@/components/live-refresh";
+import { LockForm, QuickActionForm } from "@/components/form";
+import { MapFold } from "@/components/map-fold";
+import { AlertBar, type AlertItem } from "@/components/alert-bar";
+import { roadMapUrl } from "@/lib/google-maps";
+import { liveNow } from "@/server/live-location";
+import { embedKey } from "@/server/google-maps";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { Car, Gauge, Pencil, Plane, Plus, TrainFront } from "lucide-react";
+import { Car, FileText, Gauge, Pencil, Plane, Plus, TrainFront } from "lucide-react";
 import { CallButton } from "@/components/call-buttons";
 import { Badge, ButtonLink, Card, CardBody, CardHeader, Detail, PageHeader, buttonClass } from "@/components/ui";
 import { ConfirmSubmit } from "@/components/confirm-submit";
@@ -11,16 +18,25 @@ import { isStaffUser } from "@/server/staff-view";
 import { StaffTripPage } from "../../_staff/trip";
 import { prisma } from "@/lib/db";
 import { journeyTravelMinutes } from "@/lib/conflicts";
-import { JOURNEY_STATUSES, JOURNEY_STATUS, PICKUP_STATUS, TRAVEL_MODE, directionsUrl } from "@/lib/labels";
-import { formatDateTime, formatDuration, formatLongDay, formatTime } from "@/lib/time";
-import { getSpeedAlertKmh } from "@/server/system-settings";
-import { DISTANCE_SOURCE_LABEL, isRoadOnly, journeyDistance } from "@/server/trip";
+import { JOURNEY_STATUSES, JOURNEY_STATUS, PICKUP_STATUS, directionsUrl } from "@/lib/labels";
+import { formatTime, istDateKey } from "@/lib/time";
+import { getSpeedAlertKmh, getTravelDefaults } from "@/server/system-settings";
+import { isRoadOnly, journeyDistance } from "@/server/trip";
 import { deleteJourney, deleteSegment, setJourneyStatus, setPickupStatus } from "../actions";
 import { TripForm } from "./trip-form";
+import { LegArrivedButton, LegDelayButton, TicketForm, TicketRemove } from "./leg-forms";
 import { segmentPhone } from "@/lib/field-crypto";
 import { journeyTooEarly } from "@/lib/programme-timing";
+import { legTimes, transferChecks } from "@/lib/leg-delay";
+import { formatBytes } from "@/lib/attachment-rules";
+import { fmt, type Locale } from "@/i18n";
+import { longDay, shortDay } from "@/i18n/dates";
+import { dictionaryFor, getLocale } from "@/i18n/server";
+import { durationText } from "@/lib/issue-text";
 
-export const metadata: Metadata = { title: "Journey" };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: dictionaryFor(await getLocale()).trip.title };
+}
 
 const NEXT_PICKUP: Partial<Record<keyof typeof PICKUP_STATUS, keyof typeof PICKUP_STATUS>> = {
   PENDING: "CONFIRMED",
@@ -28,11 +44,18 @@ const NEXT_PICKUP: Partial<Record<keyof typeof PICKUP_STATUS, keyof typeof PICKU
   DRIVER_ARRIVED: "PICKED_UP",
 };
 
+const TICKETS_PER_LEG = 5;
+
 function ModeIcon({ mode }: { mode: string }) {
   const cls = "size-5";
   if (mode === "TRAIN") return <TrainFront className={cls} aria-hidden="true" />;
   if (mode === "FLIGHT") return <Plane className={cls} aria-hidden="true" />;
   return <Car className={cls} aria-hidden="true" />;
+}
+
+/** Day and time in the page language; the time alone when it is the trip's own day. */
+function when(d: Date, day: string, locale: Locale) {
+  return istDateKey(d) === day ? formatTime(d) : `${shortDay(d, locale)} ${formatTime(d)}`;
 }
 
 export default async function JourneyPage({ params }: PageProps<"/travel/[id]">) {
@@ -44,7 +67,7 @@ export default async function JourneyPage({ params }: PageProps<"/travel/[id]">)
     .findUnique({
       where: { id },
       include: {
-        segments: { orderBy: { position: "asc" } },
+        segments: { orderBy: { position: "asc" }, include: { tickets: { orderBy: { createdAt: "asc" }, select: { id: true, fileName: true, sizeBytes: true } } } },
         executive: true,
         fromProgramme: { select: { id: true, title: true, officialEnd: true, expectedEnd: true, venue: { select: { latitude: true, longitude: true } } } },
         toProgramme: { select: { id: true, title: true, officialStart: true, venue: { select: { latitude: true, longitude: true } } } },
@@ -54,25 +77,61 @@ export default async function JourneyPage({ params }: PageProps<"/travel/[id]">)
   const visible = await visibleExecutiveIds(user);
   if (!j || (visible && !visible.includes(j.executiveId))) notFound();
 
+  const locale = await getLocale();
+  const d = dictionaryFor(locale);
+  const t = d.trip;
+  const words = d.travel;
+  const day = istDateKey(j.plannedDeparture);
+  const defaults = await getTravelDefaults();
+
   const travel = journeyTravelMinutes(j);
-  const mustArriveBy = j.toProgramme ? new Date(j.toProgramme.officialStart.getTime() - j.executive.defaultBufferMinutes * 60_000) : null;
-  const lastArrival = j.segments.at(-1)?.arriveAt ?? j.plannedArrival;
-  const late = mustArriveBy && lastArrival > mustArriveBy;
+  const times = legTimes(j.segments, defaults);
+  const changes = transferChecks(j.segments, defaults);
+  const buffer = j.executive.defaultBufferMinutes;
+  const mustArriveBy = j.toProgramme ? new Date(j.toProgramme.officialStart.getTime() - buffer * 60_000) : null;
+  // What counts: the time it arrived, else the expected arrival of the last leg (delays carried along), else the plan.
+  const expectedArrival = j.actualArrival ?? times.at(-1)?.expectedArrive ?? j.plannedArrival;
+  const lateLegs = times.filter((x) => x.shift > 0).length;
+
+  const alerts: AlertItem[] = [];
+  if (mustArriveBy && j.toProgramme && j.status !== "CANCELLED" && expectedArrival > mustArriveBy) {
+    alerts.push({
+      critical: true,
+      title: fmt(t.late.title, { title: j.toProgramme.title }),
+      detail: fmt(t.late.detail, { arrive: when(expectedArrival, day, locale), by: when(mustArriveBy, day, locale), title: j.toProgramme.title, start: formatTime(j.toProgramme.officialStart), buffer: durationText(buffer, locale) }),
+    });
+  }
+  for (const c of changes) {
+    const next = j.segments[c.index];
+    alerts.push({
+      critical: false,
+      title: fmt(t.late.change, { have: durationText(Math.max(0, c.have), locale), a: c.index, b: c.index + 1, need: durationText(c.needed, locale) }),
+      detail: fmt(t.late.changeDetail, { b: c.index + 1, time: formatTime(next.departAt), place: next.mode === "FLIGHT" ? t.late.airport : t.late.station, need: durationText(c.needed, locale) }),
+    });
+  }
+
   const road = isRoadOnly(j);
   const distance = road ? journeyDistance(j) : null;
   const speedLimit = await getSpeedAlertKmh();
+  const mapOnPage = road ? roadMapUrl(await embedKey(), j.origin, j.destination) : null;
+  // Live location (Telegram) while this trip is today's or on its way, for the office only.
+  const now = new Date();
+  const under = j.status !== "CANCELLED" && !j.actualArrival && (j.actualDeparture !== null || day === istDateKey(now));
+  const live = manage && under ? await liveNow(j.executiveId, now) : [];
+  const there = j.toProgramme?.venue;
   const nextTap = j.status === "CANCELLED" ? null : !j.actualDeparture ? "departed" : !j.actualArrival ? "arrived" : null;
 
   return (
     <>
+      {under && <LiveRefresh />}
       <PageHeader
         title={`${j.origin} → ${j.destination}`}
-        description={`${formatLongDay(j.plannedDeparture)} · ${formatTime(j.plannedDeparture)}–${formatTime(j.plannedArrival)} · ${formatDuration(travel)}`}
-        back={{ href: "/travel", label: "Travel" }}
+        description={`${longDay(j.plannedDeparture, locale)} · ${formatTime(j.plannedDeparture)}–${formatTime(j.plannedArrival)} · ${durationText(travel, locale)}`}
+        back={{ href: "/travel", label: t.back }}
         actions={
           manage && (
             <ButtonLink href={`/travel/${j.id}/edit`} variant="secondary">
-              <Pencil className="size-4" aria-hidden="true" /> Edit
+              <Pencil className="size-4" aria-hidden="true" /> {t.edit}
             </ButtonLink>
           )
         }
@@ -80,65 +139,64 @@ export default async function JourneyPage({ params }: PageProps<"/travel/[id]">)
 
       <div className="grid gap-5 lg:grid-cols-3">
         <div className="min-w-0 space-y-5 lg:col-span-2">
-          {late && mustArriveBy && (
-            <div role="alert" className="rounded-lg border border-brand-100 bg-brand-50 px-4 py-3 text-sm text-brand-700">
-              <p className="font-semibold">Arrives too late</p>
-              <p>
-                Planned arrival {formatTime(lastArrival)} is after {formatTime(mustArriveBy)} ({j.toProgramme?.title} starts {formatTime(j.toProgramme!.officialStart)}, buffer {j.executive.defaultBufferMinutes} min).
-              </p>
-            </div>
-          )}
+          <AlertBar items={alerts} clashes={(n) => fmt(t.late.clashes, { n })} checks={(n) => fmt(t.late.checks, { n })} />
 
           {j.status !== "CANCELLED" && (
             <Card>
-              <CardHeader title="Trip" icon={<Gauge />} description="Tap when the car leaves and when it arrives" />
+              <CardHeader title={t.marks.title} icon={<Gauge />} description={t.marks.desc} />
               <CardBody className="space-y-4">
                 <dl className="grid gap-x-6 sm:grid-cols-2">
-                  <Detail label="Departed">{j.actualDeparture ? formatDateTime(j.actualDeparture) : <span className="font-normal text-muted">Not yet</span>}</Detail>
-                  <Detail label="Arrived">{j.actualArrival ? formatDateTime(j.actualArrival) : <span className="font-normal text-muted">Not yet</span>}</Detail>
+                  <Detail label={t.marks.departed}>{j.actualDeparture ? when(j.actualDeparture, day, locale) : <span className="font-normal text-muted">{t.marks.notYet}</span>}</Detail>
+                  <Detail label={t.marks.arrived}>{j.actualArrival ? when(j.actualArrival, day, locale) : <span className="font-normal text-muted">{t.marks.notYet}</span>}</Detail>
                   {road && (
-                    <Detail label="Distance">
+                    <Detail label={t.marks.distance}>
                       {distance ? (
                         <>
-                          {distance.km} km <span className="text-sm font-normal text-muted">({DISTANCE_SOURCE_LABEL[distance.source]})</span>
+                          {distance.km} km <span className="text-sm font-normal text-muted">({t.marks.source[distance.source]})</span>
                         </>
                       ) : (
-                        <span className="font-normal text-muted">Unknown: add the km to the legs</span>
+                        <span className="font-normal text-muted">{t.marks.unknownKm}</span>
                       )}
                     </Detail>
                   )}
                   {j.averageSpeedKmh !== null && (
-                    <Detail label="Average speed">
+                    <Detail label={t.marks.speed}>
                       {j.averageSpeedKmh} km/h{" "}
-                      {j.averageSpeedKmh > speedLimit ? <Badge tone="danger">Above {speedLimit} km/h</Badge> : <Badge tone="success">Within limit</Badge>}
+                      {j.averageSpeedKmh > speedLimit ? <Badge tone="danger">{fmt(t.marks.above, { n: speedLimit })}</Badge> : <Badge tone="success">{t.marks.within}</Badge>}
                     </Detail>
                   )}
                 </dl>
-                {!road && <p className="text-sm text-muted">This journey includes a train or flight, so no average speed is worked out.</p>}
+                {!road && <p className="text-sm text-muted">{t.marks.noSpeed}</p>}
                 <TripForm journeyId={j.id} next={nextTap} />
+                <MapFold url={mapOnPage} name={`${j.origin} → ${j.destination}`} />
               </CardBody>
+              <LivePosition executiveId={j.executiveId} people={live} to={there?.latitude != null && there.longitude != null ? { name: j.destination, latitude: there.latitude, longitude: there.longitude } : null} />
             </Card>
           )}
 
           <Card>
             <CardHeader
-              title="Legs"
-              description={j.segments.length ? `${j.segments.length} leg${j.segments.length > 1 ? "s" : ""}` : "No legs yet"}
+              title={t.legs.title}
+              description={j.segments.length === 0 ? t.legs.none : j.segments.length === 1 ? t.legs.one : fmt(t.legs.count, { n: j.segments.length })}
               action={
                 manage && (
-                  <Link href={`/travel/${j.id}/segments/new`} className="inline-flex items-center gap-1 text-sm font-semibold text-brand-700 hover:underline">
-                    <Plus className="size-4" aria-hidden="true" /> Add leg
+                  <Link href={`/travel/${j.id}/segments/new`} className="inline-flex min-h-11 items-center gap-1 text-sm font-semibold text-brand-700 hover:underline">
+                    <Plus className="size-4" aria-hidden="true" /> {t.legs.add}
                   </Link>
                 )
               }
             />
             <CardBody>
               {j.segments.length === 0 ? (
-                <p className="text-sm text-muted">Add the car, train or flight legs of this journey.</p>
+                <p className="text-sm text-muted">{t.legs.empty}</p>
               ) : (
                 <ol className="space-y-3">
-                  {j.segments.map((s) => {
+                  {j.segments.map((s, i) => {
                     const next = NEXT_PICKUP[s.pickupStatus];
+                    const x = times[i];
+                    const phone = segmentPhone(s);
+                    const car = s.mode === "ROAD_OWN_CAR" || s.mode === "ROAD_ARRANGED_CAR";
+                    const open = j.status !== "CANCELLED" && !s.arrivedAt;
                     return (
                       <li key={s.id} id={`leg-${s.id}`} className="scroll-mt-20 rounded-xl border border-line p-3 sm:p-4">
                         <div className="flex items-start gap-3">
@@ -148,51 +206,81 @@ export default async function JourneyPage({ params }: PageProps<"/travel/[id]">)
                           <div className="min-w-0 flex-1">
                             <div className="flex flex-wrap items-center justify-between gap-2">
                               <p className="font-semibold">
-                                {TRAVEL_MODE[s.mode]}
+                                {words.mode[s.mode]}
                                 {s.reference && ` ${s.reference}`}
                               </p>
-                              {s.pickupStatus !== "NOT_NEEDED" && <Badge tone={PICKUP_STATUS[s.pickupStatus].tone}>{PICKUP_STATUS[s.pickupStatus].label}</Badge>}
+                              {s.pickupStatus !== "NOT_NEEDED" && <Badge tone={PICKUP_STATUS[s.pickupStatus].tone}>{words.pickupStatus[s.pickupStatus]}</Badge>}
                             </div>
-                            <p className="text-sm">
+                            <p className="text-sm break-words">
                               {s.fromPlace} {formatTime(s.departAt)} → {s.toPlace} {formatTime(s.arriveAt)}
                             </p>
+                            {s.arrivedAt ? (
+                              <p className="mt-1 text-sm font-semibold text-success-600">{fmt(t.legs.arrivedAt, { time: when(s.arrivedAt, day, locale) })}</p>
+                            ) : x.shift > 0 ? (
+                              <p className="mt-1 flex flex-wrap items-center gap-2 text-sm">
+                                <Badge tone="warning">{fmt(t.legs.lateBy, { late: durationText(x.shift, locale) })}</Badge>
+                                <span className="font-semibold">{fmt(t.legs.expected, { time: when(x.expectedArrive, day, locale) })}</span>
+                                {x.carried > s.delayMinutes && <span className="text-muted">{t.legs.carried}</span>}
+                              </p>
+                            ) : null}
+                            {s.delayNote && !s.arrivedAt && <p className="mt-1 text-sm text-muted break-words">{s.delayNote}</p>}
                             <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-sm text-muted">
-                              {s.bookingRef && <span>{s.mode === "TRAIN" ? "PNR" : "Booking"} {s.bookingRef}</span>}
-                              {s.seat && <span>Seat {s.seat}</span>}
+                              {s.bookingRef && <span>{fmt(s.mode === "TRAIN" ? t.legs.pnr : t.legs.booking, { ref: s.bookingRef })}</span>}
+                              {s.seat && <span>{fmt(t.legs.seat, { seat: s.seat })}</span>}
                               {s.distanceKm != null && <span>{s.distanceKm} km</span>}
-                              {s.driverName && <span>Driver {s.driverName}</span>}
+                              {s.driverName && <span>{fmt(t.legs.driver, { name: s.driverName })}</span>}
                               {s.vehicleNumber && <span>{s.vehicleNumber}</span>}
-                              {s.pickupPoint && <span>Pickup: {s.pickupPoint}</span>}
+                              {s.pickupPoint && <span>{fmt(t.legs.pickup, { place: s.pickupPoint })}</span>}
                             </div>
-                            {s.notes && <p className="mt-1 text-sm text-muted">{s.notes}</p>}
+                            {s.notes && <p className="mt-1 text-sm text-muted break-words">{s.notes}</p>}
+
+                            {s.tickets.length > 0 && (
+                              <div className="mt-2">
+                                <p className="text-xs font-semibold uppercase tracking-wide text-muted">{t.legs.tickets}</p>
+                                <ul className="mt-1 space-y-1">
+                                  {s.tickets.map((tk) => (
+                                    <li key={tk.id} className="flex flex-wrap items-center gap-2">
+                                      <a href={`/api/tickets/${tk.id}`} target="_blank" rel="noreferrer" className="inline-flex min-h-11 min-w-0 items-center gap-1.5 text-sm font-medium text-brand-700 hover:underline">
+                                        <FileText className="size-4 shrink-0" aria-hidden="true" />
+                                        <span className="truncate">{tk.fileName}</span>
+                                        <span className="shrink-0 text-muted">({formatBytes(tk.sizeBytes)})</span>
+                                      </a>
+                                      {manage && <TicketRemove id={tk.id} name={tk.fileName} />}
+                                    </li>
+                                  ))}
+                                </ul>
+                              </div>
+                            )}
+
                             <div className="mt-2 flex flex-wrap items-center gap-2">
-                              {segmentPhone(s) && (
-                                <CallButton phone={segmentPhone(s)!}>Call driver</CallButton>
-                              )}
-                              {(s.mode === "ROAD_OWN_CAR" || s.mode === "ROAD_ARRANGED_CAR") && (
+                              {phone && <CallButton phone={phone}>{t.legs.callDriver}</CallButton>}
+                              {car && (
                                 <a href={directionsUrl(s.fromPlace, s.toPlace)} target="_blank" rel="noreferrer" className={buttonClass("secondary", "sm")}>
-                                  Directions
+                                  {t.legs.directions}
                                 </a>
                               )}
+                              {manage && open && now >= s.departAt && <LegArrivedButton id={s.id} />}
+                              {manage && open && <LegDelayButton id={s.id} minutes={s.delayMinutes} />}
                               {manage && next && (
                                 <LockForm action={setPickupStatus}>
                                   <input type="hidden" name="id" value={s.id} />
                                   <input type="hidden" name="status" value={next} />
                                   <button type="submit" className={buttonClass("primary", "sm")}>
-                                    Mark {PICKUP_STATUS[next].label.toLowerCase()}
+                                    {fmt(t.legs.mark, { status: words.pickupStatus[next] })}
                                   </button>
                                 </LockForm>
                               )}
+                              {manage && s.tickets.length < TICKETS_PER_LEG && <TicketForm segmentId={s.id} />}
                               {manage && (
                                 <>
                                   <Link href={`/travel/${j.id}/segments/${s.id}/edit`} className={buttonClass("ghost", "sm")}>
-                                    Edit
+                                    {t.legs.edit}
                                   </Link>
                                   <LockForm action={deleteSegment}>
                                     <input type="hidden" name="id" value={s.id} />
                                     <input type="hidden" name="journeyId" value={j.id} />
-                                    <ConfirmSubmit message="Remove this leg?" variant="secondary">
-                                      Remove
+                                    <ConfirmSubmit message={t.legs.removeAsk} variant="secondary">
+                                      {t.legs.remove}
                                     </ConfirmSubmit>
                                   </LockForm>
                                 </>
@@ -211,40 +299,49 @@ export default async function JourneyPage({ params }: PageProps<"/travel/[id]">)
 
         <div className="space-y-5">
           <Card>
-            <CardHeader title="Journey" action={<Badge tone={JOURNEY_STATUS[j.status].tone}>{JOURNEY_STATUS[j.status].label}</Badge>} />
+            <CardHeader title={t.journey.title} action={<Badge tone={JOURNEY_STATUS[j.status].tone}>{words.journeyStatus[j.status]}</Badge>} />
             <CardBody>
               <dl>
-                <Detail label="Executive">{j.executive.name}</Detail>
+                <Detail label={t.journey.executive}>{j.executive.name}</Detail>
                 {j.fromProgramme && (
-                  <Detail label="After">
+                  <Detail label={t.journey.after}>
                     <Link href={`/programmes/${j.fromProgramme.id}`} className="text-brand-700 hover:underline">
                       {j.fromProgramme.title}
                     </Link>
                   </Detail>
                 )}
                 {j.toProgramme && (
-                  <Detail label="Before">
+                  <Detail label={t.journey.before}>
                     <Link href={`/programmes/${j.toProgramme.id}`} className="text-brand-700 hover:underline">
                       {j.toProgramme.title}
                     </Link>{" "}
-                    <span className="text-sm font-normal text-muted">starts {formatTime(j.toProgramme.officialStart)}</span>
+                    <span className="text-sm font-normal text-muted">{fmt(t.journey.starts, { time: formatTime(j.toProgramme.officialStart) })}</span>
                   </Detail>
                 )}
-                <Detail label="Departure">{formatDateTime(j.plannedDeparture)}</Detail>
-                <Detail label="Arrival">{formatDateTime(j.plannedArrival)}</Detail>
-                <Detail label="Travel time">{formatDuration(travel)}</Detail>
-                {j.notes && <Detail label="Notes"><span className="whitespace-pre-line font-normal">{j.notes}</span></Detail>}
+                <Detail label={t.journey.departure}>{when(j.plannedDeparture, day, locale)}</Detail>
+                <Detail label={t.journey.arrival}>{when(j.plannedArrival, day, locale)}</Detail>
+                {!j.actualArrival && lateLegs > 0 && (
+                  <Detail label={t.journey.expectedArrival}>
+                    <span className="text-warning-600">{when(expectedArrival, day, locale)}</span>
+                  </Detail>
+                )}
+                <Detail label={t.journey.travel}>{durationText(travel, locale)}</Detail>
+                {j.notes && (
+                  <Detail label={t.journey.notes}>
+                    <span className="whitespace-pre-line font-normal">{j.notes}</span>
+                  </Detail>
+                )}
               </dl>
               {manage && (
                 <div className="mt-3 flex flex-wrap gap-2">
                   {JOURNEY_STATUSES.filter((s) => s !== j.status && !journeyTooEarly(s, j.plannedDeparture)).map((s) => (
-                    <form key={s} action={setJourneyStatus}>
+                    <QuickActionForm key={s} action={setJourneyStatus}>
                       <input type="hidden" name="id" value={j.id} />
                       <input type="hidden" name="status" value={s} />
                       <button type="submit" className={buttonClass(s === "CANCELLED" ? "danger" : "secondary", "sm")}>
-                        {JOURNEY_STATUS[s].label}
+                        {words.journeyStatus[s]}
                       </button>
-                    </form>
+                    </QuickActionForm>
                   ))}
                 </div>
               )}
@@ -253,7 +350,7 @@ export default async function JourneyPage({ params }: PageProps<"/travel/[id]">)
           {manage && (
             <LockForm action={deleteJourney} className="flex justify-end">
               <input type="hidden" name="id" value={j.id} />
-              <ConfirmSubmit message="Delete this journey and all its legs?">Delete journey</ConfirmSubmit>
+              <ConfirmSubmit message={t.journey.removeAsk}>{t.journey.remove}</ConfirmSubmit>
             </LockForm>
           )}
         </div>

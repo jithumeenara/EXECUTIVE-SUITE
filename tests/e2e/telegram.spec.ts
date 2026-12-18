@@ -9,7 +9,7 @@ import { authFile, demoLogin, envValue } from "./helpers";
 
 const BASE = process.env.E2E_BASE_URL!;
 const BOT = "EsTestOfficeBot";
-const FAKE_TOKEN = "123456789:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+const FAKE_TOKEN = "123456789:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"; // secret-scan: example
 const CHAT = 970_000_000 + Math.floor(Math.random() * 1_000_000);
 const OTHER_CHAT = CHAT + 1;
 
@@ -169,6 +169,26 @@ test.describe("Telegram bot", () => {
       // The app shows the link and can remove it.
       await page.reload();
       await expect(card.getByText("@es_test_user")).toBeVisible();
+
+      // Test the link first: a test message with "I got it"; the tap marks the link as tested.
+      const testBox = page.getByRole("region", { name: "Test the link" });
+      await expect(testBox.getByText("Not tested", { exact: true })).toBeVisible();
+      await expect(testBox.getByText(/^Do this first after linking/)).toBeVisible();
+      await testBox.getByRole("button", { name: "Send a test message" }).click();
+      // The test bot token is not a real one, so Telegram refuses it; the try is recorded all the same.
+      await expect(testBox.getByText(/Telegram rejected the bot token|Telegram could not be reached/)).toBeVisible();
+      await page.reload();
+      await expect(testBox.getByText(/^Test sent .*tap “I got it”/)).toBeVisible();
+      // Another chat cannot answer it.
+      expect((await tap(api, "tok", OTHER_CHAT)).text).toContain("This chat is not linked");
+      const got = await tap(api, "tok");
+      expect(got.method).toBe("editMessageText");
+      expect(got.text).toContain("test message received");
+      await tap(api, "tok"); // a second tap writes nothing more
+      expect((await db.query(`SELECT 1 FROM audit_logs a JOIN "user" u ON u.id::text = a."entityId" WHERE u.email = $1 AND a.action = 'telegram.test_ok' AND a."createdAt" > now() - interval '5 minutes'`, [demoLogin("pa").email])).rowCount).toBe(1);
+      await page.reload();
+      await expect(testBox.getByText(/^Tested .*: the message arrived\.$/)).toBeVisible();
+      await expect(testBox.getByText("Tested", { exact: true })).toBeVisible();
       page.once("dialog", (d) => d.accept());
       await card.getByRole("button", { name: "Unlink Telegram" }).click();
       await expect(card.getByRole("button", { name: "Link Telegram", exact: true })).toBeVisible();
@@ -364,6 +384,15 @@ test.describe("Telegram bot", () => {
       // A new phone number ends the link (it was proven with the old one).
       await page.getByRole("link", { name, exact: true }).click();
       await expect(page.getByText(/Telegram linked on/)).toBeVisible();
+      // The office tests their link: "I got it" under the message shows here.
+      const staffTest = page.getByRole("region", { name: "Test the link" });
+      await expect(staffTest.getByText("Not tested", { exact: true })).toBeVisible();
+      await staffTest.getByRole("button", { name: "Send a test message" }).click();
+      await expect(staffTest.getByText(/Telegram rejected the bot token|Telegram could not be reached/)).toBeVisible();
+      const got = await tap(api, "tok", base + 3);
+      expect(got.text).toContain(`${name}: test message received`);
+      await page.reload();
+      await expect(staffTest.getByText(/^Tested .*: the message arrived\.$/)).toBeVisible();
       await page.getByLabel("Phone").fill(`+91 9${digits.slice(1)}7`);
       await page.getByRole("button", { name: "Save" }).click();
       await expect(page).toHaveURL(/\/settings\/staff$/);
@@ -374,7 +403,36 @@ test.describe("Telegram bot", () => {
       expect((await share(api, `+919${digits.slice(1)}7`, base + 4)).text).toContain(`Linked as ${name}`);
       expect((await say(api, "/unlink", base + 4)).text).toContain("Unlinked");
       expect((await db.query(`SELECT 1 FROM driver_telegram_links WHERE "driverId" = $1`, [driverId])).rowCount).toBe(0);
+
+      // A driver whose login works as a PA: the trips come at once, the schedule only after the password.
+      const paId = (await db.query(`SELECT id FROM "user" WHERE email = 'pa@demo.local'`)).rows[0].id as string;
+      await db.query(`UPDATE drivers SET "userId" = $2 WHERE id = $1`, [driverId, paId]);
+      const both = await share(api, `+919${digits.slice(1)}7`, base + 6);
+      expect(both.text).toContain("confirm with your password");
+      expect((await db.query(`SELECT 1 FROM driver_telegram_links WHERE "driverId" = $1`, [driverId])).rowCount).toBe(1);
+      expect((await db.query(`SELECT "chatId" FROM telegram_link_requests WHERE "userId" = $1`, [paId])).rows).toEqual([{ chatId: String(base + 6) }]);
+      expect((await say(api, "today", base + 6)).text).toContain("You are linked to Executive Suite");
+      // "Not me" ends that chat altogether.
+      const links = async () => (await db.query(`SELECT "chatId" FROM driver_telegram_links WHERE "driverId" = $1`, [driverId])).rows;
+      const pa = await browser.newContext({ storageState: authFile("pa") });
+      const theirs = await pa.newPage();
+      await theirs.goto("/settings/telegram");
+      await theirs.getByRole("button", { name: "Not me" }).click();
+      await expect(theirs.getByRole("heading", { name: "Confirm Telegram link" })).toHaveCount(0);
+      await pa.close();
+      expect(await links()).toEqual([]);
+      // Their own confirmed chat stays the only one until another is confirmed with the password.
+      await db.query(`INSERT INTO telegram_links (id, "userId", "chatId", "telegramUserId") VALUES (gen_random_uuid(), $1, $2, $2)`, [paId, String(base + 7)]);
+      expect((await share(api, `+919${digits.slice(1)}7`, base + 8)).text).toContain("confirm with your password");
+      expect(await links()).toEqual([]);
+      await db.query(`DELETE FROM telegram_links WHERE "userId" = $1`, [paId]);
+      // A blocked login links nothing.
+      await db.query(`UPDATE "user" SET banned = true WHERE id = $1`, [paId]);
+      const blocked = await share(api, `+919${digits.slice(1)}7`, base + 9).finally(() => db.query(`UPDATE "user" SET banned = false WHERE id = $1`, [paId]));
+      expect(blocked.text).toContain("cannot use Telegram now");
+      expect(await links()).toEqual([]);
     } finally {
+      for (const table of ["telegram_links", "telegram_link_requests"]) await db.query(`DELETE FROM ${table} WHERE "userId" IN (SELECT id FROM "user" WHERE email = 'pa@demo.local')`);
       if (driverId) await db.query(`DELETE FROM drivers WHERE id = $1`, [driverId]);
       await botSettings(page, false).catch(() => undefined);
       await db.end();

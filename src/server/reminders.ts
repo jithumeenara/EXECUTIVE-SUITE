@@ -13,6 +13,12 @@ import { executiveIdsFor } from "@/server/visibility";
 import { dayMessage } from "@/server/telegram/bot";
 import { TelegramError, chatGone, telegramCall } from "@/server/telegram/api";
 import { dropTelegramLink, telegramRole } from "@/server/telegram/links";
+import { oneLine } from "@/lib/schedule-alerts";
+import { b, fitLines } from "@/lib/tg-html";
+import { accountLang, tgLongDay, type TgLang } from "@/lib/tg-lang";
+import { botWords } from "@/lib/bot-words";
+import { fmt } from "@/i18n";
+import { notify, type Notice } from "@/server/notices";
 
 // Timed reminders, run by the worker every minute (scripts/worker.ts):
 //   - morning schedule (Telegram), end-of-day summary (Telegram),
@@ -25,7 +31,7 @@ import { dropTelegramLink, telegramRole } from "@/server/telegram/links";
 export type PlannedReminder =
   | { key: string; kind: "morning" | "evening"; userId: string; userName: string; chatId: string; text: string }
   | { key: string; kind: "start" | "finish"; userId: string; userName: string; chatId: string; text: string; keyboard: InlineKeyboard }
-  | { key: string; kind: "departure"; userIds: string[]; title: string; body: string; href: string };
+  | { key: string; kind: "departure"; userIds: string[]; title: string; say: Notice["say"]; href: string };
 
 const OFFICE: readonly Role[] = ["superadmin", "admin", "pa"];
 
@@ -34,25 +40,29 @@ interface LinkedPerson {
   name: string;
   role: Role;
   chatId: string;
+  lang: TgLang;
 }
 
 /** Linked chats whose account may use the bot now (same rules as the bot itself). */
 async function usableLinks(): Promise<LinkedPerson[]> {
   const [links, policy] = await Promise.all([
-    prisma.telegramLink.findMany({ include: { user: { select: { id: true, name: true, role: true, banned: true, twoFactorEnabled: true } } } }),
+    prisma.telegramLink.findMany({ include: { user: { select: { id: true, name: true, role: true, banned: true, twoFactorEnabled: true, locale: true, telegramLanguage: true } } } }),
     getTwoFactorPolicy(),
   ]);
   return links.flatMap((l) => {
     const role = telegramRole(l.user, policy);
-    return role ? [{ userId: l.user.id, name: l.user.name, role, chatId: l.chatId }] : [];
+    return role ? [{ userId: l.user.id, name: l.user.name, role, chatId: l.chatId, lang: accountLang(l.user) }] : [];
   });
 }
 
-async function eveningMessage(user: { id: string; role: Role }, date: string, now: Date): Promise<string> {
+async function eveningMessage(user: { id: string; role: Role; lang: TgLang }, date: string, now: Date): Promise<string> {
+  const w = botWords(user.lang).evening;
   const ids = await executiveIdsFor(user);
   const executives = await prisma.executive.findMany({ where: { active: true, ...(ids === null ? {} : { id: { in: ids } }) }, orderBy: { name: "asc" }, select: { id: true, name: true, defaultBufferMinutes: true } });
-  const out = [`🌙 End of day · ${formatLongDay(new Date(`${date}T12:00:00+05:30`))}`];
-  if (executives.length === 0) return `${out[0]}\n\nNo executive is assigned to you yet.`;
+  const noon = new Date(`${date}T12:00:00+05:30`);
+  const out = [w.title(user.lang === "en" ? formatLongDay(noon) : tgLongDay(noon, user.lang))];
+  const title = (t: string) => oneLine(t).slice(0, 200);
+  if (executives.length === 0) return `${out[0]}\n\n${botWords(user.lang).noExecutive}`;
   for (const e of executives) {
     const plan = await getDayPlan(e, date);
     // Drafts were never on the schedule, so they are not "not marked".
@@ -63,21 +73,21 @@ async function eveningMessage(user: { id: string; role: Role }, date: string, no
     const nextPlan = await getDayPlan(e, next);
     const tomorrow = nextPlan.analysis.programmes.find((p) => p.status !== "DRAFT");
     // For the office: has tomorrow been looked through?
-    const checked = tomorrow && OFFICE.includes(user.role) ? await getDayConfirmation(e.id, next, nextPlan).catch((err) => (console.error("Day confirmation could not be read:", err instanceof Error ? err.message : err), null)) : null;
+    const checked = tomorrow && OFFICE.includes(user.role) ? await getDayConfirmation(e.id, next, nextPlan, user.role).catch((err) => (console.error("Day confirmation could not be read:", err instanceof Error ? err.message : err), null)) : null;
     out.push(
       "",
-      e.name,
+      b(`👤 ${e.name}`),
       programmes.length === 0
-        ? "No programmes today."
-        : `Completed ${s.totals.completed} · Not marked ${s.totals.missed} · Cancelled/postponed ${s.totals.cancelledOrPostponed}${s.totals.extended ? ` · Ran over ${s.totals.extended} (+${formatDuration(s.totals.extendedMinutes)})` : ""}`,
-      ...s.rows.filter((r) => r.outcome === "in_progress").map((r) => `   Still going: “${r.title}” (from ${formatTime(r.officialStart)})`),
-      ...s.rows.filter((r) => r.outcome === "upcoming").map((r) => `   Still to come: “${r.title}” (${formatTime(r.officialStart)})`),
-      ...s.rows.filter((r) => r.outcome === "missed").map((r) => `   Not marked: “${r.title}” (${formatTime(r.officialStart)})`),
-      tomorrow ? `Tomorrow first: ${formatTime(tomorrow.start)} ${tomorrow.title}${tomorrow.venueName ? ` · ${tomorrow.venueName}` : ""}` : "Tomorrow: nothing scheduled.",
-      ...(checked ? [checked.state === "confirmed" ? "Tomorrow is confirmed." : checked.state === "changed" ? "Tomorrow changed after it was confirmed. Please look at it again." : "Tomorrow is not confirmed yet."] : []),
+        ? w.none
+        : `${w.totals(s.totals.completed, s.totals.missed, s.totals.cancelledOrPostponed)}${s.totals.extended ? ` · ${w.ranOver(s.totals.extended, formatDuration(s.totals.extendedMinutes))}` : ""}`,
+      ...s.rows.filter((r) => r.outcome === "in_progress").map((r) => w.stillGoing(title(r.title), formatTime(r.officialStart))),
+      ...s.rows.filter((r) => r.outcome === "upcoming").map((r) => w.toCome(title(r.title), formatTime(r.officialStart))),
+      ...s.rows.filter((r) => r.outcome === "missed").map((r) => w.notMarked(title(r.title), formatTime(r.officialStart))),
+      tomorrow ? w.tomorrowFirst(formatTime(tomorrow.start), title(tomorrow.title), tomorrow.venueName ? title(tomorrow.venueName) : null) : w.tomorrowNone,
+      ...(checked ? [checked.state === "confirmed" ? w.confirmed : checked.state === "changed" ? w.changedSince : w.notConfirmed] : []),
     );
   }
-  return out.join("\n").slice(0, 4000);
+  return fitLines(out, 4000, "…");
 }
 
 /** The IST days whose programmes can have a reminder due now (around midnight, the next or previous day too). */
@@ -100,9 +110,9 @@ export async function planReminders(now = new Date()): Promise<PlannedReminder[]
     const keys = links.flatMap((l) => [reminderKey.morning(l.userId, today), reminderKey.evening(l.userId, today)]);
     const logged = new Set((await prisma.reminderLog.findMany({ where: { key: { in: keys } }, select: { key: true } })).map((r) => r.key));
     for (const l of links) {
-      const me = { id: l.userId, role: l.role };
+      const me = { id: l.userId, role: l.role, lang: l.lang };
       const morning = reminderKey.morning(l.userId, today);
-      if (morningDue && !logged.has(morning)) planned.push({ key: morning, kind: "morning", userId: l.userId, userName: l.name, chatId: l.chatId, text: `☀️ Good morning. ${await dayMessage(me, today)}` });
+      if (morningDue && !logged.has(morning)) planned.push({ key: morning, kind: "morning", userId: l.userId, userName: l.name, chatId: l.chatId, text: `${botWords(l.lang).goodMorning}\n${await dayMessage(me, today)}` });
       const evening = reminderKey.evening(l.userId, today);
       if (eveningDue && !logged.has(evening) && (OFFICE.includes(l.role) || l.role === "executive")) {
         planned.push({ key: evening, kind: "evening", userId: l.userId, userName: l.name, chatId: l.chatId, text: await eveningMessage(me, today, now) });
@@ -138,8 +148,16 @@ export async function planReminders(now = new Date()): Promise<PlannedReminder[]
                 key: reminderKey.departure(p.id, p.start),
                 kind: "departure",
                 userIds: to,
+                // English for the dry run; each person gets it in their own language.
                 title: `Leave by ${formatTime(departAt)} for “${p.title}”`,
-                body: `${e.name}: “${p.title}” starts at ${formatTime(p.start)}${p.venueName ? ` at ${p.venueName}` : ""}.${plannedDeparture && plannedDeparture.getTime() !== departAt.getTime() ? ` Planned departure ${formatTime(plannedDeparture)}; leaving by ${formatTime(departAt)} keeps the buffer.` : ""}${gap?.status === "conflict" ? " The plan does not leave enough time: check the travel." : ""}`,
+                say: (t) => {
+                  const w = t.messages.leave;
+                  const time = formatTime(departAt);
+                  const start = formatTime(p.start);
+                  const planned = plannedDeparture && plannedDeparture.getTime() !== departAt.getTime() ? fmt(w.planned, { planned: formatTime(plannedDeparture), time }) : "";
+                  const head = p.venueName ? fmt(w.bodyAt, { executive: e.name, title: p.title, start, venue: p.venueName }) : fmt(w.body, { executive: e.name, title: p.title, start });
+                  return { title: fmt(w.title, { time, title: p.title }), body: `${head}${planned}${gap?.status === "conflict" ? w.short : ""}` };
+                },
                 href: `/programmes/${p.id}`,
               });
             }
@@ -148,11 +166,16 @@ export async function planReminders(now = new Date()): Promise<PlannedReminder[]
         // Questions with buttons, to the executive's linked PAs. The first answer wins.
         const end = effectiveEnd(p);
         if ((p.status === "PLANNED" || p.status === "CONFIRMED" || p.status === "EN_ROUTE") && questionDue(p.start, now)) {
-          const q = startQuestion({ programmeId: p.id, title: p.title, executive: e.name, start: formatTime(p.start), venue: p.venueName ?? null, ended: end <= now });
-          for (const l of linkedPas) planned.push({ key: reminderKey.start(p.id, l.userId, p.start), kind: "start", userId: l.userId, userName: l.name, chatId: l.chatId, text: q.text, keyboard: q.keyboard });
+          const ask = { programmeId: p.id, title: p.title, executive: e.name, start: formatTime(p.start), venue: p.venueName ?? null, ended: end <= now };
+          for (const l of linkedPas) {
+            const q = startQuestion(ask, l.lang);
+            planned.push({ key: reminderKey.start(p.id, l.userId, p.start), kind: "start", userId: l.userId, userName: l.name, chatId: l.chatId, text: q.text, keyboard: q.keyboard });
+          }
         } else if (p.status === "ONGOING" && questionDue(end, now)) {
-          const q = finishQuestion({ programmeId: p.id, title: p.title, executive: e.name, end });
-          for (const l of linkedPas) planned.push({ key: reminderKey.finish(p.id, l.userId, end), kind: "finish", userId: l.userId, userName: l.name, chatId: l.chatId, text: q.text, keyboard: q.keyboard });
+          for (const l of linkedPas) {
+            const q = finishQuestion({ programmeId: p.id, title: p.title, executive: e.name, end }, l.lang);
+            planned.push({ key: reminderKey.finish(p.id, l.userId, end), kind: "finish", userId: l.userId, userName: l.name, chatId: l.chatId, text: q.text, keyboard: q.keyboard });
+          }
         }
       }
     }
@@ -185,7 +208,7 @@ export async function runReminders(token: string | null, now = new Date()): Prom
     if (!(await claim(r.key))) continue;
     try {
       if (r.kind === "departure") {
-        await prisma.notification.createMany({ data: r.userIds.map((userId) => ({ userId, kind: "reminder.departure", severity: "warning", title: r.title, body: r.body, href: r.href })) });
+        await notify(prisma, r.userIds, { kind: "reminder.departure", severity: "warning", href: r.href, say: r.say });
       } else {
         await telegramCall("sendMessage", { chat_id: r.chatId, text: r.text, ...("keyboard" in r ? { reply_markup: r.keyboard } : {}), link_preview_options: { is_disabled: true } }, { token: token! });
       }

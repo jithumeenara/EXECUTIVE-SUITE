@@ -3,6 +3,7 @@
 import { useRef, useState, useTransition, type ReactNode } from "react";
 import { Check, RotateCcw } from "lucide-react";
 import { cn } from "@/components/ui";
+import { useT } from "@/i18n/client";
 import { toggleTask } from "./actions";
 
 /**
@@ -17,6 +18,7 @@ export function SwipeRow({ id, done, enabled = true, className, children }: { id
   const swiped = useRef(false);
   const [dx, setDx] = useState(0);
   const [pending, startTransition] = useTransition();
+  const t = useT().tasks;
   const threshold = () => Math.min(120, (rowRef.current?.offsetWidth ?? 320) * 0.35);
 
   if (!enabled) return <li className={className}>{children}</li>;
@@ -82,7 +84,7 @@ export function SwipeRow({ id, done, enabled = true, className, children }: { id
     >
       <div aria-hidden="true" className={cn("absolute inset-0 flex items-center gap-2 px-4 text-sm font-semibold", done ? "bg-ink-soft text-surface" : "bg-done text-white")}>
         {done ? <RotateCcw className="size-4" /> : <Check className="size-4" />}
-        {done ? "Reopen" : "Done"}
+        {done ? t.swipeReopen : t.swipeDone}
       </div>
       <div
         className={cn("relative touch-pan-y bg-surface", dx === 0 && "transition-transform motion-reduce:transition-none", pending && "opacity-60", className)}

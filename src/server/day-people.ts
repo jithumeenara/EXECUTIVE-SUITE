@@ -5,6 +5,7 @@ import { addDaysKey, istDayRange, parseDateKey } from "@/lib/time";
 import { dictionaryFor } from "@/i18n/server";
 import type { Locale } from "@/i18n";
 import type { Role } from "@/lib/permissions";
+import { driversOfDay } from "@/server/day-drivers";
 import { CATEGORY_SELECT, categoryView } from "@/server/staff-categories";
 
 // Who goes with an executive on one day (day_people). The caller has checked that the person may see
@@ -83,7 +84,9 @@ async function tripDrivers(executiveId: string, date: string): Promise<{ key: st
 
 export interface DayPeople {
   people: DayPersonView[];
-  /** Drivers of that day's trips who were not added by hand. */
+  /** The driver of the day (DayDriverRow shows them, not this list). */
+  dayDriver: string | null;
+  /** Drivers of that day's trips who were not added by hand, the driver of the day left out. */
   drivers: { key: string; name: string }[];
   options: PersonOption[];
   /** Nobody chosen yet: the people of the last day that had some, to start from. Not saved. */
@@ -91,9 +94,12 @@ export interface DayPeople {
 }
 
 export async function getDayPeople(executiveId: string, date: string, locale: Locale): Promise<DayPeople> {
-  const [rows, all, driving] = await Promise.all([stored(executiveId, date), dayPeopleOptions(executiveId, locale), tripDrivers(executiveId, date)]);
-  const drivers = driving.filter((d) => !rows.some((r) => r.key === d.key || (d.key.startsWith("name:") && r.name.toLowerCase() === d.name.toLowerCase())));
-  const options = all.filter((o) => !drivers.some((d) => d.key === o.key));
+  const [rows, all, driving, chosen] = await Promise.all([stored(executiveId, date), dayPeopleOptions(executiveId, locale), tripDrivers(executiveId, date), driversOfDay(date, [executiveId])]);
+  const id = chosen.get(executiveId)?.driver?.id;
+  const dayDriver = id ? personKey({ userId: null, driverId: id }) : null;
+  const drivers = driving.filter((d) => d.key !== dayDriver && !rows.some((r) => r.key === d.key || (d.key.startsWith("name:") && r.name.toLowerCase() === d.name.toLowerCase())));
+  // They come along anyway: nobody has to tick them (somebody ticked before stays in the list).
+  const options = all.filter((o) => !drivers.some((d) => d.key === o.key) && (o.key !== dayDriver || rows.some((r) => r.key === o.key)));
   const usable = new Set(all.map((o) => o.key));
   const people = rows.map((r) => ({ ...r, gone: !usable.has(r.key) }));
   let suggested: DayPeople["suggested"] = null;
@@ -109,5 +115,5 @@ export async function getDayPeople(executiveId: string, date: string, locale: Lo
       if (keys.length > 0) suggested = { date: lastKey, keys };
     }
   }
-  return { people, drivers, options, suggested };
+  return { people, dayDriver, drivers, options, suggested };
 }

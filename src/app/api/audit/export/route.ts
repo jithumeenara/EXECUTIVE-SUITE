@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { authorize } from "@/lib/authz";
-import { USER_MANAGERS } from "@/lib/permissions";
+import { SYSTEM_ADMINS, authorize } from "@/lib/authz";
+import { auditVisibleTo } from "@/server/hidden-admin";
 import { prisma } from "@/lib/db";
 import { audit } from "@/lib/audit";
 import { auditWhere, parseAuditFilter } from "@/lib/audit-filter";
@@ -13,13 +13,13 @@ const MAX_ROWS = 10_000;
 export async function GET(request: NextRequest) {
   let user;
   try {
-    user = await authorize(USER_MANAGERS);
+    user = await authorize(SYSTEM_ADMINS);
   } catch {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
   const filter = parseAuditFilter((k) => request.nextUrl.searchParams.get(k) ?? undefined);
   const rows = await prisma.auditLog.findMany({
-    where: auditWhere(filter),
+    where: { AND: [auditWhere(filter), await auditVisibleTo(user.role)] },
     include: { actor: { select: { name: true, email: true } } },
     orderBy: { id: "desc" },
     take: MAX_ROWS,

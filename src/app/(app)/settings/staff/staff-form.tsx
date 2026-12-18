@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { Check } from "lucide-react";
-import { ActionForm, FormActions, QuickActionForm, SubmitButton, TextAreaField, TextField, useFormCtx } from "@/components/form";
+import { ActionForm, FormActions, QuickActionForm, SubmitButton, TextAreaField, TextField, useFormCtx, useSay } from "@/components/form";
 import { buttonClass, cn } from "@/components/ui";
 import { fmt } from "@/i18n";
 import { useT } from "@/i18n/client";
@@ -129,6 +129,7 @@ function Choice({
   onChange?: (v: string) => void;
 }) {
   const { state } = useFormCtx();
+  const say = useSay();
   const error = state.fieldErrors?.[name];
   return (
     <fieldset className="space-y-1.5">
@@ -155,7 +156,7 @@ function Choice({
           </label>
         ))}
       </div>
-      {error ? <p className={cn("text-sm font-medium text-brand-700")}>{error}</p> : hint && <p className="text-xs text-muted">{hint}</p>}
+      {error ? <p className={cn("text-sm font-medium text-brand-700")}>{say(error)}</p> : hint && <p className="text-xs text-muted">{hint}</p>}
       {after}
     </fieldset>
   );

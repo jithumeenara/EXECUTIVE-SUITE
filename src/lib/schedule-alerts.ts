@@ -83,11 +83,11 @@ export const ESCALATE_LOOKBACK_HOURS = 12;
  * The clock runs from the forecast start (`expectedStart`) when it is later than the official one:
  * while the previous programme is recorded as running over, the next one is not "unmarked" yet.
  */
-export function unmarkedProgrammes<T extends { id: string; start: Date; status: string; expectedStart?: Date | null }>(programmes: T[], now = new Date()): T[] {
+export function unmarkedProgrammes<T extends { id: string; start: Date; status: string; expectedStart?: Date | null }>(programmes: T[], now = new Date(), afterMin = ESCALATE_AFTER_MIN): T[] {
   return programmes.filter((p) => {
     const from = p.expectedStart && p.expectedStart > p.start ? p.expectedStart : p.start;
     const since = now.getTime() - from.getTime();
-    return ["PLANNED", "CONFIRMED", "EN_ROUTE"].includes(p.status) && since >= ESCALATE_AFTER_MIN * 60_000 && since <= ESCALATE_WITHIN_HOURS * 3600_000;
+    return ["PLANNED", "CONFIRMED", "EN_ROUTE"].includes(p.status) && since >= afterMin * 60_000 && since <= ESCALATE_WITHIN_HOURS * 3600_000;
   });
 }
 

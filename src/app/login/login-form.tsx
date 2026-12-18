@@ -35,6 +35,8 @@ export function LoginForm() {
         error.status === 423
           ? // The server's English message names the exact time the lock ends.
             locale === "en" && error.message ? error.message : t.login.locked
+          : error.code === "LOGIN_ENDED"
+            ? t.login.ended
           : error.status === 429
             ? t.login.tooMany
             : !error.status || error.status >= 500

@@ -14,8 +14,10 @@ import { addDaysKey, formatTime, istDateKey, istDayRange, istMonthRange, parseDa
 import { resolveExecutive } from "@/server/executives";
 import { getDayPlan } from "@/server/day-plan";
 import { venueOptions } from "@/server/options";
+import { mapsReady } from "@/server/google-maps";
 import { quickStart } from "@/lib/quick-add";
 import { QuickAdd } from "../programmes/quick-add";
+import { getTravelDefaults } from "@/server/system-settings";
 import { fmt } from "@/i18n";
 import { getDictionary, getLocale } from "@/i18n/server";
 import { longDay, monthName, shortDay, weekdayNames, weekdayShort } from "@/i18n/dates";
@@ -137,7 +139,7 @@ export default async function CalendarPage({ searchParams }: PageProps<"/calenda
       <PageHeader
         title={c.title}
         description={c.description}
-        addDialog={manage && <QuickAdd executive={{ id: executive.id, name: executive.name }} showName={executives.length > 1} venues={venues} date={addDay} start={quickStart(addDay === today, formatTime(new Date()))} today={today} label={c.add} />}
+        addDialog={manage && <QuickAdd google={await mapsReady()} executive={{ id: executive.id, name: executive.name }} showName={executives.length > 1} venues={venues} date={addDay} start={quickStart(addDay === today, formatTime(new Date()))} today={today} label={c.add} minutes={(await getTravelDefaults()).programmeMinutes} />}
         actions={executives.length > 1 && <QuerySelect param="exec" value={executive.id} label={c.executive} options={executives.map((e) => ({ value: e.id, label: e.name }))} />}
       />
       <ViewSwitch items={VIEWS.map((v) => ({ href: link(`date=${date}`, v), label: c[v], active: v === view }))} />

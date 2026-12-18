@@ -4,7 +4,7 @@ import { authFile, demoLogin, envValue } from "./helpers";
 
 const BASE = process.env.E2E_BASE_URL!;
 const BOT = "EsTestOfficeBot";
-const FAKE_TOKEN = "123456789:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+const FAKE_TOKEN = "123456789:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"; // secret-scan: example
 
 /** "YYYY-MM-DD" in India time, `days` from today. */
 function istDay(days: number) {

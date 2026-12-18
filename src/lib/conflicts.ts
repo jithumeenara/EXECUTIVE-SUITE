@@ -44,7 +44,12 @@ export interface PlanJourney {
   arriveAt: Date;
   /** Door-to-door travel time in minutes. */
   travelMinutes: number;
+  /** Every leg goes by road (own or arranged car). Unknown when left out. */
+  byRoad?: boolean;
 }
+
+/** A road trip of at least this many minutes that cannot be made gets "a train or flight may be quicker". */
+export const LONG_ROAD_MIN = 180;
 
 export type IssueKind =
   | "OVERLAP"
@@ -54,7 +59,8 @@ export type IssueKind =
   | "MISSING_VENUE"
   | "LATE_ARRIVAL"
   | "EARLY_DEPARTURE"
-  | "KNOCK_ON_DELAY";
+  | "KNOCK_ON_DELAY"
+  | "DUPLICATE";
 
 export type Severity = "critical" | "warning";
 
@@ -86,6 +92,10 @@ export interface IssueFacts {
   estimate?: boolean;
   /** Even leaving when the earlier programme starts is too late: only moving the later one helps. */
   moveOnly?: boolean;
+  /** The trip is a long one by road: a train or flight may be quicker (only advice). */
+  longRoad?: boolean;
+  /** The same programme more than once on the day: when each copy starts. */
+  starts?: Date[];
 }
 
 export interface Issue {
@@ -201,6 +211,28 @@ export function analyseDay(all: PlanProgramme[], journeys: PlanJourney[], buffer
       facts: { a: a.title, depart: j.departAt, aEnd: effectiveEnd(a) },
     });
 
+  // The same programme put on the day twice: the same name (case and spaces aside) at the same place, or
+  // where one has no place yet. Drafts do not count. Shown once, with every copy, as one to check.
+  const sameName = new Map<string, PlanProgramme[]>();
+  for (const p of programmes) {
+    if (p.status === "DRAFT") continue;
+    const key = p.title.trim().replace(/\s+/g, " ").toLowerCase();
+    sameName.set(key, [...(sameName.get(key) ?? []), p]);
+  }
+  for (const copies of sameName.values()) {
+    if (copies.length < 2) continue;
+    const places = new Set(copies.map((c) => c.venueId).filter((v) => v !== null));
+    if (places.size > 1) continue;
+    issues.push({
+      kind: "DUPLICATE",
+      severity: "warning",
+      programmeIds: copies.map((c) => c.id),
+      message: `“${copies[0].title}” is on the day ${copies.length} times (${copies.map((c) => hhmm(c.start)).join(", ")}).`,
+      suggestion: "If it was entered twice, remove one.",
+      facts: { a: copies[0].title, starts: copies.map((c) => c.start) },
+    });
+  }
+
   for (const p of programmes) {
     if (!p.venueId) {
       issues.push({
@@ -289,7 +321,10 @@ export function analyseDay(all: PlanProgramme[], journeys: PlanJourney[], buffer
           programmeIds: [a.id, b.id],
           message: `${travel === 0 ? `The tea break before “${b.title}” needs ${dur(brk)}` : `Travel to “${b.title}” needs ${about}${dur(travel)}${est}${tea}`} but there is only ${dur(available)}. The executive would arrive about ${dur(needed - available)} late.`,
           suggestion: moveOnly ? `Ask to move “${b.title}”.${confirm}` : `Leave “${a.title}” by ${hhmm(latestDeparture)}, or ask to move “${b.title}”.${confirm}`,
-          facts: { a: a.title, b: b.title, travel, brk, available, late: needed - available, leaveBy: latestDeparture, estimate: guess, moveOnly },
+          facts: {
+            a: a.title, b: b.title, travel, brk, available, late: needed - available, leaveBy: latestDeparture, estimate: guess, moveOnly,
+            ...(travel >= LONG_ROAD_MIN && (journey ? journey.byRoad === true : !sameVenue) ? { longRoad: true } : {}),
+          },
         });
       } else if (available >= 0 && slack < 0) {
         status = status === "conflict" ? status : "tight";

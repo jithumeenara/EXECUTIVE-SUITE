@@ -133,7 +133,7 @@ describe("short links (share.google, maps.app.goo.gl, goo.gl/maps)", () => {
     const call = seen.find((c) => c.url.hostname === "places.googleapis.com")!;
     expect(call.method).toBe("POST");
     expect(call.url.href).toBe("https://places.googleapis.com/v1/places:searchText");
-    expect(call.headers).toMatchObject({ "x-goog-api-key": "test-key", "x-goog-fieldmask": "places.id,places.location,places.displayName,places.formattedAddress" });
+    expect(call.headers).toMatchObject({ "x-goog-api-key": "test-key", "x-goog-fieldmask": "places.id,places.location,places.displayName,places.formattedAddress,places.addressComponents" });
     expect(JSON.parse(call.body!)).toMatchObject({ textQuery: "Vizhinjam Harbour Rd, Keralam 695521", regionCode: "IN", pageSize: 1 });
   });
 
@@ -182,7 +182,7 @@ describe("Place ID and Places API (New)", () => {
     const net = fakeHttp(page(JSON.stringify({ id: "ChIJN1t_tDeuEmsRUsoyG83frY4", location: { latitude: 8.5581, longitude: 76.8816 }, displayName: { text: "Technopark" }, formattedAddress: "Kazhakkoottam, Kerala" })));
     const r = await coordinatesFromMapsLink(placeLink, { http: net.http, ...withKey() });
     expect(r).toMatchObject({ ok: true, latitude: 8.5581, longitude: 76.8816, source: "place_id", confidence: "high", address: "Kazhakkoottam, Kerala" });
-    expect(net.calls[0]).toMatchObject({ method: "GET", headers: { "x-goog-api-key": "test-key", "x-goog-fieldmask": "id,location,formattedAddress" } });
+    expect(net.calls[0]).toMatchObject({ method: "GET", headers: { "x-goog-api-key": "test-key", "x-goog-fieldmask": "id,location,formattedAddress,addressComponents" } });
     expect(net.urls()).toEqual(["https://places.googleapis.com/v1/places/ChIJN1t_tDeuEmsRUsoyG83frY4"]);
   });
 

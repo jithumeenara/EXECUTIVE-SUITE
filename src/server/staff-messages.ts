@@ -9,6 +9,7 @@ import { addDaysKey, istDateKey } from "@/lib/time";
 import { claim, retryable, unreachable } from "@/server/reminders";
 import { getReminderSettings } from "@/server/system-settings";
 import { chatGone, telegramCall } from "@/server/telegram/api";
+import { dropTelegramLink } from "@/server/telegram/links";
 import { TRIP, drives, loadDay, loginMarks, overCard, programmesOn, staffChats, staffThere, tripCard, type StaffChat } from "@/server/telegram/staff-chats";
 
 // Messages to staff on Telegram, run by the worker every minute:
@@ -50,7 +51,7 @@ async function planSheets(chats: StaffChat[], now: Date, times: { morning: numbe
       if (m && Number(m[2]) > (sent.get(m[1])?.n ?? 0)) sent.set(m[1], { n: Number(m[2]), hash: m[3], ends: Number(m[4]), at: l.sentAt });
     }
     // A day their login does not open (yet) is not an empty day: nothing is said about it.
-    const people = chats.filter((c) => (due || sent.has(c.driverId)) && (!c.staff || dayAllowed(c.staff.range, today, date)));
+    const people = chats.filter((c) => (due || sent.has(c.driverId)) && (!c.staff || dayAllowed(c.staff, today, date)));
     if (people.length === 0) continue;
     const day = await loadDay(date, people.map((p) => p.driverId));
     for (const who of people) {
@@ -70,7 +71,7 @@ async function planSheets(chats: StaffChat[], now: Date, times: { morning: numbe
       if (has && ends <= minute && last.ends <= minute) continue;
       const seen = logged.find((l) => l.key === seenKey + print);
       const settled = seen !== undefined && now.getTime() - seen.sentAt.getTime() >= SETTLE_MIN * 60_000;
-      const text = sheetText(date, today, sections, has);
+      const text = sheetText(date, today, sections, has, who.lang);
       if (settled) out.push({ kind: "sheet", waits: false, who, date, text, key: `sheet:${date}:${who.driverId}:${(last?.n ?? 0) + 1}:${print}:${ends}` });
       else out.push({ kind: "sheet", waits: true, who, date, text, key: seenKey + print });
     }
@@ -98,10 +99,10 @@ async function planTripsOff(chats: StaffChat[], now: Date, lead: number | null):
     const first = j?.segments[0];
     // On its way: over for the driver of the first leg, still to come for the driver of a later one.
     if (j?.actualArrival || (j?.actualDeparture && (leg ? leg === first : leaves.getTime() === first?.departAt.getTime()))) return [];
-    if (!j || !leg || j.status === "CANCELLED") return [{ ...off, text: tripOffText(leaves) }];
+    if (!j || !leg || j.status === "CANCELLED") return [{ ...off, text: tripOffText(leaves, who.lang) }];
     // A new time that is near has its own message with the button.
     if (leg.departAt.getTime() === leaves.getTime() || tripDue(leg.departAt, now, lead) || logged.some((l) => l.key === tripKey(journeyId, who, leg.departAt))) return [];
-    return [{ ...off, text: tripMovedText(leaves, leg.departAt) }];
+    return [{ ...off, text: tripMovedText(leaves, leg.departAt, who.lang) }];
   });
 }
 
@@ -122,7 +123,7 @@ async function planTrips(chats: StaffChat[], now: Date, lead: number | null): Pr
       const card = tripCard(who, j);
       // Already marked as far as this person can: nothing left to tell.
       if (j.actualDeparture && leg === j.segments[0] && nextMark(card) === null) return [];
-      return [{ kind: "trip", waits: false, who, text: tripText(card), keyboard: tripKeyboard(card), key: tripKey(j.id, who, leg.departAt) }];
+      return [{ kind: "trip", waits: false, who, text: tripText(card, who.lang), keyboard: tripKeyboard(card, who.lang), key: tripKey(j.id, who, leg.departAt) }];
     }),
   );
 }
@@ -134,7 +135,9 @@ async function planQuestions(chats: StaffChat[], now: Date): Promise<StaffMessag
     if (!overDue(card, now)) continue;
     const there = await staffThere(p);
     for (const who of chats) {
-      if (there.has(who.driverId) && loginMarks(who, p, now)) out.push({ kind: "over", waits: false, who, text: overText(card), keyboard: overKeyboard(card), key: `ask-over:${p.id}:${who.linkId}:${card.end.toISOString()}` });
+      // A PA is asked about a programme that is going on by the office's own question (reminders.ts).
+      if (who.office === "pa" && p.status === "ONGOING") continue;
+      if (there.has(who.driverId) && loginMarks(who, p, now)) out.push({ kind: "over", waits: false, who, text: overText(card, who.lang), keyboard: overKeyboard(card, who.lang), key: `ask-over:${p.id}:${who.linkId}:${card.end.toISOString()}` });
     }
   }
   return out;
@@ -171,7 +174,8 @@ export async function runStaffMessages(token: string | null, now = new Date()): 
     } catch (err) {
       done.failed++;
       console.error(`Staff message ${m.kind} failed:`, err instanceof Error ? err.message : err);
-      if (chatGone(err)) {
+      if (chatGone(err) && m.who.office) await dropTelegramLink(m.who.userId!, "the chat no longer accepts messages", null, prisma, false).catch(() => undefined);
+      else if (chatGone(err)) {
         // The person blocked the bot or the chat is gone: stop sending there.
         await prisma
           .$transaction(async (tx) => {

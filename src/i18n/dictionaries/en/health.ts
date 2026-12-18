@@ -1,0 +1,23 @@
+// The server's health on the System page, and what the Global Administrator is told when it goes wrong.
+export const health = {
+  title: "Server health",
+  desc: "Backups, certificate, disk and messages on their way.",
+  allWell: "All well",
+  look: "Look at this",
+  notHere: "Not set up here",
+  backup: "Last backup",
+  changes: "Changes since, saved",
+  drill: "Last restore test",
+  certificate: "HTTPS certificate",
+  queue: "Messages waiting for Telegram",
+  disk: "Free disk space",
+  never: "Never",
+  ago: "{when}",
+  ends: "Ends {date} ({days} days)",
+  ended: "Ended {date}",
+  percent: "{value}%",
+  waiting: "{count}, the oldest from {time}",
+  none: "None",
+  alertTitle: "The server needs a look: {what}",
+  alertBody: "Open System configuration → Server health. {detail}",
+};

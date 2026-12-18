@@ -5,11 +5,16 @@ import { MANAGERS, requireUser, visibleExecutiveIds } from "@/lib/authz";
 import { USER_MANAGERS } from "@/lib/permissions";
 import { prisma } from "@/lib/db";
 import { ExecutiveForm, PaAssignmentForm } from "../../executive-form";
+import { fmt } from "@/i18n";
+import { getDictionary } from "@/i18n/server";
 
-export const metadata: Metadata = { title: "Edit executive" };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: (await getDictionary()).executives.editTitle };
+}
 
 export default async function EditExecutivePage({ params }: PageProps<"/settings/executives/[id]/edit">) {
-  const me = await requireUser(MANAGERS);
+  const [me, dict] = await Promise.all([requireUser(MANAGERS), getDictionary()]);
+  const t = dict.executives;
   const managesPas = USER_MANAGERS.includes(me.role);
   if (!managesPas && !me.canEditExecutives) redirect("/?denied=1");
   const { id } = await params;
@@ -31,20 +36,20 @@ export default async function EditExecutivePage({ params }: PageProps<"/settings
   ]);
   return (
     <div className="mx-auto max-w-2xl">
-      <PageHeader title={me.canEditExecutives ? "Edit executive" : e.name} back={{ href: "/settings/executives", label: "Executives" }} />
+      <PageHeader title={me.canEditExecutives ? t.editTitle : e.name} back={{ href: "/settings/executives", label: t.title }} />
       {!me.canEditExecutives ? (
         <Card>
-          <CardHeader title="Details" />
+          <CardHeader title={t.details} />
           <CardBody>
             <dl>
-              <Detail label="Name">{e.name}</Detail>
-              <Detail label="Designation">{e.designation}</Detail>
-              <Detail label="Linked login">{e.user ? `${e.user.name} (${e.user.email})` : null}</Detail>
-              <Detail label="Travel buffer">{e.defaultBufferMinutes} min</Detail>
-              <Detail label="Status">{e.active ? "Active" : "Inactive"}</Detail>
+              <Detail label={t.name}>{e.name}</Detail>
+              <Detail label={t.designation}>{e.designation}</Detail>
+              <Detail label={t.linkedLogin}>{e.user ? `${e.user.name} (${e.user.email})` : null}</Detail>
+              <Detail label={t.travelBuffer}>{fmt(t.minutes, { min: e.defaultBufferMinutes })}</Detail>
+              <Detail label={t.status}>{e.active ? t.active : t.inactive}</Detail>
             </dl>
             <div className="mt-3">
-              <Alert tone="info">Only a Global Administrator, or someone they allowed, can change these details.</Alert>
+              <Alert tone="info">{t.onlyAllowed}</Alert>
             </div>
           </CardBody>
         </Card>
@@ -69,7 +74,7 @@ export default async function EditExecutivePage({ params }: PageProps<"/settings
       )}
       {managesPas && (
       <Card className="mt-4">
-        <CardHeader title="PAs" description="Who looks after this executive." />
+        <CardHeader title={t.pas} description={t.pasDesc} />
         <CardBody>
           <PaAssignmentForm
             executiveId={e.id}

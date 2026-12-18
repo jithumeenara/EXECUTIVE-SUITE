@@ -14,6 +14,7 @@ async function visibleTask(user: CurrentUser, id: string) {
 import { enumOf, errorState, formObject, optionalIstDateTime, optionalText, optionalUuid, requiredText, zodErrors, type FormState } from "@/lib/forms";
 import { TASK_PRIORITIES, TASK_PRIORITY, TASK_STATUS, TASK_STATUSES } from "@/lib/labels";
 import { formatDateTime } from "@/lib/time";
+import { KEEP_HIDDEN, isGlobalAdmin, seesGlobalAdmin } from "@/lib/hidden-admin";
 
 const TaskSchema = z.object({
   id: z.string().optional(),
@@ -42,9 +43,13 @@ export async function saveTask(_: FormState, formData: FormData): Promise<FormSt
       await assertExecutiveVisible(user, prog.executiveId);
     }
     if (id && !(await visibleTask(user, id))) throw new AuthorizationError("This task no longer exists.");
+    // "keep": the person already holding the task, whom this user may not see (src/lib/hidden-admin.ts).
+    if (data.assigneeId === KEEP_HIDDEN) data.assigneeId = id ? ((await prisma.task.findUnique({ where: { id }, select: { assigneeId: true } }))?.assigneeId ?? null) : null;
     if (data.assigneeId) {
-      const assignee = await prisma.user.findUnique({ where: { id: data.assigneeId }, select: { id: true, deletedAt: true } });
-      if (!assignee || assignee.deletedAt) return { error: "Choose a valid person.", fieldErrors: { assigneeId: "Choose a valid person." } };
+      const assignee = await prisma.user.findUnique({ where: { id: data.assigneeId }, select: { id: true, deletedAt: true, role: true } });
+      // The Global Administrator is nobody's choice but their own (a task they already hold may stay).
+      const hidden = assignee && isGlobalAdmin(assignee.role) && !seesGlobalAdmin(user.role) && !(id && (await prisma.task.count({ where: { id, assigneeId: assignee.id } })) > 0);
+      if (!assignee || assignee.deletedAt || hidden) return { error: "Choose a valid person.", fieldErrors: { assigneeId: "Choose a valid person." } };
     }
 
     const completedAt = data.status === "DONE" ? new Date() : null;

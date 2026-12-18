@@ -45,6 +45,22 @@ describe("issue wording", () => {
     expect(issueText(i, "en").detail).toContain("Leave “A” by 09:35");
   });
 
+  it("a long road trip that cannot be made suggests a train or flight; a short one or a train does not", () => {
+    const road = analyseDay(day, journeys.map((j) => ({ ...j, byRoad: true })), 15).issues.find((i) => i.kind === "IMPOSSIBLE_TRAVEL")!;
+    expect(road.facts.longRoad).toBe(true);
+    expect(issueText(road, "en").detail).toContain("A train or flight may be quicker for a road trip this long.");
+    expect(issueText(road, "ml").detail).toContain("ട്രെയിനോ വിമാനമോ");
+    // The planned journey is a train: no such advice.
+    const train = analyseDay(day, journeys.map((j) => ({ ...j, byRoad: false })), 15).issues.find((i) => i.kind === "IMPOSSIBLE_TRAVEL")!;
+    expect(train.facts.longRoad).toBeUndefined();
+    expect(issueText(train, "en").detail).not.toContain("train or flight");
+    // No journey, a road estimate of 4 h: advice; of 70 min: none.
+    const far = analyseDay([prog("a", "A", "09:00", "10:00", "v1"), prog("b", "B", "11:00", "12:00", "v2")], [], 15, { "a>b": { minutes: 240, detail: "160 km" } as never });
+    expect(far.issues.find((x) => x.kind === "IMPOSSIBLE_TRAVEL")!.facts.longRoad).toBe(true);
+    const near = analyseDay([prog("a", "A", "09:00", "10:00", "v1"), prog("b", "B", "10:30", "12:00", "v2")], [], 15, { "a>b": { minutes: 70, detail: "70 km" } as never });
+    expect(near.issues.find((x) => x.kind === "IMPOSSIBLE_TRAVEL")!.facts.longRoad).toBeUndefined();
+  });
+
   it("durations in both languages", () => {
     expect(durationText(45, "en")).toBe("45 min");
     expect(durationText(90, "en")).toBe("1 h 30 min");

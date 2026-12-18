@@ -5,7 +5,7 @@ import { DialogButton } from "@/components/dialog";
 import { ActionForm, SubmitButton, TextField, useFormCtx } from "@/components/form";
 import { fmt } from "@/i18n";
 import { useT } from "@/i18n/client";
-import { AccessFields, type AccessValues } from "./access-fields";
+import { AccessFields, type AccessValues, type LoginEnd } from "./access-fields";
 import { giveStaffLogin, saveStaffAccess } from "./login-actions";
 
 export interface ExecutiveOption {
@@ -36,7 +36,7 @@ function Executives({ options, chosen }: { options: ExecutiveOption[]; chosen: s
 }
 
 /** "Give a login": user name, first password, what they see and for whom. */
-export function GiveLogin({ driverId, name, defaults, executives }: { driverId: string; name: string; defaults: AccessValues; executives: ExecutiveOption[] }) {
+export function GiveLogin({ driverId, name, defaults, end, executives, allowAdmin }: { driverId: string; name: string; defaults: AccessValues; end: LoginEnd; executives: ExecutiveOption[]; allowAdmin: boolean }) {
   const t = useT().staffLogin;
   return (
     <DialogButton label={t.give} title={fmt(t.giveTitle, { name })} icon={<KeyRound className="size-4" aria-hidden="true" />}>
@@ -44,11 +44,12 @@ export function GiveLogin({ driverId, name, defaults, executives }: { driverId: 
         <input type="hidden" name="driverId" value={driverId} />
         <div className="grid gap-4 sm:grid-cols-2">
           <TextField label={t.login} name="login" required autoComplete="off" autoCapitalize="none" spellCheck={false} maxLength={200} hint={t.loginHint} />
-          {/* Shown as typed: the Global Administrator has to tell it to the person. */}
+          {/* Shown as typed: whoever gives the login has to tell it to the person. */}
           <TextField label={t.password} name="password" required autoComplete="off" autoCapitalize="none" spellCheck={false} maxLength={128} hint={t.passwordHint} />
         </div>
-        <AccessFields values={defaults} />
-        <Executives options={executives} chosen={executives.length === 1 ? [executives[0].id] : []} />
+        <AccessFields values={defaults} end={end} allowAdmin={allowAdmin}>
+          <Executives options={executives} chosen={executives.length === 1 ? [executives[0].id] : []} />
+        </AccessFields>
         <SubmitButton className="w-full sm:w-auto">{t.create}</SubmitButton>
       </ActionForm>
     </DialogButton>
@@ -56,13 +57,14 @@ export function GiveLogin({ driverId, name, defaults, executives }: { driverId: 
 }
 
 /** The access of a login that exists. */
-export function AccessForm({ driverId, values, executives, chosen }: { driverId: string; values: AccessValues; executives: ExecutiveOption[]; chosen: string[] }) {
+export function AccessForm({ driverId, values, end, executives, chosen, allowAdmin }: { driverId: string; values: AccessValues; end: LoginEnd; executives: ExecutiveOption[]; chosen: string[]; allowAdmin: boolean }) {
   const t = useT().staffLogin;
   return (
     <ActionForm action={saveStaffAccess}>
       <input type="hidden" name="driverId" value={driverId} />
-      <AccessFields values={values} />
-      <Executives options={executives} chosen={chosen} />
+      <AccessFields values={values} end={end} allowAdmin={allowAdmin}>
+        <Executives options={executives} chosen={chosen} />
+      </AccessFields>
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-4">
         <SubmitButton>{t.save}</SubmitButton>
         <p className="text-xs text-muted">{t.roleChange}</p>

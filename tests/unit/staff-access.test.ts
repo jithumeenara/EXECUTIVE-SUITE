@@ -3,6 +3,7 @@ import { drivesJourney, journeyAllowed, programmeAllowed, rangeDays, tripEnds, t
 import { isUserNameLogin, loginLabel, toLoginEmail } from "@/lib/login-name";
 import { navFor } from "@/components/shell/nav-items";
 import { settingsFor } from "@/components/shell/settings-items";
+import { en } from "@/i18n/dictionaries/en";
 import { EVERYONE, NOT_STAFF, assignableRoles, canManageAccount } from "@/lib/permissions";
 
 const TODAY = "2026-12-15";
@@ -86,9 +87,9 @@ describe("the staff role is closed by default", () => {
     for (const r of ["admin", "pa", "executive", "staff"] as const) expect(canManageAccount(r, "staff")).toBe(false);
   });
   it("gets a short menu", () => {
-    expect(navFor("staff").map((i) => i.key)).toEqual(["home", "calendar", "travel", "tasks", "settings"]);
-    expect(navFor("staff", { todayOnly: true }).map((i) => i.key)).toEqual(["home", "travel", "tasks", "settings"]);
-    expect(settingsFor("staff").flatMap((g) => g.items.map((i) => i.key))).toEqual(["security"]);
+    expect(navFor("staff").map((i) => i.key)).toEqual(["home", "calendar", "travel", "tasks", "finance", "settings"]);
+    expect(navFor("staff", { todayOnly: true }).map((i) => i.key)).toEqual(["home", "travel", "tasks", "finance", "settings"]);
+    expect(settingsFor("staff", {}, en.settingsMenu).flatMap((g) => g.items.map((i) => i.key))).toEqual(["security"]);
   });
 });
 

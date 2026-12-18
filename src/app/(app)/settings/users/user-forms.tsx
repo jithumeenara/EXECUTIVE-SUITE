@@ -3,22 +3,26 @@
 import { useState } from "react";
 import { ActionForm, SelectField, SubmitButton, TextField, useFormCtx } from "@/components/form";
 import { buttonClass } from "@/components/ui";
-import { ROLE_HINTS, ROLE_LABELS, type Role } from "@/lib/permissions";
+import type { Role } from "@/lib/roles";
+import { fmt } from "@/i18n";
 import { useT } from "@/i18n/client";
 import { createInvitation, createUser, deleteUser, editUser, handOverGlobalAdmin, resetUserPassword, resetUserTwoFactor, saveStaffPhone, setAccountLimits, setExecutiveGrant, updateUserRole } from "../actions";
 
-const options = (roles: Role[]) => roles.map((r) => ({ value: r, label: ROLE_LABELS[r] }));
-const hint = (roles: Role[]) => roles.map((r) => `${ROLE_LABELS[r]}: ${ROLE_HINTS[r]}`).join(" ");
+type Words = ReturnType<typeof useT>;
+const options = (t: Words, roles: Role[]) => roles.map((r) => ({ value: r, label: t.roles[r] }));
+const hint = (t: Words, roles: Role[]) => roles.map((r) => `${t.roles[r]}: ${t.users.roleHints[r]}`).join(" ");
 
 /** `roles`: the roles the signed-in administrator may give. */
 export function CreateUserForm({ roles }: { roles: Role[] }) {
+  const t = useT();
+  const f = t.users.form;
   return (
     <ActionForm action={createUser}>
-      <TextField label="Full name" name="name" required autoComplete="off" />
-      <TextField label="Email" name="email" type="email" required autoComplete="off" />
-      <SelectField label="Role" name="role" defaultValue="pa" options={options(roles)} hint={hint(roles)} />
-      <TextField label="Temporary password" name="password" type="password" required minLength={12} autoComplete="new-password" hint="At least 12 characters. Ask them to change it after first sign-in." />
-      <SubmitButton>Create account</SubmitButton>
+      <TextField label={f.fullName} name="name" required autoComplete="off" />
+      <TextField label={f.email} name="email" type="email" required autoComplete="off" />
+      <SelectField label={t.users.role} name="role" defaultValue="pa" options={options(t, roles)} hint={hint(t, roles)} />
+      <TextField label={f.tempPassword} name="password" type="password" required minLength={12} autoComplete="new-password" hint={f.tempPasswordHint} />
+      <SubmitButton>{f.createAccount}</SubmitButton>
     </ActionForm>
   );
 }
@@ -58,7 +62,7 @@ export function EditUserForm({
       <TextField label={t.users.phone} name="phone" type="tel" defaultValue={phone} autoComplete="off" hint={t.users.phoneHint} />
       <SelectField label={t.staff.category} name="categoryId" defaultValue={categoryId} options={categories} placeholder="—" hint={t.users.categoryHint} />
       {canRole ? (
-        <SelectField label={t.users.role} name="role" defaultValue={role} options={options(roles)} hint={t.users.roleHint} />
+        <SelectField label={t.users.role} name="role" defaultValue={role} options={options(t, roles)} hint={t.users.roleHint} />
       ) : (
         <p className="text-sm text-muted">
           {t.users.role}: <span className="font-semibold text-ink">{t.roles[role]}</span>
@@ -70,26 +74,29 @@ export function EditUserForm({
 }
 
 export function RoleForm({ userId, role, roles }: { userId: string; role: string; roles: Role[] }) {
+  const t = useT();
   return (
     <ActionForm action={updateUserRole}>
       <input type="hidden" name="userId" value={userId} />
-      <SelectField label="Role" name="role" defaultValue={role} options={options(roles)} hint="The user is signed out and gets the new role at next sign-in." />
-      <SubmitButton variant="secondary">Save role</SubmitButton>
+      <SelectField label={t.users.role} name="role" defaultValue={role} options={options(t, roles)} hint={t.users.form.roleSignOut} />
+      <SubmitButton variant="secondary">{t.users.form.saveRole}</SubmitButton>
     </ActionForm>
   );
 }
 
 export function ResetPasswordForm({ userId }: { userId: string }) {
+  const f = useT().users.form;
   return (
     <ActionForm action={resetUserPassword}>
       <input type="hidden" name="userId" value={userId} />
-      <TextField label="New password" name="newPassword" type="password" required minLength={12} autoComplete="new-password" />
-      <SubmitButton variant="secondary">Set new password</SubmitButton>
+      <TextField label={f.newPassword} name="newPassword" type="password" required minLength={12} autoComplete="new-password" />
+      <SubmitButton variant="secondary">{f.setPassword}</SubmitButton>
     </ActionForm>
   );
 }
 
 function InviteLink() {
+  const f = useT().users.form;
   const { state } = useFormCtx();
   const [copied, setCopied] = useState(false);
   const link = state.ok ? state.data?.link : undefined;
@@ -111,7 +118,7 @@ function InviteLink() {
           }
         }}
       >
-        {copied ? "Copied" : "Copy link"}
+        {copied ? f.copied : f.copyLink}
       </button>
     </div>
   );
@@ -119,91 +126,95 @@ function InviteLink() {
 
 /** Invite by one-time link: the person chooses their own password. */
 export function InviteForm({ roles }: { roles: Role[] }) {
+  const t = useT();
+  const f = t.users.form;
   return (
     <ActionForm action={createInvitation} resetOnSuccess>
       <InviteLink />
-      <TextField label="Full name" name="name" required autoComplete="off" />
-      <TextField label="Email" name="email" type="email" required autoComplete="off" />
-      <SelectField label="Role" name="role" defaultValue="pa" options={options(roles)} hint="They see this role before they accept." />
-      <SubmitButton>Create invitation link</SubmitButton>
+      <TextField label={f.fullName} name="name" required autoComplete="off" />
+      <TextField label={f.email} name="email" type="email" required autoComplete="off" />
+      <SelectField label={t.users.role} name="role" defaultValue="pa" options={options(t, roles)} hint={f.inviteRoleHint} />
+      <SubmitButton>{f.createInvite}</SubmitButton>
     </ActionForm>
   );
 }
 
 /** Lost phone: the administrator confirms with their own password before the reset. */
 export function ResetTwoFactorForm({ userId }: { userId: string }) {
+  const f = useT().users.form;
   return (
     <ActionForm action={resetUserTwoFactor}>
       <input type="hidden" name="userId" value={userId} />
-      <p className="text-sm text-muted">Use this only if they lost their phone and backup codes. They are signed out and must set it up again.</p>
-      <TextField label="Your password (to confirm)" name="adminPassword" type="password" required autoComplete="current-password" />
-      <SubmitButton variant="secondary">Reset two-step verification</SubmitButton>
+      <p className="text-sm text-muted">{f.resetTwoStepNote}</p>
+      <TextField label={f.yourPassword} name="adminPassword" type="password" required autoComplete="current-password" />
+      <SubmitButton variant="secondary">{f.resetTwoStep}</SubmitButton>
     </ActionForm>
   );
 }
 
 export function StaffPhoneForm({ userId, phone }: { userId: string; phone: string }) {
+  const t = useT();
   return (
     <ActionForm action={saveStaffPhone}>
       <input type="hidden" name="userId" value={userId} />
-      <TextField label="Phone" name="phone" type="tel" defaultValue={phone} autoComplete="off" hint="Stored encrypted. Leave empty to remove." />
-      <SubmitButton variant="secondary">Save phone</SubmitButton>
+      <TextField label={t.users.phone} name="phone" type="tel" defaultValue={phone} autoComplete="off" hint={t.users.form.phoneHint} />
+      <SubmitButton variant="secondary">{t.users.form.savePhone}</SubmitButton>
     </ActionForm>
   );
 }
 
 /** Delete for good: the administrator confirms with their own password. */
 export function DeleteUserForm({ userId, name }: { userId: string; name: string }) {
+  const f = useT().users.form;
   return (
     <ActionForm action={deleteUser}>
       <input type="hidden" name="userId" value={userId} />
-      <p className="text-sm text-muted">
-        {name} can no longer sign in and disappears from every list; the email can be used again. Their phone, photo, Telegram link and PA assignments are removed, and open tasks become unassigned. The name stays in the history and the audit log.
-      </p>
-      <TextField label="Your password (to confirm)" name="adminPassword" type="password" required autoComplete="current-password" />
-      <SubmitButton variant="danger">Delete {name}</SubmitButton>
+      <p className="text-sm text-muted">{fmt(f.deleteNote, { name })}</p>
+      <TextField label={f.yourPassword} name="adminPassword" type="password" required autoComplete="current-password" />
+      <SubmitButton variant="danger">{fmt(f.deleteButton, { name })}</SubmitButton>
     </ActionForm>
   );
 }
 
 /** Global Administrator: give the role to this person (there is only one Global Administrator). */
 export function HandOverForm({ userId, name }: { userId: string; name: string }) {
+  const f = useT().users.form;
   return (
     <ActionForm action={handOverGlobalAdmin}>
       <input type="hidden" name="userId" value={userId} />
-      <p className="text-sm text-muted">
-        There is only one Global Administrator. {name} becomes the Global Administrator and you become Admin (Lead PA). You are both signed out and sign in again with the new role.
-      </p>
-      <TextField label="Your password (to confirm)" name="adminPassword" type="password" required autoComplete="current-password" />
-      <SubmitButton variant="danger">Make {name} Global Administrator</SubmitButton>
+      <p className="text-sm text-muted">{fmt(f.handOverNote, { name })}</p>
+      <TextField label={f.yourPassword} name="adminPassword" type="password" required autoComplete="current-password" />
+      <SubmitButton variant="danger">{fmt(f.handOverButton, { name })}</SubmitButton>
     </ActionForm>
   );
 }
 
 /** Global Administrator: how many accounts an Admin (Lead PA) may create and delete in total. */
 export function LimitsForm({ userId, createLimit, deleteLimit }: { userId: string; createLimit: number | null; deleteLimit: number | null }) {
+  const f = useT().users.form;
   return (
     <ActionForm action={setAccountLimits}>
       <input type="hidden" name="userId" value={userId} />
       <div className="grid grid-cols-2 gap-4">
-        <TextField label="May create" name="createLimit" inputMode="numeric" defaultValue={createLimit?.toString() ?? ""} placeholder="No limit" hint="Accounts and invitations, in total" />
-        <TextField label="May delete" name="deleteLimit" inputMode="numeric" defaultValue={deleteLimit?.toString() ?? ""} placeholder="No limit" hint="Accounts, in total" />
+        <TextField label={f.mayCreate} name="createLimit" inputMode="numeric" defaultValue={createLimit?.toString() ?? ""} placeholder={f.noLimit} hint={f.mayCreateHint} />
+        <TextField label={f.mayDelete} name="deleteLimit" inputMode="numeric" defaultValue={deleteLimit?.toString() ?? ""} placeholder={f.noLimit} hint={f.mayDeleteHint} />
       </div>
-      <SubmitButton variant="secondary">Save limits</SubmitButton>
+      <SubmitButton variant="secondary">{f.saveLimits}</SubmitButton>
     </ActionForm>
   );
 }
 
 /** Global Administrator: allow an Admin or PA to add and edit executive profiles. */
 export function ExecutiveGrantForm({ userId, allowed }: { userId: string; allowed: boolean }) {
+  const f = useT().users.form;
   return (
     <ActionForm action={setExecutiveGrant}>
       <input type="hidden" name="userId" value={userId} />
       <input type="hidden" name="allowed" value={allowed ? "false" : "true"} />
       <p className="text-sm text-muted">
-        {allowed ? "Allowed: can add executives and change their name, designation, phone, travel buffer and linked login." : "Not allowed. Executive details can be changed by a Global Administrator and the people they allow."}
+        {allowed ? f.grantOn : f.grantOff}
       </p>
-      <SubmitButton variant={allowed ? "secondary" : "primary"}>{allowed ? "Remove permission" : "Allow editing executive details"}</SubmitButton>
+      <SubmitButton variant={allowed ? "secondary" : "primary"}>{allowed ? f.grantRemove : f.grantGive}</SubmitButton>
     </ActionForm>
   );
 }

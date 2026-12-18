@@ -34,7 +34,8 @@ test.describe("the full programme form", () => {
     await page.getByRole("button", { name: "Create programme" }).click();
     await expect(page.getByRole("heading", { level: 1, name: title })).toBeVisible();
     await expect(page.getByRole("link", { name: "Call K. Menon" })).toHaveAttribute("href", "tel:9447000003");
-    await expect(page.getByText("Lamp lighting at 10:15")).toBeVisible();
+    // The form page stays in the page, hidden, for the way back (Cache Components): only the shown one counts.
+    await expect(page.getByText("Lamp lighting at 10:15").filter({ visible: true })).toBeVisible();
 
     // The edit form says what is there without opening it.
     await page.getByRole("link", { name: "Edit" }).click();

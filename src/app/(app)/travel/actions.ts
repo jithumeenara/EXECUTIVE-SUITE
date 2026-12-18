@@ -17,6 +17,7 @@ import { JOURNEY_RECORD_LEAD_HOURS, journeyTooEarly } from "@/lib/programme-timi
 import { fmt } from "@/i18n";
 import { getDictionary } from "@/i18n/server";
 import { markTrip } from "@/server/trip-marks";
+import { notify } from "@/server/notices";
 
 const optionalNumber = (label: string, max: number) =>
   z
@@ -165,22 +166,30 @@ export async function deleteJourney(formData: FormData) {
   redirect("/travel");
 }
 
-export async function setJourneyStatus(formData: FormData) {
-  const user = await authorize(MANAGERS);
-  const { id, status } = z.object({ id: uuid, status: enumOf(JOURNEY_STATUSES, "status") }).parse(formObject(formData));
-  const owner = await prisma.journey.findUnique({ where: { id: id }, select: { executiveId: true, plannedDeparture: true } });
-  if (!owner) throw new AuthorizationError("This journey no longer exists.");
-  await assertExecutiveVisible(user, owner.executiveId);
-  // Under way or done is a record of what happened: the same window as the Departed / Arrived taps.
-  if (journeyTooEarly(status, owner.plannedDeparture)) throw new AuthorizationError(`This journey leaves on ${formatDateTime(owner.plannedDeparture)}. It can be marked under way or completed from ${JOURNEY_RECORD_LEAD_HOURS} hours before that.`);
-  await prisma.$transaction(async (tx) => {
-    // Only if the departure is still the one checked above.
-    const res = await tx.journey.updateMany({ where: { id, plannedDeparture: owner.plannedDeparture }, data: { status } });
-    if (res.count === 0) throw new AuthorizationError("Someone else just changed this journey. Reload the page.");
-    const j = await tx.journey.findUniqueOrThrow({ where: { id }, select: { origin: true, destination: true } });
-    await audit(tx, { actorId: user.id, action: "journey.status", entityType: "journey", entityId: id, summary: `Journey ${j.origin} → ${j.destination}: ${status}` });
-  });
-  revalidatePath("/", "layout");
+/** One tap on the trip page: the journey's status. Refusals come back in the person's language under the button. */
+export async function setJourneyStatus(_: FormState, formData: FormData): Promise<FormState> {
+  try {
+    const user = await authorize(MANAGERS);
+    const t = (await getDictionary()).trip.errors;
+    const { id, status } = z.object({ id: uuid, status: enumOf(JOURNEY_STATUSES, "status") }).parse(formObject(formData));
+    const owner = await prisma.journey.findUnique({ where: { id: id }, select: { executiveId: true, plannedDeparture: true } });
+    if (!owner) return { error: t.journeyGone };
+    await assertExecutiveVisible(user, owner.executiveId);
+    // Under way or done is a record of what happened: the same window as the Departed / Arrived taps.
+    if (journeyTooEarly(status, owner.plannedDeparture)) return { error: fmt(t.tooEarly, { when: formatDateTime(owner.plannedDeparture), hours: JOURNEY_RECORD_LEAD_HOURS }) };
+    const stale = await prisma.$transaction(async (tx) => {
+      // Only if the departure is still the one checked above.
+      const res = await tx.journey.updateMany({ where: { id, plannedDeparture: owner.plannedDeparture }, data: { status } });
+      if (res.count === 0) return true;
+      const j = await tx.journey.findUniqueOrThrow({ where: { id }, select: { origin: true, destination: true } });
+      await audit(tx, { actorId: user.id, action: "journey.status", entityType: "journey", entityId: id, summary: `Journey ${j.origin} → ${j.destination}: ${status}` });
+      return false;
+    });
+    revalidatePath("/", "layout");
+    return stale ? { error: t.stale } : { ok: true };
+  } catch (err) {
+    return errorState(err);
+  }
 }
 
 const SegmentSchema = z
@@ -274,8 +283,8 @@ export async function resendPickupCard(formData: FormData) {
 }
 
 async function sendPickupCard(tx: Prisma.TransactionClient, execUserId: string, s: PickupCardInput & { id: string; journeyId: string }, actorId: string, resend: boolean) {
-  const card = pickupCard(s);
-  await tx.notification.create({ data: { userId: execUserId, kind: "pickup.driver_arrived", severity: "warning", title: card.title, body: card.body, href: `/travel/${s.journeyId}#leg-${s.id}` } });
+  // In the executive's own language (TGB-04); forwarded to their Telegram as the title and a link.
+  await notify(tx, [execUserId], { kind: "pickup.driver_arrived", severity: "warning", href: `/travel/${s.journeyId}#leg-${s.id}`, say: (t) => pickupCard(s, t.messages.pickup) });
   await audit(tx, { actorId, action: resend ? "pickup.card.resend" : "pickup.card.send", entityType: "journey", entityId: s.journeyId, summary: `Pickup card ${resend ? "sent again" : "sent"} to the executive` });
 }
 

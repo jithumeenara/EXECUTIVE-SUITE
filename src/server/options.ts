@@ -2,10 +2,12 @@ import "server-only";
 import { prisma } from "@/lib/db";
 import { executiveFilter, type CurrentUser } from "@/lib/authz";
 import { formatDay, formatTime } from "@/lib/time";
+import { placeLine } from "@/lib/place-region";
+import { visibleAccounts } from "@/lib/hidden-admin";
 
-/** People who can be assigned tasks (active logins). */
-export async function peopleOptions() {
-  const users = await prisma.user.findMany({ where: { OR: [{ banned: false }, { banned: null }] }, orderBy: { name: "asc" }, select: { id: true, name: true, role: true } });
+/** People who can be assigned tasks (active logins); the Global Administrator only in their own list. */
+export async function peopleOptions(viewerRole: string | null) {
+  const users = await prisma.user.findMany({ where: { deletedAt: null, AND: [{ OR: [{ banned: false }, { banned: null }] }, visibleAccounts(viewerRole)] }, orderBy: { name: "asc" }, select: { id: true, name: true, role: true } });
   return users.map((u) => ({ value: u.id, label: u.name }));
 }
 
@@ -22,8 +24,11 @@ export async function programmeOptions(user: CurrentUser, executiveId?: string) 
 }
 
 export async function venueOptions() {
-  const rows = await prisma.venue.findMany({ orderBy: { name: "asc" }, select: { id: true, name: true, district: true } });
-  return rows.map((v) => ({ value: v.id, label: v.district ? `${v.name} (${v.district})` : v.name }));
+  const rows = await prisma.venue.findMany({ orderBy: { name: "asc" }, select: { id: true, name: true, district: true, state: true, country: true } });
+  return rows.map((v) => {
+    const where = placeLine(v);
+    return { value: v.id, label: where ? `${v.name} (${where})` : v.name };
+  });
 }
 
 /** Active drivers and vehicles for the leg form. No phone numbers are sent to the browser. */

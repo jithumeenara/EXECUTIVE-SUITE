@@ -34,8 +34,8 @@ export const paRole = ac.newRole({ user: [], session: [] });
 export const executiveRole = ac.newRole({ user: [], session: [] });
 export const staffRole = ac.newRole({ user: [], session: [] });
 
-export const ROLES = ["superadmin", "admin", "pa", "executive", "staff"] as const;
-export type Role = (typeof ROLES)[number];
+import { ROLES, type Role } from "./roles";
+export { EVERYONE, NOT_STAFF, ROLES, SYSTEM_ADMIN_ROLES, USER_MANAGERS, type Role } from "./roles";
 
 export const ROLE_LABELS: Record<Role, string> = {
   superadmin: "Global Administrator",
@@ -47,24 +47,12 @@ export const ROLE_LABELS: Record<Role, string> = {
 
 export const ROLE_HINTS: Record<Role, string> = {
   superadmin: "System configuration (Telegram, API keys), all accounts, full access.",
-  admin: "The main PA: all PA work, plus PA and Executive accounts and the audit log.",
+  admin: "The main PA: all PA work, plus PA and Executive accounts, staff and their logins.",
   pa: "Plans programmes, travel, tasks and finance.",
   executive: "Sees their own schedule and reports programme status.",
   staff: "A staff member's login: what they see is set in Settings → Staff.",
 };
 
-/**
- * Every role, staff logins included. Pages and actions a staff login may use name this list;
- * requireUser()/authorize() with no list let in every role EXCEPT staff (closed by default).
- */
-export const EVERYONE: Role[] = [...ROLES];
-/** Every role except staff logins: the default of requireUser()/authorize(). */
-export const NOT_STAFF: Role[] = ROLES.filter((r) => r !== "staff");
-
-/** Roles that may manage user accounts at all. */
-export const USER_MANAGERS: Role[] = ["superadmin", "admin"];
-/** System configuration: the Global Administrator only (enforced by requireUser/authorize). */
-export const SYSTEM_ADMIN_ROLES: Role[] = ["superadmin"];
 
 /**
  * Which roles this user may give to an account. There is only ONE Global Administrator: that role

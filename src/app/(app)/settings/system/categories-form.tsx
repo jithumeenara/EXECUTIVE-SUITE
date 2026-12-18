@@ -21,7 +21,7 @@ export interface CategoryRow {
   login: AccessValues;
 }
 
-const NEW_LOGIN: AccessValues = { range: "TODAY", travel: "OWN", markTrips: true, markProgrammes: false, seeContacts: false, worksAsPa: false };
+const NEW_LOGIN: AccessValues = { range: "TODAY", travel: "OWN", markTrips: true, markProgrammes: false, seeContacts: false, kind: "limited" };
 
 function CategoryForm({ c }: { c?: CategoryRow }) {
   const t = useT();

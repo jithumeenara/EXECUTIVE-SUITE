@@ -7,7 +7,9 @@
 import "dotenv/config";
 import { previewReminders } from "@/server/reminders";
 import { previewStaffMessages } from "@/server/staff-messages";
+import { previewStationQuestions } from "@/server/station-questions";
 import { previewAtRisk, previewEscalationsAndTasks } from "@/server/schedule-alerts";
+import { previewMissedFunctions } from "@/server/missed-functions";
 import { prisma } from "@/lib/db";
 
 function parseAt(argv: string[]): Date {
@@ -36,10 +38,13 @@ async function main() {
     const state = r.alreadySent ? " (already sent)" : r.waits ? " (after a few quiet minutes)" : "";
     console.log(`- ${r.kind.padEnd(9)} → ${r.name}${state}: ${full ? `\n${r.text.replace(/^/gm, "    ")}` : r.text.split("\n")[0]}`);
   }
+  for (const r of await previewStationQuestions(at)) {
+    console.log(`- station   → ${r.to.join(", ") || "nobody on Telegram"}: ${full ? `\n${r.text.replace(/^/gm, "    ")}` : r.text.split("\n").slice(1, 2).join("")}`);
+  }
   for (const r of await previewAtRisk(at)) {
     console.log(`- at-risk   → ${r.executive}${r.alreadySent ? " (already sent)" : ""}: May be late: ${r.title}, ${r.text}`);
   }
-  for (const r of await previewEscalationsAndTasks(at)) {
+  for (const r of [...(await previewEscalationsAndTasks(at)), ...(await previewMissedFunctions(at))]) {
     console.log(`- ${r.kind.padEnd(9)} →${r.alreadySent ? " (already sent)" : ""} ${r.text}`);
   }
 }

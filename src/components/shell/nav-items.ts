@@ -1,4 +1,4 @@
-import type { Role } from "@/lib/permissions";
+import type { Role } from "@/lib/roles";
 
 export type NavKey = "home" | "calendar" | "finance" | "programmes" | "invitations" | "travel" | "tasks" | "venues" | "reports" | "staff" | "settings";
 
@@ -24,6 +24,8 @@ export const NAV_ITEMS: NavItem[] = [
   { key: "travel", href: "/travel", roles: WITH_STAFF, primary: true },
   { key: "tasks", href: "/tasks", roles: WITH_STAFF, primary: true },
   { key: "finance", href: "/finance", roles: MANAGERS },
+  /** Executives and staff logins have no office money page: only their own ("Money" in the menu). */
+  { key: "finance", href: "/finance/mine", roles: ["executive", "staff"] },
   { key: "staff", href: "/settings/staff", roles: STAFF_ADMINS },
   { key: "programmes", href: "/programmes", roles: ALL },
   { key: "invitations", href: "/invitations", roles: ALL },

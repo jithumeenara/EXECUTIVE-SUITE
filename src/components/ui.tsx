@@ -47,8 +47,8 @@ export function Card({ className, children, ...props }: ComponentProps<"section"
 
 export function CardHeader({ title, icon, action, description }: { title: string; icon?: ReactNode; action?: ReactNode; description?: string }) {
   return (
-    <div className="flex min-h-12 items-center justify-between gap-3 px-4 pt-4 sm:px-5 sm:pt-5">
-      <div className="flex min-w-0 items-center gap-2.5">
+    <div className="flex min-h-12 flex-wrap items-center justify-between gap-x-3 gap-y-2 px-4 pt-4 sm:px-5 sm:pt-5">
+      <div className="flex min-w-0 flex-[1_1_12rem] items-center gap-2.5">
         {icon && <span className="text-ink-soft [&>svg]:size-5">{icon}</span>}
         <div className="min-w-0">
           <h2 className="truncate text-base font-semibold">{title}</h2>

@@ -7,10 +7,17 @@ import { KeyRound, Send } from "lucide-react";
 import { Badge, Card, CardBody, CardHeader, PageHeader } from "@/components/ui";
 import { executiveFilter, requireUser } from "@/lib/authz";
 import { prisma } from "@/lib/db";
-import { USER_MANAGERS } from "@/lib/permissions";
+import { USER_MANAGERS, canManageAccount } from "@/lib/permissions";
+import { isGlobalAdmin } from "@/lib/hidden-admin";
+import { staffLang } from "@/lib/tg-lang";
+import { TelegramLanguageForm } from "@/components/telegram-language";
+import { saveStaffTelegramLanguage, sendStaffTelegramTest } from "../actions";
+import { TelegramTest } from "@/components/telegram-test";
+import { testState } from "@/server/telegram/test-message";
+import { kindOfRole, loginOver } from "@/lib/staff-access";
 import { loginLabel } from "@/lib/login-name";
 import { FIELD, openField } from "@/lib/field-crypto";
-import { formatTime, toInputDate } from "@/lib/time";
+import { formatTime, toInputDate, todayKey } from "@/lib/time";
 import { fmt } from "@/i18n";
 import { getDictionary, getLocale } from "@/i18n/server";
 import { shortDate, shortDay } from "@/i18n/dates";
@@ -26,8 +33,12 @@ const LOGIN = {
   email: true,
   role: true,
   banned: true,
+  deletedAt: true,
+  locale: true,
+  telegramLanguage: true,
+  telegramLink: { select: { linkedAt: true } },
   paAssignments: { select: { executiveId: true } },
-  staffAccess: { select: { range: true, travel: true, markTrips: true, markProgrammes: true, seeContacts: true, executives: { select: { executiveId: true } } } },
+  staffAccess: { select: { range: true, travel: true, markTrips: true, markProgrammes: true, seeContacts: true, validUntil: true, executives: { select: { executiveId: true } } } },
 } as const;
 
 const isUuid = (v: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
@@ -46,7 +57,8 @@ export default async function StaffMemberPage({ params }: PageProps<"/settings/s
     staffCategories(locale),
   ]);
   if (!d) notFound();
-  // The login (Global Administrator only): its choices now, or the category's first choices.
+  const login = d.user && !d.user.deletedAt ? d.user : null;
+  // The login: its choices now, or the category's first choices.
   const c = d.category;
   const defaults: AccessValues = {
     range: c?.accessRange ?? "TODAY",
@@ -54,14 +66,30 @@ export default async function StaffMemberPage({ params }: PageProps<"/settings/s
     markTrips: c?.accessMarkTrips ?? true,
     markProgrammes: c?.accessMarkProgrammes ?? false,
     seeContacts: c?.accessContacts ?? false,
-    worksAsPa: c?.accessWorksAsPa ?? false,
+    kind: c?.accessWorksAsPa ? "pa" : "limited",
   };
   const a = d.user?.staffAccess;
-  const asPa = d.user?.role === "pa";
-  const access: AccessValues = a ? { range: a.range, travel: a.travel, markTrips: a.markTrips, markProgrammes: a.markProgrammes, seeContacts: a.seeContacts, worksAsPa: false } : { ...defaults, worksAsPa: asPa };
-  const chosen = asPa ? d.user!.paAssignments.map((x) => x.executiveId) : (a?.executives.map((x) => x.executiveId) ?? []);
-  const boss = user.role === "superadmin";
-  const executives = boss ? await prisma.executive.findMany({ where: { active: true }, orderBy: { name: "asc" }, select: { id: true, name: true } }) : [];
+  // A login's own kind; somebody without one yet starts with their category's choice.
+  const kind = kindOfRole(d.user?.role);
+  const access: AccessValues = a ? { range: a.range, travel: a.travel, markTrips: a.markTrips, markProgrammes: a.markProgrammes, seeContacts: a.seeContacts, kind } : { ...defaults, kind };
+  const chosen = a ? a.executives.map((x) => x.executiveId) : (d.user?.paAssignments.map((x) => x.executiveId) ?? []);
+  // A login with a last day: kept as it is, also when that day has passed. A relief driver is offered one first.
+  const today = todayKey();
+  const until = kind === "limited" ? (a?.validUntil ?? null) : null;
+  const over = loginOver(until, new Date());
+  const end = { lasts: (d.user ? until !== null : d.isDriver && d.kind === "RELIEF") ? ("until" as const) : ("always" as const), day: until ? toInputDate(until) : today, today };
+  // The chat of their account (PA, Admin) gets their trips too.
+  const telegram = d.user?.telegramLink ?? d.telegramLink;
+  // The same rule as the server: an Admin login's details only by the Global Administrator.
+  const mayChange = !login || login.role === "staff" || canManageAccount(user.role, login.role);
+  const test = telegram ? await testState({ driverId: d.id, userId: d.userId }, telegram.linkedAt) : null;
+  const when = (x: Date) => `${shortDate(x, locale)}, ${formatTime(x)}`;
+  // The Global Administrator and an Admin give logins and set them; only the Global Administrator
+  // makes one work as an Admin or changes one that does (the same rule as login-actions.ts).
+  const globalAdmin = isGlobalAdmin(user.role);
+  const mayGive = d.active;
+  const maySet = globalAdmin || kind !== "admin";
+  const executives = mayGive || maySet ? await prisma.executive.findMany({ where: { active: true }, orderBy: { name: "asc" }, select: { id: true, name: true } }) : [];
   const l = t.staffLogin;
   const category = d.category ? categoryView(d.category, locale) : null;
   // Recent trips: only those of executives this user may see.
@@ -99,7 +127,7 @@ export default async function StaffMemberPage({ params }: PageProps<"/settings/s
       </Card>
 
       <Card>
-        <CardHeader title={l.title} icon={<KeyRound aria-hidden="true" />} action={d.user?.banned ? <Badge tone="danger">{l.blocked}</Badge> : undefined} />
+        <CardHeader title={l.title} icon={<KeyRound aria-hidden="true" />} action={d.user?.banned ? <Badge tone="danger">{l.blocked}</Badge> : until ? <Badge tone={over ? "danger" : "warning"}>{fmt(over ? l.endedOn : l.worksUntil, { date: shortDate(until, locale) })}</Badge> : undefined} />
         <CardBody className="space-y-4">
           {d.user ? (
             <>
@@ -109,18 +137,18 @@ export default async function StaffMemberPage({ params }: PageProps<"/settings/s
                   {l.account}
                 </Link>
               </p>
-              {boss ? (
+              {maySet ? (
                 <div className="border-t border-line pt-4">
-                  <AccessForm driverId={d.id} values={access} executives={executives} chosen={chosen} />
+                  <AccessForm driverId={d.id} values={access} end={end} executives={executives} chosen={chosen} allowAdmin={globalAdmin} />
                 </div>
               ) : (
-                <p className="text-sm text-muted">{asPa ? l.summaryPa : `${l[access.range]} · ${access.travel === "OWN" ? l.OWN : l.ALL_TRIPS}`}</p>
+                <p className="text-sm text-muted">{kind === "admin" ? l.summaryAdmin : kind === "pa" ? l.summaryPa : `${l[access.range]} · ${access.travel === "OWN" ? l.OWN : l.ALL_TRIPS}`}</p>
               )}
             </>
           ) : (
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-              <p className="text-sm text-muted">{!d.active ? l.inactive : boss ? l.none : l.noneLead}</p>
-              {boss && d.active && <GiveLogin driverId={d.id} name={d.name} defaults={defaults} executives={executives} />}
+              <p className="text-sm text-muted">{!d.active ? l.inactive : l.none}</p>
+              {mayGive && <GiveLogin driverId={d.id} name={d.name} defaults={defaults} end={end} executives={executives} allowAdmin={globalAdmin} />}
             </div>
           )}
         </CardBody>
@@ -128,9 +156,27 @@ export default async function StaffMemberPage({ params }: PageProps<"/settings/s
 
       <Card>
         <CardHeader title="Telegram" icon={<Send aria-hidden="true" />} />
-        <CardBody className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <p className="text-sm text-muted">{d.telegramLink ? fmt(s.telegramLinked, { date: shortDate(d.telegramLink.linkedAt, locale) }) : s.telegramHow}</p>
-          {d.telegramLink && <EndTelegramButton id={d.id} />}
+        <CardBody className="space-y-4">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <p className="text-sm text-muted">{telegram ? fmt(s.telegramLinked, { date: shortDate(telegram.linkedAt, locale) }) : s.telegramHow}</p>
+            {d.telegramLink && <EndTelegramButton id={d.id} />}
+          </div>
+          {telegram && test && mayChange && (
+            <TelegramTest
+              action={sendStaffTelegramTest}
+              hidden={{ id: d.id }}
+              title={t.account.telegram.testTitle}
+              tested={test.kind === "ok"}
+              badge={test.kind === "ok" ? t.account.telegram.testBadge : t.account.telegram.notTestedBadge}
+              line={test.kind === "ok" ? fmt(s.telegramTested, { when: when(test.at) }) : test.kind === "waiting" ? fmt(s.telegramTestWaiting, { when: when(test.sentAt) }) : s.telegramNotTested}
+              button={s.telegramTest}
+            />
+          )}
+          {mayChange && (
+            <div className="border-t border-line pt-4">
+              <TelegramLanguageForm action={saveStaffTelegramLanguage} value={staffLang(d, login)} staff hidden={{ id: d.id }} />
+            </div>
+          )}
         </CardBody>
       </Card>
 

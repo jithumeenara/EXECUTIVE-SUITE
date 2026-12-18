@@ -18,7 +18,8 @@ export async function StaffDays({ user, what, date }: { user: StaffUser; what: "
   const d = t.staffDay;
   const { staff } = user;
   const today = todayKey();
-  const fixed = rangeDays(staff.range, today);
+  const allowed = rangeDays(staff, today);
+  const fixed = allowed?.from ? { from: allowed.from, to: allowed.to } : null;
   const start = typeof date === "string" && parseDateKey(date) ? date : today;
   const { from, to } = fixed ?? { from: start, to: addDaysKey(start, WEEK - 1) };
   const path = what === "schedule" ? "/calendar" : "/travel";

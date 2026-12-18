@@ -6,6 +6,14 @@ import { analyseDay } from "@/lib/conflicts";
 import { istMinuteOfDay } from "@/lib/reminders";
 import { addDaysKey, formatDuration, formatTime, istDateKey } from "@/lib/time";
 import { getDayPlan } from "@/server/day-plan";
+import { getTravelDefaults } from "@/server/system-settings";
+import { fmt, type Locale } from "@/i18n";
+import type { Dictionary } from "@/i18n/dictionaries/en";
+import { lengthText } from "@/lib/slot-text";
+import { notify } from "@/server/notices";
+
+/** The words of an alert in one language: the title defaults to "Schedule change: <title>". */
+export type AlertWords = (t: Dictionary, locale: Locale) => { title?: string; body: string };
 
 /**
  * Tells the executive and their PAs that a programme in the next 48 hours changed (bell, and
@@ -20,8 +28,8 @@ export async function alertScheduleChange(
     title: string;
     /** Old and new starts; the alert goes out if either is within the window. */
     starts: (Date | null | undefined)[];
-    /** "Moved to Fri 12 Dec, 11:00–12:00 (1 h)", "Cancelled. Reason: …". No phone numbers. */
-    body: string;
+    /** "Moved to Fri 12 Dec, 11:00–12:00 (1 h)", "Cancelled. Reason: …", in each person's language. No phone numbers. */
+    say: AlertWords;
     /** Who made the change (not told); null for the system (at-risk alerts). */
     actorId: string | null;
     severity?: "info" | "warning" | "critical";
@@ -29,8 +37,6 @@ export async function alertScheduleChange(
     skip?: string[];
     /** Announce even outside the 48-hour window (approved changes of confirmed programmes). */
     always?: boolean;
-    /** Defaults to "Schedule change: <title>". */
-    heading?: string;
     kind?: string;
   },
 ) {
@@ -43,17 +49,15 @@ export async function alertScheduleChange(
   const skip = new Set([change.actorId, ...(change.skip ?? [])].filter(Boolean));
   const to = [...new Set([executiveUser, ...pas.map((a) => a.userId)].filter((id): id is string => Boolean(id) && !skip.has(id!)))];
   if (to.length === 0) return 0;
-  await tx.notification.createMany({
-    data: to.map((userId) => ({
-      userId,
-      kind: change.kind ?? "programme.schedule_change",
-      severity: change.severity ?? "warning",
-      title: oneLine(change.heading ?? `Schedule change: ${change.title}`).slice(0, 250),
-      body: change.body.slice(0, 1000),
-      href: change.programmeId ? `/programmes/${change.programmeId}` : "/calendar",
-    })),
+  return notify(tx, to, {
+    kind: change.kind ?? "programme.schedule_change",
+    severity: change.severity ?? "warning",
+    href: change.programmeId ? `/programmes/${change.programmeId}` : "/calendar",
+    say: (t, locale) => {
+      const w = change.say(t, locale);
+      return { title: w.title ?? fmt(t.messages.schedule.title, { title: change.title }), body: w.body };
+    },
   });
-  return to.length;
 }
 
 /**
@@ -68,7 +72,6 @@ export async function runAtRiskAlerts(now = new Date()): Promise<number> {
     // One executive's problem must not stop the alerts of the others.
     try {
       for (const r of await firmRisks(e, now)) {
-        const why = r.causeTitle ? ` because “${r.causeTitle}” is running over, or the travel or a tea break takes longer` : " (the travel or a tea break takes longer than the time between programmes)";
         sent += await prisma.$transaction(async (tx) => {
           // Claimed in the same transaction: if sending fails, the next minute tries again.
           const claimed = await tx.reminderLog.createMany({ data: [{ key: atRiskKey(r) }], skipDuplicates: true });
@@ -78,10 +81,20 @@ export async function runAtRiskAlerts(now = new Date()): Promise<number> {
             programmeId: r.id,
             title: r.title,
             starts: [r.start],
-            heading: `May be late: ${r.title}`,
             kind: "programme.at_risk",
             severity: r.lateMinutes >= 30 ? "critical" : "warning",
-            body: `Expected to start about ${formatTime(r.expectedStart)}, ${formatDuration(r.lateMinutes)} after the official ${formatTime(r.start)}${why}. Official times stay as they are: tell the organisers if needed.`,
+            say: (t, locale) => {
+              const w = t.messages.late;
+              return {
+                title: fmt(w.title, { title: r.title }),
+                body: fmt(w.body, {
+                  expected: formatTime(r.expectedStart),
+                  late: lengthText(r.lateMinutes, locale),
+                  start: formatTime(r.start),
+                  why: r.causeTitle ? fmt(w.because, { cause: r.causeTitle }) : w.travel,
+                }),
+              };
+            },
             actorId: null,
           });
         });
@@ -153,7 +166,7 @@ async function unmarkedNow(now: Date) {
       console.error("Forecast failed for one executive day:", err instanceof Error ? err.message : err);
     }
   }
-  return unmarkedProgrammes(rows.map((r) => ({ ...r, start: r.officialStart, expectedStart: expected.get(r.id) ?? null })), now);
+  return unmarkedProgrammes(rows.map((r) => ({ ...r, start: r.officialStart, expectedStart: expected.get(r.id) ?? null })), now, (await getTravelDefaults()).escalateMinutes);
 }
 
 /**
@@ -177,18 +190,19 @@ export async function runEscalations(now = new Date()): Promise<number> {
         const primary = await tx.executiveAssignment.findMany({ where: { executiveId: p.executiveId, role: "PRIMARY", user: { role: "pa", ...notBanned } }, select: { userId: true } });
         const to = [...new Set([...leads.map((u) => u.id), ...primary.map((a) => a.userId)])];
         if (to.length === 0) return 0;
-        const late = p.expectedStart && p.expectedStart > p.officialStart ? ` (expected about ${formatTime(p.expectedStart)} after the earlier delay)` : "";
-        await tx.notification.createMany({
-          data: to.map((userId) => ({
-            userId,
-            kind: "programme.unmarked",
-            severity: "warning",
-            title: oneLine(`Not marked: ${p.title}`).slice(0, 250),
-            body: `${p.executive.name}: it was due to start at ${formatTime(p.officialStart)}${late}, and nobody has marked it started, held or cancelled. Check with the team on the ground and record what happened.`,
-            href: `/programmes/${p.id}`,
-          })),
+        const expected = p.expectedStart && p.expectedStart > p.officialStart ? p.expectedStart : null;
+        return notify(tx, to, {
+          kind: "programme.unmarked",
+          severity: "warning",
+          href: `/programmes/${p.id}`,
+          say: (t) => {
+            const w = t.messages.unmarked;
+            return {
+              title: fmt(w.title, { title: p.title }),
+              body: fmt(w.body, { executive: p.executive.name, start: formatTime(p.officialStart), late: expected ? fmt(w.late, { time: formatTime(expected) }) : "" }),
+            };
+          },
         });
-        return to.length;
       });
     } catch (err) {
       console.error("Escalation failed for one programme:", err instanceof Error ? err.message : err);
@@ -218,17 +232,12 @@ export async function runTaskReminders(now = new Date()): Promise<number> {
       sent += await prisma.$transaction(async (tx) => {
         const claimed = await tx.reminderLog.createMany({ data: [{ key: taskReminderKey(t) }], skipDuplicates: true });
         if (claimed.count === 0) return 0;
-        await tx.notification.create({
-          data: {
-            userId: t.assigneeId,
-            kind: "task.due",
-            severity: t.priority === "HIGH" ? "warning" : "info",
-            title: `Task due at ${formatTime(t.dueAt)}`,
-            body: `${oneLine(t.title).slice(0, 200)}. Open your tasks to mark it done.`,
-            href: "/tasks",
-          },
+        return notify(tx, [t.assigneeId], {
+          kind: "task.due",
+          severity: t.priority === "HIGH" ? "warning" : "info",
+          href: "/tasks",
+          say: (d) => ({ title: fmt(d.messages.task.title, { time: formatTime(t.dueAt) }), body: fmt(d.messages.task.body, { title: oneLine(t.title).slice(0, 200) }) }),
         });
-        return 1;
       });
     } catch (err) {
       console.error("Task reminder failed:", err instanceof Error ? err.message : err);

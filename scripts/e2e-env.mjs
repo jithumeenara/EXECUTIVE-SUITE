@@ -3,6 +3,7 @@
 // in the development database, and manual testing never breaks the tests.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 
 export const E2E_PORT = 3100;
 export const E2E_BASE = `http://localhost:${E2E_PORT}`;
@@ -44,6 +45,8 @@ export function e2eEnv() {
     // Uploaded notices and photos of the test database live apart from the development ones.
     UPLOAD_DIR: join(process.cwd(), ".dev", "uploads-e2e"),
     PORT: String(E2E_PORT),
+    // Google Places and Routes are played inside the test server: no test ever calls Google.
+    NODE_OPTIONS: `--import=${pathToFileURL(join(process.cwd(), "tests", "e2e", "fake-google.mjs")).href}`,
   };
 }
 

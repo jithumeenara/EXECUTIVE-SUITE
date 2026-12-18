@@ -54,7 +54,7 @@ export const SETTING_SECTIONS: SettingSection[] = [
   },
   {
     id: "travel",
-    title: "Travel safety",
+    title: "Travel",
     description: "When someone taps “Arrived” on a road journey, the app works out the average speed from the departure and arrival times and the distance.",
     status: "In use. A faster average sends an alert to Global Administrators, Admins (Lead PA) and the executive's PAs.",
     fields: [
@@ -66,6 +66,12 @@ export const SETTING_SECTIONS: SettingSection[] = [
         hint: "Leave empty for 70 km/h. An average is always lower than the top speed: stops and towns pull it down.",
         pattern: { regex: "^(3[0-9]|[4-9][0-9]|1[0-4][0-9]|150)$", message: "Enter a number from 30 to 150." },
       },
+      { key: "travel.flightTransfer", label: "At the airport before a flight (minutes)", kind: "text", max: 3, hint: "Leave empty for 90. A leg that reaches the airport later is shown as too tight.", pattern: { regex: "^([3-9][0-9]|[12][0-9][0-9]|300)$", message: "Enter 30 to 300." } },
+      { key: "travel.trainTransfer", label: "At the station before a train (minutes)", kind: "text", max: 3, hint: "Leave empty for 20.", pattern: { regex: "^([0-9]|[1-9][0-9]|1[01][0-9]|120)$", message: "Enter 0 to 120." } },
+      { key: "programme.defaultMinutes", label: "Length of a new programme (minutes)", kind: "text", max: 3, hint: "Leave empty for 60. One of 30, 60, 90, 120, 180, 240.", pattern: { regex: "^(30|60|90|120|180|240)$", message: "Use 30, 60, 90, 120, 180 or 240." } },
+      { key: "travel.defaultBuffer", label: "Buffer before each programme, for a new executive (minutes)", kind: "text", max: 3, hint: "Leave empty for 15. Each executive's own buffer is set on their profile.", pattern: { regex: "^([0-9]|[1-9][0-9]|1[01][0-9]|120)$", message: "Enter 0 to 120." } },
+      { key: "escalation.minutes", label: "Tell the Lead PA when a programme is not marked started after (minutes)", kind: "text", max: 3, hint: "Leave empty for 30.", pattern: { regex: "^(1[0-9]|[2-9][0-9]|1[01][0-9]|120)$", message: "Enter 10 to 120." } },
+      { key: "travel.stationEscalate", label: "Tell the Lead PA when nobody answers “Arrived at the station?” within (minutes)", kind: "text", max: 2, hint: "Leave empty for 10.", pattern: { regex: "^([5-9]|[1-5][0-9]|60)$", message: "Enter 5 to 60." } },
     ],
   },
   {
@@ -140,17 +146,43 @@ export const SETTING_SECTIONS: SettingSection[] = [
   {
     id: "maps",
     title: "Google Maps Platform",
-    description: "API key for looking up venues from Google Maps links that name a place but carry no position (Places API (New): Place Details and Text Search). Google bills these calls to your Cloud account.",
-    status: "Optional: links with a dropped pin or coordinates work without a key; map and directions links never need one.",
-    fields: [{ key: "maps.apiKey", label: "API key", kind: "secret", max: 200, hint: "Enable only Places API (New) for this key, restrict it to your server's IP address and set a daily quota in Google Cloud. Stored encrypted; never sent to browsers." },
-      { key: "maps.dailyLimit", label: "Look-ups per day (whole office)", kind: "text", max: 4, hint: "Most Google look-ups the app makes in a day with this key. Empty = 100.", pattern: { regex: "^\\d{1,4}$", message: "Enter a whole number, e.g. 100." } },
+    description: "Find a place by its name, take the km and time between two programmes, and show a map on programme and trip pages. Google is asked only when somebody taps for it.",
+    status: "Optional. Each day the app stops before Google's free amount for the month can run out. Without the keys, or switched off, everything is typed by hand, and the links to Google Maps still work.",
+    fields: [
+      {
+        key: "maps.enabled",
+        label: "Use Google",
+        kind: "choice",
+        options: [
+          { value: "on", label: "On" },
+          { value: "off", label: "Off" },
+        ],
+        hint: "On works only when the keys are saved. Off stops every call to Google at once and keeps the keys; places and km are then typed by hand.",
+      },
+      {
+        key: "maps.apiKey",
+        label: "Server key",
+        kind: "secret",
+        max: 200,
+        hint: "For Places API (New) and Routes API only. Stored encrypted; never sent to browsers.",
+        pattern: { regex: "^[A-Za-z0-9_.-]{20,200}$", message: "That does not look like a Google API key." },
+      },
+      {
+        key: "maps.embedKey",
+        label: "Map key",
+        kind: "secret",
+        max: 200,
+        hint: "Another key, for Maps Embed API only, limited to this app's web address. The browsers of signed-in people use it to show the map.",
+        pattern: { regex: "^[A-Za-z0-9_.-]{20,200}$", message: "That does not look like a Google API key." },
+      },
+      { key: "maps.dailyLimit", label: "Most look-ups a day, of each kind", kind: "text", max: 3, hint: "0 to 300; 0 stops Google completely. Empty = 300, which stays inside Google's free amount all month. At this number the app stops asking until the next day.", pattern: { regex: "^([0-9]|[1-9][0-9]|[12][0-9][0-9]|300)$", message: "Enter 0 to 300." } },
     ],
   },
   {
     id: "train",
     title: "Train status API",
     description: "Live running status for train legs.",
-    status: "Not used in this version: train details are entered by hand.",
+    status: "Phase 4. Not used yet: train details are entered by hand. Nothing is sent to a provider.",
     fields: [
       { key: "train.provider", label: "Provider name", kind: "text", max: 80, hint: "Check the provider's terms allow commercial use before buying a plan." },
       { key: "train.apiKey", label: "API key", kind: "secret", max: 200, hint: "Stored encrypted." },
@@ -160,7 +192,7 @@ export const SETTING_SECTIONS: SettingSection[] = [
     id: "flight",
     title: "Flight status API",
     description: "Live status for flight legs.",
-    status: "Not used in this version: flight details are entered by hand.",
+    status: "Phase 4. Not used yet: flight details are entered by hand. Nothing is sent to a provider.",
     fields: [
       { key: "flight.provider", label: "Provider name", kind: "text", max: 80, hint: "Check the provider's terms allow commercial use before buying a plan." },
       { key: "flight.apiKey", label: "API key", kind: "secret", max: 200, hint: "Stored encrypted." },

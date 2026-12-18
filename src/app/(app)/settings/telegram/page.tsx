@@ -5,74 +5,111 @@ import { Badge, Card, CardBody, CardHeader, PageHeader } from "@/components/ui";
 import { ConfirmSubmit } from "@/components/confirm-submit";
 import { requireUser } from "@/lib/authz";
 import { prisma } from "@/lib/db";
-import { formatDateTime } from "@/lib/time";
+import { formatTime } from "@/lib/time";
+import { fmt } from "@/i18n";
+import { getDictionary, getLocale } from "@/i18n/server";
+import { shortDate } from "@/i18n/dates";
 import { getSecret, getSetting } from "@/server/system-settings";
 import { cancelTelegramRequest, unlinkTelegram } from "../actions";
-import { TelegramLinkForm, TelegramRequestForm, TelegramTestForm } from "../telegram-form";
+import { TelegramLinkForm, TelegramRequestForm } from "../telegram-form";
+import { TelegramLanguageForm } from "@/components/telegram-language";
+import { accountLang } from "@/lib/tg-lang";
+import { saveTelegramLanguage, sendTelegramTest } from "../actions";
+import { TelegramTest } from "@/components/telegram-test";
+import { testState } from "@/server/telegram/test-message";
 
-export const metadata: Metadata = { title: "Telegram" };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: (await getDictionary()).account.telegram.title };
+}
+
+/** Words between ** ** are shown in bold (the dictionary keeps the whole sentence, so each language can order it). */
+function Bold({ text, strong = "font-semibold" }: { text: string; strong?: string }) {
+  return (
+    <>
+      {text.split("**").map((part, i) => (i % 2 === 1 ? <span key={i} className={strong}>{part}</span> : part))}
+    </>
+  );
+}
 
 export default async function TelegramSettingsPage() {
-  const user = await requireUser();
-  const [botUsername, botToken, link, request] = await Promise.all([
+  const [user, dict, locale] = await Promise.all([requireUser(), getDictionary(), getLocale()]);
+  const t = dict.account.telegram;
+  const dt = (d: Date) => `${shortDate(d, locale)}, ${formatTime(d)}`;
+  const [botUsername, botToken, link, request, me] = await Promise.all([
     getSetting("telegram.botUsername"),
     getSecret("telegram.botToken"),
     prisma.telegramLink.findUnique({ where: { userId: user.id } }),
     prisma.telegramLinkRequest.findFirst({ where: { userId: user.id, expiresAt: { gt: new Date() } } }),
+    prisma.user.findUnique({ where: { id: user.id }, select: { locale: true, telegramLanguage: true } }),
   ]);
   const ready = Boolean(botUsername && botToken);
+  const test = link ? await testState({ userId: user.id }, link.linkedAt) : null;
 
   return (
     <div className="mx-auto max-w-3xl space-y-5">
-      <PageHeader title="Telegram" description="Your schedule and alerts in Telegram" back={{ href: "/settings", label: "Settings" }} />
+      <PageHeader title={t.title} description={t.desc} back={{ href: "/settings", label: dict.account.back }} />
       {request && ready && (
         <Card className="border-warning-600/40">
-          <CardHeader title="Confirm Telegram link" icon={<MessageCircle />} />
+          <CardHeader title={t.confirmTitle} icon={<MessageCircle />} />
           <CardBody className="space-y-3 text-sm">
             <p>
-              A Telegram chat{request.username ? <> (<span className="font-semibold">@{request.username}</span>)</> : null} shared your phone number with the bot at {formatDateTime(request.createdAt)}. If it was you, confirm with your password. If not, tap
-              &ldquo;Not me&rdquo; and tell your administrator.
+              <Bold text={request.username ? fmt(t.sharedUser, { user: `@${request.username}`, when: dt(request.createdAt) }) : fmt(t.shared, { when: dt(request.createdAt) })} />
             </p>
             <TelegramRequestForm />
             <LockForm action={cancelTelegramRequest}>
               <button type="submit" className="text-sm font-semibold text-muted underline-offset-2 hover:text-ink hover:underline">
-                Not me
+                {t.notMe}
               </button>
             </LockForm>
           </CardBody>
         </Card>
       )}
       <Card>
-        <CardHeader title="Telegram link" icon={<MessageCircle />} action={link ? <Badge tone="success">Linked</Badge> : <Badge>Not linked</Badge>} />
+        <CardHeader title={t.linkTitle} icon={<MessageCircle />} action={link ? <Badge tone="success">{t.linked}</Badge> : <Badge>{t.notLinked}</Badge>} />
         <CardBody className="space-y-3 text-sm">
           {link ? (
             <>
               <p>
-                Linked{link.username ? <> to <span className="font-semibold">@{link.username}</span></> : null} since {formatDateTime(link.linkedAt)}. In the chat with the bot, type{" "}
-                <span className="font-semibold">schedule</span>, <span className="font-semibold">today</span> or <span className="font-semibold">tomorrow</span>. Alerts from the bell are forwarded there
-                (title and a link only).
+                <Bold text={link.username ? fmt(t.linkedTo, { user: `@${link.username}`, when: dt(link.linkedAt) }) : fmt(t.linkedPlain, { when: dt(link.linkedAt) })} />
               </p>
-              {ready ? <TelegramTestForm /> : <p className="text-muted">The bot is switched off in System configuration, so nothing is sent at the moment.</p>}
+              {ready && test ? (
+                <TelegramTest
+                  action={sendTelegramTest}
+                  title={t.testTitle}
+                  tested={test.kind === "ok"}
+                  badge={test.kind === "ok" ? t.testBadge : t.notTestedBadge}
+                  line={test.kind === "ok" ? fmt(t.testOk, { when: dt(test.at) }) : test.kind === "waiting" ? fmt(t.testWaiting, { when: dt(test.sentAt) }) : t.testFirst}
+                  button={t.sendTest}
+                />
+              ) : (
+                <p className="text-muted">{t.botOff}</p>
+              )}
               <LockForm action={unlinkTelegram}>
-                <ConfirmSubmit message="Unlink Telegram? The bot stops sending you messages." variant="secondary">
-                  Unlink Telegram
+                <ConfirmSubmit message={t.confirmUnlink} variant="secondary">
+                  {t.unlink}
                 </ConfirmSubmit>
               </LockForm>
             </>
           ) : !ready ? (
-            <p className="text-muted">Telegram is not set up yet. The Global Administrator adds the bot in System configuration.</p>
+            <p className="text-muted">{t.notSetUp}</p>
           ) : (
             <>
-              <p className="text-muted">Link once, then ask the bot for any day&apos;s schedule and get your alerts there. Only you can use your link.</p>
+              <p className="text-muted">{t.intro}</p>
               <TelegramLinkForm />
               <p className="border-t border-line pt-3 text-muted">
-                Or, without a code: open <span className="font-semibold text-ink">@{botUsername}</span> in Telegram, tap <span className="font-semibold text-ink">Start</span> and then{" "}
-                <span className="font-semibold text-ink">Share my phone number</span>, then come back here and confirm with your password. This works when the phone number in your profile is the number on your Telegram.
+                <Bold text={fmt(t.withoutCode, { bot: botUsername ?? "" })} strong="font-semibold text-ink" />
               </p>
             </>
           )}
         </CardBody>
       </Card>
+      {me && (
+        <Card>
+          <CardBody>
+            <TelegramLanguageForm action={saveTelegramLanguage} value={accountLang(me)} />
+          </CardBody>
+        </Card>
+      )}
     </div>
   );
 }

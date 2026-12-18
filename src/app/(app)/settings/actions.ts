@@ -9,6 +9,7 @@ import { clearLockout, lockedUntil, recordFailedSignIn } from "@/server/security
 import { emailConfigured, sendMail } from "@/server/mailer";
 import { INVITE_DAYS, newInviteToken } from "@/lib/invite-token";
 import { prisma } from "@/lib/db";
+import { signedName } from "@/lib/hidden-admin";
 import { audit } from "@/lib/audit";
 import { AuthorizationError, MANAGERS, SYSTEM_ADMINS, assertExecutiveVisible, authorize, type CurrentUser } from "@/lib/authz";
 import { DELETED_EMAIL_DOMAIN, assertNotLastGlobalAdmin, deleteAccount, giveBackCreate, lockAccountChanges, takeCreate } from "@/server/accounts";
@@ -21,7 +22,11 @@ import { prepareStaffPhoto } from "@/server/staff";
 import { LINK_CODE_MINUTES, newLinkCode } from "@/server/telegram/bot";
 import { dropTelegramLink, lockTelegramChat, telegramRole } from "@/server/telegram/links";
 import { getSetting, getSecret, getTwoFactorPolicy } from "@/server/system-settings";
-import { TelegramError, chatGone, telegramCall } from "@/server/telegram/api";
+import { telegramCall } from "@/server/telegram/api";
+import { sendTestMessage } from "@/server/telegram/test-message";
+import { botWords } from "@/lib/bot-words";
+import { getDictionary } from "@/i18n/server";
+import { accountLang, langOrNull } from "@/lib/tg-lang";
 
 const password = z.string().min(12, "Use at least 12 characters.").max(128, "Use at most 128 characters.");
 
@@ -153,7 +158,7 @@ export async function createTelegramLink(_: FormState, formData: FormData): Prom
   try {
     const user = await authorize();
     const [username, token] = await Promise.all([getSetting("telegram.botUsername"), getSecret("telegram.botToken")]);
-    if (!username || !token) return { error: "Telegram is not set up yet. Ask the Global Administrator to add the bot in System configuration." };
+    if (!username || !token) return { error: "Telegram is not set up yet. Contact an admin." };
     // The password again: a stolen session alone must not be enough to link a chat for good.
     // Wrong passwords count towards the sign-in lockout, and a locked account cannot try here either.
     const pw = z.string().min(1, "Enter your password.").max(128).safeParse(formData.get("password"));
@@ -172,37 +177,32 @@ export async function createTelegramLink(_: FormState, formData: FormData): Prom
   }
 }
 
-/** Seconds between two test messages from the same person. */
-const TEST_MESSAGE_GAP_S = 60;
-
-/** Sends a test message to the person's own linked chat, so they can see that alerts will arrive. */
+/**
+ * Sends a test message with an "I got it" button to the person's own linked chat. Every account
+ * that may use Telegram has it; the tap marks the link as tested (src/server/telegram/test-message.ts).
+ */
 export async function sendTelegramTest(): Promise<FormState> {
   try {
     const user = await authorize();
+    const t = (await getDictionary()).account.telegram;
     const link = await prisma.telegramLink.findUnique({ where: { userId: user.id } });
-    if (!link) return { error: "Link Telegram first." };
-    const account = await prisma.user.findUnique({ where: { id: user.id }, select: { role: true, banned: true, twoFactorEnabled: true } });
-    if (!account || !telegramRole(account, await getTwoFactorPolicy())) return { error: "Your account cannot use Telegram right now (check two-step verification)." };
+    if (!link) return { error: t.testNoLink };
+    const account = await prisma.user.findUnique({ where: { id: user.id }, select: { role: true, banned: true, twoFactorEnabled: true, locale: true, telegramLanguage: true } });
+    if (!account || !telegramRole(account, await getTwoFactorPolicy())) return { error: t.testNotAllowed };
     const token = await getSecret("telegram.botToken");
-    if (!token) return { error: "Telegram is not set up yet. Ask the Global Administrator to add the bot in System configuration." };
-    const recent = await prisma.auditLog.findFirst({ where: { actorId: user.id, action: "telegram.test", createdAt: { gt: new Date(Date.now() - TEST_MESSAGE_GAP_S * 1000) } }, select: { id: true } });
-    // Claimed atomically (one key per person and minute), so parallel clicks cannot all send.
-    const claimed = recent ? { count: 0 } : await prisma.reminderLog.createMany({ data: [{ key: `tgtest:${user.id}:${Math.floor(Date.now() / 60_000)}` }], skipDuplicates: true });
-    if (claimed.count === 0) return { error: "A test message was sent less than a minute ago. Check Telegram, or try again shortly." };
-    await audit(prisma, { actorId: user.id, action: "telegram.test", entityType: "user", entityId: user.id, summary: "Sent a Telegram test message" });
-    try {
-      await telegramCall("sendMessage", { chat_id: link.chatId, text: `✅ Test message from Executive Suite for ${user.name}. Reminders and alerts will arrive in this chat.` }, { token });
-    } catch (err) {
-      if (chatGone(err)) {
-        await dropTelegramLink(user.id, "the chat no longer accepts messages", user.id, prisma, false);
-        revalidatePath("/", "layout");
-        return { error: "Telegram says this chat no longer accepts messages (the bot was blocked or the chat deleted). The link has been removed: link Telegram again." };
-      }
-      console.error("Telegram test message failed:", err instanceof Error ? err.message : err);
-      if (err instanceof TelegramError && err.code === 401) return { error: "Telegram rejected the bot token. Ask the Global Administrator to check it in System configuration." };
-      return { error: "Telegram could not be reached. Try again in a minute." };
+    if (!token) return { error: t.testNoBot };
+    const staff = await prisma.driver.findUnique({ where: { userId: user.id }, select: { id: true } });
+    const sent = await sendTestMessage({ owner: { userId: user.id, driverId: staff?.id }, actorId: user.id, chatId: link.chatId, name: user.name, lang: accountLang(account), token, summary: "Sent a Telegram test message" });
+    if (sent === "gone") {
+      await dropTelegramLink(user.id, "the chat no longer accepts messages", user.id, prisma, false);
+      revalidatePath("/", "layout");
+      return { error: t.testGone };
     }
-    return { ok: true, message: "Sent. Check the chat with the bot in Telegram." };
+    revalidatePath("/settings/telegram");
+    if (sent === "too-soon") return { error: t.testTooSoon };
+    if (sent === "bad-token") return { error: t.testBadToken };
+    if (sent === "unreachable") return { error: t.testUnreachable };
+    return { ok: true, message: t.testSentNow };
   } catch (err) {
     return errorState(err);
   }
@@ -219,7 +219,7 @@ export async function confirmTelegramRequest(_: FormState, formData: FormData): 
     if (!pw.success) return { error: "Enter your password.", fieldErrors: { password: "Enter your password." } };
     const check = await confirmOwnPassword(user, pw.data);
     if (check !== "ok") return { error: PASSWORD_MESSAGES[check], fieldErrors: { password: PASSWORD_MESSAGES[check] } };
-    const account = await prisma.user.findUnique({ where: { id: user.id }, select: { role: true, banned: true, twoFactorEnabled: true } });
+    const account = await prisma.user.findUnique({ where: { id: user.id }, select: { role: true, banned: true, twoFactorEnabled: true, locale: true, telegramLanguage: true } });
     if (!account || !telegramRole(account, await getTwoFactorPolicy())) return { error: "Your account cannot use Telegram right now (check two-step verification)." };
     const first = await prisma.telegramLinkRequest.findUnique({ where: { userId: user.id } });
     if (!first || first.expiresAt < new Date()) return { error: "There is no Telegram request waiting. Share your phone number with the bot again." };
@@ -231,7 +231,7 @@ export async function confirmTelegramRequest(_: FormState, formData: FormData): 
       await tx.telegramLinkRequest.delete({ where: { id: req.id } });
       // One chat per person and one person per chat: a new link replaces older ones.
       await tx.telegramLink.deleteMany({ where: { OR: [{ userId: user.id }, { chatId: req.chatId }] } });
-      await tx.driverTelegramLink.deleteMany({ where: { chatId: req.chatId } });
+      await tx.driverTelegramLink.deleteMany({ where: { OR: [{ chatId: req.chatId }, { driver: { userId: user.id } }] } });
       await tx.telegramLink.create({ data: { userId: user.id, chatId: req.chatId, telegramUserId: req.telegramUserId, username: req.username } });
       await audit(tx, { actorId: user.id, action: "telegram.link", entityType: "user", entityId: user.id, summary: `Linked Telegram by sharing their phone number, confirmed with password${req.username ? ` (@${req.username})` : ""}` });
       return req.chatId;
@@ -239,7 +239,7 @@ export async function confirmTelegramRequest(_: FormState, formData: FormData): 
     if (!chatId) return { error: "There is no Telegram request waiting. Share your phone number with the bot again." };
     const token = await getSecret("telegram.botToken");
     if (token) {
-      await telegramCall("sendMessage", { chat_id: chatId, text: `✅ Linked to Executive Suite as ${user.name}. Type “today” or “tomorrow” for the schedule.` }, { token }).catch((err) => {
+      await telegramCall("sendMessage", { chat_id: chatId, text: botWords(accountLang(account)).confirmedLink(user.name) }, { token }).catch((err) => {
         console.error("Telegram confirmation message failed:", err instanceof Error ? err.message : err);
       });
     }
@@ -250,11 +250,12 @@ export async function confirmTelegramRequest(_: FormState, formData: FormData): 
   return { ok: true, message: "Telegram linked." };
 }
 
-/** "Not me": the waiting phone-share request is thrown away. */
+/** "Not me": the waiting phone-share request is thrown away, and so is the staff chat that the share made. */
 export async function cancelTelegramRequest() {
   const user = await authorize();
   await prisma.$transaction(async (tx) => {
     const res = await tx.telegramLinkRequest.deleteMany({ where: { userId: user.id } });
+    await tx.driverTelegramLink.deleteMany({ where: { driver: { userId: user.id } } });
     if (res.count > 0) await audit(tx, { actorId: user.id, action: "telegram.request", entityType: "user", entityId: user.id, summary: "Refused a Telegram link request" });
   });
   revalidatePath("/", "layout");
@@ -263,8 +264,7 @@ export async function cancelTelegramRequest() {
 export async function unlinkTelegram() {
   const user = await authorize();
   await prisma.$transaction(async (tx) => {
-    const res = await tx.telegramLink.deleteMany({ where: { userId: user.id } });
-    if (res.count > 0) await audit(tx, { actorId: user.id, action: "telegram.unlink", entityType: "user", entityId: user.id, summary: "Unlinked Telegram" });
+    await dropTelegramLink(user.id, "by the person", user.id, tx);
   });
   revalidatePath("/", "layout");
 }
@@ -302,7 +302,7 @@ async function manageableTarget(actor: CurrentUser, id: string) {
   if (id === actor.id) throw new AuthorizationError("Use your own Settings page to change your account.");
   const target = await prisma.user.findUnique({ where: { id }, select: { id: true, name: true, role: true, deletedAt: true } });
   if (!target || target.deletedAt) throw new AuthorizationError("Unknown user.");
-  if (!canManageAccount(actor.role, target.role)) throw new AuthorizationError("Only a Global Administrator can change this account.");
+  if (!canManageAccount(actor.role, target.role)) throw new AuthorizationError("You cannot change this account. Contact an admin.");
   return target;
 }
 
@@ -372,7 +372,7 @@ export async function updateUserRole(_: FormState, formData: FormData): Promise<
   return { ok: true, message: "Role updated. The user was signed out and gets the new role at next sign-in." };
 }
 
-const STAFF_LOGIN_ROLE = "This is a staff member's login. The Global Administrator sets what it may do in Settings → Staff.";
+const STAFF_LOGIN_ROLE = "This is a staff member's login. Contact an admin to change what it may do.";
 
 /** Why this role may not be given (null: it may). */
 async function roleChangeRefused(actor: CurrentUser, target: { id: string; role: string | null }, role: Role): Promise<FormState | null> {
@@ -395,7 +395,7 @@ async function recheckTarget(tx: Tx, actor: CurrentUser, target: { id: string; r
     tx.user.findUnique({ where: { id: target.id }, select: { role: true, name: true, deletedAt: true } }),
   ]);
   if (!me || me.banned || me.deletedAt || me.role !== actor.role) throw new AuthorizationError("Your role changed. Reload the page.");
-  if (!t || t.deletedAt || !canManageAccount(me.role as Role, t.role)) throw new AuthorizationError("Only a Global Administrator can change this account.");
+  if (!t || t.deletedAt || !canManageAccount(me.role as Role, t.role)) throw new AuthorizationError("You cannot change this account. Contact an admin.");
   if (t.role !== target.role) throw new AuthorizationError("This account was just changed by someone else. Reload the page and try again.");
   return t;
 }
@@ -403,7 +403,7 @@ async function recheckTarget(tx: Tx, actor: CurrentUser, target: { id: string; r
 /** Inside the locked transaction: the new role, and the rights that belonged to the old one go. */
 async function writeRole(tx: Tx, actor: CurrentUser, target: { id: string; name: string; role: string | null }, newRole: Role) {
   if (await tx.driver.findUnique({ where: { userId: target.id }, select: { id: true } })) throw new AuthorizationError(STAFF_LOGIN_ROLE);
-  if (newRole !== "superadmin") await assertNotLastGlobalAdmin(tx, target.id, "This is the last Global Administrator. Make someone else Global Administrator first.");
+  if (newRole !== "superadmin") await assertNotLastGlobalAdmin(tx, target.id, "Hand over your role to someone else first.");
   await tx.user.update({ where: { id: target.id }, data: { role: newRole } });
   // Extra rights do not follow a person into the Executive role.
   if (newRole === "executive") {
@@ -527,7 +527,8 @@ export async function setUserBlocked(formData: FormData) {
   if (blocked === "true") {
     await prisma.$transaction(async (tx) => {
       await lockAccountChanges(tx);
-      await assertNotLastGlobalAdmin(tx, target.id, "This is the last Global Administrator and cannot be blocked.");
+      await recheckTarget(tx, actor, target);
+      await assertNotLastGlobalAdmin(tx, target.id, "This account cannot be blocked now.");
       await tx.user.update({ where: { id: target.id }, data: { banned: true, banReason: "Blocked by administrator", banExpires: null } });
     });
     await auth.api.revokeUserSessions({ body: { userId: target.id }, headers: await headers() });
@@ -576,7 +577,7 @@ export async function createInvitation(_: FormState, formData: FormData): Promis
         await sendMail({
           to: email,
           subject: "Your Executive Suite account",
-          text: `Hello ${name},\n\n${actor.name} has invited you to Executive Suite as ${ROLE_LABELS[role]}. To choose your password and start, open this link within ${INVITE_DAYS} days:\n\n${link}\n\nThe link works once. If you were not expecting this, ignore this email.\n`,
+          text: `Hello ${name},\n\n${signedName(actor, "An admin")} has invited you to Executive Suite as ${ROLE_LABELS[role]}. To choose your password and start, open this link within ${INVITE_DAYS} days:\n\n${link}\n\nThe link works once. If you were not expecting this, ignore this email.\n`,
         });
         emailed = true;
       } catch (err) {
@@ -598,7 +599,7 @@ export async function revokeInvitation(formData: FormData) {
   const actor = await authorize(USER_MANAGERS);
   const { id } = z.object({ id: z.uuid() }).parse(formObject(formData));
   const inv = await prisma.invitation.findUnique({ where: { id } });
-  if (!inv || !canManageAccount(actor.role, inv.role)) throw new AuthorizationError("Only a Global Administrator can cancel this invitation.");
+  if (!inv || !canManageAccount(actor.role, inv.role)) throw new AuthorizationError("You cannot cancel this invitation. Contact an admin.");
   await prisma.$transaction(async (tx) => {
     const res = await tx.invitation.updateMany({ where: { id, acceptedAt: null, revokedAt: null }, data: { revokedAt: new Date() } });
     // Cancelled before anyone used it: it no longer counts towards its maker's limit.
@@ -657,14 +658,14 @@ export async function saveExecutive(_: FormState, formData: FormData): Promise<F
   try {
     // Executive details: the Global Administrator, and people a Global Administrator allowed.
     const user = await authorize(MANAGERS);
-    if (!user.canEditExecutives) throw new AuthorizationError("Only a Global Administrator, or someone they allowed, can change executive details.");
+    if (!user.canEditExecutives) throw new AuthorizationError("You may not change executive details. Contact an admin.");
     const parsed = ExecutiveSchema.safeParse(formObject(formData));
     if (!parsed.success) return zodErrors(parsed.error);
     const { id, ...data } = parsed.data;
     const managesAccounts = USER_MANAGERS.includes(user.role);
     // Adding an executive, and choosing which login sees their schedule, are account decisions:
     // Global Administrator and Admin only. Others with the right edit the details of executives they see.
-    if (!id && !managesAccounts) throw new AuthorizationError("Only a Global Administrator or an Admin can add an executive.");
+    if (!id && !managesAccounts) throw new AuthorizationError("Only an admin can add an executive.");
     const existing = id ? await prisma.executive.findUnique({ where: { id }, select: { userId: true, user: { select: { name: true } } } }) : null;
     if (id) {
       await assertExecutiveVisible(user, id);
@@ -730,14 +731,6 @@ export async function saveExecutivePas(_: FormState, formData: FormData): Promis
       const before = await tx.executiveAssignment.findMany({ where: { executiveId }, select: { userId: true, role: true } });
       const now = await tx.user.findMany({ where: { id: { in: [...wanted, ...before.map((b) => b.userId)] } }, select: { id: true, name: true, role: true, banned: true, staffMember: { select: { id: true } } } });
       if (wanted.some((id) => !now.some((u) => u.id === id && u.role === "pa" && !u.banned))) throw new AuthorizationError("Someone just changed one of these accounts. Reload the page and try again.");
-      if (user.role !== "superadmin") {
-        // A login given on the Staff page is decided by the Global Administrator, executives included.
-        // A blocked one is not on the form, so it may drop off: that only takes access away.
-        const was = (id: string) => before.find((b) => b.userId === id)?.role ?? null;
-        const will = (id: string) => (id === primary ? "PRIMARY" : backups.includes(id) ? "BACKUP" : null);
-        const changed = now.find((u) => u.staffMember && !u.banned && was(u.id) !== will(u.id));
-        if (changed) throw new AuthorizationError(`Only the Global Administrator can change which executives ${changed.name} works for (Settings → Staff).`);
-      }
       await tx.executiveAssignment.deleteMany({ where: { executiveId } });
       await tx.executiveAssignment.createMany({
         data: [...(primary ? [{ executiveId, userId: primary, role: "PRIMARY" as const }] : []), ...backups.map((userId) => ({ executiveId, userId, role: "BACKUP" as const }))],
@@ -786,7 +779,7 @@ export async function handOverGlobalAdmin(_: FormState, formData: FormData): Pro
     const parsed = z.object({ userId, adminPassword: z.string().min(1, "Enter your password.").max(128) }).safeParse(formObject(formData));
     if (!parsed.success) return zodErrors(parsed.error);
     const target = await manageableTarget(actor, parsed.data.userId);
-    if (target.role !== "admin" && target.role !== "pa") return { error: "Only an Admin (Lead PA) or a PA can become the Global Administrator." };
+    if (target.role !== "admin" && target.role !== "pa") return { error: "Only an Admin (Lead PA) or a PA can take over your role." };
     const check = await confirmOwnPassword(actor, parsed.data.adminPassword);
     if (check !== "ok") return { error: PASSWORD_MESSAGES[check], fieldErrors: { adminPassword: PASSWORD_MESSAGES[check] } };
     await prisma.$transaction(async (tx) => {
@@ -796,9 +789,9 @@ export async function handOverGlobalAdmin(_: FormState, formData: FormData): Pro
         tx.user.findUnique({ where: { id: actor.id }, select: { role: true, banned: true, deletedAt: true } }),
         tx.user.findUnique({ where: { id: target.id }, select: { name: true, role: true, banned: true, deletedAt: true } }),
       ]);
-      if (!me || me.role !== "superadmin" || me.banned || me.deletedAt) throw new AuthorizationError("You are no longer the Global Administrator.");
+      if (!me || me.role !== "superadmin" || me.banned || me.deletedAt) throw new AuthorizationError("You may no longer do this.");
       if (await tx.driver.findUnique({ where: { userId: target.id }, select: { id: true } })) throw new AuthorizationError(STAFF_LOGIN_ROLE);
-      if (!them || them.deletedAt || them.banned || (them.role !== "admin" && them.role !== "pa")) throw new AuthorizationError("This account cannot become the Global Administrator now.");
+      if (!them || them.deletedAt || them.banned || (them.role !== "admin" && them.role !== "pa")) throw new AuthorizationError("This account cannot take over your role now.");
       // Demote first: the database allows only one Global Administrator (one_global_admin index).
       await tx.user.update({ where: { id: actor.id }, data: { role: "admin" } });
       await tx.user.update({ where: { id: target.id }, data: { role: "superadmin" } });
@@ -883,4 +876,22 @@ export async function setExecutiveGrant(_: FormState, formData: FormData): Promi
     return errorState(err);
   }
   return { ok: true, message: "Saved." };
+}
+
+/** The language of the person's own Telegram messages (Settings → Telegram). */
+export async function saveTelegramLanguage(_: FormState, formData: FormData): Promise<FormState> {
+  try {
+    const user = await authorize();
+    const t = (await getDictionary()).account.telegram;
+    const lang = langOrNull(formData.get("language"));
+    if (!lang) return { error: t.langPick };
+    await prisma.$transaction(async (tx) => {
+      await tx.user.update({ where: { id: user.id }, data: { telegramLanguage: lang } });
+      await audit(tx, { actorId: user.id, action: "telegram.language", entityType: "user", entityId: user.id, summary: `Telegram language: ${lang}` });
+    });
+    revalidatePath("/settings/telegram");
+    return { ok: true, message: t.langSaved };
+  } catch (err) {
+    return errorState(err);
+  }
 }

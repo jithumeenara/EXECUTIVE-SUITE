@@ -62,8 +62,8 @@ test.describe("checking a programme time before saving", () => {
       created.push(new URL(page.url()).pathname);
       await expect(page.getByText(/Can't reach “E2E noon \d+” on time \(.* late\)/).first()).toBeVisible();
 
-      // 5. The reason is in the audit log.
-      const admin = await browser.newContext({ baseURL: process.env.E2E_BASE_URL!, storageState: authFile("admin") });
+      // 5. The reason is in the audit log (the Global Administrator's).
+      const admin = await browser.newContext({ baseURL: process.env.E2E_BASE_URL!, storageState: authFile("superadmin") });
       const ap = await admin.newPage();
       await ap.goto(`/settings/audit?q=${encodeURIComponent(second)}`);
       await expect(ap.getByText(/despite a clash: Organisers fixed the time/)).toBeVisible();

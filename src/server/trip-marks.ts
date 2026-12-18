@@ -1,11 +1,14 @@
 import "server-only";
+import { notify } from "@/server/notices";
 import { prisma } from "@/lib/db";
 import { audit } from "@/lib/audit";
 import { AuthorizationError } from "@/lib/authz-error";
 import { JOURNEY_RECORD_LEAD_HOURS } from "@/lib/programme-timing";
 import type { TripRefusalCode } from "@/lib/staff-message";
 import type { TripEnd } from "@/lib/telegram-format";
-import { formatDuration, formatTime, minutesBetween } from "@/lib/time";
+import { formatTime, minutesBetween } from "@/lib/time";
+import { fmt } from "@/i18n";
+import { lengthText } from "@/lib/slot-text";
 import { averageSpeedKmh } from "@/lib/travel-estimate";
 import { getSpeedAlertKmh } from "@/server/system-settings";
 import { isRoadOnly, journeyDistance, safetyAlertRecipients } from "@/server/trip";
@@ -100,15 +103,15 @@ export async function markTrip(input: {
     if (newlyFast && departed && arrived) {
       // Kept short: no addresses or route in the text (it may later be forwarded to Telegram).
       const recipients = await safetyAlertRecipients(j.executiveId);
-      await tx.notification.createMany({
-        data: recipients.map((userId) => ({
-          userId,
-          kind: "journey.speed",
-          severity: "critical" as const,
-          title: `Fast trip: ${speed} km/h average`,
-          body: `${j.executive.name}: ${distance!.km} km in ${formatDuration(minutesBetween(departed, arrived))} (limit ${limit} km/h). Please check with the driver.`,
-          href: `/travel/${id}`,
-        })),
+      const km = distance!.km;
+      await notify(tx, recipients, {
+        kind: "journey.speed",
+        severity: "critical",
+        href: `/travel/${id}`,
+        say: (t, locale) => ({
+          title: fmt(t.messages.speed.title, { speed: speed! }),
+          body: fmt(t.messages.speed.body, { executive: j.executive.name, km, time: lengthText(minutesBetween(departed, arrived), locale), limit }),
+        }),
       });
     }
   });

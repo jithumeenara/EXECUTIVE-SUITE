@@ -5,6 +5,7 @@ import { prisma } from "@/lib/db";
 import { openSecret } from "@/lib/secret-box";
 import { SETTING_FIELDS, type SettingView } from "@/lib/system-settings-defs";
 import { parsePolicy, type TwoFactorPolicy } from "@/lib/two-factor-policy";
+import { TRAVEL_SETTING_KEYS, travelDefaults, type TravelDefaults } from "@/lib/travel-defaults";
 
 /** What the System configuration page may show. Secret values are reported only as set / not set. */
 export async function getSettingViews(): Promise<Record<string, SettingView>> {
@@ -45,6 +46,12 @@ export async function getReminderSettings(): Promise<ReminderSettings> {
   const [morning, evening, departureLead] = await Promise.all([getSetting("reminders.morning"), getSetting("reminders.evening"), getSetting("reminders.departureLead")]);
   return reminderSettings({ morning, evening, departureLead });
 }
+
+/** Travel defaults from System configuration → Travel (src/lib/travel-defaults.ts). */
+export const getTravelDefaults = cache(async (): Promise<TravelDefaults> => {
+  const rows = await prisma.systemSetting.findMany({ where: { key: { in: TRAVEL_SETTING_KEYS.map(([k]) => k) }, secret: false }, select: { key: true, value: true } });
+  return travelDefaults(Object.fromEntries(rows.map((r) => [r.key, r.value])));
+});
 
 export const DEFAULT_SPEED_ALERT_KMH = 70;
 

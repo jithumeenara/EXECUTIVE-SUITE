@@ -228,6 +228,53 @@ test.describe.serial("A driver's login", () => {
     await again.context().close();
   });
 
+  test("works as an Admin: every executive and the accounts; a Lead PA cannot change that person", async ({ page, browser }) => {
+    test.setTimeout(90_000);
+    const role = async () => (await db.query(`SELECT u.role, u.banned FROM "user" u JOIN drivers d ON d."userId" = u.id WHERE d.id = $1`, [ids.driver])).rows[0];
+    await page.goto(`/settings/staff/${ids.driver}`);
+    await db.query(`INSERT INTO telegram_links (id, "userId", "chatId", "telegramUserId") SELECT gen_random_uuid(), "userId", $2, $2 FROM drivers WHERE id = $1`, [ids.driver, `old-${run}`]);
+    await page.getByLabel("Works as Admin").check();
+    // An Admin works for every executive: nothing to choose.
+    await expect(page.getByRole("checkbox", { name: EXEC })).toBeHidden();
+    await page.getByRole("button", { name: "Save access" }).click();
+    await expect(page.getByText("Saved.")).toBeVisible();
+    expect(await role()).toMatchObject({ role: "admin" });
+    // Signed out everywhere, and an older Telegram chat does not become an Admin's.
+    expect((await db.query(`SELECT 1 FROM telegram_links t JOIN drivers d ON d."userId" = t."userId" WHERE d.id = $1`, [ids.driver])).rowCount).toBe(0);
+    expect((await db.query(`SELECT 1 FROM staff_access a JOIN drivers d ON d."userId" = a."userId" WHERE d.id = $1`, [ids.driver])).rowCount).toBe(0);
+    await page.goto("/settings/staff");
+    await expect(page.getByRole("listitem").filter({ hasText: DRIVER }).getByText("Works as an Admin")).toBeVisible();
+
+    const phone = await signIn(browser);
+    await expect(greeting(phone)).toBeVisible();
+    await phone.goto(`/programmes/${ids.foreign}`);
+    await expect(phone.getByRole("heading", { level: 1, name: `Foreign meeting ${run}` })).toBeVisible();
+    await phone.goto("/settings/users");
+    await expect(phone).toHaveURL(/\/settings\/users$/);
+    await phone.goto("/settings/system"); // the Global Administrator's alone
+    await expect(phone).toHaveURL(/denied=1/);
+
+    // Another Admin (Lead PA) cannot block or rename an Admin by way of the staff page.
+    const lead = await browser.newContext({ storageState: authFile("admin"), viewport: { width: 390, height: 844 } });
+    const p = await lead.newPage();
+    await p.goto(`/settings/staff/${ids.driver}`);
+    await p.getByRole("checkbox", { name: /^Active/ }).uncheck();
+    await p.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(p.getByText("This person works as an Admin. Contact an admin to change their details.").first()).toBeVisible();
+    expect((await role()).banned).not.toBe(true);
+    await lead.close();
+
+    await page.goto(`/settings/staff/${ids.driver}`);
+    await page.getByLabel("Limited").check();
+    await page.getByLabel(EXEC).check();
+    await page.getByRole("button", { name: "Save access" }).click();
+    await expect(page.getByText("Saved.")).toBeVisible();
+    expect(await role()).toMatchObject({ role: "staff" });
+    await phone.goto("/settings/users");
+    await expect(phone).toHaveURL(/\/login|denied=1/);
+    await phone.context().close();
+  });
+
   test("no longer works here: the login stops, and comes back when they return", async ({ page, browser }) => {
     const phone = await signIn(browser);
     await expect(greeting(phone)).toBeVisible();
@@ -249,12 +296,99 @@ test.describe.serial("A driver's login", () => {
   });
 });
 
-test.describe("The Lead PA", () => {
-  test.use({ storageState: authFile("admin"), viewport: { width: 390, height: 844 } });
-  test("sees that there is a login but cannot give or change one", async ({ page }) => {
-    await page.goto(`/settings/staff/${ids.driver}`);
-    await expect(page.getByRole("heading", { level: 1, name: DRIVER })).toBeVisible();
-    await expect(page.getByRole("button", { name: "Save access" })).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "Give a login" })).toHaveCount(0);
+test.describe.serial("A driver from outside, for a few days", () => {
+  test.use({ storageState: authFile("superadmin"), viewport: { width: 390, height: 844 } });
+  const name = `E2E Relief ${run}`;
+  const login = `e2e-relief-${run}`;
+  const secret = strongPassword();
+  let id: string;
+  const last = async () => (await db.query(`SELECT to_char(a."validUntil", 'YYYY-MM-DD') AS d FROM staff_access a JOIN drivers p ON p."userId" = a."userId" WHERE p.id = $1`, [id])).rows[0]?.d;
+  const endedDaysAgo = (n: number) => db.query(`UPDATE staff_access SET "validUntil" = $2 WHERE "userId" = (SELECT "userId" FROM drivers WHERE id = $1)`, [id, ist(-n)]);
+  const enter = async (browser: Browser, password: string) => {
+    const context = await browser.newContext({ viewport: { width: 390, height: 844 }, extraHTTPHeaders: freshIp() });
+    const page = await context.newPage();
+    await page.goto("/login");
+    await page.getByLabel("Email or user name").fill(login);
+    await page.getByLabel("Password").fill(password);
+    await page.getByRole("button", { name: "Sign in" }).click();
+    return page;
+  };
+  test.beforeAll(async () => {
+    id = (await db.query(`INSERT INTO drivers (id, name, "categoryId", "isDriver", kind, "updatedAt") VALUES (gen_random_uuid(), $1, (SELECT id FROM staff_categories WHERE name = 'Driver'), true, 'RELIEF', now()) RETURNING id`, [name])).rows[0].id;
+  });
+  test.afterAll(async () => {
+    await db.query(`DELETE FROM drivers WHERE id = $1`, [id]);
+  });
+
+  test("the Global Administrator gives a login until a day; a day that has passed is refused", async ({ page, browser }) => {
+    await page.goto(`/settings/staff/${id}`);
+    await page.getByRole("button", { name: "Give a login" }).click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog.getByLabel("Until a day")).toBeChecked(); // offered first for a relief driver
+    await dialog.getByLabel("User name or email").fill(login);
+    await dialog.getByLabel("First password").fill(secret);
+    await dialog.getByLabel(EXEC).check();
+    const day = dialog.getByLabel("Last day");
+    await expect(day).toHaveValue(ist(0));
+    await day.evaluate((e: HTMLInputElement) => e.removeAttribute("min"));
+    await day.fill(ist(-1));
+    await dialog.getByRole("button", { name: "Give login" }).click();
+    await expect(dialog.getByText("Choose today or a later day").first()).toBeVisible();
+    expect(await last()).toBeUndefined();
+    await day.fill(ist(1));
+    await dialog.getByRole("button", { name: "Give login" }).click();
+    await expect(page.getByText(/^Login until /)).toBeVisible();
+    expect(await last()).toBe(ist(1));
+    const phone = await enter(browser, secret);
+    await expect(phone.getByRole("heading", { level: 1, name: /Good (morning|afternoon|evening), E2E/ })).toBeVisible();
+
+    // The day has passed: the open page closes, and the right password is told why (a wrong one is not).
+    await endedDaysAgo(2);
+    await phone.goto("/");
+    await expect(phone).toHaveURL(/\/login/);
+    expect((await phone.request.get("/api/live")).status()).toBe(401);
+    const again = await enter(browser, secret);
+    await expect(again.getByText("Your login has ended.")).toBeVisible();
+    const wrong = await enter(browser, "not-the-password-1");
+    await expect(wrong.getByText("User name or password is incorrect.")).toBeVisible();
+    expect((await db.query(`SELECT count(*)::int AS n FROM session s JOIN drivers p ON p."userId" = s."userId" WHERE p.id = $1`, [id])).rows[0].n).toBe(1); // only the first one, from before the last day
+    for (const p of [phone, again, wrong]) await p.context().close();
+  });
+
+  test("seen in the list as ended; needed again and again: made permanent, with the same password", async ({ page, browser }) => {
+    await page.goto("/settings/staff");
+    await expect(page.getByRole("listitem").filter({ hasText: name })).toContainText("Login ended");
+    await page.goto(`/settings/staff/${id}`);
+    await expect(page.getByText(/^Login ended /)).toBeVisible();
+    await page.getByLabel("No end").check();
+    await page.getByRole("button", { name: "Save access" }).click();
+    await expect(page.getByText("Saved.")).toBeVisible();
+    expect(await last()).toBeNull();
+    const phone = await enter(browser, secret);
+    await expect(phone.getByRole("heading", { level: 1, name: /Good (morning|afternoon|evening), E2E/ })).toBeVisible();
+    await phone.context().close();
+    // As a PA there is no last day to keep.
+    const audited = await db.query(`SELECT summary FROM audit_logs WHERE action = 'staff.access' AND summary LIKE $1 ORDER BY "createdAt"`, [`Access of ${name}:%`]);
+    expect(audited.rows.map((r) => /until \d{4}-\d{2}-\d{2}/.test(r.summary))).toEqual([true, false]);
   });
 });
+
+test.describe("A category whose people work as PAs", () => {
+  test.use({ storageState: authFile("superadmin"), viewport: { width: 390, height: 844 } });
+  test("a new login starts as “Works as PA”, the category's first choice", async ({ page }) => {
+    const category = (await db.query(`INSERT INTO staff_categories (id, name, drives, "accessWorksAsPa", "updatedAt") VALUES (gen_random_uuid(), $1, false, true, now()) RETURNING id`, [`E2E Office ${run}`])).rows[0].id;
+    const person = (await db.query(`INSERT INTO drivers (id, name, "categoryId", "isDriver", "updatedAt") VALUES (gen_random_uuid(), $1, $2, false, now()) RETURNING id`, [`E2E Clerk ${run}`, category])).rows[0].id;
+    try {
+      await page.goto(`/settings/staff/${person}`);
+      await page.getByRole("button", { name: "Give a login" }).click();
+      const dialog = page.getByRole("dialog");
+      await expect(dialog.getByRole("radio", { name: /Works as PA/ })).toBeChecked();
+      await expect(dialog.getByRole("radio", { name: /Limited/ })).not.toBeChecked();
+    } finally {
+      await db.query(`DELETE FROM drivers WHERE id = $1`, [person]);
+      await db.query(`DELETE FROM staff_categories WHERE id = $1`, [category]);
+    }
+  });
+});
+
+// The Lead PA gives and changes staff logins since 17 Dec 2026: tests/e2e/staff-login-lead.spec.ts.

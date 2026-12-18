@@ -41,7 +41,7 @@ export function issueText(issue: Pick<Issue, "kind" | "facts">, locale: Locale):
       case "IMPOSSIBLE_TRAVEL":
         return {
           title: `${b} സമയത്ത് എത്തില്ല (${d(f.late)} വൈകും)`,
-          detail: `${onlyTea ? `ചായസമയത്തിന് ${d(f.brk)} വേണം` : `യാത്രയ്ക്ക് ${f.estimate ? "ഏകദേശം " : ""}${d(f.travel)}${f.brk ? `, ചായസമയം ${d(f.brk)}` : ""} വേണം`}, ഇടയിൽ ${d(f.available)} മാത്രം. ${f.moveOnly ? `${b} മാറ്റാൻ ആവശ്യപ്പെടുക.` : `${a} ${t(f.leaveBy)}-ന് മുമ്പ് വിടുക, അല്ലെങ്കിൽ ${b} മാറ്റാൻ ആവശ്യപ്പെടുക.`}${est}`,
+          detail: `${onlyTea ? `ചായസമയത്തിന് ${d(f.brk)} വേണം` : `യാത്രയ്ക്ക് ${f.estimate ? "ഏകദേശം " : ""}${d(f.travel)}${f.brk ? `, ചായസമയം ${d(f.brk)}` : ""} വേണം`}, ഇടയിൽ ${d(f.available)} മാത്രം. ${f.moveOnly ? `${b} മാറ്റാൻ ആവശ്യപ്പെടുക.` : `${a} ${t(f.leaveBy)}-ന് മുമ്പ് വിടുക, അല്ലെങ്കിൽ ${b} മാറ്റാൻ ആവശ്യപ്പെടുക.`}${f.longRoad ? " ഇത്ര ദൂരമുള്ള റോഡ് യാത്രയെക്കാൾ ട്രെയിനോ വിമാനമോ വേഗത്തിലാകാം." : ""}${est}`,
         };
       case "OVERLAP":
         return {
@@ -75,6 +75,11 @@ export function issueText(issue: Pick<Issue, "kind" | "facts">, locale: Locale):
           title: `${b} ഏകദേശം ${d(f.late)} വൈകി തുടങ്ങും`,
           detail: `${f.brk ? "മുമ്പത്തെ വൈകലോ ചായസമയമോ" : `${f.a ? `${a}-ലെ` : "മുമ്പത്തെ പരിപാടിയിലെ"} വൈകൽ`} കാരണം ${t(f.bStart)}-ന് പകരം ഏകദേശം ${t(f.expected)}-ന്. സംഘാടകരെ അറിയിക്കുക. ഔദ്യോഗിക സമയം മാറില്ല.`,
         };
+      case "DUPLICATE":
+        return {
+          title: `${a} ഈ ദിവസം ${f.starts?.length ?? 2} തവണ`,
+          detail: `${(f.starts ?? []).map(t).join(", ")} സമയങ്ങളിൽ, ഒരേ സ്ഥലത്ത്. രണ്ടു തവണ ചേർത്തതാണെങ്കിൽ ഒന്ന് നീക്കുക.`,
+        };
     }
   }
 
@@ -83,7 +88,7 @@ export function issueText(issue: Pick<Issue, "kind" | "facts">, locale: Locale):
     case "IMPOSSIBLE_TRAVEL":
       return {
         title: `Can't reach ${b} on time (${d(f.late)} late)`,
-        detail: `${onlyTea ? `The tea break takes ${d(f.brk)}` : `Travel takes ${f.estimate ? "about " : ""}${d(f.travel)}${f.brk ? `, tea break ${d(f.brk)}` : ""}`}, but there is only ${d(f.available)} between them. ${f.moveOnly ? `Ask to move ${b}.` : `Leave ${a} by ${t(f.leaveBy)}, or ask to move ${b}.`}${est}`,
+        detail: `${onlyTea ? `The tea break takes ${d(f.brk)}` : `Travel takes ${f.estimate ? "about " : ""}${d(f.travel)}${f.brk ? `, tea break ${d(f.brk)}` : ""}`}, but there is only ${d(f.available)} between them. ${f.moveOnly ? `Ask to move ${b}.` : `Leave ${a} by ${t(f.leaveBy)}, or ask to move ${b}.`}${f.longRoad ? " A train or flight may be quicker for a road trip this long." : ""}${est}`,
       };
     case "OVERLAP":
       return { title: `${a} and ${b} overlap (${d(f.overlap)})`, detail: `${a} ends at ${t(f.aEnd)}; ${b} starts at ${t(f.bStart)}. Ask the organisers to shorten or move one.` };
@@ -113,6 +118,11 @@ export function issueText(issue: Pick<Issue, "kind" | "facts">, locale: Locale):
       return {
         title: `${b} may start ${d(f.late)} late`,
         detail: `Expected about ${t(f.expected)} instead of ${t(f.bStart)}, because of the delay ${f.brk ? "or the tea break after" : "at"} ${f.a ? a : "an earlier programme"}. Tell the organisers. Official times stay as they are.`,
+      };
+    case "DUPLICATE":
+      return {
+        title: `${a} is on the day ${f.starts?.length === 3 ? "3 times" : (f.starts?.length ?? 2) > 3 ? `${f.starts!.length} times` : "twice"}`,
+        detail: `At ${(f.starts ?? []).map(t).join(", ")}, at the same place. If it was entered twice, remove one.`,
       };
   }
 }

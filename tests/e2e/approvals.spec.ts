@@ -153,6 +153,41 @@ test.describe("programme change approval", () => {
       await backup.goto("/notifications");
       await expect(backup.getByText(`Not approved: cancellation of ${title}`).first()).toBeVisible();
 
+      // While the Primary PA is away they hand the approvals to the backup PA (SET-03).
+      // Before that, the backup PA cannot hand anything over.
+      await backup.goto("/programmes/requests");
+      await expect(backup.getByRole("button", { name: "Hand over approvals" })).toHaveCount(0);
+      await primary.goto("/programmes/requests");
+      const lendCard = primary.locator("section").filter({ has: primary.getByRole("heading", { name: "Approvals while you are away" }) });
+      const lend = async () => {
+        const exec = lendCard.getByLabel("Executive", { exact: true });
+        if ((await exec.count()) > 0) await exec.selectOption((await exec.locator("option", { hasText: /Hon\. Executive \(demo\)/ }).first().getAttribute("value"))!);
+        await lendCard.getByLabel("Backup PA").selectOption({ label: name });
+        await lendCard.getByRole("button", { name: "Hand over approvals" }).click();
+      };
+      await lend();
+      await expect(lendCard.getByText(`Handed over. ${name} has been told.`)).toBeVisible();
+      await expect(lendCard.getByText(new RegExp(`${name} approves for Hon\\. Executive \\(demo\\)`))).toBeVisible();
+      // The same days again are refused: one person holds a day.
+      await lend();
+      await expect(lendCard.getByText(new RegExp(`${name} already approves for`))).toBeVisible();
+      // The backup PA is told and may now cancel directly.
+      await backup.goto("/notifications");
+      await expect(backup.getByText(/You approve for Hon\. Executive \(demo\)/).first()).toBeVisible();
+      await backup.goto(programmeUrl);
+      await backup.getByRole("button", { name: /change status/i }).click();
+      await expect(backup.getByText("Cancel programme", { exact: true }).first()).toBeVisible();
+      await expect(backup.getByText("Request cancellation")).toHaveCount(0);
+      // They give it back; from then on it is a request again.
+      await backup.goto("/programmes/requests");
+      const theirs = backup.locator("section").filter({ has: backup.getByRole("heading", { name: "Approvals while you are away" }) });
+      await theirs.getByRole("button", { name: "Give back" }).click();
+      // Nothing is left for them to see there.
+      await expect(backup.getByRole("heading", { name: "Approvals while you are away" })).toHaveCount(0);
+      await backup.goto(programmeUrl);
+      await backup.getByRole("button", { name: /change status/i }).click();
+      await expect(backup.getByText("Request cancellation")).toBeVisible();
+
       // The Primary PA cancels directly, with a reason that goes to the history.
       await primary.goto(programmeUrl);
       await primary.getByRole("button", { name: /change status/i }).click();

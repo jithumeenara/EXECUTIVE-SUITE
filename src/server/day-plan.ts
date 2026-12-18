@@ -3,6 +3,14 @@ import { prisma } from "@/lib/db";
 import { analyseDay, gapKey, journeyTravelMinutes, type PlanJourney, type PlanProgramme } from "@/lib/conflicts";
 import { estimateGaps } from "@/server/travel-estimates";
 import { istDateKey, istDayRange } from "@/lib/time";
+import { legTimes, type LegForDelay } from "@/lib/leg-delay";
+import { getTravelDefaults } from "@/server/system-settings";
+import type { TravelDefaults } from "@/lib/travel-defaults";
+
+/** When a trip is expected to arrive: its last leg, with delays said so far carried over (src/lib/leg-delay.ts). */
+function expectedArrival(j: { plannedArrival: Date; segments: LegForDelay[] }, d: TravelDefaults): Date {
+  return legTimes(j.segments, d).at(-1)?.expectedArrive ?? j.plannedArrival;
+}
 
 /** Everything needed to show one executive's day: programmes, journeys and the conflict analysis. */
 export async function getDayPlan(executive: { id: string; defaultBufferMinutes: number }, dateKey: string) {
@@ -37,6 +45,7 @@ export async function getDayPlan(executive: { id: string; defaultBufferMinutes: 
     breakAfterMinutes: p.breakAfter?.minutes ?? null,
   }));
 
+  const defaults = await getTravelDefaults();
   const planJourneys: PlanJourney[] = journeys.map((j) => {
     const first = j.segments[0];
     const last = j.segments[j.segments.length - 1];
@@ -45,8 +54,9 @@ export async function getDayPlan(executive: { id: string; defaultBufferMinutes: 
       fromProgrammeId: j.fromProgrammeId,
       toProgrammeId: j.toProgrammeId,
       departAt: first?.departAt ?? j.plannedDeparture,
-      arriveAt: last?.arriveAt ?? j.plannedArrival,
+      arriveAt: last ? expectedArrival(j, defaults) : j.plannedArrival,
       travelMinutes: journeyTravelMinutes(j),
+      byRoad: j.segments.length > 0 && j.segments.every((s) => s.mode.startsWith("ROAD_")),
     };
   });
 
@@ -107,13 +117,15 @@ export async function checkProgrammeSlot(
     ...others.map((p) => ({ id: p.id, title: p.title, start: p.officialStart, officialEnd: p.officialEnd, expectedEnd: p.expectedEnd, venueId: p.venueId, venueName: p.venue?.name ?? null, status: p.status, venue: p.venue, breakAfterMinutes: p.breakAfter?.minutes ?? null })),
     { id: candidateId, title: slot.title || "This programme", start: slot.start, officialEnd: slot.end, expectedEnd: null, venueId: slot.venueId, venueName: venue?.name ?? null, status: "PLANNED" as const, venue, breakAfterMinutes: ownBreak?.minutes ?? null },
   ];
+  const defaults = await getTravelDefaults();
   const planJourneys: PlanJourney[] = journeys.map((j) => ({
     id: j.id,
     fromProgrammeId: j.fromProgrammeId,
     toProgrammeId: j.toProgrammeId,
     departAt: j.segments[0]?.departAt ?? j.plannedDeparture,
-    arriveAt: j.segments[j.segments.length - 1]?.arriveAt ?? j.plannedArrival,
+    arriveAt: expectedArrival(j, defaults),
     travelMinutes: journeyTravelMinutes(j),
+    byRoad: j.segments.length > 0 && j.segments.every((s) => s.mode.startsWith("ROAD_")),
   }));
   const planned = new Set(planJourneys.filter((j) => j.fromProgrammeId && j.toProgrammeId).map((j) => gapKey(j.fromProgrammeId!, j.toProgrammeId!)));
   const estimates = await estimateGaps(all, planned);

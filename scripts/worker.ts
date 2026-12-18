@@ -12,9 +12,14 @@ import { botToken, runActions, telegramCall, TelegramError } from "@/server/tele
 import { handleUpdate } from "@/server/telegram/bot";
 import { forwardNotifications } from "@/server/telegram/outbox";
 import { runReminders } from "@/server/reminders";
+import { endLiveLocations } from "@/server/live-location";
+import { runHealthAlerts } from "@/server/server-health";
 import { runStaffMessages } from "@/server/staff-messages";
 import { beat } from "@/server/worker-status";
 import { runAtRiskAlerts, runEscalations, runTaskReminders } from "@/server/schedule-alerts";
+import { runMissedFunctions } from "@/server/missed-functions";
+import { runStationEscalations, runStationQuestions } from "@/server/station-questions";
+import { runPushAlerts } from "@/server/push";
 
 let stopping = false;
 const startedAt = new Date();
@@ -54,7 +59,7 @@ async function pollLoop() {
       }
       if (announced !== "polling") log("Telegram bot: polling for messages.");
       announced = "polling";
-      const updates = await telegramCall<{ update_id: number }[]>("getUpdates", { offset, timeout: 25, allowed_updates: ["message", "callback_query"] }, { token, timeoutMs: 35_000 });
+      const updates = await telegramCall<{ update_id: number }[]>("getUpdates", { offset, timeout: 25, allowed_updates: ["message", "edited_message", "callback_query"] }, { token, timeoutMs: 35_000 });
       telegramState = "polling"; // only once Telegram has answered
       for (const u of updates) {
         offset = u.update_id + 1;
@@ -111,9 +116,15 @@ async function reminderLoop() {
         return parts.length > 0 ? parts.join(", ") : null;
       },
     ],
+    ["Station questions", async () => ((n) => (n > 0 ? `${n} sent` : null))(await runStationQuestions(await botToken().catch(() => null)))],
+    ["Station alerts (no answer)", async () => ((n) => (n > 0 ? `${n} notification(s)` : null))(await runStationEscalations())],
+    ["Live locations ended", async () => ((n) => (n > 0 ? `${n}` : null))(await endLiveLocations())],
+    ["Server health", async () => ((n) => (n > 0 ? "told the Global Administrator" : null))(await runHealthAlerts())],
     ["At-risk alerts", async () => ((n) => (n > 0 ? `${n} notification(s)` : null))(await runAtRiskAlerts())],
     ["Unmarked programmes escalated", async () => ((n) => (n > 0 ? `${n} notification(s)` : null))(await runEscalations())],
+    ["Missed weddings and functions (tasks)", async () => ((n) => (n > 0 ? `${n} task(s)` : null))(await runMissedFunctions())],
     ["Task reminders", async () => ((n) => (n > 0 ? `${n}` : null))(await runTaskReminders())],
+    ["Phone alerts (web push)", async () => ((n) => (n > 0 ? `${n} sent` : null))(await runPushAlerts())],
   ];
   while (!stopping) {
     let ok = true;

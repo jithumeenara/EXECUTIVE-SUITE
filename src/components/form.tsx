@@ -5,7 +5,15 @@ import { useFormStatus } from "react-dom";
 import { LoaderCircle } from "lucide-react";
 import { Alert, buttonClass, cn } from "@/components/ui";
 import type { FormState } from "@/lib/forms";
-import { useT } from "@/i18n/client";
+import { useEnglishRefusals, useT } from "@/i18n/client";
+import { sayRefusal } from "@/lib/refusal-words";
+
+/** A refusal from the server in the page's language (src/lib/refusal-words.ts). */
+export function useSay() {
+  const t = useT();
+  const english = useEnglishRefusals();
+  return (message: string) => sayRefusal(message, english, t.refusals);
+}
 
 type Action = (state: FormState, formData: FormData) => Promise<FormState>;
 
@@ -69,6 +77,7 @@ export function ActionForm({
   onSuccess?: () => void;
 }) {
   const [state, formAction, pending] = useActionState(action, {});
+  const say = useSay();
   const formRef = useRef<HTMLFormElement>(null);
   const sent = useRef(false);
   useEffect(() => {
@@ -99,8 +108,8 @@ export function ActionForm({
         }}
         className={cn("space-y-4", className)}
       >
-        {state.error && <Alert tone="danger">{state.error}</Alert>}
-        {state.ok && state.message && <Alert tone="success">{state.message}</Alert>}
+        {state.error && <Alert tone="danger">{say(state.error)}</Alert>}
+        {state.ok && state.message && <Alert tone="success">{say(state.message)}</Alert>}
         {children}
       </form>
     </FormCtx>
@@ -113,13 +122,14 @@ export function ActionForm({
  */
 export function QuickActionForm({ action, children, className }: { action: Action; children: ReactNode; className?: string }) {
   const [state, formAction, pending] = useActionState(action, {});
+  const say = useSay();
   const sent = useRef(false);
   return (
     <form action={formAction} onSubmit={(e) => firstTapOnly(e, sent)} aria-busy={pending} className={className}>
       <Lock sentRef={sent}>{children}</Lock>
       {state.error && (
         <p role="alert" className="mt-1.5 max-w-xs basis-full text-sm font-medium text-brand-700">
-          {state.error}
+          {say(state.error)}
         </p>
       )}
     </form>
@@ -146,6 +156,7 @@ const fieldInput =
 
 function FieldShell({ label, name, hint, required, children, id, className }: { label: string; name: string; hint?: string; required?: boolean; children: ReactNode; id: string; className?: string }) {
   const { state } = useFormCtx();
+  const say = useSay();
   const error = state.fieldErrors?.[name];
   return (
     <div className={cn("space-y-1.5", className)}>
@@ -156,7 +167,7 @@ function FieldShell({ label, name, hint, required, children, id, className }: { 
       {children}
       {error ? (
         <p id={`${id}-error`} className="text-sm font-medium text-brand-700">
-          {error}
+          {say(error)}
         </p>
       ) : (
         hint && (

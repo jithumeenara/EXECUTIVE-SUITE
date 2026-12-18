@@ -1,9 +1,11 @@
 import { CalendarDays, CheckCircle2 } from "lucide-react";
 import { Card, CardBody } from "@/components/ui";
 import { ConfirmBadge, ConfirmDay } from "@/components/day-confirm";
+import { DayDriverRow } from "@/components/day-driver";
 import { DayPeopleRow } from "@/components/day-people";
 import { DayTimeline, IssueBar } from "@/components/day-timeline";
 import { getDayConfirmation } from "@/server/day-confirmation";
+import { getCurrentUser } from "@/lib/authz";
 import type { DayPlan } from "@/server/day-plan";
 import { istDayRange } from "@/lib/time";
 import { fmt } from "@/i18n";
@@ -20,7 +22,7 @@ export async function DaySheet({ plan, date, executiveId, canManage, nav, today 
   const total = plan.analysis.programmes.length;
   const count = total === 1 ? t.calendar.oneProgramme : total === 0 ? t.calendar.noProgrammes : fmt(t.calendar.programmes, { count: total });
   const empty = plan.programmes.length === 0 && plan.journeys.length === 0;
-  const confirm = { confirmation: await getDayConfirmation(executiveId, date, plan), executiveId, date, canManage };
+  const confirm = { confirmation: await getDayConfirmation(executiveId, date, plan, (await getCurrentUser())?.role ?? null), executiveId, date, canManage };
   return (
     <Card>
       <div className="flex items-center gap-3 px-4 pt-4 sm:px-5 sm:pt-5">
@@ -45,6 +47,7 @@ export async function DaySheet({ plan, date, executiveId, canManage, nav, today 
           </p>
         )}
         <IssueBar issues={plan.analysis.issues} />
+        <DayDriverRow executiveId={executiveId} date={date} empty={empty} canManage={canManage} />
         <DayPeopleRow executiveId={executiveId} date={date} empty={empty} canManage={canManage} />
         {empty ? (
           <div className="flex flex-col items-center gap-2 py-8 text-center text-sm text-muted">

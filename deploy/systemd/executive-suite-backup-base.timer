@@ -1,0 +1,10 @@
+[Unit]
+Description=Executive Suite backup: every Sunday at 03:00 IST
+
+[Timer]
+OnCalendar=Sat *-*-* 21:30:00 UTC
+Persistent=true
+Unit=executive-suite-backup@base.service
+
+[Install]
+WantedBy=timers.target

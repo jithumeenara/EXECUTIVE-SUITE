@@ -2,7 +2,9 @@ import "server-only";
 import { createHash } from "node:crypto";
 import { prisma } from "@/lib/db";
 import { deviceLabel } from "@/lib/device";
-import { formatDateTime } from "@/lib/time";
+import { fmt } from "@/i18n";
+import { dateTimeText } from "@/lib/slot-text";
+import { notify } from "@/server/notices";
 
 // Sign-in security events, called from Better Auth hooks in src/lib/auth.ts.
 
@@ -52,14 +54,13 @@ export async function recordFailedSignIn(email: unknown, ip: string | null) {
     // Of several tries arriving together only one locks, tells the person and writes the audit log.
     const locked = await tx.user.updateMany({ where: { id: u.id, failedSignIns: { gte: LOCKOUT_THRESHOLD } }, data: { failedSignIns: 0, lockedUntil: until } });
     if (locked.count === 0) return;
-    await tx.notification.create({
-      data: {
-        userId: u.id,
-        kind: "security.locked",
-        severity: "critical",
-        title: "Sign-in locked after wrong passwords",
-        body: `${LOCKOUT_THRESHOLD} wrong passwords were entered for your account (last from ${ip ?? "an unknown address"}). Sign-in was locked until ${formatDateTime(until)}. If this was not you, change your password and tell your administrator.`,
-        href: "/settings/security",
+    await notify(tx, [u.id], {
+      kind: "security.locked",
+      severity: "critical",
+      href: "/settings/security",
+      say: (t, locale) => {
+        const w = t.messages.security;
+        return { title: w.locked, body: fmt(w.lockedBody, { count: LOCKOUT_THRESHOLD, ip: ip ?? w.unknownAddress, until: dateTimeText(until, locale) }) };
       },
     });
     await tx.auditLog.create({
@@ -93,14 +94,14 @@ export async function recordSignIn(userId: string, userAgent: string | null, ip:
     update: { lastSeen: new Date(), lastIp: ip },
   });
   if (!seen && known.length > 0) {
-    await prisma.notification.create({
-      data: {
-        userId,
-        kind: "security.new_device",
-        severity: "warning",
-        title: "New sign-in to your account",
-        body: `${label}, from ${ip ?? "an unknown address"}, on ${formatDateTime(new Date())}. If this was not you, change your password now and tell your administrator.`,
-        href: "/settings/security",
+    const when = new Date();
+    await notify(prisma, [userId], {
+      kind: "security.new_device",
+      severity: "warning",
+      href: "/settings/security",
+      say: (t, locale) => {
+        const w = t.messages.security;
+        return { title: w.newDevice, body: fmt(w.newDeviceBody, { device: label, ip: ip ?? w.unknownAddress, when: dateTimeText(when, locale) }) };
       },
     });
   }

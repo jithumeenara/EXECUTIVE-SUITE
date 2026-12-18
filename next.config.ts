@@ -10,9 +10,10 @@ const securityHeaders = [
   { key: "Cross-Origin-Opener-Policy", value: "same-origin" },
 ];
 
+// Frames: only the Google map on programme and trip pages (Maps Embed API).
 const pageCsp = {
   key: "Content-Security-Policy",
-  value: ["base-uri 'self'", "form-action 'self'", "frame-ancestors 'none'", "object-src 'none'", "img-src 'self' data: blob:"].join("; "),
+  value: ["base-uri 'self'", "form-action 'self'", "frame-ancestors 'none'", "object-src 'none'", "img-src 'self' data: blob:", "frame-src 'self' https://www.google.com"].join("; "),
 };
 // Uploaded files never run as part of the app: no scripts, no forms, sandboxed even if opened directly.
 const fileCsp = { key: "Content-Security-Policy", value: "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox" };
@@ -48,9 +49,11 @@ const nextConfig: NextConfig = {
   async headers() {
     return [
       { source: "/:path*", headers: securityHeaders },
-      // Files (attachments, staff photos) get a sandbox CSP instead of the page CSP.
-      { source: "/((?!api/attachments/|api/users/).*)", headers: [pageCsp] },
+      // Files (attachments, receipts, tickets, staff photos) get a sandbox CSP instead of the page CSP.
+      { source: "/((?!api/attachments/|api/receipts/|api/tickets/|api/users/).*)", headers: [pageCsp] },
       { source: "/api/attachments/:id", headers: [fileCsp] },
+      { source: "/api/receipts/:id", headers: [fileCsp] },
+      { source: "/api/tickets/:id", headers: [fileCsp] },
       { source: "/api/users/:id/photo", headers: [fileCsp] },
     ];
   },

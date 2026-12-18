@@ -1,7 +1,6 @@
 import "server-only";
 import { request as httpsRequest } from "node:https";
 import { lookup as dnsLookup, type LookupAddress } from "node:dns";
-import { randomUUID } from "node:crypto";
 import { BlockList, isIP } from "node:net";
 import {
   SOURCE_CONFIDENCE,
@@ -17,9 +16,10 @@ import {
   type Confidence,
   type CoordinateSource,
 } from "@/lib/maps-link";
-import { prisma } from "@/lib/db";
-import { todayKey } from "@/lib/time";
-import { getSecret, getSetting } from "@/server/system-settings";
+import { claimMapsCall, mapsKey } from "@/server/google-maps";
+import { regionFrom, type Region } from "@/lib/place-region";
+
+const NO_REGION: Region = { country: null, state: null, district: null };
 
 // Venue position from a pasted Google Maps link (or plain coordinates).
 //  0. Plain coordinates ("8.7379, 76.7163" or degrees) are read as text (no request).
@@ -32,27 +32,27 @@ import { getSecret, getSetting } from "@/server/system-settings";
 //     place or address search (Places API) → map centre (@lat,lng, approximate).
 // The Places API (New) is used only when a key is set (System configuration → Google Maps Platform,
 // or GOOGLE_MAPS_API_KEY); without one, links that only name a place explain what to do. Calls with
-// the key are capped per office and day (maps.dailyLimit, default 100), counted in the database.
+// the key are capped per office and day (src/server/google-maps.ts), counted in the database.
 // The whole look-up has one deadline (LOOKUP_MS), however many hops it takes.
 
 const MAX_HOPS = 5;
 const TIMEOUT_MS = 5000;
 const LOOKUP_MS = 12_000;
-const DEFAULT_DAILY_PLACES = 100;
 /** A place found by name must be this close to the map view the link showed, or it is not used. */
 const NEAR_KM = 25;
 const MAX_BODY = 64_000;
 const REDIRECTS = new Set([301, 302, 303, 307, 308]);
-const PLACES_HOST = "places.googleapis.com";
+const API_HOST = { "Places API (New)": "places.googleapis.com", "Routes API": "routes.googleapis.com" } as const;
+const API_HOSTS: string[] = Object.values(API_HOST);
 
 /** Per person: at most this many look-ups a minute (each may wait on Google for a few seconds). */
 const PER_MINUTE = 10;
 const recent = new Map<string, number[]>();
 
 /** True when this person may look up another link now (in memory; enough for one office server). */
-export function allowLookup(userId: string, now = Date.now()): boolean {
+export function allowLookup(userId: string, now = Date.now(), perMinute = PER_MINUTE): boolean {
   const list = (recent.get(userId) ?? []).filter((t) => now - t < 60_000);
-  if (list.length >= PER_MINUTE) {
+  if (list.length >= perMinute) {
     recent.set(userId, list);
     return false;
   }
@@ -75,6 +75,8 @@ export type MapsLinkResult =
       placeId: string | null;
       name: string | null;
       address: string | null;
+      /** Country, state and district from Google's address parts (nulls without a place look-up). */
+      region: Region;
       outsideIndia: boolean;
     }
   | { ok: false; code: MapsErrorCode; error: string; resolvedUrl: string | null; place: string | null };
@@ -116,7 +118,7 @@ export function isBlockedAddress(address: string): boolean {
 }
 
 /** DNS lookup that refuses private and internal addresses (used by the socket itself, so no rebinding window). */
-function guardedLookup(hostname: string, options: object, callback: (err: NodeJS.ErrnoException | null, address: string | LookupAddress[], family?: number) => void) {
+export function guardedLookup(hostname: string, options: object, callback: (err: NodeJS.ErrnoException | null, address: string | LookupAddress[], family?: number) => void) {
   const wantAll = Boolean((options as { all?: boolean }).all);
   dnsLookup(hostname, { ...options, all: true }, (err, addresses) => {
     if (err) return callback(err, wantAll ? [] : "", 0);
@@ -138,7 +140,7 @@ export const guardedHttp: HttpClient = ({ method, url, headers, body, readBody, 
     if (url.protocol !== "https:") return reject(new Error("https only"));
     // Names only (Node skips the lookup check for an IP address), and only Google's.
     if (isIP(host.replace(/^\[|\]$/g, "")) || url.port || url.username || url.password) return reject(new Error("refused address"));
-    if (!isFollowableHost(host) && host !== PLACES_HOST) return reject(new Error("refused host"));
+    if (!isFollowableHost(host) && !API_HOSTS.includes(host)) return reject(new Error("refused host"));
     const budget = Math.max(1, Math.min(timeoutMs ?? TIMEOUT_MS * 2, TIMEOUT_MS * 2));
     const req = httpsRequest(
       url,
@@ -187,34 +189,12 @@ function https(url: URL): URL {
   return u;
 }
 
-async function mapsKey(): Promise<string | null> {
-  return (await getSecret("maps.apiKey").catch(() => null)) || process.env.GOOGLE_MAPS_API_KEY?.trim() || null;
-}
-
-/**
- * Takes one Places call from the office's allowance for today (IST), counted in reminder_log under
- * a lock, so parallel look-ups cannot go past it. False when today's allowance is used up.
- */
-async function claimPlacesCall(): Promise<{ ok: boolean; limit: number }> {
-  const raw = Number(await getSetting("maps.dailyLimit").catch(() => null));
-  const limit = Number.isInteger(raw) && raw >= 0 ? raw : DEFAULT_DAILY_PLACES;
-  const day = todayKey();
-  const ok = await prisma.$transaction(async (tx) => {
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(724100002)`;
-    const used = await tx.reminderLog.count({ where: { key: { startsWith: `places:${day}:` } } });
-    if (used >= limit) return false;
-    await tx.reminderLog.create({ data: { key: `places:${day}:${randomUUID()}` } });
-    return true;
-  });
-  return { ok, limit };
-}
-
 export interface ResolveOptions {
   http?: HttpClient;
   /** Places API key; `null` = none. Omitted: from System configuration or GOOGLE_MAPS_API_KEY. */
   apiKey?: string | null;
   /** Takes one call from the daily allowance (tests pass their own). */
-  claim?: () => Promise<{ ok: boolean; limit: number }>;
+  claim?: typeof claimMapsCall;
   now?: () => number;
 }
 
@@ -230,7 +210,7 @@ export async function coordinatesFromMapsLink(text: string, opts: ResolveOptions
   // 0. Numbers pasted instead of a link.
   const typed = coordsFromPlainText(text);
   if (typed) {
-    return { ok: true, latitude: typed.lat, longitude: typed.lng, source: "coordinates", confidence: SOURCE_CONFIDENCE.coordinates, resolvedUrl: "", placeId: null, name: null, address: null, outsideIndia: !inIndia(typed) };
+    return { ok: true, latitude: typed.lat, longitude: typed.lng, source: "coordinates", confidence: SOURCE_CONFIDENCE.coordinates, resolvedUrl: "", placeId: null, name: null, address: null, region: NO_REGION, outsideIndia: !inIndia(typed) };
   }
 
   const parsed = parseMapsLink(text);
@@ -301,7 +281,7 @@ export async function coordinatesFromMapsLink(text: string, opts: ResolveOptions
   const resolvedUrl = current.href;
   const name = placeNameFromMapsText(resolvedUrl);
   const place = placeQueryFromMapsText(resolvedUrl);
-  const done = (lat: number, lng: number, source: CoordinateSource, extra: { placeId?: string | null; name?: string | null; address?: string | null } = {}): MapsLinkResult => ({
+  const done = (lat: number, lng: number, source: CoordinateSource, extra: { placeId?: string | null; name?: string | null; address?: string | null; region?: Region } = {}): MapsLinkResult => ({
     ok: true,
     latitude: lat,
     longitude: lng,
@@ -311,6 +291,7 @@ export async function coordinatesFromMapsLink(text: string, opts: ResolveOptions
     placeId: extra.placeId ?? null,
     name: extra.name ?? name,
     address: extra.address ?? null,
+    region: extra.region ?? NO_REGION,
     outsideIndia: !inIndia({ lat, lng }),
   });
 
@@ -327,34 +308,34 @@ export async function coordinatesFromMapsLink(text: string, opts: ResolveOptions
       if (!centre) {
         return fail(
           "API_KEY_MISSING",
-          `This link only names a place${place ? ` (“${place}”)` : ""}, with no map position. ${NEEDS_PIN} (A Global Administrator can add a Google Maps API key in System configuration to look these up.)`,
+          `This link only names a place${place ? ` (“${place}”)` : ""}, with no map position. ${NEEDS_PIN} (An admin can add a Google Maps API key in System configuration to look these up.)`,
           resolvedUrl,
           place,
         );
       }
     } else {
-      const claim = opts.claim ?? claimPlacesCall;
+      const claim = opts.claim ?? claimMapsCall;
       try {
         let hit: PlaceHit | null = null;
         let source: CoordinateSource = "place_id";
         if (placeId) {
           if (timeLeft() <= 0) return fail("NETWORK_ERROR", TOO_SLOW, resolvedUrl, place);
-          const allowed = await claim();
+          const allowed = await claim("details");
           if (!allowed.ok) return fail("API_ERROR", dailyLimitMessage(allowed.limit), resolvedUrl, place);
           hit = await placeDetails(http, key, placeId, timeLeft());
         }
         if (!hit && place) {
           if (timeLeft() <= 0) return fail("NETWORK_ERROR", TOO_SLOW, resolvedUrl, place);
-          const allowed = await claim();
+          const allowed = await claim("search");
           if (!allowed.ok) return fail("API_ERROR", dailyLimitMessage(allowed.limit), resolvedUrl, place);
           hit = await placeSearch(http, key, place, centre, timeLeft());
           source = "place_search";
           // A same-named place far from the map the link showed is someone else's: not used.
           if (hit && centre && distanceKm(hit, centre) > NEAR_KM) hit = null;
         }
-        if (hit) return done(hit.lat, hit.lng, source, { placeId: hit.id ?? placeId, name: name ?? hit.name, address: hit.address });
+        if (hit) return done(hit.lat, hit.lng, source, { placeId: hit.id ?? placeId, name: name ?? hit.name, address: hit.address, region: hit.region });
       } catch (err) {
-        if (err instanceof PlacesError) return fail("API_ERROR", err.message, resolvedUrl, place);
+        if (err instanceof GoogleError) return fail("API_ERROR", err.message, resolvedUrl, place);
         return fail("NETWORK_ERROR", "Google Places did not answer just now. Try again, or paste the numbers instead.", resolvedUrl, place);
       }
     }
@@ -378,43 +359,56 @@ function distanceKm(a: { lat: number; lng: number }, b: { lat: number; lng: numb
   return 2 * 6371 * Math.asin(Math.min(1, Math.sqrt(h)));
 }
 
-// ── Google Places API (New) ─────────────────────────────────
+// ── Google Places API (New) and Routes API ──────────────────
 // Place Details: GET https://places.googleapis.com/v1/places/{id}; Text Search: POST
-// https://places.googleapis.com/v1/places:searchText. The key goes in X-Goog-Api-Key and only the
+// https://places.googleapis.com/v1/places:searchText. Place names and roads: src/server/maps-search.ts. The key goes in X-Goog-Api-Key and only the
 // fields needed are asked for (X-Goog-FieldMask): Place Details asks only for Essentials fields.
 // The key is never sent to the browser, logged or put in a message.
 
-class PlacesError extends Error {}
+export class GoogleError extends Error {
+  /** `key`: the key itself was refused, so somebody has to look at it. */
+  constructor(
+    message: string,
+    readonly key = false,
+  ) {
+    super(message);
+  }
+}
 
-interface PlaceHit {
+export interface PlaceHit {
   lat: number;
   lng: number;
   id: string | null;
   name: string | null;
   address: string | null;
+  region: Region;
 }
 
 /** Text from Google, cleaned like any text that fills a form (no control or direction characters). */
-function cleanText(v: unknown): string | null {
+export function cleanText(v: unknown): string | null {
   if (typeof v !== "string") return null;
   const t = v.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, "").replace(/\s+/g, " ").trim();
   return t ? t.slice(0, 200) : null;
 }
 
 function readPlace(p: unknown): PlaceHit | null {
-  const o = p as { id?: unknown; location?: { latitude?: unknown; longitude?: unknown }; displayName?: { text?: unknown }; formattedAddress?: unknown } | null;
+  const o = p as { id?: unknown; location?: { latitude?: unknown; longitude?: unknown }; displayName?: { text?: unknown }; formattedAddress?: unknown; addressComponents?: unknown } | null;
   const lat = Number(o?.location?.latitude);
   const lng = Number(o?.location?.longitude);
   if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180 || (lat === 0 && lng === 0)) return null;
   const id = cleanText(o?.id);
-  return { lat: Math.round(lat * 1e6) / 1e6, lng: Math.round(lng * 1e6) / 1e6, id: id && /^[A-Za-z0-9_-]+$/.test(id) ? id : null, name: cleanText(o?.displayName?.text), address: cleanText(o?.formattedAddress) };
+  return { lat: Math.round(lat * 1e6) / 1e6, lng: Math.round(lng * 1e6) / 1e6, id: id && /^[A-Za-z0-9_-]+$/.test(id) ? id : null, name: cleanText(o?.displayName?.text), address: cleanText(o?.formattedAddress), region: regionFrom(o?.addressComponents) };
 }
 
-async function placesCall(http: HttpClient, method: "GET" | "POST", path: string, key: string, fieldMask: string, timeoutMs: number, body?: object): Promise<unknown> {
+export async function googleCall(
+  http: HttpClient,
+  key: string,
+  { api, method, path, fields, timeoutMs, body }: { api: keyof typeof API_HOST; method: "GET" | "POST"; path: string; /** X-Goog-FieldMask: decides what Google charges for. */ fields: string; timeoutMs: number; body?: object },
+): Promise<unknown> {
   const reply = await http({
     method,
-    url: new URL(path, `https://${PLACES_HOST}`),
-    headers: { "x-goog-api-key": key, "x-goog-fieldmask": fieldMask, ...(body ? { "content-type": "application/json" } : {}), accept: "application/json" },
+    url: new URL(path, `https://${API_HOST[api]}`),
+    headers: { "x-goog-api-key": key, "x-goog-fieldmask": fields, ...(body ? { "content-type": "application/json" } : {}), accept: "application/json" },
     body: body ? JSON.stringify(body) : undefined,
     readBody: true,
     timeoutMs,
@@ -423,30 +417,40 @@ async function placesCall(http: HttpClient, method: "GET" | "POST", path: string
   const reason = reply.status >= 400 ? (reply.body ?? "").slice(0, 4000) : "";
   const keyProblem = reply.status === 403 || /API_KEY|api key|PERMISSION_DENIED|SERVICE_DISABLED|BILLING/i.test(reason);
   if (reply.status === 404) return null;
-  if (keyProblem) throw new PlacesError("Google refused the Maps API key. Check the key, its restrictions, billing, and that Places API (New) is enabled for it.");
+  if (keyProblem) throw new GoogleError(`Google refused the Maps API key. Check the key, its restrictions, billing, and that ${api} is enabled for it.`, true);
   if (reply.status === 400) return null; // a place ID or name Google could not use: try the next way
-  if (reply.status === 429) throw new PlacesError("Google Places is busy or the key's quota is used up. Try again later.");
-  if (reply.status < 200 || reply.status >= 300) throw new PlacesError("Google Places could not answer just now. Try again later.");
+  if (reply.status === 429) throw new GoogleError("Google is busy or the key's quota is used up. Try again later.");
+  if (reply.status < 200 || reply.status >= 300) throw new GoogleError("Google could not answer just now. Try again later.");
   try {
     return JSON.parse(reply.body ?? "null");
   } catch {
-    throw new PlacesError("Google Places sent an answer that could not be read.");
+    throw new GoogleError("Google sent an answer that could not be read.");
   }
 }
 
-async function placeDetails(http: HttpClient, key: string, placeId: string, timeoutMs: number): Promise<PlaceHit | null> {
-  const json = await placesCall(http, "GET", `/v1/places/${encodeURIComponent(placeId)}`, key, "id,location,formattedAddress", timeoutMs);
-  return readPlace(json);
+/** Where a place is. `session`: the search it was chosen from, which Google then counts as one. */
+export async function placeDetails(http: HttpClient, key: string, placeId: string, timeoutMs: number, session?: string): Promise<PlaceHit | null> {
+  const path = `/v1/places/${encodeURIComponent(placeId)}${session ? `?sessionToken=${encodeURIComponent(session)}` : ""}`;
+  // addressComponents is a Place Details Essentials field like the others (Google's "Place data fields" page, 17 Dec 2026).
+  return readPlace(await googleCall(http, key, { api: "Places API (New)", method: "GET", path, fields: "id,location,formattedAddress,addressComponents", timeoutMs }));
 }
 
 async function placeSearch(http: HttpClient, key: string, query: string, near: { lat: number; lng: number } | null, timeoutMs: number): Promise<PlaceHit | null> {
-  const json = (await placesCall(http, "POST", "/v1/places:searchText", key, "places.id,places.location,places.displayName,places.formattedAddress", timeoutMs, {
-    textQuery: query,
-    regionCode: "IN",
-    languageCode: "en",
-    pageSize: 1,
-    // Prefer results around the map the link showed (a bias, not a hard limit; checked after).
-    ...(near ? { locationBias: { circle: { center: { latitude: near.lat, longitude: near.lng }, radius: NEAR_KM * 1000 } } } : {}),
+  const json = (await googleCall(http, key, {
+    api: "Places API (New)",
+    method: "POST",
+    path: "/v1/places:searchText",
+    // Text Search Pro already (location, displayName); addressComponents is in the same tier.
+    fields: "places.id,places.location,places.displayName,places.formattedAddress,places.addressComponents",
+    timeoutMs,
+    body: {
+      textQuery: query,
+      regionCode: "IN",
+      languageCode: "en",
+      pageSize: 1,
+      // Prefer results around the map the link showed (a bias, not a hard limit; checked after).
+      ...(near ? { locationBias: { circle: { center: { latitude: near.lat, longitude: near.lng }, radius: NEAR_KM * 1000 } } } : {}),
+    },
   })) as { places?: unknown[] } | null;
   return readPlace(json?.places?.[0] ?? null);
 }

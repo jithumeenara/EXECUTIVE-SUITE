@@ -1,5 +1,5 @@
 // Encryption for personal details stored in normal tables (driver, staff and programme-contact
-// phone numbers, licence numbers).
+// phone numbers, licence numbers, the last live position).
 // Same AES-256-GCM scheme and key as the System configuration secrets (secret-box.ts). Each field has
 // its own associated data, so a value copied into another column will not decrypt.
 // Server code only (the key is read from the environment); scripts may import it too.
@@ -11,6 +11,8 @@ export const FIELD = {
   driverLicence: "driver.licence",
   userPhone: "user.phone",
   programmeContactPhone: "programme.contactPhone",
+  livePosition: "live.position",
+  pushBrowser: "push.browser",
 } as const;
 export type SealedField = (typeof FIELD)[keyof typeof FIELD];
 

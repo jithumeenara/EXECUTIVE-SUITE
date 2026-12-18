@@ -5,13 +5,15 @@ import { ArrowLeft, Bell as BellIcon } from "lucide-react";
 import { usePathname } from "next/navigation";
 import { Logo } from "@/components/logo";
 import { cn } from "@/components/ui";
-import type { Role } from "@/lib/permissions";
+import type { Role } from "@/lib/roles";
 import { isActive, navFor } from "./nav-items";
 import { NavIcon } from "./nav-icon";
 import { isSettingsPath, settingsFor } from "./settings-items";
 import { SettingsIcon } from "./settings-icon";
 import { Avatar } from "@/components/avatar";
+import { LockForm } from "@/components/form";
 import { clearOfflineDay } from "@/components/offline-day";
+import { AccountMenu } from "./account-menu";
 import { signOutAction } from "@/app/actions/auth";
 import { LanguageToggle } from "@/components/language-toggle";
 import { useT } from "@/i18n/client";
@@ -149,11 +151,11 @@ export function AppNav({ userId, name, role, orgName, unread = 0, photoVersion =
             </div>
           </div>
           <div className="mt-1 flex items-center justify-between gap-2 px-1">
-            <form action={signOutAction} onSubmit={() => clearOfflineDay()}>
-              <button type="submit" className="h-10 rounded-lg px-2 text-left text-sm font-medium text-muted hover:bg-canvas hover:text-ink">
+            <LockForm action={signOutAction}>
+              <button type="submit" onClick={() => clearOfflineDay()} className="h-10 rounded-lg px-2 text-left text-sm font-medium text-muted hover:bg-canvas hover:text-ink">
                 {t.common.signOut}
               </button>
-            </form>
+            </LockForm>
             <LanguageToggle />
           </div>
         </div>
@@ -167,9 +169,7 @@ export function AppNav({ userId, name, role, orgName, unread = 0, photoVersion =
         <div className="flex shrink-0 items-center gap-0.5">
           <LanguageToggle compact className="mr-0.5" />
           <Bell unread={unread} active={isActive(pathname, "/notifications")} />
-          <Link href="/settings" aria-label={t.common.yourAccount} className="grid size-[44px] place-items-center rounded-full">
-            <Avatar userId={userId} name={name} photoVersion={photoVersion} />
-          </Link>
+          <AccountMenu userId={userId} name={name} roleLabel={t.roles[role]} photoVersion={photoVersion} />
         </div>
       </header>
 

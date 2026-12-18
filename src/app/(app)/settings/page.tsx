@@ -97,13 +97,14 @@ export default async function SettingsPage() {
               <ul className="divide-y divide-line">
                 {group.items.map((item) => (
                   <li key={item.key}>
-                    <Link href={item.href} className="flex min-h-16 items-center gap-3 px-4 py-3 hover:bg-canvas sm:px-5">
+                    {/* The row is called by its title; the line under it is read as its description. */}
+                    <Link href={item.href} aria-labelledby={`settings-${item.key}`} aria-describedby={`settings-${item.key}-desc`} className="flex min-h-16 items-center gap-3 px-4 py-3 hover:bg-canvas sm:px-5">
                       <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-brand-50 text-brand-600">
                         <SettingsIcon name={item.key} />
                       </span>
                       <span className="min-w-0 flex-1">
-                        <span className="block font-semibold">{item.label}</span>
-                        <span className="block text-sm text-muted">{item.desc}</span>
+                        <span id={`settings-${item.key}`} className="block font-semibold">{item.label}</span>
+                        <span id={`settings-${item.key}-desc`} className="block text-sm text-muted">{item.desc}</span>
                         {status[item.key] && <span className="mt-1.5 block sm:hidden">{status[item.key]}</span>}
                       </span>
                       {status[item.key] && <span className="hidden shrink-0 sm:block">{status[item.key]}</span>}

@@ -12,6 +12,7 @@ import { durationText } from "@/lib/issue-text";
 import { QUICK_LENGTHS, quickSlot, type SlotTone } from "@/lib/quick-add";
 import { quickAddProgramme } from "./actions";
 import { VenueField } from "./venue-field";
+import { KindChoice, useKind } from "./kind-choice";
 
 export interface QuickAddProps {
   executive: { id: string; name: string };
@@ -23,6 +24,10 @@ export interface QuickAddProps {
   start: string;
   today: string;
   label: string;
+  /** The office has a Google Maps key: a new place can be found by its name. */
+  google: boolean;
+  /** Length offered first (System configuration → Travel, one of the quick lengths). */
+  minutes?: number;
 }
 
 /**
@@ -67,13 +72,14 @@ interface Check {
   leave: string[];
 }
 
-function QuickForm({ executive, venues, date: firstDate, start, today, onSaved }: QuickAddProps & { onSaved: (date: string) => void }) {
+function QuickForm({ executive, venues, google, date: firstDate, start, today, minutes = 60, onSaved }: QuickAddProps & { onSaved: (date: string) => void }) {
   const t = useT().quickAdd;
   const locale = useLocale();
   const [date, setDate] = useState(firstDate);
   const [time, setTime] = useState(start);
-  const [length, setLength] = useState<number>(60);
+  const [length, setLength] = useState<number>((QUICK_LENGTHS as readonly number[]).includes(minutes) ? minutes : 60);
   const [venueId, setVenueId] = useState("");
+  const kind = useKind("OFFICIAL", true);
   const slot = quickSlot(date, time, length);
   const past = date !== "" && date < today;
   const query = slot && !past ? new URLSearchParams({ executiveId: executive.id, start: slot.start, end: slot.end, ...(venueId ? { venueId } : {}) }).toString() : null;
@@ -100,11 +106,13 @@ function QuickForm({ executive, venues, date: firstDate, start, today, onSaved }
   return (
     <ActionForm action={quickAddProgramme} closeOnSuccess onSuccess={() => onSaved(date)}>
       <input type="hidden" name="executiveId" value={executive.id} />
-      <TextField label={t.name} name="title" required maxLength={200} placeholder={t.namePlaceholder} autoComplete="off" />
+      <TextField label={t.name} name="title" required maxLength={200} placeholder={t.namePlaceholder} autoComplete="off" onChange={(e) => kind.guess(e.currentTarget.value)} />
+      <KindChoice value={kind.kind} onPick={kind.pick} />
       <VenueField
         venues={venues}
         defaultValue=""
         onChange={setVenueId}
+        google={google}
         text={{ label: t.place, choose: t.placeLater, search: t.searchPlace, placeholder: t.searchPlace, none: t.noPlace, one: t.onePlace, many: t.places }}
       />
       <div className="grid grid-cols-2 gap-3">

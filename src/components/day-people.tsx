@@ -14,9 +14,11 @@ import { dictionaryFor, getLocale } from "@/i18n/server";
 export async function DayPeopleRow({ executiveId, date, empty, canManage }: { executiveId: string; date: string; empty: boolean; canManage: boolean }) {
   const locale = await getLocale();
   const t = dictionaryFor(locale).people;
-  const { people, drivers, options, suggested } = await getDayPeople(executiveId, date, locale);
+  const { people, dayDriver, drivers, options, suggested } = await getDayPeople(executiveId, date, locale);
+  // The driver of the day stands in the line above.
+  const shown = people.filter((p) => p.key !== dayDriver);
   const canEdit = canManage && canFillDay(date, todayKey());
-  if (people.length + drivers.length === 0 && (empty || !canEdit)) return null;
+  if (shown.length + drivers.length === 0 && (empty || !canEdit)) return null;
   // Only these may add somebody to the staff list.
   const addsStaff = canEdit && USER_MANAGERS.includes((await getCurrentUser())?.role ?? "staff");
   const time = (d: Date | null) => (d ? formatTime(d) : "");
@@ -24,7 +26,7 @@ export async function DayPeopleRow({ executiveId, date, empty, canManage }: { ex
     <div className="flex items-center gap-2 text-sm">
       <UsersRound className="size-4 shrink-0 text-muted" aria-hidden="true" />
       <div className="min-w-0 flex-1">
-        {people.length + drivers.length === 0 ? (
+        {shown.length + drivers.length === 0 ? (
           <p className="text-muted">{t.none}</p>
         ) : (
           <ul aria-label={t.title} className="flex flex-wrap gap-x-3 gap-y-0.5 py-1">
@@ -34,7 +36,7 @@ export async function DayPeopleRow({ executiveId, date, empty, canManage }: { ex
                 <span className="text-muted"> · {t.driver}</span>
               </li>
             ))}
-            {people.map((p) => (
+            {shown.map((p) => (
               <li key={p.key} className="min-w-0 break-words">
                 <span className="font-semibold">{p.name}</span>
                 {(p.from || p.until) && (

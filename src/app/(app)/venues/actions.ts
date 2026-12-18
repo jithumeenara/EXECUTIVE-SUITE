@@ -30,6 +30,16 @@ const VenueSchema = z.object({
   name: requiredText("Name", 160),
   address: optionalText(400),
   district: optionalText(80),
+  state: optionalText(80),
+  country: optionalText(80),
+  // Google's place id, only as Google writes them (letters, digits, - and _).
+  placeId: z
+    .string()
+    .trim()
+    .max(255)
+    .regex(/^[A-Za-z0-9_-]*$/)
+    .transform((v) => v || null)
+    .optional(),
   latitude: coord(-90, 90, "Latitude"),
   longitude: coord(-180, 180, "Longitude"),
   contactName: optionalText(120),
@@ -98,6 +108,10 @@ export type MapsLookup =
       resolvedUrl: string | null;
       name: string | null;
       address: string | null;
+      country: string | null;
+      state: string | null;
+      district: string | null;
+      placeId: string | null;
       note: string | null;
     }
   | { ok: false; code: MapsErrorCode | "RATE_LIMITED" | "FORBIDDEN" | "UNEXPECTED"; error: string; place: string | null };
@@ -130,6 +144,8 @@ export async function findMapsCoordinates(link: unknown): Promise<MapsLookup> {
       resolvedUrl: shown,
       name: r.name,
       address: r.address,
+      ...r.region,
+      placeId: r.placeId,
       note: r.outsideIndia
         ? "This point is outside India. Check that it is the right link."
         : r.source === "map_centre"

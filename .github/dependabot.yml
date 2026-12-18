@@ -1,0 +1,18 @@
+# GitHub opens a pull request when a package has a security fix or a small update. Nothing is merged by itself.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule: { interval: weekly, day: monday, time: "07:00", timezone: Asia/Kolkata }
+    open-pull-requests-limit: 5
+    groups:
+      small-updates: { update-types: [minor, patch] }
+    ignore:
+      # Prisma stays on 7 (AGENTS.md).
+      - dependency-name: "prisma"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@prisma/*"
+        update-types: ["version-update:semver-major"]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: monthly }

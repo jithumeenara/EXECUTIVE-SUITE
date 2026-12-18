@@ -1,0 +1,32 @@
+[Unit]
+Description=Executive Suite (worker: reminders, alerts, Telegram)
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+User=es
+Group=es
+WorkingDirectory=/srv/executive-suite/current
+EnvironmentFile=/etc/executive-suite/app.env
+Environment=NODE_ENV=production HOSTNAME=127.0.0.1
+ExecStart=/usr/bin/node node_modules/tsx/dist/cli.mjs --conditions=react-server scripts/worker.ts
+Restart=always
+RestartSec=2
+TimeoutStopSec=20
+MemoryMax=1G
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+CapabilityBoundingSet=
+UMask=0077
+ReadWritePaths=/var/lib/executive-suite/uploads
+
+[Install]
+WantedBy=multi-user.target

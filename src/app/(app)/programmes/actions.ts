@@ -13,7 +13,7 @@ import { ATTACHMENTS_PER_PROGRAMME, formatBytes } from "@/lib/attachment-rules";
 import { UploadRejected, prepareUpload, removeStoredFile, storeFile } from "@/server/attachments";
 import { checkProgrammeSlot } from "@/server/day-plan";
 import { MAX_REASON, MIN_REASON, fromStored, isProtected, sameOfficial, toStored, type OfficialFields } from "@/lib/change-requests";
-import { approverIds, describeSlot, isScheduleApprover } from "@/server/change-requests";
+import { approverIds, isScheduleApprover } from "@/server/change-requests";
 import { readContacts } from "@/lib/programme-contacts";
 import { replaceContacts } from "@/server/programme-contacts";
 import { alertScheduleChange } from "@/server/schedule-alerts";
@@ -24,8 +24,13 @@ import { quickSlot } from "@/lib/quick-add";
 import { inLanguage } from "@/lib/form-words";
 import { issueText } from "@/lib/issue-text";
 import { fmt } from "@/i18n";
+import { signedName } from "@/lib/hidden-admin";
 import { en } from "@/i18n/dictionaries/en";
 import { getDictionary, getLocale } from "@/i18n/server";
+import { fieldChanges, type FieldChange } from "@/lib/programme-changes";
+import { changeText, slotText, type SlotChange } from "@/lib/slot-text";
+import { notify } from "@/server/notices";
+import { PROGRAMME_KINDS } from "@/lib/programme-kind";
 
 /** A new programme starts as a draft, planned or confirmed; other statuses come from the status table. */
 const CREATE_STATUSES = ["DRAFT", "PLANNED", "CONFIRMED"] as const;
@@ -41,6 +46,8 @@ const ProgrammeSchema = z
     officialEnd: istDateTime("End"),
     /** Only on create; an update never changes the status (status buttons do that). */
     status: enumOf(CREATE_STATUSES, "status").optional(),
+    /** Official, or a personal function: a missed one becomes a task for the Primary PA. */
+    kind: enumOf(PROGRAMME_KINDS, "kind").optional(),
     description: optionalText(4000),
     notes: optionalText(4000),
     invitationId: optionalUuid,
@@ -81,6 +88,7 @@ export async function quickAddProgramme(_: FormState, formData: FormData): Promi
     full.set("officialStart", slot.start);
     full.set("officialEnd", slot.end);
     full.set("status", "PLANNED");
+    full.set("kind", field("kind") || "OFFICIAL");
     full.set("conflictAck", field("conflictAck"));
     full.set("conflictReason", field("conflictReason"));
     const saved = await save(full, true);
@@ -126,9 +134,14 @@ async function store(formData: FormData, once: boolean): Promise<FormState | str
     let draft = !existingId && status === "DRAFT";
     let approval: { reason: string; before: OfficialFields } | null = null;
     let previous: (OfficialFields & { executiveId: string; status: ProgrammeStatusValue }) | null = null;
+    // What the history shows as "from … to …" (src/lib/programme-changes.ts).
+    let oldValues: Parameters<typeof fieldChanges>[0] | null = null;
     if (existingId) {
       // The programme being edited must also belong to an executive this user may see.
-      const before = await prisma.programme.findUnique({ where: { id: existingId }, select: { executiveId: true, officialStart: true, officialEnd: true, venueId: true, status: true } });
+      const before = await prisma.programme.findUnique({
+        where: { id: existingId },
+        select: { executiveId: true, officialStart: true, officialEnd: true, venueId: true, status: true, title: true, description: true, notes: true, venue: { select: { name: true } }, executive: { select: { name: true } } },
+      });
       if (!before) return { error: "This programme no longer exists." };
       await assertExecutiveVisible(user, before.executiveId);
       timeOrPlaceChanged =
@@ -139,6 +152,7 @@ async function store(formData: FormData, once: boolean): Promise<FormState | str
       timesChanged = before.officialStart.getTime() !== data.officialStart.getTime() || before.officialEnd.getTime() !== data.officialEnd.getTime();
       draft = before.status === "DRAFT";
       previous = { officialStart: before.officialStart, officialEnd: before.officialEnd, venueId: before.venueId, executiveId: before.executiveId, status: before.status };
+      oldValues = { title: before.title, officialStart: before.officialStart, officialEnd: before.officialEnd, venue: before.venue?.name ?? null, executive: before.executive.name, description: before.description, notes: before.notes };
       // En route, started or completed is a record of what happened: it cannot be moved to a day
       // that has not come yet (src/lib/programme-timing.ts). Corrections within the day are fine.
       if (timesChanged && tooEarly(before.status, data.officialStart)) {
@@ -202,6 +216,23 @@ async function store(formData: FormData, once: boolean): Promise<FormState | str
     // Only programmes on the schedule are announced (not drafts, cancelled, postponed or completed ones).
     const announce = previous && timeOrPlaceChanged && !approval && ON_SCHEDULE.includes(previous.status) ? previous : null;
     const moved = announce && announce.executiveId === data.executiveId ? await describeChange(announce, { officialStart: data.officialStart, officialEnd: data.officialEnd, venueId: data.venueId }) : null;
+    let changes: FieldChange[] = [];
+    if (oldValues) {
+      const [venue, executive] = await Promise.all([
+        data.venueId ? prisma.venue.findUnique({ where: { id: data.venueId }, select: { name: true } }) : null,
+        prisma.executive.findUnique({ where: { id: data.executiveId }, select: { name: true } }),
+      ]);
+      // With a pending approval the official time and venue stay as they are for now.
+      changes = fieldChanges(oldValues, {
+        title: data.title,
+        officialStart: approval ? oldValues.officialStart : data.officialStart,
+        officialEnd: approval ? oldValues.officialEnd : data.officialEnd,
+        venue: approval ? oldValues.venue : (venue?.name ?? null),
+        executive: executive?.name ?? null,
+        description: data.description ?? null,
+        notes: data.notes ?? null,
+      });
+    }
     const notice = withNotice ? await prepareUpload(withNotice) : null;
     if (notice) storedKey = await storeFile(notice);
     const noticeKey = storedKey;
@@ -227,22 +258,26 @@ async function store(formData: FormData, once: boolean): Promise<FormState | str
           const request = await tx.programmeChangeRequest.create({
             data: { programmeId: existingId, kind: "RESCHEDULE", before: { ...toStored(approval.before) }, proposed: { ...toStored(proposed) }, reason: approval.reason, clashes: override ? override.clashes : undefined, requestedById: user.id },
           });
-          const change = await describeChange(approval.before, proposed);
+          const change = (await describeChange(approval.before, proposed)) ?? {};
           const to = await approverIds(data.executiveId, tx, user.id);
-          await tx.notification.createMany({
-            data: to.map((userId) => ({ userId, kind: "programme.change_request", severity: "warning", title: `Change to approve: ${data.title}`, body: `${user.name} asks to move it ${change}. Reason: ${approval!.reason}`, href: `/programmes/${existingId}` })),
+          const why = approval.reason;
+          await notify(tx, to, {
+            kind: "programme.change_request",
+            severity: "warning",
+            href: `/programmes/${existingId}`,
+            say: (t, locale) => ({ title: fmt(t.messages.approval.change, { title: data.title }), body: fmt(t.messages.approval.changeBody, { name: signedName(user, t.common.anAdmin), change: changeText(change, t.messages.schedule, locale), reason: why }) }),
           });
-          await audit(tx, { actorId: user.id, action: "programme.change.request", entityType: "programme", entityId: existingId, summary: `Asked to move “${data.title}” ${change}. Reason: ${approval.reason}`, data: { requestId: request.id } });
+          await audit(tx, { actorId: user.id, action: "programme.change.request", entityType: "programme", entityId: existingId, summary: `Asked to move “${data.title}” ${changeText(change, en.messages.schedule, "en")}. Reason: ${approval.reason}`, data: { requestId: request.id } });
         }
         if (announce && announce.executiveId !== data.executiveId) {
           // Moved to another executive: the old one hears it left their day, the new one that it arrived.
-          await alertScheduleChange(tx, { executiveId: announce.executiveId, programmeId: null, title: data.title, starts: [announce.officialStart], body: `Moved off this schedule (${describeSlot(announce)}).`, actorId: user.id, always: isProtected(announce.status) });
-          await alertScheduleChange(tx, { executiveId: data.executiveId, programmeId: existingId, title: data.title, starts: [data.officialStart], body: `New programme: ${describeSlot(data)}.`, actorId: user.id, always: isProtected(announce.status) });
+          await alertScheduleChange(tx, { executiveId: announce.executiveId, programmeId: null, title: data.title, starts: [announce.officialStart], say: (t, l) => ({ body: fmt(t.messages.schedule.movedOff, { slot: slotText(announce, l) }) }), actorId: user.id, always: isProtected(announce.status) });
+          await alertScheduleChange(tx, { executiveId: data.executiveId, programmeId: existingId, title: data.title, starts: [data.officialStart], say: (t, l) => ({ body: fmt(t.messages.schedule.added, { slot: slotText(data, l) }) }), actorId: user.id, always: isProtected(announce.status) });
         } else if (announce && moved) {
           // A confirmed programme is always announced, the same as when the change goes through approval.
-          await alertScheduleChange(tx, { executiveId: data.executiveId, programmeId: existingId, title: data.title, starts: [announce.officialStart, data.officialStart], body: `Moved ${moved}.`, actorId: user.id, always: isProtected(announce.status) });
+          await alertScheduleChange(tx, { executiveId: data.executiveId, programmeId: existingId, title: data.title, starts: [announce.officialStart, data.officialStart], say: (t, l) => ({ body: fmt(t.messages.schedule.moved, { change: changeText(moved, t.messages.schedule, l) }) }), actorId: user.id, always: isProtected(announce.status) });
         }
-        await audit(tx, { actorId: user.id, action: "programme.update", entityType: "programme", entityId: existingId, summary: `Updated “${data.title}”${approval ? " (new time or venue sent for approval)" : ""}${override && !approval ? ` despite a clash: ${override.reason}` : ""}${contactChange.changed ? `; ${contactChange.summary}` : ""}`, data: { officialStart: saved.officialStart.toISOString(), officialEnd: saved.officialEnd.toISOString(), venueId: saved.venueId, contacts: contactChange.rows, ...(override ? { clashOverride: override } : {}) } });
+        await audit(tx, { actorId: user.id, action: "programme.update", entityType: "programme", entityId: existingId, summary: `Updated “${data.title}”${approval ? " (new time or venue sent for approval)" : ""}${override && !approval ? ` despite a clash: ${override.reason}` : ""}${contactChange.changed ? `; ${contactChange.summary}` : ""}`, data: { officialStart: saved.officialStart.toISOString(), officialEnd: saved.officialEnd.toISOString(), venueId: saved.venueId, contacts: contactChange.rows, changes: changes.map((c) => ({ field: c.field, before: c.before, after: c.after })), ...(override ? { clashOverride: override } : {}) } });
         return existingId;
       }
       const initial = status ?? "PLANNED";
@@ -256,7 +291,7 @@ async function store(formData: FormData, once: boolean): Promise<FormState | str
       await tx.programmeStatusEvent.create({ data: { programmeId: p.id, fromStatus: null, toStatus: initial, actorId: user.id, note: "Created" } });
       const contactChange = await replaceContacts(tx, p.id, contacts);
       if (initial !== "DRAFT") {
-        await alertScheduleChange(tx, { executiveId: data.executiveId, programmeId: p.id, title: data.title, starts: [data.officialStart], body: `New programme: ${describeSlot(data)}.`, actorId: user.id, severity: "info" });
+        await alertScheduleChange(tx, { executiveId: data.executiveId, programmeId: p.id, title: data.title, starts: [data.officialStart], say: (t, l) => ({ body: fmt(t.messages.schedule.added, { slot: slotText(data, l) }) }), actorId: user.id, severity: "info" });
       }
       if (notice && noticeKey) {
         const a = await tx.programmeAttachment.create({
@@ -377,14 +412,17 @@ export async function confirmProgrammeHeld(_: FormState, formData: FormData): Pr
   return { ok: true };
 }
 
-/** "from Fri 11 Dec, 09:00–10:00 (1 h) to Fri 11 Dec, 11:30–12:30 (1 h), venue A → B". */
-async function describeChange(before: OfficialFields, after: OfficialFields): Promise<string> {
-  const timeText = before.officialStart.getTime() === after.officialStart.getTime() && before.officialEnd.getTime() === after.officialEnd.getTime() ? "" : `from ${describeSlot(before)} to ${describeSlot(after)}`;
-  if (before.venueId === after.venueId) return timeText;
-  const ids = [before.venueId, after.venueId].filter((v): v is string => Boolean(v));
-  const venues = await prisma.venue.findMany({ where: { id: { in: ids } }, select: { id: true, name: true } });
-  const name = (id: string | null) => (id ? (venues.find((v) => v.id === id)?.name ?? "a removed venue") : "no venue");
-  return `${timeText}${timeText ? ", " : ""}venue ${name(before.venueId)} → ${name(after.venueId)}`;
+/** What moved, worded per language by changeText: "from Fri 11 Dec, 09:00–10:00 (1 h) to …, venue A → B". Null when nothing did. */
+async function describeChange(before: OfficialFields, after: OfficialFields): Promise<SlotChange | null> {
+  const timeChanged = before.officialStart.getTime() !== after.officialStart.getTime() || before.officialEnd.getTime() !== after.officialEnd.getTime();
+  const c: SlotChange = timeChanged ? { slots: [before, after] } : {};
+  if (before.venueId !== after.venueId) {
+    const ids = [before.venueId, after.venueId].filter((v): v is string => Boolean(v));
+    const venues = await prisma.venue.findMany({ where: { id: { in: ids } }, select: { id: true, name: true } });
+    const name = (id: string | null) => (id ? { name: venues.find((v) => v.id === id)?.name ?? null } : null);
+    c.venues = [name(before.venueId), name(after.venueId)];
+  }
+  return c.slots || c.venues ? c : null;
 }
 
 const CancelSchema = z.object({
@@ -415,8 +453,11 @@ export async function cancelProgramme(_: FormState, formData: FormData): Promise
         });
         const request = await tx.programmeChangeRequest.create({ data: { programmeId: id, kind: "CANCEL", before: { ...toStored(p) }, reason, requestedById: user.id } });
         const to = await approverIds(p.executiveId, tx, user.id);
-        await tx.notification.createMany({
-          data: to.map((userId) => ({ userId, kind: "programme.change_request", severity: "warning", title: `Cancellation to approve: ${p.title}`, body: `${user.name} asks to cancel it (${describeSlot(p)}). Reason: ${reason}`, href: `/programmes/${id}` })),
+        await notify(tx, to, {
+          kind: "programme.change_request",
+          severity: "warning",
+          href: `/programmes/${id}`,
+          say: (t, locale) => ({ title: fmt(t.messages.approval.cancel, { title: p.title }), body: fmt(t.messages.approval.cancelBody, { name: signedName(user, t.common.anAdmin), slot: slotText(p, locale), reason }) }),
         });
         await audit(tx, { actorId: user.id, action: "programme.change.request", entityType: "programme", entityId: id, summary: `Asked to cancel “${p.title}”. Reason: ${reason}`, data: { requestId: request.id } });
       });
@@ -430,7 +471,7 @@ export async function cancelProgramme(_: FormState, formData: FormData): Promise
       await tx.programmeStatusEvent.create({ data: { programmeId: id, fromStatus: p.status, toStatus: "CANCELLED", note: reason, actorId: user.id } });
       await tx.programmeChangeRequest.updateMany({ where: { programmeId: id, status: "PENDING" }, data: { status: "WITHDRAWN", decidedById: user.id, decidedAt: new Date(), decisionNote: "The programme was cancelled." } });
       if (ON_SCHEDULE.includes(p.status)) {
-        await alertScheduleChange(tx, { executiveId: p.executiveId, programmeId: id, title: p.title, starts: [p.officialStart], body: `Cancelled: ${describeSlot(p)}. Reason: ${reason}`, actorId: user.id, severity: "critical", always: isProtected(p.status) });
+        await alertScheduleChange(tx, { executiveId: p.executiveId, programmeId: id, title: p.title, starts: [p.officialStart], say: (t, l) => ({ body: fmt(t.messages.schedule.cancelled, { slot: slotText(p, l), reason }) }), actorId: user.id, severity: "critical", always: isProtected(p.status) });
       }
       await audit(tx, { actorId: user.id, action: "programme.status", entityType: "programme", entityId: id, summary: `“${p.title}”: ${PROGRAMME_STATUS[p.status].label} → Cancelled. Reason: ${reason}` });
     });
@@ -458,7 +499,7 @@ export async function decideChangeRequest(_: FormState, formData: FormData): Pro
     if (!r) return { error: "This request no longer exists." };
     const p = r.programme;
     await assertExecutiveVisible(user, p.executiveId);
-    if (!(await isScheduleApprover(user, p.executiveId))) throw new AuthorizationError("Only the Primary PA, the Lead PA or the Global Admin can decide this.");
+    if (!(await isScheduleApprover(user, p.executiveId))) throw new AuthorizationError("Only the Primary PA or an admin can decide this.");
     if (r.status !== "PENDING") return { error: "This request has already been decided." };
     if (r.requestedById === user.id) return { error: "Someone else must decide your own request." };
     if (decision === "reject" && (!note || note.length < 3)) return { error: "Say why you reject it.", fieldErrors: { note: "Say why you reject it." } };
@@ -484,7 +525,8 @@ export async function decideChangeRequest(_: FormState, formData: FormData): Pro
         override = { reason: note, clashes };
       }
     }
-    const change = r.kind === "RESCHEDULE" && before && proposed ? await describeChange(before, proposed) : "";
+    const change = r.kind === "RESCHEDULE" && before && proposed ? await describeChange(before, proposed) : null;
+    const changeEn = change ? changeText(change, en.messages.schedule, "en") : "";
     const what = r.kind === "CANCEL" ? "cancellation" : "change";
 
     await prisma.$transaction(async (tx) => {
@@ -493,7 +535,6 @@ export async function decideChangeRequest(_: FormState, formData: FormData): Pro
         data: { status: decision === "approve" ? "APPROVED" : "REJECTED", decidedById: user.id, decidedAt: new Date(), decisionNote: note },
       });
       if (claimed.count === 0) throw new AuthorizationError("This request has already been decided.");
-      const notices: { userId: string; title: string; body: string; severity: string }[] = [];
       if (decision === "approve") {
         if (r.kind === "RESCHEDULE") {
           const res = await tx.programme.updateMany({ where: { id: p.id, version: p.version }, data: { ...proposed!, ...(proposed!.officialStart.getTime() !== p.officialStart.getTime() || proposed!.officialEnd.getTime() !== p.officialEnd.getTime() ? { expectedEnd: null } : {}), updatedById: user.id, version: { increment: 1 } } });
@@ -511,26 +552,29 @@ export async function decideChangeRequest(_: FormState, formData: FormData): Pro
           programmeId: p.id,
           title: p.title,
           starts: [p.officialStart, proposed?.officialStart],
-          body: r.kind === "CANCEL" ? `Cancelled: ${describeSlot(p)}. Reason: ${r.reason}` : `Moved ${change}.`,
+          say: (t, l) => ({ body: r.kind === "CANCEL" || !change ? fmt(t.messages.schedule.cancelled, { slot: slotText(p, l), reason: r.reason }) : fmt(t.messages.schedule.moved, { change: changeText(change, t.messages.schedule, l) }) }),
           actorId: user.id,
           severity: r.kind === "CANCEL" ? "critical" : "warning",
           skip: [r.requestedById],
           always: true,
         });
       }
-      notices.push({
-        userId: r.requestedById,
+      await notify(tx, [r.requestedById], {
+        kind: "programme.change_decision",
         severity: decision === "approve" ? "info" : "warning",
-        title: `${decision === "approve" ? "Approved" : "Not approved"}: ${what} of ${p.title}`,
-        body: `${user.name} ${decision === "approve" ? "approved" : "rejected"} it.${note ? ` Note: ${note}` : ""}`,
+        href: `/programmes/${p.id}`,
+        say: (t) => {
+          const w = t.messages.approval;
+          const title = decision === "approve" ? (r.kind === "CANCEL" ? w.cancelApproved : w.changeApproved) : r.kind === "CANCEL" ? w.cancelRejected : w.changeRejected;
+          return { title: fmt(title, { title: p.title }), body: `${fmt(decision === "approve" ? w.approvedBody : w.rejectedBody, { name: signedName(user, t.common.anAdmin) })}${note ? fmt(w.note, { note }) : ""}` };
+        },
       });
-      await tx.notification.createMany({ data: notices.map((n) => ({ ...n, kind: "programme.change_decision", href: `/programmes/${p.id}` })) });
       await audit(tx, {
         actorId: user.id,
         action: decision === "approve" ? "programme.change.approve" : "programme.change.reject",
         entityType: "programme",
         entityId: p.id,
-        summary: `${decision === "approve" ? "Approved" : "Rejected"} the ${what} of “${p.title}”${change ? ` (${change})` : ""}${note ? `. Note: ${note}` : ""}`,
+        summary: `${decision === "approve" ? "Approved" : "Rejected"} the ${what} of “${p.title}”${changeEn ? ` (${changeEn})` : ""}${note ? `. Note: ${note}` : ""}`,
         data: { requestId: r.id, requestedById: r.requestedById, ...(override ? { clashOverride: override } : {}) },
       });
     });
@@ -606,13 +650,16 @@ export async function deleteProgramme(formData: FormData) {
   }
   const files = await prisma.$transaction(async (tx) => {
     const attached = await tx.programmeAttachment.findMany({ where: { programmeId: id }, select: { storageKey: true } });
+    // Tasks the system made for this programme (a missed wedding or function) exist only because of
+    // it: without the link they would show to every PA, so they go with it.
+    const systemTasks = await tx.task.deleteMany({ where: { programmeId: id, createdById: null } });
     const gone = await tx.programme.deleteMany({ where: { id, status: owner.status } });
     if (gone.count === 0) throw new AuthorizationError("Someone changed this programme at the same moment. Reload the page and try again.");
     const p = owner;
     if (ON_SCHEDULE.includes(owner.status)) {
-      await alertScheduleChange(tx, { executiveId: owner.executiveId, programmeId: null, title: owner.title, starts: [owner.officialStart], body: `Removed from the schedule: ${describeSlot(owner)}.`, actorId: user.id, severity: "critical", always: isProtected(owner.status) });
+      await alertScheduleChange(tx, { executiveId: owner.executiveId, programmeId: null, title: owner.title, starts: [owner.officialStart], say: (t, l) => ({ body: fmt(t.messages.schedule.removed, { slot: slotText(owner, l) }) }), actorId: user.id, severity: "critical", always: isProtected(owner.status) });
     }
-    await audit(tx, { actorId: user.id, action: "programme.delete", entityType: "programme", entityId: id, summary: `Deleted “${p.title}” (${p.officialStart.toISOString()})${attached.length ? ` with ${attached.length} attachment(s)` : ""}` });
+    await audit(tx, { actorId: user.id, action: "programme.delete", entityType: "programme", entityId: id, summary: `Deleted “${p.title}” (${p.officialStart.toISOString()})${attached.length ? ` with ${attached.length} attachment(s)` : ""}${systemTasks.count ? ` and ${systemTasks.count} task(s) made for it` : ""}` });
     return attached;
   });
   // Files go only after the rows are gone, so a failed delete never leaves rows pointing at nothing.

@@ -5,12 +5,17 @@ import { redirect } from "next/navigation";
 import { MANAGERS, requireUser, visibleExecutiveIds } from "@/lib/authz";
 import { USER_MANAGERS } from "@/lib/permissions";
 import { prisma } from "@/lib/db";
+import { fmt } from "@/i18n";
+import { getDictionary } from "@/i18n/server";
 
-export const metadata: Metadata = { title: "Executives" };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: (await getDictionary()).executives.title };
+}
 
 export default async function ExecutivesPage() {
   // Administrators (PAs and logins) and anyone allowed to edit executive details.
-  const me = await requireUser(MANAGERS);
+  const [me, dict] = await Promise.all([requireUser(MANAGERS), getDictionary()]);
+  const t = dict.executives;
   if (!USER_MANAGERS.includes(me.role) && !me.canEditExecutives) redirect("/?denied=1");
   const canAdd = me.canEditExecutives && USER_MANAGERS.includes(me.role);
   const visible = await visibleExecutiveIds(me);
@@ -18,13 +23,13 @@ export default async function ExecutivesPage() {
   return (
     <>
       <PageHeader
-        title="Executives"
-        description="The people whose days are planned here."
-        back={{ href: "/settings", label: "Settings" }}
-        add={canAdd ? { href: "/settings/executives/new", label: "Add executive" } : null}
+        title={t.title}
+        description={t.desc}
+        back={{ href: "/settings", label: t.back }}
+        add={canAdd ? { href: "/settings/executives/new", label: t.add } : null}
       />
       {executives.length === 0 ? (
-        <EmptyState title="No executives yet" description={canAdd ? undefined : "A Global Administrator adds executives."} action={canAdd ? <ButtonLink href="/settings/executives/new">Add executive</ButtonLink> : undefined} />
+        <EmptyState title={t.none} description={canAdd ? undefined : t.noneHint} action={canAdd ? <ButtonLink href="/settings/executives/new">{t.add}</ButtonLink> : undefined} />
       ) : (
         <Card>
           <ul className="divide-y divide-line">
@@ -34,10 +39,10 @@ export default async function ExecutivesPage() {
                   <div className="min-w-0 flex-1">
                     <p className="font-semibold">{e.name}</p>
                     <p className="text-sm text-muted">
-                      {[e.designation, e.user ? `Login: ${e.user.email}` : "No login linked", `Buffer ${e.defaultBufferMinutes} min`].filter(Boolean).join(" · ")}
+                      {[e.designation, e.user ? fmt(t.login, { email: e.user.email }) : t.noLogin, fmt(t.buffer, { min: e.defaultBufferMinutes })].filter(Boolean).join(" · ")}
                     </p>
                   </div>
-                  {!e.active && <Badge>Inactive</Badge>}
+                  {!e.active && <Badge>{t.inactive}</Badge>}
                 </Link>
               </li>
             ))}

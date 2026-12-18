@@ -6,15 +6,23 @@ import { Badge, Card, CardBody, CardHeader, PageHeader } from "@/components/ui";
 import { ConfirmSubmit } from "@/components/confirm-submit";
 import { MANAGERS, executiveFilter, requireUser } from "@/lib/authz";
 import { PROGRAMME_STATUS } from "@/lib/labels";
-import { formatDateTime } from "@/lib/time";
+import { formatTime } from "@/lib/time";
 import { prisma } from "@/lib/db";
+import { mapsReady } from "@/server/google-maps";
 import { VenueForm } from "../../venue-form";
 import { deleteVenue } from "../../actions";
+import { fmt } from "@/i18n";
+import { getDictionary, getLocale } from "@/i18n/server";
+import { shortDate } from "@/i18n/dates";
 
-export const metadata: Metadata = { title: "Edit venue" };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: (await getDictionary()).venues.form.editTitle };
+}
 
 export default async function EditVenuePage({ params }: PageProps<"/venues/[id]/edit">) {
-  const user = await requireUser(MANAGERS);
+  const [user, dict, locale] = await Promise.all([requireUser(MANAGERS), getDictionary(), getLocale()]);
+  const t = dict.venues;
+  const dt = (d: Date) => `${shortDate(d, locale)}, ${formatTime(d)}`;
   const { id } = await params;
   const v = await prisma.venue.findUnique({ where: { id } }).catch(() => null);
   if (!v) notFound();
@@ -27,15 +35,20 @@ export default async function EditVenuePage({ params }: PageProps<"/venues/[id]/
   });
   return (
     <div className="mx-auto max-w-2xl">
-      <PageHeader title="Edit venue" back={{ href: "/venues", label: "Venues" }} />
+      <PageHeader title={t.form.editTitle} back={{ href: "/venues", label: t.form.back }} />
       <Card>
         <CardBody className="pt-4 sm:pt-5">
           <VenueForm
+            google={await mapsReady()}
             values={{
               id: v.id,
               name: v.name,
               address: v.address ?? "",
               district: v.district ?? "",
+              state: v.state ?? "",
+              // Venues made before the country was asked are in India.
+              country: v.country ?? "India",
+              placeId: v.placeId ?? "",
               latitude: v.latitude?.toString() ?? "",
               longitude: v.longitude?.toString() ?? "",
               contactName: v.contactName ?? "",
@@ -46,19 +59,19 @@ export default async function EditVenuePage({ params }: PageProps<"/venues/[id]/
         </CardBody>
       </Card>
       <Card className="mt-4">
-        <CardHeader title="Programmes held here" description={programmes.length ? `Latest ${programmes.length}` : undefined} />
+        <CardHeader title={t.edit.here} description={programmes.length ? fmt(t.edit.latest, { count: programmes.length }) : undefined} />
         <CardBody>
           {programmes.length === 0 ? (
-            <p className="text-sm text-muted">No programmes at this venue yet.</p>
+            <p className="text-sm text-muted">{t.edit.noProgrammes}</p>
           ) : (
             <ul className="divide-y divide-line">
               {programmes.map((p) => (
                 <li key={p.id} className="flex items-center justify-between gap-3 py-2.5 text-sm">
                   <Link href={`/programmes/${p.id}`} className="min-w-0 hover:underline">
                     <span className="block font-semibold">{p.title}</span>
-                    <span className="text-muted">{formatDateTime(p.officialStart)}</span>
+                    <span className="text-muted">{dt(p.officialStart)}</span>
                   </Link>
-                  <Badge tone={PROGRAMME_STATUS[p.status].tone}>{PROGRAMME_STATUS[p.status].label}</Badge>
+                  <Badge tone={PROGRAMME_STATUS[p.status].tone}>{dict.status[p.status]}</Badge>
                 </li>
               ))}
             </ul>
@@ -67,7 +80,7 @@ export default async function EditVenuePage({ params }: PageProps<"/venues/[id]/
       </Card>
       <LockForm action={deleteVenue} className="mt-4 flex justify-end">
         <input type="hidden" name="id" value={v.id} />
-        <ConfirmSubmit message="Delete this venue? Programmes at this venue will show 'No venue'.">Delete venue</ConfirmSubmit>
+        <ConfirmSubmit message={t.edit.confirmDelete}>{t.edit.delete}</ConfirmSubmit>
       </LockForm>
     </div>
   );

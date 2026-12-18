@@ -1,20 +1,23 @@
 import "server-only";
+import { say, staffLang, type TgLang } from "@/lib/tg-lang";
 import { prisma } from "@/lib/db";
 import type { Prisma } from "@/generated/prisma/client";
 import { AuthorizationError } from "@/lib/authz-error";
 import { ROLES, type Role } from "@/lib/permissions";
 import { effectiveEnd } from "@/lib/conflicts";
-import { journeyAllowed, programmeAllowed, tripEnds } from "@/lib/staff-access";
-import { OVER_AFTER_ANSWER_MS, OVER_TOO_SOON, TRIP_REFUSED, overKeyboard, overOpen, overText, staffAtEnd, tripKeyboard, tripText, type DayData, type Off, type OverCard, type StaffReach, type TripCard, type TripKeyboard } from "@/lib/staff-message";
+import { journeyAllowed, loginOver, programmeAllowed, tripEnds } from "@/lib/staff-access";
+import { OVER_AFTER_ANSWER_MS, overTooSoon, tripRefused, overKeyboard, overOpen, overText, staffAtEnd, tripKeyboard, tripText, type DayData, type Off, type OverCard, type StaffReach, type TripCard, type TripKeyboard } from "@/lib/staff-message";
 import type { TripEnd } from "@/lib/telegram-format";
 import { isTwoFactorRequired } from "@/lib/two-factor-policy";
 import { istDateKey, istDayRange, parseDateKey } from "@/lib/time";
+import { driversOfDay, type DayDriver } from "@/server/day-drivers";
 import { getTwoFactorPolicy } from "@/server/system-settings";
 import { extendProgrammeBy, recordProgrammeHeld, setProgrammeStatus, type Actor } from "@/server/programme-status";
 import { TripRefusal, markTrip } from "@/server/trip-marks";
 import { telegramRole } from "./links";
 
-// The chats of staff (DriverTelegramLink): who they belong to, what they may be shown, and the taps
+// The chats of staff (DriverTelegramLink, or the account's own TelegramLink for somebody who works as
+// a PA or Admin: then one chat has both): who they belong to, what they may be shown, and the taps
 // on a trip's message. Read from the database every time, so a blocked login, a person who left or a
 // trip given to another driver takes effect at once.
 
@@ -25,38 +28,49 @@ export interface StaffChat extends StaffReach {
   name: string;
   /** Their login, if they have one: the actor in the audit log. */
   userId: string | null;
+  /** The chat is their account's (PA or Admin), which also has the office's commands and questions. */
+  office: "pa" | "admin" | null;
   mayMark: boolean;
+  /** The language of their messages (src/lib/tg-lang.ts). */
+  lang: TgLang;
 }
 
-const LINK = {
+const PERSON = {
   id: true,
-  chatId: true,
-  linkedAt: true,
-  driver: {
+  name: true,
+  telegramLanguage: true,
+  user: {
     select: {
       id: true,
-      name: true,
-      user: {
-        select: {
-          id: true,
-          role: true,
-          banned: true,
-          deletedAt: true,
-          twoFactorEnabled: true,
-          paAssignments: { select: { executiveId: true } },
-          staffAccess: { select: { range: true, travel: true, markTrips: true, markProgrammes: true, seeContacts: true, executives: { select: { executiveId: true } } } },
-        },
-      },
+      locale: true,
+      telegramLanguage: true,
+      role: true,
+      banned: true,
+      deletedAt: true,
+      twoFactorEnabled: true,
+      paAssignments: { select: { executiveId: true } },
+      staffAccess: { select: { range: true, travel: true, markTrips: true, markProgrammes: true, seeContacts: true, validUntil: true, executives: { select: { executiveId: true } } } },
     },
   },
-} as const satisfies Prisma.DriverTelegramLinkSelect;
+} as const satisfies Prisma.DriverSelect;
+const CHAT = { id: true, chatId: true, linkedAt: true } as const;
 
-/** Linked chats of staff who work here and whose login, if any, is not blocked. */
-export async function staffChats(where: Prisma.DriverTelegramLinkWhereInput = {}): Promise<StaffChat[]> {
-  const [links, policy] = await Promise.all([prisma.driverTelegramLink.findMany({ where: { AND: [where, { driver: { active: true } }] }, select: LINK }), getTwoFactorPolicy()]);
-  return links.flatMap(({ driver, ...link }): StaffChat[] => {
-    const base = { linkId: link.id, chatId: link.chatId, linkedAt: link.linkedAt, driverId: driver.id, name: driver.name };
+/** Linked chats of staff who work here and whose login, if any, is not blocked: one for each person. */
+export async function staffChats(driverId?: string): Promise<StaffChat[]> {
+  const works = { active: true, ...(driverId ? { id: driverId } : {}) };
+  const [own, accounts, policy] = await Promise.all([
+    prisma.driverTelegramLink.findMany({ where: { driver: works }, select: { ...CHAT, driver: { select: PERSON } } }),
+    prisma.telegramLink.findMany({ where: { user: { role: { in: ["pa", "admin"] }, staffMember: works } }, select: { ...CHAT, user: { select: { staffMember: { select: PERSON } } } } }),
+    getTwoFactorPolicy(),
+  ]);
+  const links = [...own.map((l) => ({ ...l, account: false })), ...accounts.map(({ user, ...l }) => ({ ...l, driver: user.staffMember!, account: true }))];
+  // Linked twice (two phones): the newest chat is the one they use.
+  const newest = new Map(links.sort((a, b) => a.linkedAt.getTime() - b.linkedAt.getTime()).map((l) => [l.driver.id, l]));
+  return [...newest.values()].flatMap(({ driver, account, ...link }): StaffChat[] => {
     const u = driver.user;
+    const office: StaffChat["office"] = !account ? null : u?.role === "admin" ? "admin" : "pa";
+    const lang = staffLang(driver, u && !u.deletedAt ? u : null);
+    const base = { linkId: link.id, chatId: link.chatId, linkedAt: link.linkedAt, driverId: driver.id, name: driver.name, office, lang };
     if (!u || u.deletedAt) return [{ ...base, userId: null, staff: null, executiveIds: null, mayMark: true }];
     const role = (ROLES as readonly string[]).includes(u.role ?? "") ? (u.role as Role) : null;
     if (!role || u.banned) return [];
@@ -66,20 +80,33 @@ export async function staffChats(where: Prisma.DriverTelegramLinkWhereInput = {}
       return [{ ...base, userId: u.id, staff: null, executiveIds: role === "pa" ? u.paAssignments.map((a) => a.executiveId) : null, mayMark: true }];
     }
     const a = u.staffAccess;
-    // As on the web: a login that still has to set up two-step sign-in opens nothing.
-    if (!a || (!u.twoFactorEnabled && isTwoFactorRequired(policy, role))) return [];
+    // As on the web: a login that has ended, or still has to set up two-step sign-in, opens nothing.
+    if (!a || loginOver(a.validUntil, new Date()) || (!u.twoFactorEnabled && isTwoFactorRequired(policy, role))) return [];
     const executiveIds = a.executives.map((e) => e.executiveId);
-    return [{ ...base, userId: u.id, executiveIds, mayMark: a.markTrips, staff: { driverId: driver.id, range: a.range, travel: a.travel, markTrips: a.markTrips, markProgrammes: a.markProgrammes, seeContacts: a.seeContacts, executiveIds } }];
+    return [{ ...base, userId: u.id, executiveIds, mayMark: a.markTrips, staff: { driverId: driver.id, range: a.range, until: a.validUntil ? istDateKey(a.validUntil) : null, travel: a.travel, markTrips: a.markTrips, markProgrammes: a.markProgrammes, seeContacts: a.seeContacts, executiveIds } }];
   });
 }
 
 const offOf = (status: string): Off => (status === "CANCELLED" ? "cancelled" : status === "POSTPONED" ? "postponed" : null);
 
+type OnDay = { executiveId: string; driverId: string | null; startsAt: Date | null; endsAt: Date | null };
+
+/** The driver of the day is with the executive all day, also when put on the day for a part of it. Not one who does not drive any more. */
+export function withDayDrivers<T extends OnDay>(people: T[], drivers: Pick<DayDriver, "executiveId" | "driver" | "gone">[]): OnDay[] {
+  const all = drivers.flatMap((d) => (d.driver && !d.gone ? [{ executiveId: d.executiveId, driverId: d.driver.id, startsAt: null, endsAt: null }] : []));
+  return [...people.filter((p) => !all.some((d) => d.executiveId === p.executiveId && d.driverId === p.driverId)), ...all];
+}
+
 /** One IST day for these staff: the executives they go with or drive, programmes (no drafts) and trips. */
 export async function loadDay(date: string, driverIds: string[]): Promise<DayData> {
   const { start, end } = istDayRange(date);
   const active = { executive: { active: true } };
-  const people = await prisma.dayPerson.findMany({ where: { date: parseDateKey(date)!, driverId: { in: driverIds }, ...active }, select: { executiveId: true, driverId: true, startsAt: true, endsAt: true } });
+  const [added, drivers, working] = await Promise.all([
+    prisma.dayPerson.findMany({ where: { date: parseDateKey(date)!, driverId: { in: driverIds }, ...active }, select: { executiveId: true, driverId: true, startsAt: true, endsAt: true } }),
+    driversOfDay(date),
+    prisma.executive.findMany({ where: { active: true }, select: { id: true } }),
+  ]);
+  const people = withDayDrivers(added, [...drivers.values()].filter((d) => d.driver && driverIds.includes(d.driver.id) && working.some((e) => e.id === d.executiveId)));
   const executiveIds = [...new Set(people.map((p) => p.executiveId))];
   const [programmes, segments, bare] = await Promise.all([
     prisma.programme.findMany({
@@ -158,7 +185,7 @@ export function tripCard(who: StaffChat, j: TripRow): TripCard {
   };
 }
 
-type Tapped = { note: string; alert: boolean; message: { text: string; keyboard: TripKeyboard } | null };
+type Tapped = { note: string; alert: boolean; message: { text: string; keyboard: TripKeyboard } | null; saved?: boolean };
 
 const PROGRAMME = {
   id: true,
@@ -186,14 +213,16 @@ export const programmesOn = (now: Date) =>
 export async function staffThere(p: Pick<Marked, "id" | "executiveId" | "officialStart" | "officialEnd">): Promise<Set<string>> {
   const date = istDateKey(p.officialStart);
   const { start, end } = istDayRange(date);
-  const [people, trips, next] = await Promise.all([
+  const [added, trips, next, drivers] = await Promise.all([
     prisma.dayPerson.findMany({ where: { executiveId: p.executiveId, date: parseDateKey(date)!, driverId: { not: null } }, select: { driverId: true, startsAt: true, endsAt: true } }),
     prisma.journey.findMany({
       where: { executiveId: p.executiveId, status: { not: "CANCELLED" }, OR: [{ toProgrammeId: p.id }, { fromProgrammeId: p.id }, { plannedDeparture: { gte: start, lt: end } }] },
       select: { fromProgrammeId: true, toProgrammeId: true, plannedDeparture: true, segments: { orderBy: { position: "asc" }, select: { driverId: true } } },
     }),
     prisma.programme.findFirst({ where: { executiveId: p.executiveId, id: { not: p.id }, status: { notIn: ["DRAFT", "CANCELLED", "POSTPONED"] }, officialStart: { gte: p.officialStart } }, orderBy: { officialStart: "asc" }, select: { officialStart: true } }),
+    driversOfDay(date, [p.executiveId]),
   ]);
+  const people = withDayDrivers(added.map((x) => ({ ...x, executiveId: p.executiveId })), [...drivers.values()]);
   return staffAtEnd(
     { id: p.id, start: p.officialStart, end: p.officialEnd, next: next?.officialStart ?? null },
     people.map((x) => ({ driverId: x.driverId, from: x.startsAt, until: x.endsAt })),
@@ -211,9 +240,16 @@ export function overCard(p: ProgrammeRow, tapped: boolean): OverCard {
   return { id: p.id, title: p.title, venue: p.venue?.name ?? null, executive: p.executive.name, start: p.officialStart, end: effectiveEnd(p), state };
 }
 
-const SAVED = "സേവ് ചെയ്തു · Saved";
-const ALREADY = "നേരത്തേ രേഖപ്പെടുത്തി · Already recorded";
-const NOT_SAVED = "സേവ് ആയില്ല. ഓഫീസിനെ അറിയിക്കുക. · Not saved. Please tell the office.";
+/** The short notes shown when a button is tapped, in the person's language. */
+const notes = (lang: TgLang) => {
+  const two = say(lang);
+  return {
+    saved: two("സേവ് ചെയ്തു", "Saved"),
+    already: two("നേരത്തേ രേഖപ്പെടുത്തി", "Already recorded"),
+    notSaved: two("സേവ് ആയില്ല. ഓഫീസിനെ അറിയിക്കുക.", "Not saved. Please tell the office."),
+    tapAgain: two("സേവ് ആയില്ല. വീണ്ടും അമർത്തുക.", "Not saved. Tap again."),
+  };
+};
 
 /**
  * "Over" (minutes null) or "+15 / +30 / +45" tapped by somebody who is with the executive. Null when it
@@ -221,7 +257,7 @@ const NOT_SAVED = "സേവ് ആയില്ല. ഓഫീസിനെ അറ
  * first answer counts: "Over" is refused for a minute after somebody made it longer.
  */
 export async function tapProgramme(driverId: string, programmeId: string, minutes: number | null, fromEnd: Date | null): Promise<Tapped | null> {
-  const [[who], before] = await Promise.all([staffChats({ driverId }), prisma.programme.findUnique({ where: { id: programmeId }, select: PROGRAMME })]);
+  const [[who], before] = await Promise.all([staffChats(driverId), prisma.programme.findUnique({ where: { id: programmeId }, select: PROGRAMME })]);
   if (!who || !before || !before.executive.active || before.status === "DRAFT" || (minutes !== null && !fromEnd)) return null;
   const allows = async (p: Marked) => {
     const now = new Date();
@@ -234,7 +270,7 @@ export async function tapProgramme(driverId: string, programmeId: string, minute
   let failed = false;
   if (isOpen(before.status)) {
     const last = minutes === null ? await prisma.programmeStatusEvent.findFirst({ where: { programmeId }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], select: { fromStatus: true, toStatus: true, createdAt: true } }) : null;
-    if (last && last.fromStatus === last.toStatus && Date.now() - last.createdAt.getTime() < OVER_AFTER_ANSWER_MS) return { note: OVER_TOO_SOON, alert: true, message: null };
+    if (last && last.fromStatus === last.toStatus && Date.now() - last.createdAt.getTime() < OVER_AFTER_ANSWER_MS) return { note: overTooSoon(who.lang), alert: true, message: null };
     try {
       if (minutes !== null) saved = (await extendProgrammeBy(actor, programmeId, minutes, { channel: "telegram", fromEnd: fromEnd! })).changed;
       else if (before.status === "ONGOING") saved = (await setProgrammeStatus(actor, programmeId, "COMPLETED", { channel: "telegram" })).result === "changed";
@@ -247,11 +283,11 @@ export async function tapProgramme(driverId: string, programmeId: string, minute
   const p = await prisma.programme.findUnique({ where: { id: programmeId }, select: PROGRAMME });
   if (!p) return null;
   // Refused because somebody else answered at the same moment: theirs is shown, like any earlier answer.
-  if (failed && p.status === before.status && effectiveEnd(p).getTime() === effectiveEnd(before).getTime()) return { note: NOT_SAVED, alert: true, message: null };
+  if (failed && p.status === before.status && effectiveEnd(p).getTime() === effectiveEnd(before).getTime()) return { note: notes(who.lang).notSaved, alert: true, message: null };
   // "Over" tapped while somebody changed it: it is still open, so the question stays as it is.
-  if (minutes === null && !saved && isOpen(p.status)) return { note: TRIP_REFUSED.busy, alert: true, message: null };
+  if (minutes === null && !saved && isOpen(p.status)) return { note: tripRefused("busy", who.lang), alert: true, message: null };
   const card = overCard(p, true);
-  return { note: saved ? SAVED : ALREADY, alert: false, message: { text: overText(card), keyboard: overKeyboard(card) } };
+  return { note: saved ? notes(who.lang).saved : notes(who.lang).already, alert: false, saved, message: { text: overText(card, who.lang), keyboard: overKeyboard(card, who.lang) } };
 }
 
 /** "Arrived" comes up where "Departed" was: a second tap this soon is not an arrival. */
@@ -259,9 +295,10 @@ const ARRIVE_AFTER_MS = 2 * 60_000;
 
 /** "Departed" / "Arrived" tapped in a driver's chat. Every check is made again; the first tap counts. */
 export async function tapTrip(driverId: string, end: TripEnd, journeyId: string): Promise<Tapped> {
-  const [who] = await staffChats({ driverId });
-  if (!who) return { note: TRIP_REFUSED["not-yours"], alert: true, message: null };
-  let note = SAVED;
+  const [who] = await staffChats(driverId);
+  if (!who) return { note: tripRefused("not-yours", "both"), alert: true, message: null };
+  const words = notes(who.lang);
+  let note = words.saved;
   let alert = false;
   try {
     const r = await markTrip({
@@ -275,18 +312,18 @@ export async function tapTrip(driverId: string, end: TripEnd, journeyId: string)
         if (end === "arrived" && j.actualDeparture && Date.now() - j.actualDeparture.getTime() < ARRIVE_AFTER_MS) throw new TripRefusal("order", "Arrival must be after the departure.");
       },
     });
-    if ("already" in r) note = ALREADY;
+    if ("already" in r) note = words.already;
   } catch (err) {
     if (!(err instanceof TripRefusal)) {
       console.error("Telegram trip button failed:", err instanceof Error ? err.message : err);
-      return { note: err instanceof AuthorizationError ? err.message : "സേവ് ആയില്ല. വീണ്ടും അമർത്തുക. · Not saved. Tap again.", alert: true, message: null };
+      return { note: err instanceof AuthorizationError ? err.message : words.tapAgain, alert: true, message: null };
     }
-    note = TRIP_REFUSED[err.code];
+    note = tripRefused(err.code, who.lang);
     alert = true;
   }
   // The message shows how the trip stands now, also after a refusal (cancelled, already marked).
   const j = await prisma.journey.findUnique({ where: { id: journeyId }, select: TRIP });
   if (!j || !drives(who, j, new Date())) return { note, alert, message: null };
   const card = tripCard(who, j);
-  return { note, alert, message: { text: tripText(card), keyboard: tripKeyboard(card) } };
+  return { note, alert, saved: note === words.saved, message: { text: tripText(card, who.lang), keyboard: tripKeyboard(card, who.lang) } };
 }

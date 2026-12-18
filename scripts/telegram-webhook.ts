@@ -15,7 +15,7 @@ async function main() {
     const site = (base ?? "").replace(/\/+$/, "");
     if (!/^https:\/\/[^/]+$/.test(site)) throw new Error("Give the site address, for example: npm run telegram:webhook -- set https://suite.example.org");
     const url = `${site}/api/telegram/webhook`;
-    await telegramCall("setWebhook", { url, secret_token: webhookSecret(), allowed_updates: ["message", "callback_query"], drop_pending_updates: true });
+    await telegramCall("setWebhook", { url, secret_token: webhookSecret(), allowed_updates: ["message", "edited_message", "callback_query"], drop_pending_updates: true });
     console.log(`Webhook set to ${url}.`);
   } else if (action === "delete") {
     await telegramCall("deleteWebhook", { drop_pending_updates: false });

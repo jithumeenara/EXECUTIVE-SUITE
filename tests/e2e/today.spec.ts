@@ -64,7 +64,8 @@ test.describe("Today and Staff", () => {
       await expect(page.getByRole("heading", { name: "Drivers" })).toBeVisible();
       await expect(page.getByRole("link", { name: /^Call Renjith/ })).toHaveAttribute("href", /^tel:/);
       const people = page.getByRole("region", { name: "Staff", exact: true });
-      await expect(people.getByText("Global Admin", { exact: true })).toBeVisible();
+      // The Global Administrator is not shown to anybody else.
+      await expect(people.getByText("Global Admin", { exact: true })).toHaveCount(0);
       await expect(people.getByText("Anu (PA)", { exact: true })).toBeVisible();
       await page.getByRole("link", { name: "Add staff" }).click();
       await expect(page.getByRole("link", { name: "Add them under Users and roles" })).toHaveAttribute("href", "/settings/users");

@@ -1,0 +1,18 @@
+# One backup job: executive-suite-backup@night, @base, @changes or @drill (scripts/backup/backup.mjs).
+[Unit]
+Description=Executive Suite backup (%i)
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/srv/executive-suite/current
+EnvironmentFile=/etc/executive-suite/backup.env
+ExecStart=/usr/bin/flock -w 3600 /run/lock/executive-suite-backup /usr/bin/node scripts/backup/backup.mjs %i
+Nice=10
+IOSchedulingClass=idle
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+ReadWritePaths=/var/backups/executive-suite /var/lib/executive-suite /run/lock

@@ -2,9 +2,14 @@
 //
 // Everything a Telegram client sends (text, callback data) is untrusted input: it is parsed with
 // strict patterns here, and the server checks permissions again for every request.
-// Messages are plain text (no parse_mode), so names and titles cannot inject formatting or links.
+// Messages are HTML (src/lib/tg-html.ts): everything people typed is escaped, so names and titles
+// cannot add formatting or links.
 
 import { formatDuration, formatTime } from "@/lib/time";
+import { STATION_VERBS, type StationVerb } from "@/lib/station-question";
+import { b, esc, fitLines } from "@/lib/tg-html";
+import { say, type TgLang } from "@/lib/tg-lang";
+import { monthName } from "@/i18n/dates";
 export type InlineButton = { text: string; callback_data: string };
 export type InlineKeyboard = { inline_keyboard: InlineButton[][] };
 
@@ -42,18 +47,20 @@ export function parseCommand(raw: string): Command {
 const pad = (n: number) => String(n).padStart(2, "0");
 const daysInMonth = (year: number, month1: number) => new Date(Date.UTC(year, month1, 0)).getUTCDate();
 
-export function monthLabel(monthKey: string, long = false): string {
+export function monthLabel(monthKey: string, long = false, lang: TgLang = "en"): string {
   const [y, m] = monthKey.split("-").map(Number);
-  return `${(long ? MONTHS_LONG : MONTHS)[m - 1]} ${y}`;
+  const en = `${(long ? MONTHS_LONG : MONTHS)[m - 1]} ${y}`;
+  // Buttons stay short: Malayalam alone, or English (also for both).
+  return lang === "ml" ? monthName(y, m - 1, "ml") : long ? say(lang)(monthName(y, m - 1, "ml"), en) : en;
 }
 
 /** Month buttons from the month of `todayKey`, three per row. */
-export function monthKeyboard(todayKey: string, count = 12): InlineKeyboard {
+export function monthKeyboard(todayKey: string, count = 12, lang: TgLang = "en"): InlineKeyboard {
   let [y, m] = todayKey.split("-").map(Number);
   const buttons: InlineButton[] = [];
   for (let i = 0; i < count; i++) {
     const key = `${y}-${pad(m)}`;
-    buttons.push({ text: monthLabel(key), callback_data: `m:${key}` });
+    buttons.push({ text: monthLabel(key, false, lang), callback_data: `m:${key}` });
     m += 1;
     if (m > 12) {
       m = 1;
@@ -66,7 +73,7 @@ export function monthKeyboard(todayKey: string, count = 12): InlineKeyboard {
 }
 
 /** Day buttons for a month, seven per row, plus "back to months". */
-export function dayKeyboard(monthKey: string): InlineKeyboard {
+export function dayKeyboard(monthKey: string, lang: TgLang = "en"): InlineKeyboard {
   const [y, m] = monthKey.split("-").map(Number);
   const days = daysInMonth(y, m);
   const rows: InlineButton[][] = [];
@@ -75,7 +82,7 @@ export function dayKeyboard(monthKey: string): InlineKeyboard {
     for (let x = d; x < d + 7 && x <= days; x++) row.push({ text: String(x), callback_data: `d:${monthKey}-${pad(x)}` });
     rows.push(row);
   }
-  rows.push([{ text: "‹ Months", callback_data: "months" }]);
+  rows.push([{ text: `‹ ${say(lang)("മാസങ്ങൾ", "Months")}`, callback_data: "months" }]);
   return { inline_keyboard: rows };
 }
 
@@ -94,16 +101,26 @@ export type Callback =
   | { kind: "day"; date: string }
   | { kind: "months" }
   | { kind: "programme"; verb: ProgrammeVerb; programmeId: string; fromEnd: Date | null }
-  | { kind: "trip"; end: TripEnd; journeyId: string };
+  | { kind: "trip"; end: TripEnd; journeyId: string }
+  /** "Arrived at the station?" (src/lib/station-question.ts): the expected arrival it asked about. */
+  | { kind: "station"; verb: StationVerb; segmentId: string; expected: Date }
+  /** "I got it" under a test message (Settings → Telegram, or the office on a staff page). */
+  | { kind: "testOk" };
 
 /** A driver's tap on the message of their trip. */
 export type TripEnd = "departed" | "arrived";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
+const TEST_OK = "tok";
+
+/** The one button under a test message. */
+export const testKeyboard = (gotIt: string): InlineKeyboard => ({ inline_keyboard: [[{ text: gotIt, callback_data: TEST_OK }]] });
+
 export function parseCallback(data: string | undefined): Callback | null {
   if (!data || data.length > 64) return null;
   if (data === "months") return { kind: "months" };
+  if (data === TEST_OK) return { kind: "testOk" };
   let m = /^m:(\d{4})-(\d{2})$/.exec(data);
   if (m) return validDate(+m[1], +m[2], 1) ? { kind: "month", month: `${m[1]}-${m[2]}` } : null;
   // p:<verb>:<programme id>[:<end the question showed, minutes since 1970 in base 36>]
@@ -112,6 +129,12 @@ export function parseCallback(data: string | undefined): Callback | null {
     if (!(PROGRAMME_VERBS as readonly string[]).includes(p[1]) || !UUID.test(p[2])) return null;
     if (p[3] && !p[1].startsWith("x")) return null; // only the running-over buttons carry an end
     return { kind: "programme", verb: p[1] as ProgrammeVerb, programmeId: p[2], fromEnd: endFromTag(p[3]) };
+  }
+  // s:<verb>:<leg id>:<expected arrival tag>
+  const s = /^s:([a-z0-9]{2,3}):([^:]+):([0-9a-z]{1,10})$/.exec(data);
+  if (s) {
+    const expected = endFromTag(s[3]);
+    return (STATION_VERBS as readonly string[]).includes(s[1]) && UUID.test(s[2]) && expected ? { kind: "station", verb: s[1] as StationVerb, segmentId: s[2], expected } : null;
   }
   // t:dep|arr:<journey id>
   const t = /^t:(dep|arr):(.+)$/.exec(data);
@@ -198,39 +221,47 @@ export interface DayLine {
 
 export const TELEGRAM_MAX = 4096;
 
-/** The day's schedule as plain text, one block per executive. */
-export function formatDay(dayLabel: string, sections: { executive: string | null; lines: DayLine[] }[]): string {
-  const out: string[] = [dayLabel];
+/** The day's schedule (HTML), one block per executive: the time in bold, then the place and what to do. */
+export function formatDay(dayLabel: string, sections: { executive: string | null; lines: DayLine[] }[], lang: TgLang = "en"): string {
+  const two = say(lang);
+  const out: string[] = [b(`📅 ${dayLabel}`)];
   for (const s of sections) {
     out.push("");
-    if (s.executive) out.push(s.executive);
+    if (s.executive) out.push(b(`👤 ${s.executive}`));
     if (s.lines.length === 0) {
-      out.push("No programmes.");
+      out.push(two("പരിപാടികളില്ല.", "No programmes."));
       continue;
     }
     for (const l of s.lines) {
-      const status = l.cancelled ? `${l.status}, not happening` : l.status;
-      out.push(`${l.start}–${l.end}  ${l.title}`);
-      out.push(`   ${[l.venue, status].filter(Boolean).join(" · ")}`);
-      if (l.lateMinutes > 0) out.push(`   Expected about ${formatDuration(l.lateMinutes)} late`);
-      if (l.clash) out.push("   ⚠️ Clash: not enough time to reach the next programme");
-      else if (l.leaveBy) out.push(`   Leave by ${l.leaveBy} for the next programme`);
+      const status = l.cancelled ? `❌ ${l.status}, ${two("നടക്കില്ല", "not happening")}` : l.status;
+      out.push(`${b(`${l.start}–${l.end}`)}  ${esc(l.title)}`);
+      out.push(`   ${esc([l.venue ? `📍 ${l.venue}` : null, status].filter(Boolean).join(" · "))}`);
+      if (l.lateMinutes > 0) out.push(`   ⏱ ${two(`ഏകദേശം ${formatDuration(l.lateMinutes)} വൈകും`, `Expected about ${formatDuration(l.lateMinutes)} late`)}`);
+      if (l.clash) out.push(`   ${b(`⚠️ ${two("ക്ലാഷ്: അടുത്ത പരിപാടിക്ക് എത്താൻ സമയം പോരാ", "Clash: not enough time to reach the next programme")}`)}`);
+      else if (l.leaveBy) out.push(`   ${b(`🚗 ${two(`അടുത്ത പരിപാടിക്ക് ${l.leaveBy}-ന് പുറപ്പെടണം`, `Leave by ${l.leaveBy} for the next programme`)}`)}`);
     }
   }
-  const text = out.join("\n");
-  return text.length <= TELEGRAM_MAX ? text : `${text.slice(0, TELEGRAM_MAX - 40)}\n… (more in the app)`;
+  return fitLines(out, TELEGRAM_MAX, `… ${two("(ബാക്കി ആപ്പിൽ)", "(more in the app)")}`);
 }
 
-export const HELP_TEXT = [
-  "Executive Suite",
-  "",
-  "schedule – pick a month, then a date",
-  "today – today's programmes",
-  "tomorrow – tomorrow's programmes",
-  "next – the next programme and when to leave",
-  "You can also type a date: 15, 15 Jan, 15/01/2027.",
-  "/stop – unlink this chat",
-].join("\n");
+/** The commands stay English words (the bot reads them); what they do is said in the person's language. */
+export function helpText(lang: TgLang = "en"): string {
+  const two = say(lang);
+  return [
+    b("Executive Suite"),
+    "",
+    `${b("today")} – ${two("ഇന്നത്തെ പരിപാടികൾ", "today's programmes")}`,
+    `${b("tomorrow")} – ${two("നാളത്തെ പരിപാടികൾ", "tomorrow's programmes")}`,
+    `${b("next")} – ${two("അടുത്ത പരിപാടിയും പുറപ്പെടേണ്ട സമയവും", "the next programme and when to leave")}`,
+    `${b("schedule")} – ${two("മാസം, പിന്നെ തീയതി തിരഞ്ഞെടുക്കുക", "pick a month, then a date")}`,
+    two("തീയതി ടൈപ്പ് ചെയ്യാനും കഴിയും: 15, 15 Jan, 15/01/2027.", "You can also type a date: 15, 15 Jan, 15/01/2027."),
+    "",
+    `📎 → Location → Share My Live Location – ${two("യാത്ര കഴിയും വരെ നിങ്ങൾ എവിടെയെന്ന് ഓഫീസിന് കാണാം", "the office sees where you are, until the trip is over")}`,
+    `${b("/stop")} – ${two("ഈ ചാറ്റ് വിച്ഛേദിക്കുക", "unlink this chat")}`,
+  ].join("\n");
+}
+
+export const HELP_TEXT = helpText("en");
 
 export const programmeButton = (text: string, verb: ProgrammeVerb, programmeId: string, fromEnd?: Date): InlineButton => ({
   text,
@@ -238,30 +269,32 @@ export const programmeButton = (text: string, verb: ProgrammeVerb, programmeId: 
 });
 
 /** Start time has passed and nobody marked it ongoing. `ended`: its end has passed too. */
-export function startQuestion(q: { programmeId: string; title: string; executive: string; start: string; venue: string | null; ended: boolean }): { text: string; keyboard: InlineKeyboard } {
-  const where = q.venue ? ` at ${q.venue}` : "";
+export function startQuestion(q: { programmeId: string; title: string; executive: string; start: string; venue: string | null; ended: boolean }, lang: TgLang = "en"): { text: string; keyboard: InlineKeyboard } {
+  const two = say(lang);
+  const lines = (question: string, when: string) => [`❓ ${b(question)}`, esc(q.title), ...(q.venue ? [`📍 ${esc(q.venue)}`] : []), `👤 ${esc(q.executive)} · ${when}`].join("\n");
   if (q.ended) {
     return {
-      text: `❓ Did “${q.title}”${where} take place? (${q.executive}, ${q.start})`,
-      keyboard: { inline_keyboard: [[programmeButton("✅ Yes, it took place", "held", q.programmeId)]] },
+      text: lines(two("നടന്നോ?", "Did it take place?"), q.start),
+      keyboard: { inline_keyboard: [[programmeButton(`✅ ${two("അതെ, നടന്നു", "Yes, it took place")}`, "held", q.programmeId)]] },
     };
   }
   return {
-    text: `❓ Has “${q.title}”${where} started? (${q.executive}, planned ${q.start})`,
-    keyboard: { inline_keyboard: [[programmeButton("▶️ Started", "start", q.programmeId)]] },
+    text: lines(two("തുടങ്ങിയോ?", "Has it started?"), two(`${q.start}-ന് തുടങ്ങേണ്ടത്`, `planned ${q.start}`)),
+    keyboard: { inline_keyboard: [[programmeButton(`▶️ ${two("തുടങ്ങി", "Started")}`, "start", q.programmeId)]] },
   };
 }
 
 /** Ongoing, and its expected end has passed. */
-export function finishQuestion(q: { programmeId: string; title: string; executive: string; end: Date }): { text: string; keyboard: InlineKeyboard } {
+export function finishQuestion(q: { programmeId: string; title: string; executive: string; end: Date }, lang: TgLang = "en"): { text: string; keyboard: InlineKeyboard } {
+  const two = say(lang);
   return {
-    text: `❓ Has “${q.title}” finished? (${q.executive}, expected to end ${formatTime(q.end)})`,
+    text: [`❓ ${b(two("കഴിഞ്ഞോ?", "Has it finished?"))}`, esc(q.title), `👤 ${esc(q.executive)} · ${two(`${formatTime(q.end)}-ന് കഴിയേണ്ടത്`, `expected to end ${formatTime(q.end)}`)}`].join("\n"),
     keyboard: {
       inline_keyboard: [
-        [programmeButton("✅ Completed", "done", q.programmeId)],
+        [programmeButton(`✅ ${two("കഴിഞ്ഞു", "Completed")}`, "done", q.programmeId)],
         // The running-over buttons carry the end shown here, so only the first answer moves it.
         [programmeButton("+15 min", "x15", q.programmeId, q.end), programmeButton("+30 min", "x30", q.programmeId, q.end), programmeButton("+45 min", "x45", q.programmeId, q.end)],
-        [programmeButton("Other…", "xoth", q.programmeId, q.end)],
+        [programmeButton(two("മറ്റൊന്ന്…", "Other…"), "xoth", q.programmeId, q.end)],
       ],
     },
   };

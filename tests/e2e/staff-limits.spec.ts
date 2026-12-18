@@ -113,8 +113,9 @@ test.describe.serial("Limits of a staff login", () => {
     expect((await db.query(`SELECT name FROM "user" WHERE id = $1`, [ids.user])).rows[0].name).toBe(DRIVER);
   });
 
-  test("a Lead PA cannot give a staff login that works as a PA another executive", async ({ browser }) => {
-    // As "Works as PA" for executive A (what the Global Administrator's form saves).
+  // Since 17 Dec 2026 the Lead PA decides staff logins too, so the executive's PA list may change them.
+  test("a Lead PA can give a staff login that works as a PA another executive, and take it away", async ({ browser }) => {
+    // As "Works as PA" for executive A (what the staff login form saves).
     await db.query(`UPDATE "user" SET role = 'pa' WHERE id = $1`, [ids.user]);
     await db.query(`INSERT INTO executive_assignments (id, "executiveId", "userId", role) VALUES (gen_random_uuid(), $1, $2, 'BACKUP')`, [ids.a, ids.user]);
     const assigned = async () => (await db.query(`SELECT "executiveId" AS e, role::text FROM executive_assignments WHERE "userId" = $1`, [ids.user])).rows;
@@ -124,17 +125,13 @@ test.describe.serial("Limits of a staff login", () => {
     await page.goto(`/settings/executives/${ids.b}/edit`);
     await page.getByRole("checkbox", { name: new RegExp(DRIVER) }).check();
     await page.getByRole("button", { name: "Save PAs" }).click();
-    await expect(page.getByText(/Only the Global Administrator/).first()).toBeVisible();
-    expect(await assigned()).toEqual([{ e: ids.a, role: "BACKUP" }]);
+    await expect(page.getByText("PAs saved.")).toBeVisible();
+    expect(await assigned()).toEqual(expect.arrayContaining([{ e: ids.a, role: "BACKUP" }, { e: ids.b, role: "BACKUP" }]));
+    expect(await assigned()).toHaveLength(2);
 
-    // Nor take the one they have away; other changes with it unchanged still save.
-    await page.goto(`/settings/executives/${ids.a}/edit`);
-    const box = page.getByRole("checkbox", { name: new RegExp(DRIVER) });
-    await box.uncheck();
-    await page.getByRole("button", { name: "Save PAs" }).click();
-    await expect(page.getByText(/Only the Global Administrator/).first()).toBeVisible();
-    expect(await assigned()).toHaveLength(1);
-    await box.check();
+    // And take it away again.
+    await page.goto(`/settings/executives/${ids.b}/edit`);
+    await page.getByRole("checkbox", { name: new RegExp(DRIVER) }).uncheck();
     await page.getByRole("button", { name: "Save PAs" }).click();
     await expect(page.getByText("PAs saved.")).toBeVisible();
     expect(await assigned()).toEqual([{ e: ids.a, role: "BACKUP" }]);

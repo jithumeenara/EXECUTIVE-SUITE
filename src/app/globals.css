@@ -173,6 +173,21 @@ html:has(dialog[open]) {
     transform: rotate(14deg);
   }
 }
+/* The dot of a live location (src/components/live-position.tsx). */
+.live-dot {
+  animation: live-dot 2s ease-in-out infinite;
+}
+@keyframes live-dot {
+  50% {
+    opacity: 0.35;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .live-dot {
+    animation: none;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .alert-shake {
     animation: none;

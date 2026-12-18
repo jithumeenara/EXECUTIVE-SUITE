@@ -19,6 +19,10 @@
     "db:stop": "node scripts/dev-db.mjs stop",
     "db:migrate": "prisma migrate dev",
     "db:seed": "prisma db seed",
+    "db:backup": "node scripts/db-backup.mjs",
+    "backup": "node scripts/backup/backup.mjs",
+    "first-admin": "tsx --conditions=react-server scripts/first-admin.ts",
+    "secrets:check": "node scripts/secret-scan.mjs",
     "db:studio": "prisma studio",
     "worker": "tsx --conditions=react-server scripts/worker.ts",
     "test:cleanup": "tsx --conditions=react-server scripts/cleanup-test-users.ts",
@@ -59,6 +63,9 @@
     "tsx": "^4.23.15",
     "typescript": "^5",
     "vitest": "^5.1.2"
+  },
+  "overrides": {
+    "effect": "3.22.1"
   },
   "engines": {
     "node": ">=22"

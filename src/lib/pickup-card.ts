@@ -1,6 +1,9 @@
-// The message the executive receives when the driver is at the pickup point.
-// Plain text, English only. The card is stored as a notification, so it never holds the driver's
-// phone (phones are sealed at rest); the trip page it links to shows the phone after sign-in.
+// The message the executive receives when the driver is at the pickup point, in their own language
+// (words: messages.pickup in the dictionaries; English when none are given). Plain text. The card is
+// stored as a notification, so it never holds the driver's phone (phones are sealed at rest); the
+// trip page it links to shows the phone after sign-in.
+import { fmt } from "@/i18n";
+import { messages } from "@/i18n/dictionaries/en/messages";
 import { formatTime } from "./time";
 
 export interface PickupCardInput {
@@ -12,12 +15,14 @@ export interface PickupCardInput {
   vehicleNumber: string | null;
 }
 
-export function pickupCard(s: PickupCardInput): { title: string; body: string } {
+export type PickupWords = Record<keyof typeof messages.pickup, string>;
+
+export function pickupCard(s: PickupCardInput, w: PickupWords = messages.pickup): { title: string; body: string } {
   const lines = [
-    `Pickup point: ${s.pickupPoint || s.fromPlace}`,
-    `Driver: ${s.driverName || "not entered"}${s.driverName ? " (phone on the trip page)" : ""}`,
-    `Vehicle: ${s.vehicleNumber || "not entered"}`,
-    `Leaving ${formatTime(s.departAt)} for ${s.toPlace}`,
+    fmt(w.point, { place: s.pickupPoint || s.fromPlace }),
+    s.driverName ? fmt(w.driver, { name: s.driverName }) : w.noDriver,
+    s.vehicleNumber ? fmt(w.vehicle, { number: s.vehicleNumber }) : w.noVehicle,
+    fmt(w.leaving, { time: formatTime(s.departAt), place: s.toPlace }),
   ];
-  return { title: "Your car is here", body: lines.join("\n") };
+  return { title: w.title, body: lines.join("\n") };
 }
