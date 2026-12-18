@@ -21,6 +21,7 @@ import { changeLog } from "@/server/change-log";
 import { contactsFor } from "@/server/programme-contacts";
 import { contactLabel } from "@/lib/programme-contacts";
 import { ReportTabs, minutesText } from "../parts";
+import { pageViewer } from "@/server/programme-privacy";
 
 export const metadata: Metadata = { title: "Day report" };
 
@@ -41,7 +42,7 @@ export default async function DayReportPage({ searchParams }: PageProps<"/report
   if (!executive) return <EmptyState title={t.addProfile} action={<ButtonLink href="/settings/executives/new">{t.addExecutive}</ButtonLink>} />;
   const date = typeof sp.date === "string" && parseDateKey(sp.date) ? sp.date : todayKey();
 
-  const plan = await getDayPlan(executive, date);
+  const plan = await getDayPlan(executive, date, await pageViewer(user));
   const events = await prisma.programmeStatusEvent.findMany({
     where: { programmeId: { in: plan.programmes.map((p) => p.id) } },
     select: { programmeId: true, toStatus: true, createdAt: true },

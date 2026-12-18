@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
+import { fullWhere } from "@/server/programme-privacy";
 import { audit } from "@/lib/audit";
 import { AuthorizationError, MANAGERS, authorize, executiveFilter } from "@/lib/authz";
 import { errorState, requiredText, uuid } from "@/lib/forms";
@@ -117,7 +118,7 @@ export async function roadFromGoogle(fromId: unknown, toId: unknown): Promise<{ 
     const ids = z.tuple([uuid, uuid]).safeParse([fromId, toId]);
     if (!ids.success || ids.data[0] === ids.data[1]) return { ok: false, error: t.noPin };
     // Only programmes this person may see.
-    const found = await prisma.programme.findMany({ where: { id: { in: ids.data }, ...(await executiveFilter(user)) }, select: { id: true, executiveId: true, venue: { select: { latitude: true, longitude: true } } } });
+    const found = await prisma.programme.findMany({ where: { id: { in: ids.data }, ...(await executiveFilter(user)), AND: [fullWhere(user)] }, select: { id: true, executiveId: true, venue: { select: { latitude: true, longitude: true } } } });
     const [a, b] = ids.data.map((id) => found.find((p) => p.id === id));
     const point = (p: typeof a) => (p?.venue && p.venue.latitude !== null && p.venue.longitude !== null ? { latitude: p.venue.latitude, longitude: p.venue.longitude } : null);
     const [from, to] = [point(a), point(b)];

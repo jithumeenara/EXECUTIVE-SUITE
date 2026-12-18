@@ -1,5 +1,6 @@
 import "server-only";
 import { prisma } from "@/lib/db";
+import { fullWhere } from "@/server/programme-privacy";
 import { executiveFilter, type CurrentUser } from "@/lib/authz";
 import { formatDay, formatTime } from "@/lib/time";
 import { placeLine } from "@/lib/place-region";
@@ -15,7 +16,7 @@ export async function peopleOptions(viewerRole: string | null) {
 export async function programmeOptions(user: CurrentUser, executiveId?: string) {
   const from = new Date(Date.now() - 30 * 86_400_000);
   const rows = await prisma.programme.findMany({
-    where: { AND: [await executiveFilter(user), executiveId ? { executiveId } : {}], officialStart: { gte: from } },
+    where: { AND: [await executiveFilter(user), executiveId ? { executiveId } : {}, fullWhere(user)], officialStart: { gte: from } },
     orderBy: { officialStart: "asc" },
     take: 200,
     select: { id: true, title: true, officialStart: true },

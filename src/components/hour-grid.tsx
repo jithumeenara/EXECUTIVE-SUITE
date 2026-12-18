@@ -3,6 +3,7 @@
 // conflict get a red (critical) or amber (warning) marker. Positions are visual only: each column
 // is also an ordered list, so screen readers get the schedule in time order.
 import Link from "next/link";
+import { ProgrammeLink } from "@/components/programme-link";
 import { AlertTriangle, CarFront, OctagonAlert } from "lucide-react";
 import { cn } from "@/components/ui";
 import { effectiveEnd, type DayAnalysis, type PlanJourney } from "@/lib/conflicts";
@@ -137,8 +138,8 @@ export function HourGrid({ days, hourPx = 56, now = new Date(), compact = false 
                   const h = Math.max(y(t) - top - 2, 20);
                   return (
                     <li key={p.id} className="absolute z-10" style={{ top: top + 1, height: h, left: `calc(${(lane / n) * 100}% + 2px)`, width: `calc(${100 / n}% - 4px)` }}>
-                      <Link
-                        href={`/programmes/${p.id}`}
+                      <ProgrammeLink
+                        id={p.id}
                         className={cn(
                           "flex h-full flex-col overflow-hidden rounded-md border-l-4 border px-1.5 py-1 text-xs shadow-sm hover:brightness-95",
                           STATUS_STYLE[p.status],
@@ -154,7 +155,7 @@ export function HourGrid({ days, hourPx = 56, now = new Date(), compact = false 
                         </span>
                         <span className={cn("font-medium", compact ? "line-clamp-2" : "line-clamp-3")}>{p.title}</span>
                         {!compact && h > 56 && p.venueName && <span className="truncate text-muted">{p.venueName}</span>}
-                      </Link>
+                      </ProgrammeLink>
                     </li>
                   );
                 })}

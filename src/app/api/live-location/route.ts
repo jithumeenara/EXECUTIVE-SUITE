@@ -15,7 +15,7 @@ export async function GET(request: Request) {
     const exec = uuid.safeParse(new URL(request.url).searchParams.get("exec"));
     if (!exec.success) return NextResponse.json({ error: "Not found" }, { status: 404, headers: NO_STORE });
     await assertExecutiveVisible(user, exec.data);
-    return NextResponse.json({ people: await liveNow(exec.data) }, { headers: NO_STORE });
+    return NextResponse.json({ people: await liveNow(exec.data, user) }, { headers: NO_STORE });
   } catch {
     return NextResponse.json({ error: "Not allowed" }, { status: 403, headers: NO_STORE });
   }

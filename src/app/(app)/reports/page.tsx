@@ -22,7 +22,7 @@ export default async function ReportsPage({ searchParams }: PageProps<"/reports"
 
   const monthKey = readMonth(sp.month);
   const month = istMonthRange(monthKey);
-  const s = await summaryReport(executive.id, monthKey);
+  const s = await summaryReport(executive.id, monthKey, user);
   const total = Object.values(s.byStatus).reduce((a, n) => a + (n ?? 0), 0);
   const maxTrend = Math.max(1, ...s.trend.map((x) => x.n));
   const longMonth = (key: string) => monthName(+key.slice(0, 4), +key.slice(5) - 1, locale);

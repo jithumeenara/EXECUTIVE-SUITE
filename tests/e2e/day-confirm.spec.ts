@@ -192,4 +192,24 @@ test.describe("confirm a day", () => {
     await expect(button(page, "വീണ്ടും ഉറപ്പിക്കുക")).toHaveCount(0);
     await ctx.close();
   });
+
+  test("a trip tonight to a hidden programme tomorrow: a PA not given it confirms what they see, and its changes stay unseen", async ({ page }) => {
+    const day = "2027-08-20";
+    const open = await programme(mine, day, "05:00", "06:00", `${TITLE} open`);
+    const secret = await insert(`INSERT INTO programmes (id, "executiveId", title, "officialStart", "officialEnd", status, privacy, "updatedAt") VALUES (gen_random_uuid(), $1, $2, '2027-08-21T01:00:00Z', '2027-08-21T02:00:00Z', 'CONFIRMED', 'HIDDEN', now())`, [mine, `${TITLE} secret`]);
+    const trip = await insert(`INSERT INTO journeys (id, "executiveId", origin, destination, "toProgrammeId", "plannedDeparture", "plannedArrival", "updatedAt") VALUES (gen_random_uuid(), $1, 'Home', 'Far away', $2, '2027-08-20T15:00:00Z', '2027-08-20T20:00:00Z', now())`, [mine, secret]);
+    try {
+      await openDay(page, day);
+      await button(page, "Confirm this day").click();
+      await expect(page.getByRole("main").getByText("Day confirmed")).toBeVisible();
+      await db.query(`UPDATE journeys SET "plannedDeparture" = '2027-08-20T14:00:00Z' WHERE id = $1`, [trip]);
+      await openDay(page, day);
+      await expect(page.getByRole("main").getByText("Day confirmed")).toBeVisible();
+      await expect(page.getByRole("main").getByText("Changed after it was confirmed")).toHaveCount(0);
+    } finally {
+      await db.query(`DELETE FROM journeys WHERE id = $1`, [trip]);
+      await db.query(`DELETE FROM day_confirmations WHERE "executiveId" = $1 AND date = $2`, [mine, day]);
+      await db.query(`DELETE FROM programmes WHERE id = ANY($1::uuid[])`, [[open, secret]]);
+    }
+  });
 });

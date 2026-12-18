@@ -30,7 +30,7 @@ export default async function PrintStatementPage({ searchParams }: { searchParam
   const executive = await prisma.executive.findUnique({ where: { id: exec }, select: { name: true } });
   if (!executive) notFound();
   const [y, m] = month.split("-").map(Number);
-  const st = await getMonthStatement(exec, y, m - 1, undefined, { role: user.role, anAdmin: (await getDictionary()).common.anAdmin });
+  const st = await getMonthStatement(exec, y, m - 1, undefined, { id: user.id, role: user.role, anAdmin: (await getDictionary()).common.anAdmin });
   await audit(prisma, { actorId: user.id, action: "finance.export", entityType: "executive", entityId: exec, summary: `Opened the printable statement for ${month}` });
   const p = t.print;
   const label = monthName(y, m - 1, locale);

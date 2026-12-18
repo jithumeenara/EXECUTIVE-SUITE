@@ -41,7 +41,7 @@ export default async function TravelReportPage({ searchParams }: { searchParams:
   if (!executive) return <EmptyState title={t.addProfile} action={<ButtonLink href="/settings/executives/new">{t.addExecutive}</ButtonLink>} />;
 
   const monthKey = readMonth(sp.month);
-  const { trips, programmes } = await travelReport(executive.id, monthKey);
+  const { trips, programmes } = await travelReport(executive.id, monthKey, user);
   const total = trips.total;
 
   return (

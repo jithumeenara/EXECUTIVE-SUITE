@@ -11,6 +11,9 @@ import { fmt, type Locale } from "@/i18n";
 import type { Dictionary } from "@/i18n/dictionaries/en";
 import { lengthText } from "@/lib/slot-text";
 import { notify } from "@/server/notices";
+import { keepSeeing, whoSees } from "@/server/programme-privacy";
+import { privateBefore, type Privacy } from "@/lib/programme-privacy";
+import { executiveLabel } from "@/lib/executive-label";
 
 /** The words of an alert in one language: the title defaults to "Schedule change: <title>". */
 export type AlertWords = (t: Dictionary, locale: Locale) => { title?: string; body: string };
@@ -38,6 +41,12 @@ export async function alertScheduleChange(
     /** Announce even outside the 48-hour window (approved changes of confirmed programmes). */
     always?: boolean;
     kind?: string;
+    /** A deleted programme's privacy, read before it went (otherwise read from `programmeId`). */
+    privacy?: { privacy: Privacy; chosen: string[] };
+    /** The programme whose privacy counts when the alert links nowhere (moved to another executive). */
+    about?: string;
+    /** Private programmes the alert's times pass through (a forecast): only those who see them whole are told. */
+    alsoSee?: string[];
   },
 ) {
   if (!change.always && !isNearTerm(change.starts)) return 0;
@@ -47,7 +56,10 @@ export async function alertScheduleChange(
   ]);
   const executiveUser = executive?.user && executive.user.role === "executive" && !executive.user.banned ? executive.user.id : null;
   const skip = new Set([change.actorId, ...(change.skip ?? [])].filter(Boolean));
-  const to = [...new Set([executiveUser, ...pas.map((a) => a.userId)].filter((id): id is string => Boolean(id) && !skip.has(id!)))];
+  const everyone = [...new Set([executiveUser, ...pas.map((a) => a.userId)].filter((id): id is string => Boolean(id) && !skip.has(id!)))];
+  // A private programme is told only to those who see it whole (src/server/programme-privacy.ts).
+  let to = change.privacy ? await keepSeeing(change.privacy, everyone, tx) : (change.about ?? change.programmeId) ? await whoSees((change.about ?? change.programmeId)!, everyone, tx) : everyone;
+  for (const id of change.alsoSee ?? []) to = await whoSees(id, to, tx);
   if (to.length === 0) return 0;
   return notify(tx, to, {
     kind: change.kind ?? "programme.schedule_change",
@@ -96,6 +108,8 @@ export async function runAtRiskAlerts(now = new Date()): Promise<number> {
               };
             },
             actorId: null,
+            // The forecast runs through the private programmes before it: only those who see them are told.
+            alsoSee: r.alsoSee,
           });
         });
       }
@@ -113,27 +127,30 @@ function riskDays(now: Date) {
 
 /** The day's clash analysis and forecast without drafts: a tentative draft must not make others late. */
 async function firmAnalysis(e: { id: string; defaultBufferMinutes: number }, day: string) {
-  const plan = await getDayPlan(e, day);
-  return analyseDay(plan.planProgrammes.filter((p) => p.status !== "DRAFT"), plan.planJourneys, e.defaultBufferMinutes, plan.estimates);
+  // The worker decides with the whole day; alertScheduleChange tells only those who see the programme.
+  const plan = await getDayPlan(e, day, "system");
+  const day_ = plan.programmes.map((p) => ({ id: p.id, start: p.officialStart, privacy: p.privacy, status: p.status }));
+  return { open: new Set(plan.programmes.filter((p) => p.privacy === "OPEN").map((p) => p.id)), privateBefore: (start: Date) => privateBefore(day_, start), ...analyseDay(plan.planProgrammes.filter((p) => p.status !== "DRAFT"), plan.planJourneys, e.defaultBufferMinutes, plan.estimates) };
 }
 
 /** At-risk programmes from a forecast without drafts: a tentative draft must not make others "late". */
 async function firmRisks(e: { id: string; defaultBufferMinutes: number }, now: Date) {
   const out = [];
   for (const day of riskDays(now)) {
-    out.push(...atRiskProgrammes(await firmAnalysis(e, day), now));
+    const a = await firmAnalysis(e, day);
+    out.push(...atRiskProgrammes(a, now, a.open).map((r) => ({ ...r, alsoSee: a.privateBefore(r.start) })));
   }
   return out;
 }
 
 /** Dry run for scripts/reminders-check.ts: the at-risk alerts that would go out at `now`. */
 export async function previewAtRisk(now: Date) {
-  const executives = await prisma.executive.findMany({ where: { active: true }, select: { id: true, name: true, defaultBufferMinutes: true } });
+  const executives = await prisma.executive.findMany({ where: { active: true }, select: { id: true, name: true, designation: true, defaultBufferMinutes: true } });
   const out: { executive: string; title: string; text: string; alreadySent: boolean }[] = [];
   for (const e of executives) {
     for (const r of await firmRisks(e, now)) {
       const sent = await prisma.reminderLog.findUnique({ where: { key: atRiskKey(r) }, select: { key: true } });
-      out.push({ executive: e.name, title: r.title, text: `expected ${formatTime(r.expectedStart)} (${formatDuration(r.lateMinutes)} late)`, alreadySent: Boolean(sent) });
+      out.push({ executive: executiveLabel(e), title: r.title, text: `expected ${formatTime(r.expectedStart)} (${formatDuration(r.lateMinutes)} late)`, alreadySent: Boolean(sent) });
     }
   }
   return out;
@@ -149,9 +166,11 @@ const notBanned = { OR: [{ banned: false }, { banned: null }] };
 async function unmarkedNow(now: Date) {
   const rows = await prisma.programme.findMany({
     where: { status: { in: UNMARKED }, officialStart: { gte: new Date(now.getTime() - ESCALATE_LOOKBACK_HOURS * 3600_000), lte: now }, executive: { active: true } },
-    select: { id: true, title: true, officialStart: true, status: true, executiveId: true, executive: { select: { name: true, defaultBufferMinutes: true } } },
+    select: { id: true, title: true, officialStart: true, status: true, executiveId: true, executive: { select: { name: true, designation: true, defaultBufferMinutes: true } } },
   });
   const expected = new Map<string, Date>();
+  // The private programmes each forecast passes through: its expected time is told only to those who see them.
+  const through = new Map<string, string[]>();
   const days = new Map<string, { id: string; defaultBufferMinutes: number; day: string }>();
   for (const r of rows) {
     const day = istDateKey(r.officialStart);
@@ -161,12 +180,29 @@ async function unmarkedNow(now: Date) {
     try {
       const analysis = await firmAnalysis(d, d.day);
       for (const [id, f] of Object.entries(analysis.forecast)) expected.set(id, f.start);
+      for (const r of rows) if (r.executiveId === d.id && istDateKey(r.officialStart) === d.day) through.set(r.id, analysis.privateBefore(r.officialStart));
     } catch (err) {
       // Without a forecast the official start is used: an alert too early beats none.
       console.error("Forecast failed for one executive day:", err instanceof Error ? err.message : err);
     }
   }
-  return unmarkedProgrammes(rows.map((r) => ({ ...r, start: r.officialStart, expectedStart: expected.get(r.id) ?? null })), now, (await getTravelDefaults()).escalateMinutes);
+  return unmarkedProgrammes(rows.map((r) => ({ ...r, start: r.officialStart, expectedStart: expected.get(r.id) ?? null })), now, (await getTravelDefaults()).escalateMinutes).map((p) => ({ ...p, through: through.get(p.id) ?? [] }));
+}
+
+/** The "not marked" notice; `expected` (a forecast later than the official start) only for those who may know it. */
+function notifyUnmarked(tx: Tx, to: string[], p: { id: string; title: string; officialStart: Date; executive: { name: string; designation: string | null } }, expected: Date | null) {
+  return notify(tx, to, {
+    kind: "programme.unmarked",
+    severity: "warning",
+    href: `/programmes/${p.id}`,
+    say: (t) => {
+      const w = t.messages.unmarked;
+      return {
+        title: fmt(w.title, { title: p.title }),
+        body: fmt(w.body, { executive: executiveLabel(p.executive), start: formatTime(p.officialStart), late: expected ? fmt(w.late, { time: formatTime(expected) }) : "" }),
+      };
+    },
+  });
 }
 
 /**
@@ -188,21 +224,16 @@ export async function runEscalations(now = new Date()): Promise<number> {
         const claimed = await tx.reminderLog.createMany({ data: [{ key: escalationKey(p) }], skipDuplicates: true });
         if (claimed.count === 0) return 0;
         const primary = await tx.executiveAssignment.findMany({ where: { executiveId: p.executiveId, role: "PRIMARY", user: { role: "pa", ...notBanned } }, select: { userId: true } });
-        const to = [...new Set([...leads.map((u) => u.id), ...primary.map((a) => a.userId)])];
+        // A private programme: only those who see it whole are told.
+        const to = await whoSees(p.id, [...new Set([...leads.map((u) => u.id), ...primary.map((a) => a.userId)])], tx);
         if (to.length === 0) return 0;
         const expected = p.expectedStart && p.expectedStart > p.officialStart ? p.expectedStart : null;
-        return notify(tx, to, {
-          kind: "programme.unmarked",
-          severity: "warning",
-          href: `/programmes/${p.id}`,
-          say: (t) => {
-            const w = t.messages.unmarked;
-            return {
-              title: fmt(w.title, { title: p.title }),
-              body: fmt(w.body, { executive: p.executive.name, start: formatTime(p.officialStart), late: expected ? fmt(w.late, { time: formatTime(expected) }) : "" }),
-            };
-          },
-        });
+        // The expected time passes through earlier private programmes: told only to those who see them.
+        let told = to;
+        for (const id of expected ? p.through : []) told = await whoSees(id, told, tx);
+        const withoutTime = to.filter((id) => !told.includes(id));
+        const quiet = withoutTime.length > 0 ? await notifyUnmarked(tx, withoutTime, p, null) : 0;
+        return (told.length > 0 ? await notifyUnmarked(tx, told, p, expected) : 0) + quiet;
       });
     } catch (err) {
       console.error("Escalation failed for one programme:", err instanceof Error ? err.message : err);

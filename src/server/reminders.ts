@@ -8,6 +8,8 @@ import { finishQuestion, startQuestion, type InlineKeyboard } from "@/lib/telegr
 import { addDaysKey, formatDuration, formatLongDay, formatTime, istDateKey } from "@/lib/time";
 import { getDayConfirmation } from "@/server/day-confirmation";
 import { getDayPlan } from "@/server/day-plan";
+import { chatViewer, whoSees, whoSeesJourney } from "@/server/programme-privacy";
+import { privateBefore } from "@/lib/programme-privacy";
 import { getReminderSettings, getTwoFactorPolicy } from "@/server/system-settings";
 import { executiveIdsFor } from "@/server/visibility";
 import { dayMessage } from "@/server/telegram/bot";
@@ -19,6 +21,7 @@ import { accountLang, tgLongDay, type TgLang } from "@/lib/tg-lang";
 import { botWords } from "@/lib/bot-words";
 import { fmt } from "@/i18n";
 import { notify, type Notice } from "@/server/notices";
+import { executiveLabel } from "@/lib/executive-label";
 
 // Timed reminders, run by the worker every minute (scripts/worker.ts):
 //   - morning schedule (Telegram), end-of-day summary (Telegram),
@@ -58,25 +61,25 @@ async function usableLinks(): Promise<LinkedPerson[]> {
 async function eveningMessage(user: { id: string; role: Role; lang: TgLang }, date: string, now: Date): Promise<string> {
   const w = botWords(user.lang).evening;
   const ids = await executiveIdsFor(user);
-  const executives = await prisma.executive.findMany({ where: { active: true, ...(ids === null ? {} : { id: { in: ids } }) }, orderBy: { name: "asc" }, select: { id: true, name: true, defaultBufferMinutes: true } });
+  const executives = await prisma.executive.findMany({ where: { active: true, ...(ids === null ? {} : { id: { in: ids } }) }, orderBy: { name: "asc" }, select: { id: true, name: true, designation: true, defaultBufferMinutes: true } });
   const noon = new Date(`${date}T12:00:00+05:30`);
   const out = [w.title(user.lang === "en" ? formatLongDay(noon) : tgLongDay(noon, user.lang))];
   const title = (t: string) => oneLine(t).slice(0, 200);
   if (executives.length === 0) return `${out[0]}\n\n${botWords(user.lang).noExecutive}`;
   for (const e of executives) {
-    const plan = await getDayPlan(e, date);
-    // Drafts were never on the schedule, so they are not "not marked".
-    const programmes = plan.programmes.filter((p) => p.status !== "DRAFT");
+    const plan = await getDayPlan(e, date, chatViewer(user, user.lang));
+    // Drafts were never on the schedule, so they are not "not marked"; a "Busy" one is not theirs to mark.
+    const programmes = plan.programmes.filter((p) => p.status !== "DRAFT" && !p.masked);
     const events = await prisma.programmeStatusEvent.findMany({ where: { programmeId: { in: programmes.map((p) => p.id) } }, select: { programmeId: true, toStatus: true, createdAt: true } });
     const s = summariseDay(programmes.map((p) => ({ ...p, events: events.filter((x) => x.programmeId === p.id) })), now);
     const next = addDaysKey(date, 1);
-    const nextPlan = await getDayPlan(e, next);
+    const nextPlan = await getDayPlan(e, next, chatViewer(user, user.lang));
     const tomorrow = nextPlan.analysis.programmes.find((p) => p.status !== "DRAFT");
     // For the office: has tomorrow been looked through?
-    const checked = tomorrow && OFFICE.includes(user.role) ? await getDayConfirmation(e.id, next, nextPlan, user.role).catch((err) => (console.error("Day confirmation could not be read:", err instanceof Error ? err.message : err), null)) : null;
+    const checked = tomorrow && OFFICE.includes(user.role) ? await getDayConfirmation(e.id, next, chatViewer(user, user.lang), user.role).catch((err) => (console.error("Day confirmation could not be read:", err instanceof Error ? err.message : err), null)) : null;
     out.push(
       "",
-      b(`👤 ${e.name}`),
+      b(`👤 ${executiveLabel(e)}`),
       programmes.length === 0
         ? w.none
         : `${w.totals(s.totals.completed, s.totals.missed, s.totals.cancelledOrPostponed)}${s.totals.extended ? ` · ${w.ranOver(s.totals.extended, formatDuration(s.totals.extendedMinutes))}` : ""}`,
@@ -122,7 +125,7 @@ export async function planReminders(now = new Date()): Promise<PlannedReminder[]
 
   const executives = await prisma.executive.findMany({
     where: { active: true },
-    select: { id: true, name: true, userId: true, defaultBufferMinutes: true, pas: { select: { userId: true, user: { select: { role: true, banned: true } } } } },
+    select: { id: true, name: true, designation: true, userId: true, defaultBufferMinutes: true, pas: { select: { userId: true, user: { select: { role: true, banned: true } } } } },
   });
   for (const e of executives) {
     // Only people who are PAs now (an assignment row can outlive a role change).
@@ -130,10 +133,14 @@ export async function planReminders(now = new Date()): Promise<PlannedReminder[]
     const linkedPas = links.filter((l) => l.role === "pa" && pas.includes(l.userId));
     const seen = new Set<string>();
     for (const day of daysToPlan(now)) {
-      const plan = await getDayPlan(e, day);
+      // The worker sees the whole day; each reminder goes only to those who see that programme whole.
+      const plan = await getDayPlan(e, day, "system");
+      const day_ = plan.programmes.map((x) => ({ id: x.id, start: x.officialStart, privacy: x.privacy, status: x.status }));
       for (const p of plan.analysis.programmes) {
         if (seen.has(p.id)) continue;
         seen.add(p.id);
+        const open = plan.programmes.find((x) => x.id === p.id)?.privacy === "OPEN";
+        const seeing = (ids: string[]) => (open ? Promise.resolve(ids) : whoSees(p.id, ids));
         // Leave-by reminder: the shared rule between programmes (gap.leaveBy); before the first one, its planned leg.
         if (p.status === "PLANNED" || p.status === "CONFIRMED") {
           const journey = plan.journeys.find((j) => j.toProgrammeId === p.id && j.segments.length > 0);
@@ -141,7 +148,12 @@ export async function planReminders(now = new Date()): Promise<PlannedReminder[]
           const plannedDeparture = journey?.segments[0]?.departAt ?? null;
           const departAt = gap ? gap.leaveBy : plannedDeparture;
           if (departAt && departureDue(departAt, now, settings.departureLead)) {
-            const to = [...new Set([...(e.userId ? [e.userId] : []), ...pas])];
+            let to = await seeing([...new Set([...(e.userId ? [e.userId] : []), ...pas])]);
+            // The leave-by time is worked out through the private programmes before it: only for those who see them.
+            for (const id of privateBefore(day_, p.start, { drafts: true })) to = await whoSees(id, to);
+            // The programme it is worked out from (one at the same minute too), or the trip it comes from (an earlier day's stay).
+            if (gap) to = await whoSees(gap.fromId, to);
+            else if (journey) to = await whoSeesJourney(journey.id, to);
             if (to.length > 0) {
               planned.push({
                 // One reminder per programme slot: a changed estimate does not send a second one.
@@ -155,7 +167,7 @@ export async function planReminders(now = new Date()): Promise<PlannedReminder[]
                   const time = formatTime(departAt);
                   const start = formatTime(p.start);
                   const planned = plannedDeparture && plannedDeparture.getTime() !== departAt.getTime() ? fmt(w.planned, { planned: formatTime(plannedDeparture), time }) : "";
-                  const head = p.venueName ? fmt(w.bodyAt, { executive: e.name, title: p.title, start, venue: p.venueName }) : fmt(w.body, { executive: e.name, title: p.title, start });
+                  const head = p.venueName ? fmt(w.bodyAt, { executive: executiveLabel(e), title: p.title, start, venue: p.venueName }) : fmt(w.body, { executive: executiveLabel(e), title: p.title, start });
                   return { title: fmt(w.title, { time, title: p.title }), body: `${head}${planned}${gap?.status === "conflict" ? w.short : ""}` };
                 },
                 href: `/programmes/${p.id}`,
@@ -165,15 +177,17 @@ export async function planReminders(now = new Date()): Promise<PlannedReminder[]
         }
         // Questions with buttons, to the executive's linked PAs. The first answer wins.
         const end = effectiveEnd(p);
+        const allowed = new Set(open ? [] : await seeing(linkedPas.map((l) => l.userId)));
+        const asked = open ? linkedPas : linkedPas.filter((l) => allowed.has(l.userId));
         if ((p.status === "PLANNED" || p.status === "CONFIRMED" || p.status === "EN_ROUTE") && questionDue(p.start, now)) {
-          const ask = { programmeId: p.id, title: p.title, executive: e.name, start: formatTime(p.start), venue: p.venueName ?? null, ended: end <= now };
-          for (const l of linkedPas) {
+          const ask = { programmeId: p.id, title: p.title, executive: executiveLabel(e), start: formatTime(p.start), venue: p.venueName ?? null, ended: end <= now };
+          for (const l of asked) {
             const q = startQuestion(ask, l.lang);
             planned.push({ key: reminderKey.start(p.id, l.userId, p.start), kind: "start", userId: l.userId, userName: l.name, chatId: l.chatId, text: q.text, keyboard: q.keyboard });
           }
         } else if (p.status === "ONGOING" && questionDue(end, now)) {
-          for (const l of linkedPas) {
-            const q = finishQuestion({ programmeId: p.id, title: p.title, executive: e.name, end }, l.lang);
+          for (const l of asked) {
+            const q = finishQuestion({ programmeId: p.id, title: p.title, executive: executiveLabel(e), end }, l.lang);
             planned.push({ key: reminderKey.finish(p.id, l.userId, end), kind: "finish", userId: l.userId, userName: l.name, chatId: l.chatId, text: q.text, keyboard: q.keyboard });
           }
         }

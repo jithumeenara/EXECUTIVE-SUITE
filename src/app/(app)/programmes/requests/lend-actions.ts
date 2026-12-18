@@ -14,6 +14,7 @@ import { shortDate } from "@/i18n/dates";
 import { getDictionary } from "@/i18n/server";
 import { isPrimaryPa } from "@/server/change-requests";
 import { notify } from "@/server/notices";
+import { executiveLabel } from "@/lib/executive-label";
 
 const key = (d: Date) => d.toISOString().slice(0, 10);
 
@@ -42,7 +43,7 @@ export async function lendApprovals(_: FormState, formData: FormData): Promise<F
       // Read again under the lock: the person is a backup PA of this executive now, and not blocked.
       const backup = await tx.executiveAssignment.findFirst({
         where: { executiveId, userId, role: "BACKUP", user: { role: "pa", deletedAt: null, OR: [{ banned: false }, { banned: null }] } },
-        select: { user: { select: { name: true } }, executive: { select: { name: true } } },
+        select: { user: { select: { name: true } }, executive: { select: { name: true, designation: true } } },
       });
       if (!backup) return { error: t.errors.notBackup, fieldErrors: { userId: t.errors.notBackup } } as FormState;
       // A hand-over to someone who is no longer a backup PA here, or is blocked, is not in force: it does not count.
@@ -69,8 +70,8 @@ export async function lendApprovals(_: FormState, formData: FormData): Promise<F
         severity: "info",
         href: "/programmes/requests",
         say: (d, locale) => ({
-          title: fmt(d.messages.lend.title, { executive: backup.executive.name }),
-          body: fmt(d.messages.lend.body, { name: signedName(user, d.common.anAdmin), executive: backup.executive.name, from: shortDate(row.startsOn, locale), until: shortDate(row.endsOn, locale) }),
+          title: fmt(d.messages.lend.title, { executive: executiveLabel(backup.executive) }),
+          body: fmt(d.messages.lend.body, { name: signedName(user, d.common.anAdmin), executive: executiveLabel(backup.executive), from: shortDate(row.startsOn, locale), until: shortDate(row.endsOn, locale) }),
         }),
       });
       return { ok: true, message: fmt(t.saved, { person: backup.user.name }) } as FormState;

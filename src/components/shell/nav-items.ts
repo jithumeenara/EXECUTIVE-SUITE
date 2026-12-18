@@ -7,7 +7,7 @@ export interface NavItem {
   key: NavKey;
   href: string;
   roles: Role[];
-  /** The main places (phone bottom bar, top of the side bar): Today · Schedule · Travel · Tasks. Others are under "More". */
+  /** The main places (phone bottom bar, top of the side bar): Today · Schedule · All programmes · Travel. Others (Tasks too) are under "More". */
   primary?: boolean;
 }
 
@@ -21,13 +21,13 @@ const STAFF_ADMINS: Role[] = ["superadmin", "admin"];
 export const NAV_ITEMS: NavItem[] = [
   { key: "home", href: "/", roles: WITH_STAFF, primary: true },
   { key: "calendar", href: "/calendar", roles: WITH_STAFF, primary: true },
+  { key: "programmes", href: "/programmes", roles: ALL, primary: true },
   { key: "travel", href: "/travel", roles: WITH_STAFF, primary: true },
-  { key: "tasks", href: "/tasks", roles: WITH_STAFF, primary: true },
+  { key: "tasks", href: "/tasks", roles: WITH_STAFF },
   { key: "finance", href: "/finance", roles: MANAGERS },
   /** Executives and staff logins have no office money page: only their own ("Money" in the menu). */
   { key: "finance", href: "/finance/mine", roles: ["executive", "staff"] },
   { key: "staff", href: "/settings/staff", roles: STAFF_ADMINS },
-  { key: "programmes", href: "/programmes", roles: ALL },
   { key: "invitations", href: "/invitations", roles: ALL },
   { key: "venues", href: "/venues", roles: MANAGERS },
   { key: "reports", href: "/reports", roles: MANAGERS },

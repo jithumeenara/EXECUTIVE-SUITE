@@ -70,7 +70,7 @@ export function botWords(lang: TgLang, requestMinutes = 10) {
       `ℹ️ “${t(title)}” ${two(`നേരത്തേ മാറ്റി: ${formatTime(end)}-ന് കഴിയും. ഒന്നും മാറ്റിയില്ല.`, `was already updated: expected to end ${formatTime(end)}. Nothing changed.`)}`,
     madeLonger: (title: string, minutes: number, end: Date, name: string, at: string) =>
       `⏱ “${t(title)}” ${two(`+${minutes} മിനിറ്റ് നീളും`, `runs over: +${minutes} min`)}\n${two("കഴിയുന്നത്", "Expected to end")} ${b(formatTime(end))}\n👤 ${esc(name)} · ${at}`,
-    noExecutive: two("നിങ്ങൾക്ക് ഇതുവരെ ഒരു എക്സിക്യൂട്ടീവിനെയും നൽകിയിട്ടില്ല.", "No executive is assigned to you yet."),
+    noExecutive: two("നിങ്ങൾക്ക് ഇതുവരെ ആരുടെയും ഷെഡ്യൂൾ നൽകിയിട്ടില്ല.", "No schedule is assigned to you yet."),
     goodMorning: `☀️ ${b(two("സുപ്രഭാതം", "Good morning"))}`,
     next: {
       label: (title: string) => `⏭ ${b(two(`അടുത്തത്: ${title}`, `Next: ${title}`))}`,

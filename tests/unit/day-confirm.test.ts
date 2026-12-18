@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildActionQueue } from "@/lib/action-queue";
-import { confirmState, dayFingerprint, type ConfirmInput, type ConfirmJourney, type ConfirmProgramme } from "@/lib/day-confirm";
+import { confirmParts, confirmState, confirmStateFor, dayFingerprint, storedAfter, openDay, type ConfirmInput, type ConfirmJourney, type ConfirmProgramme } from "@/lib/day-confirm";
 
 const at = (hhmm: string) => new Date(`2026-12-17T${hhmm}:00+05:30`);
 const prog = (over: Partial<ConfirmProgramme> = {}): ConfirmProgramme => ({ id: "a", title: "Meeting", officialStart: at("10:00"), officialEnd: at("11:00"), venueId: "v1", venue: { name: "Hall", address: null, latitude: 9, longitude: 76.5 }, status: "PLANNED", breakAfter: null, ...over });
@@ -54,5 +54,68 @@ describe("what is confirmed on a day", () => {
     expect(ask("changed")).toMatchObject([{ kind: "tomorrow", changed: true }]);
     expect(ask("confirmed")).toEqual([]);
     expect(ask("open", false)).toEqual([]);
+  });
+});
+
+describe("a day with a private programme: one fingerprint for everybody", () => {
+  const people = "u:x//";
+  const secret = prog({ id: "h", title: "Quiet meeting", officialStart: at("14:00"), officialEnd: at("15:00") });
+  const full = (over: Partial<ConfirmProgramme> = {}): ConfirmInput => ({
+    programmes: [prog(), { ...secret, ...over }],
+    journeys: [trip(), trip({ id: "j2", fromProgrammeId: "a", toProgrammeId: "h" })],
+    estimates: { "a>h": { source: "own", minutes: 30 } },
+  });
+  const open = new Set(["a"]);
+  const parts = (d: ConfirmInput) => confirmParts(d, open, people);
+
+  it("the open part leaves out the private programme, its trips and its travel times", () => {
+    expect(dayFingerprint(openDay(full(), open), people)).toBe(base);
+  });
+
+  it("the Admin's confirmation is still confirmed for a PA, and the PA's for the Admin", () => {
+    const stored = parts(full()).stored;
+    expect(confirmStateFor(stored, parts(full()), false)).toBe("confirmed");
+    expect(confirmStateFor(stored, parts(full()), true)).toBe("confirmed");
+  });
+
+  it("a change to the private programme shows only to those who see it whole", () => {
+    const stored = parts(full()).stored;
+    const changed = parts(full({ title: "Moved meeting" }));
+    expect(confirmStateFor(stored, changed, false)).toBe("confirmed");
+    expect(confirmStateFor(stored, changed, true)).toBe("changed");
+  });
+
+  it("a confirmation stored before private programmes counts as both parts", () => {
+    expect(confirmStateFor(base, confirmParts(day(), new Set(["a"]), people), false)).toBe("confirmed");
+    expect(confirmStateFor(base, confirmParts(day(), new Set(["a"]), people), true)).toBe("confirmed");
+  });
+});
+
+describe("the stored confirmation fits its column", () => {
+  it("is at most 64 characters", () => {
+    const d = day();
+    expect(confirmParts(d, new Set(["a"]), "u:x//").stored.length).toBeLessThanOrEqual(64);
+  });
+});
+
+describe("what a confirmation stores", () => {
+  const people = "u:x//";
+  const secret = prog({ id: "h", title: "Quiet meeting", officialStart: at("14:00"), officialEnd: at("15:00") });
+  const d = { programmes: [prog(), secret], journeys: [trip()], estimates: {} };
+  const parts = confirmParts(d, new Set(["a"]), people);
+
+  it("somebody who sees the whole day confirms the whole day", () => {
+    expect(confirmStateFor(storedAfter(null, parts, true), parts, true)).toBe("confirmed");
+  });
+
+  it("a PA who does not see a private programme confirms only the open part: the Admin is still asked", () => {
+    const stored = storedAfter(null, parts, false);
+    expect(confirmStateFor(stored, parts, false)).toBe("confirmed");
+    expect(confirmStateFor(stored, parts, true)).toBe("open");
+  });
+
+  it("a PA's confirmation keeps what the Admin confirmed of the whole day", () => {
+    const byAdmin = storedAfter(null, parts, true);
+    expect(confirmStateFor(storedAfter(byAdmin, parts, false), parts, true)).toBe("confirmed");
   });
 });

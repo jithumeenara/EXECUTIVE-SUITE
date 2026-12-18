@@ -7,6 +7,7 @@ import { EndLending, LendForm, type LendOption } from "./lend-form";
 import { MANAGERS, requireUser, visibleExecutiveIds } from "@/lib/authz";
 import { fromStored } from "@/lib/change-requests";
 import { prisma } from "@/lib/db";
+import { fullWhere } from "@/server/programme-privacy";
 import { formatTime } from "@/lib/time";
 import { fmt } from "@/i18n";
 import { getDictionary, getLocale } from "@/i18n/server";
@@ -26,7 +27,7 @@ export default async function ChangeRequestsPage() {
   const dt = (d: Date) => `${shortDate(d, locale)}, ${formatTime(d)}`;
   const [visible, approvable] = await Promise.all([visibleExecutiveIds(user), approvableExecutiveIds(user)]);
   const rows = await prisma.programmeChangeRequest.findMany({
-    where: { status: "PENDING", ...(visible === null ? {} : { programme: { executiveId: { in: visible } } }) },
+    where: { status: "PENDING", programme: { ...(visible === null ? {} : { executiveId: { in: visible } }), ...fullWhere(user) } },
     include: { programme: { select: { id: true, title: true, executiveId: true, executive: { select: { name: true } } } }, requestedBy: { select: { name: true, role: true } } },
     orderBy: { createdAt: "asc" },
   });

@@ -5,6 +5,7 @@ import { DayDriverRow } from "@/components/day-driver";
 import { DayPeopleRow } from "@/components/day-people";
 import { DayTimeline, IssueBar } from "@/components/day-timeline";
 import { getDayConfirmation } from "@/server/day-confirmation";
+import { pageViewer } from "@/server/programme-privacy";
 import { getCurrentUser } from "@/lib/authz";
 import type { DayPlan } from "@/server/day-plan";
 import { istDayRange } from "@/lib/time";
@@ -22,7 +23,10 @@ export async function DaySheet({ plan, date, executiveId, canManage, nav, today 
   const total = plan.analysis.programmes.length;
   const count = total === 1 ? t.calendar.oneProgramme : total === 0 ? t.calendar.noProgrammes : fmt(t.calendar.programmes, { count: total });
   const empty = plan.programmes.length === 0 && plan.journeys.length === 0;
-  const confirm = { confirmation: await getDayConfirmation(executiveId, date, plan, (await getCurrentUser())?.role ?? null), executiveId, date, canManage };
+  const me = await getCurrentUser();
+  // Nobody signed in sees no page; a viewer with no rights keeps the open part only.
+  const viewer = me ? await pageViewer(me) : ({ id: "", role: "staff" } as const);
+  const confirm = { confirmation: await getDayConfirmation(executiveId, date, viewer, me?.role ?? null), executiveId, date, canManage };
   return (
     <Card>
       <div className="flex items-center gap-3 px-4 pt-4 sm:px-5 sm:pt-5">

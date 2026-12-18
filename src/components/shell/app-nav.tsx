@@ -179,7 +179,7 @@ export function AppNav({ userId, name, role, orgName, unread = 0, photoVersion =
         className="print:hidden fixed inset-x-0 bottom-0 z-40 border-t border-line bg-surface/95 pb-[env(safe-area-inset-bottom)] backdrop-blur lg:hidden"
       >
         <ul className={cn("mx-auto grid max-w-2xl", COLS[primary.length + 1] ?? "grid-cols-5")}>
-          {[...primary.map((i) => ({ key: i.key, href: i.href, label: t.nav[i.key], active: isActive(pathname, i.href) })),
+          {[...primary.map((i) => ({ key: i.key, href: i.href, label: i.key === "programmes" ? t.nav.programmesShort : t.nav[i.key], active: isActive(pathname, i.href) })),
             { key: "more" as const, href: "/more", label: t.nav.more, active: moreActive }].map((item) => (
             <li key={item.key}>
               <Link

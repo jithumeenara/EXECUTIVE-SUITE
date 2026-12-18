@@ -1,6 +1,7 @@
 import "server-only";
 import { notify } from "@/server/notices";
 import { prisma } from "@/lib/db";
+import { whoSeesJourney } from "@/server/programme-privacy";
 import { audit } from "@/lib/audit";
 import { AuthorizationError } from "@/lib/authz-error";
 import { JOURNEY_RECORD_LEAD_HOURS } from "@/lib/programme-timing";
@@ -12,6 +13,7 @@ import { lengthText } from "@/lib/slot-text";
 import { averageSpeedKmh } from "@/lib/travel-estimate";
 import { getSpeedAlertKmh } from "@/server/system-settings";
 import { isRoadOnly, journeyDistance, safetyAlertRecipients } from "@/server/trip";
+import { executiveLabel } from "@/lib/executive-label";
 
 // When a trip left and when it arrived. One place for the web (travel/actions.ts) and for the buttons
 // in a driver's Telegram chat (telegram/staff-chats.ts): the same checks, the same speed alert, one
@@ -34,7 +36,7 @@ const readTrip = (id: string) =>
       segments: { orderBy: { position: "asc" }, select: { mode: true, distanceKm: true, driverId: true } },
       fromProgramme: { select: { venue: { select: { latitude: true, longitude: true } } } },
       toProgramme: { select: { venue: { select: { latitude: true, longitude: true } } } },
-      executive: { select: { id: true, name: true } },
+      executive: { select: { id: true, name: true, designation: true } },
     },
   });
 export type MarkedTrip = NonNullable<Awaited<ReturnType<typeof readTrip>>>;
@@ -102,7 +104,8 @@ export async function markTrip(input: {
     });
     if (newlyFast && departed && arrived) {
       // Kept short: no addresses or route in the text (it may later be forwarded to Telegram).
-      const recipients = await safetyAlertRecipients(j.executiveId);
+      // A trip to a private programme: only those who see it are told.
+      const recipients = await whoSeesJourney(id, await safetyAlertRecipients(j.executiveId), tx);
       const km = distance!.km;
       await notify(tx, recipients, {
         kind: "journey.speed",
@@ -110,7 +113,7 @@ export async function markTrip(input: {
         href: `/travel/${id}`,
         say: (t, locale) => ({
           title: fmt(t.messages.speed.title, { speed: speed! }),
-          body: fmt(t.messages.speed.body, { executive: j.executive.name, km, time: lengthText(minutesBetween(departed, arrived), locale), limit }),
+          body: fmt(t.messages.speed.body, { executive: executiveLabel(j.executive), km, time: lengthText(minutesBetween(departed, arrived), locale), limit }),
         }),
       });
     }

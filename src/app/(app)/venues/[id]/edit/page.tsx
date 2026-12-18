@@ -8,6 +8,7 @@ import { MANAGERS, executiveFilter, requireUser } from "@/lib/authz";
 import { PROGRAMME_STATUS } from "@/lib/labels";
 import { formatTime } from "@/lib/time";
 import { prisma } from "@/lib/db";
+import { fullWhere } from "@/server/programme-privacy";
 import { mapsReady } from "@/server/google-maps";
 import { VenueForm } from "../../venue-form";
 import { deleteVenue } from "../../actions";
@@ -28,7 +29,7 @@ export default async function EditVenuePage({ params }: PageProps<"/venues/[id]/
   if (!v) notFound();
   // Programmes here, only for executives this user may see.
   const programmes = await prisma.programme.findMany({
-    where: { venueId: v.id, ...(await executiveFilter(user)) },
+    where: { venueId: v.id, ...(await executiveFilter(user)), AND: [fullWhere(user)] },
     orderBy: { officialStart: "desc" },
     take: 20,
     select: { id: true, title: true, officialStart: true, status: true },

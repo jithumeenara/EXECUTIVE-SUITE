@@ -13,7 +13,8 @@ import { EXTEND_MAX, EXTEND_MIN, helpText, TELEGRAM_MAX, addDays, parseMinutes, 
 import { AuthorizationError } from "@/lib/authz-error";
 import { formatDay as formatShortDay } from "@/lib/time";
 import { extendProgrammeBy, recordProgrammeHeld, setProgrammeStatus } from "@/server/programme-status";
-import { getDayPlan } from "@/server/day-plan";
+import { getDayPlan, isBusyId } from "@/server/day-plan";
+import { chatViewer, fullWhere } from "@/server/programme-privacy";
 import { getTwoFactorPolicy } from "@/server/system-settings";
 import { executiveIdsFor } from "@/server/visibility";
 import type { BotAction } from "./api";
@@ -32,6 +33,7 @@ import { b, esc, fitLines } from "@/lib/tg-html";
 import { accountLang, tgLongDay, type TgLang } from "@/lib/tg-lang";
 import { botWords } from "@/lib/bot-words";
 import { ml } from "@/i18n/dictionaries/ml";
+import { executiveLabel } from "@/lib/executive-label";
 
 // Telegram bot logic (one update in, a list of replies out). Used by the long-polling worker
 // (scripts/worker.ts) and by the webhook (/api/telegram/webhook). Every update is untrusted:
@@ -142,14 +144,14 @@ export async function dayMessage(user: { id: string; role: Role; lang?: TgLang }
   const executives = await prisma.executive.findMany({
     where: { active: true, ...(ids === null ? {} : { id: { in: ids } }) },
     orderBy: { name: "asc" },
-    select: { id: true, name: true, defaultBufferMinutes: true },
+    select: { id: true, name: true, designation: true, defaultBufferMinutes: true },
   });
   const noon = parseISTDateTime(`${dateKey}T12:00`)!;
   const label = lang === "en" ? formatLongDay(noon) : tgLongDay(noon, lang);
   if (executives.length === 0) return `${b(`📅 ${label}`)}\n\n${words(lang).noExecutive}`;
   const sections = [];
   for (const e of executives) {
-    const plan = await getDayPlan(e, dateKey);
+    const plan = await getDayPlan(e, dateKey, chatViewer(user, lang));
     const lines: DayLine[] = plan.programmes.map((p) => {
       const gap = plan.analysis.gaps.find((g) => g.fromId === p.id);
       return {
@@ -164,7 +166,7 @@ export async function dayMessage(user: { id: string; role: Role; lang?: TgLang }
         clash: gap?.status === "conflict",
       };
     });
-    sections.push({ executive: user.role === "executive" && executives.length === 1 ? null : e.name, lines });
+    sections.push({ executive: user.role === "executive" && executives.length === 1 ? null : executiveLabel(e), lines });
   }
   return formatDay(label, sections, lang);
 }
@@ -173,7 +175,7 @@ export async function dayMessage(user: { id: string; role: Role; lang?: TgLang }
 async function runningProgramme(user: { id: string; role: Role }, id: string): Promise<{ title: string } | null> {
   const ids = await executiveIdsFor(user);
   return prisma.programme.findFirst({
-    where: { id, status: { notIn: ["COMPLETED", "CANCELLED", "POSTPONED"] }, ...(ids === null ? {} : { executiveId: { in: ids } }) },
+    where: { id, status: { notIn: ["COMPLETED", "CANCELLED", "POSTPONED"] }, ...(ids === null ? {} : { executiveId: { in: ids } }), AND: [fullWhere(user)] },
     select: { title: true },
   });
 }
@@ -185,15 +187,16 @@ export async function nextMessage(user: { id: string; role: Role; lang?: TgLang 
   const executives = await prisma.executive.findMany({
     where: { active: true, ...(ids === null ? {} : { id: { in: ids } }) },
     orderBy: { name: "asc" },
-    select: { id: true, name: true, defaultBufferMinutes: true },
+    select: { id: true, name: true, designation: true, defaultBufferMinutes: true },
   });
   if (executives.length === 0) return w.noExecutive;
   const out: string[] = [];
   for (const e of executives) {
-    let line = `${executives.length > 1 || user.role !== "executive" ? `${b(`👤 ${e.name}`)}\n` : ""}${w.next.nothing}`;
+    let line = `${executives.length > 1 || user.role !== "executive" ? `${b(`👤 ${executiveLabel(e)}`)}\n` : ""}${w.next.nothing}`;
     for (let d = 0; d < 7; d++) {
-      const plan = await getDayPlan(e, addDays(todayKey(), d));
-      const next = plan.analysis.programmes.find((p) => p.start > now && (p.status === "PLANNED" || p.status === "CONFIRMED" || p.status === "DRAFT"));
+      const plan = await getDayPlan(e, addDays(todayKey(), d), chatViewer(user, user.lang ?? "en"));
+      // A "Busy" programme has nothing to show but its time: the next one is the next one they may see.
+      const next = plan.analysis.programmes.find((p) => !isBusyId(p.id) && p.start > now && (p.status === "PLANNED" || p.status === "CONFIRMED" || p.status === "DRAFT"));
       if (!next) continue;
       const gap = plan.analysis.gaps.find((g) => g.toId === next.id);
       const journey = plan.journeys.find((j) => j.toProgrammeId === next.id && j.segments.length > 0);
@@ -203,7 +206,7 @@ export async function nextMessage(user: { id: string; role: Role; lang?: TgLang 
       // Names only: phone numbers stay in the app (one tap to call there).
       const people = await prisma.programmeContact.findMany({ where: { programmeId: next.id }, orderBy: { position: "asc" }, select: { name: true, role: true, phoneSealed: true } });
       line = [
-        executives.length > 1 || user.role !== "executive" ? b(`👤 ${e.name}`) : null,
+        executives.length > 1 || user.role !== "executive" ? b(`👤 ${executiveLabel(e)}`) : null,
         w.next.label(oneLine(next.title).slice(0, 200)),
         `🕐 ${d === 0 ? w.next.today : formatShortDay(next.start)}, ${formatTime(next.start)}–${formatTime(effectiveEnd(next))}`,
         next.venueName ? `📍 ${esc(next.venueName)}` : null,

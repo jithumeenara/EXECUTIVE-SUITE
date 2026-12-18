@@ -10,6 +10,7 @@ import { dayAllowed, type StaffAccessView } from "./staff-access";
 import { TELEGRAM_MAX, programmeButton, type InlineButton, type InlineKeyboard, type TripEnd } from "./telegram-format";
 import { formatTime, istDateKey, parseISTDateTime } from "./time";
 import { b, esc, fitLines } from "./tg-html";
+import { executiveLabel } from "@/lib/executive-label";
 
 /** Words in the person's language (src/lib/tg-lang.ts); the builders default to both. */
 type Say = (ml: string, en: string) => string;
@@ -32,6 +33,8 @@ export interface DayProgramme {
   title: string;
   venue: string | null;
   off: Off;
+  /** A private programme: the staff rows that see it (src/server/programme-privacy.ts). Missing = everybody. */
+  seenBy?: string[] | null;
 }
 
 export interface DayLeg {
@@ -49,11 +52,13 @@ export interface DayLeg {
   vehicle: string | null;
   pickup: string | null;
   off: Off;
+  /** A trip to or from a private programme: the staff rows that see it. Missing = everybody. Its driver always does. */
+  seenBy?: string[] | null;
 }
 
 /** Everything of one IST day that the sheets are made from. */
 export interface DayData {
-  executives: { id: string; name: string }[];
+  executives: { id: string; name: string; designation?: string | null }[];
   people: { executiveId: string; driverId: string; from: Date | null; until: Date | null }[];
   programmes: DayProgramme[];
   legs: DayLeg[];
@@ -82,17 +87,18 @@ export function daySheet(who: StaffReach, date: string, today: string, day: DayD
     const within = (x: { start: Date; end: Date }) => on !== null && (!on.until || x.start < on.until) && (!on.from || x.end > on.from);
     const items: SheetItem[] = [];
     for (const p of day.programmes) {
+      if (p.seenBy && !p.seenBy.includes(who.driverId)) continue;
       if (p.executiveId === e.id && within(p)) items.push({ kind: "programme", id: p.id, start: p.start, end: p.end, title: p.title, venue: p.venue, off: p.off });
     }
     for (const l of day.legs) {
       if (l.executiveId !== e.id) continue;
       const mine = l.driverId === who.driverId;
-      if (!mine && (!within(l) || who.staff?.travel === "OWN")) continue;
+      if (!mine && (!within(l) || who.staff?.travel === "OWN" || (l.seenBy && !l.seenBy.includes(who.driverId)))) continue;
       items.push({ kind: "leg", mine, id: l.id, start: l.start, end: l.end, mode: l.mode, from: l.from, to: l.to, reference: l.reference, driver: mine ? null : l.driver, vehicle: l.vehicle, pickup: l.pickup, off: l.off });
     }
     if (items.length === 0 && !on) continue;
     items.sort((a, b) => a.start.getTime() - b.start.getTime() || a.end.getTime() - b.end.getTime() || a.id.localeCompare(b.id));
-    out.push({ executive: e.name, from: on?.from ?? null, until: on?.until ?? null, items });
+    out.push({ executive: executiveLabel(e), from: on?.from ?? null, until: on?.until ?? null, items });
   }
   return out;
 }

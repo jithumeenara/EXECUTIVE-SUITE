@@ -10,6 +10,7 @@ import { venueOptions } from "@/server/options";
 import { mapsReady } from "@/server/google-maps";
 import { getDictionary } from "@/i18n/server";
 import { ProgrammeForm } from "../programme-form";
+import { choosesPeople } from "@/lib/programme-privacy";
 import { getTravelDefaults } from "@/server/system-settings";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -53,6 +54,7 @@ export default async function NewProgrammePage({ searchParams }: PageProps<"/pro
             executives={executives.map((e) => ({ value: e.id, label: e.name }))}
             venues={venues}
             google={google}
+            privacyChoice={choosesPeople(user.role)}
             values={
               fromInvitation
                 ? {

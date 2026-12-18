@@ -13,6 +13,7 @@ import { resolveExecutive } from "@/server/executives";
 import { DateJump, QuerySelect } from "@/components/pickers";
 import { getDayPlan } from "@/server/day-plan";
 import type { Prisma } from "@/generated/prisma/client";
+import { fullWhere, pageViewer } from "@/server/programme-privacy";
 
 export async function generateMetadata(): Promise<Metadata> {
   return { title: (await getDictionary()).programmes.list.title };
@@ -37,6 +38,7 @@ export default async function ProgrammesPage({ searchParams }: PageProps<"/progr
   const exportTo = day || istDateKey(new Date(istMonthRange(exportMonth).end.getTime() - 1));
   const today = istDayRange(todayKey());
   const scope = await executiveFilter(user);
+  const viewer = await pageViewer(user);
   // Lead PA and Global Admin can narrow the list to the executives of one PA (a PA sees only theirs anyway).
   const paOptions =
     user.role === "admin" || user.role === "superadmin"
@@ -58,7 +60,8 @@ export default async function ProgrammesPage({ searchParams }: PageProps<"/progr
     ...(view === "conflicts" ? { officialStart: { gte: today.start, lt: checkEnd }, status: { notIn: ["CANCELLED", "POSTPONED"] } } : {}),
   };
   const programmes = await prisma.programme.findMany({
-    where,
+    // A private programme is listed only for those who see it whole (src/server/programme-privacy.ts).
+    where: { AND: [where, fullWhere(viewer)] },
     include: { venue: { select: { name: true } }, executive: { select: { name: true, defaultBufferMinutes: true } } },
     orderBy: { officialStart: view === "past" ? "desc" : "asc" },
     take: 200,
@@ -71,7 +74,7 @@ export default async function ProgrammesPage({ searchParams }: PageProps<"/progr
     const key = istDateKey(p.officialStart);
     toCheck.set(`${p.executiveId}|${key}`, { executive: { id: p.executiveId, defaultBufferMinutes: p.executive.defaultBufferMinutes }, key });
   }
-  const plans = await Promise.all([...toCheck.values()].map((c) => getDayPlan(c.executive, c.key)));
+  const plans = await Promise.all([...toCheck.values()].map((c) => getDayPlan(c.executive, c.key, viewer)));
   for (const plan of plans)
     for (const i of plan.analysis.issues) for (const id of i.programmeIds) if (flags.get(id) !== "critical") flags.set(id, i.severity);
   const listed = view === "conflicts" && !day ? programmes.filter((p) => flags.get(p.id) === "critical") : programmes;

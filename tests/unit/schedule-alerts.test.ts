@@ -35,8 +35,13 @@ describe("atRiskProgrammes", () => {
   };
 
   it("lists programmes not yet started, within 4 hours, at least 10 minutes late", () => {
-    const out = atRiskProgrammes({ programmes, forecast }, NOW);
+    const out = atRiskProgrammes({ programmes, forecast }, NOW, new Set(["a", "b", "c", "d", "e"]));
     expect(out).toEqual([{ id: "b", title: "Public meeting", start: at(120), expectedStart: at(160), lateMinutes: 40, causeTitle: "Harbour visit" }]);
+  });
+
+  it("never names a private programme as the cause: a hidden or busy meeting running over stays unnamed", () => {
+    const out = atRiskProgrammes({ programmes, forecast }, NOW, new Set(["b", "c", "d", "e"]));
+    expect(out.map((r) => r.causeTitle)).toEqual([null]);
   });
 
   it("alerts again only when the delay grows by another 30 minutes", () => {

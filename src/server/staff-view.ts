@@ -6,6 +6,11 @@ import { drivesJourney, journeyAllowed, programmeAllowed, tripEnds, type StaffAc
 import { istDateKey, istDayRange, todayKey } from "@/lib/time";
 import { listVisibleExecutives } from "@/server/executives";
 import { staffLines } from "@/server/finance";
+import { fullWhere, journeyWhere, seesJourney } from "@/server/programme-privacy";
+
+/** Whether a staff login sees this (already read) programme whole. */
+const staffSeesRow = (user: StaffUser, p: { privacy: string; access: { userId: string | null; driverId: string | null }[] }) =>
+  p.privacy === "OPEN" || p.access.some((a) => a.userId === user.id || (a.driverId !== null && a.driverId === user.staff.driverId));
 
 // Everything a staff login (role "staff") reads: its own small queries, so the office pages' data
 // (notes, money, bookings, tasks of others, other days) is never loaded for it. Every function
@@ -42,6 +47,8 @@ export async function staffProgrammes(user: StaffUser, from: string, to: string)
       status: { not: "DRAFT" },
       officialStart: { lt: end },
       OR: [{ officialStart: { gte: start } }, { officialEnd: { gt: start } }, { expectedEnd: { gt: start } }],
+      // A private programme only when they were chosen for it (a staff login is never shown "Busy").
+      AND: [fullWhere(user)],
     },
     select: PROGRAMME,
     orderBy: { officialStart: "asc" },
@@ -63,7 +70,7 @@ const TRIP = {
   status: true,
   executiveId: true,
   executive: { select: { name: true } },
-  toProgramme: { select: { ...PROGRAMME, executiveId: true } },
+  toProgramme: { select: { ...PROGRAMME, executiveId: true, privacy: true, access: { select: { userId: true, driverId: true } } } },
   segments: {
     orderBy: { position: "asc" },
     select: { id: true, mode: true, fromPlace: true, toPlace: true, departAt: true, arriveAt: true, reference: true, driverId: true, driverName: true, driverPhoneSealed: true, vehicleNumber: true, pickupPoint: true, notes: true },
@@ -95,7 +102,7 @@ function tripView(user: StaffUser, j: TripRow) {
     /** What they may mark: Departed as driver of the first leg, Arrived as driver of the last. */
     canMark: { departed: marks && ends.departed, arrived: marks && ends.arrived },
     /** The programme it goes to, only when this login may open it. */
-    toProgramme: to && user.staff.executiveIds.includes(to.executiveId) && programmeAllowed(user.staff, today, to) ? { id: to.id, title: to.title, officialStart: to.officialStart } : null,
+    toProgramme: to && user.staff.executiveIds.includes(to.executiveId) && programmeAllowed(user.staff, today, to) && staffSeesRow(user, to) ? { id: to.id, title: to.title, officialStart: to.officialStart } : null,
     legs: j.segments.map((s) => {
       const mine = s.driverId !== null && s.driverId === user.staff.driverId;
       const open = mine || user.staff.travel === "ALL";
@@ -135,7 +142,8 @@ export async function staffTrips(user: StaffUser, from: string, to: string): Pro
         // Left the day before and not arrived yet: the arrival is still to be marked.
         { plannedDeparture: { gte: new Date(start.getTime() - DAY) }, actualDeparture: { not: null }, actualArrival: null, status: { not: "CANCELLED" } },
       ],
-      ...(staff.travel === "ALL" ? {} : { segments: { some: { driverId: staff.driverId } } }),
+      // Their own trips always (they drive them); with "all trips", the others only when both ends are seen whole.
+      ...(staff.travel === "ALL" ? { AND: [{ OR: [...(staff.driverId ? [{ segments: { some: { driverId: staff.driverId } } }] : []), journeyWhere(user)] }] } : { segments: { some: { driverId: staff.driverId } } }),
     },
     select: TRIP,
     orderBy: { plannedDeparture: "asc" },
@@ -150,7 +158,7 @@ const isUuid = (v: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-
 /** One programme, or null when this login may not open it. */
 export async function staffProgramme(user: StaffUser, id: string): Promise<StaffProgramme | null> {
   if (!isUuid(id)) return null;
-  const p = await prisma.programme.findFirst({ where: { id, executiveId: { in: user.staff.executiveIds } }, select: PROGRAMME });
+  const p = await prisma.programme.findFirst({ where: { id, executiveId: { in: user.staff.executiveIds }, AND: [fullWhere(user)] }, select: PROGRAMME });
   return p && programmeAllowed(user.staff, todayKey(), p) ? p : null;
 }
 
@@ -159,6 +167,8 @@ export async function staffTrip(user: StaffUser, id: string): Promise<StaffTrip 
   if (!isUuid(id)) return null;
   const j = await tripRow(id);
   if (!j || !user.staff.executiveIds.includes(j.executiveId) || !journeyAllowed(user.staff, todayKey(), j)) return null;
+  // Not their own trip: only when they see both ends whole.
+  if (!drivesJourney(user.staff, j) && !(await seesJourney(user, j.id))) return null;
   return tripView(user, j);
 }
 

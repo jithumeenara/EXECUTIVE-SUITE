@@ -9,7 +9,7 @@ Dec 10, 2026 · @Jithu ACSRT L R
 
 ## Status on 18 December 2026
 
-The daily work of the app runs: schedule, travel, pickups, tasks, money, reports, Telegram and staff logins. Since 17 December it also runs on a test internet server (HTTPS, the Telegram webhook, encrypted backups every night and every 5 minutes; a restore drill and going back to an earlier minute were both tried there). The office's own server uses the same set-up script. 240 of 257 planned features are done, on 117 pages and sub-pages: every feature of phases 0 to 3, except the traffic-aware Google times (they wait for a decision on the dearer Google tier) and the train and flight status labels, which moved to phase 4 with the status services. The 15 others are phases 4 and 5 (live location, AI). The [Malayalam report](https://claude.ai/artifact/Uuu6DXCaZn5BCsmJ6KfqBm) shows how it works, and the Excel tracker lists every feature.
+The daily work of the app runs: schedule, travel, pickups, tasks, money, reports, Telegram and staff logins. Since 17 December it also runs on a test internet server (HTTPS, the Telegram webhook, encrypted backups every night and every 5 minutes; a restore drill and going back to an earlier minute were both tried there). The office's own server uses the same set-up script. 242 of 259 planned features are done, on 117 pages and sub-pages: every feature of phases 0 to 3, except the traffic-aware Google times (they wait for a decision on the dearer Google tier) and the train and flight status labels, which moved to phase 4 with the status services. The 15 others are phases 4 and 5 (live location, AI). The [Malayalam report](https://claude.ai/artifact/Uuu6DXCaZn5BCsmJ6KfqBm) shows how it works, and the Excel tracker lists every feature.
 
 Sections 1 to 33 are the plan of 10 December. Where the app was built differently, this table is the one to follow.
 
@@ -20,7 +20,7 @@ Sections 1 to 33 are the plan of 10 December. Where the app was built differentl
 | Roles | Admin, Primary, Backup, Assigned and Accompanying PA, Executive, Viewer | Global Admin (one person), Admin (Lead PA), PA, Executive, Staff. Primary and Backup are set per executive |
 | Global Admin | Runs the office | Only System configuration and the audit log; hidden from everybody else (not in lists, history, money or messages, which read "An admin"). The Admin (Lead PA) runs everything else |
 | Staff and drivers | Driver details typed on each pickup | One staff list with categories and licences; optional login with permissions set by the Admin (Lead PA); only the Global Admin makes a login work as an Admin |
-| Menu | Separate dashboard, calendar and planner | Today, Schedule, Travel, Tasks; the rest under More |
+| Menu | Separate dashboard, calendar and planner | Today, Schedule, Programmes, Travel; Tasks and the rest under More |
 | Adding a programme | Full form | Popup with five fields and an instant green, amber or red answer; full form still available |
 | Travel time | Google Routes API in Phase 2 | Office's own km or time, planned trips, earlier trips, then distance. Routes API waits for the Google Maps key |
 | Tea breaks | Not planned | Set between two programmes and counted in the leave-by time |
@@ -30,6 +30,8 @@ Sections 1 to 33 are the plan of 10 December. Where the app was built differentl
 | Alerts and messages | English | Each person gets them in their own language (English or Malayalam); every form answer from the server too |
 | Approvals while away | Not planned | An approver hands the right to approve to a Backup PA for chosen days, and can end it at once |
 | Weddings and functions | Not planned | A programme is Official, Wedding, Birthday or Other function (guessed from the title). One the executive missed becomes a task for the Primary PA to send wishes, call or plan a visit |
+| Private programmes | Not planned | The Admin chooses per programme: everyone sees it, others see only "Busy" at that time, or others do not see it at all; and who else may see it (that executive's PAs and staff). The executive and the Admins always see it |
+| Names in messages | "The executive" | Telegram and notices name the executive with name and designation |
 | Notifications | A list of every notice | New, Critical and Earlier (read in the last 30 days); a notice that is opened leaves the list; nothing is deleted |
 | Sign out | In Settings | The photo at the top opens a small menu: Profile, Sign out |
 | Telegram test | Not planned | Every person can send a test to their linked chat and tap “I got it”, so the office knows the number works |

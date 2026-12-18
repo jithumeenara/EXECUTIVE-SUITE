@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { ProgrammeLink } from "@/components/programme-link";
 import { ChevronLeft, ChevronRight, OctagonAlert } from "lucide-react";
 import { Badge, Card, CardBody, CardHeader, EmptyState, PageHeader, cn } from "@/components/ui";
 import { HourGrid, type GridDay } from "@/components/hour-grid";
@@ -22,6 +23,7 @@ import { fmt } from "@/i18n";
 import { getDictionary, getLocale } from "@/i18n/server";
 import { longDay, monthName, shortDay, weekdayNames, weekdayShort } from "@/i18n/dates";
 import type { Dictionary } from "@/i18n/dictionaries/en";
+import { BUSY_STATUSES, fullWhere, pageViewer, seesAllPrivate, shownWhere } from "@/server/programme-privacy";
 
 export async function generateMetadata(): Promise<Metadata> {
   return { title: (await getDictionary()).calendar.title };
@@ -85,6 +87,7 @@ export default async function CalendarPage({ searchParams }: PageProps<"/calenda
   const t = await getDictionary();
   const c = t.calendar;
   const manage = canManage(user);
+  const viewer = await pageViewer(user);
   const sp = await searchParams;
   const { executive, executives } = await resolveExecutive(user, sp.exec);
   if (!executive) return <EmptyState title={c.noExecutive} />;
@@ -102,11 +105,11 @@ export default async function CalendarPage({ searchParams }: PageProps<"/calenda
     view !== "month"
       ? Promise.resolve([])
       : prisma.programme.findMany({
-          where: { executiveId: executive.id, officialStart: { gte: month.start, lt: month.end }, status: { notIn: ["CANCELLED", "POSTPONED"] } },
+          where: { executiveId: executive.id, officialStart: { gte: month.start, lt: month.end }, status: { notIn: ["CANCELLED", "POSTPONED"] }, AND: [shownWhere(viewer), ...(seesAllPrivate(viewer) ? [] : [{ OR: [fullWhere(viewer), { status: { in: [...BUSY_STATUSES] } }] }])] },
           select: { officialStart: true },
         }),
-    getDayPlan(executive, date),
-    Promise.all(week.map((k) => getDayPlan(executive, k))),
+    getDayPlan(executive, date, viewer),
+    Promise.all(week.map((k) => getDayPlan(executive, k, viewer))),
     manage ? venueOptions() : Promise.resolve([]),
   ]);
   const counts = new Map<string, number>();
@@ -282,13 +285,13 @@ export default async function CalendarPage({ searchParams }: PageProps<"/calenda
                       <ul className="mt-1">
                         {a.programmes.map((p) => (
                           <li key={p.id}>
-                            <Link href={`/programmes/${p.id}`} className="flex min-h-11 items-center gap-2 py-1 text-sm hover:underline">
+                            <ProgrammeLink id={p.id} className="flex min-h-11 items-center gap-2 py-1 text-sm hover:underline">
                               <span className="w-24 shrink-0 tabular-nums text-muted">
                                 {formatTime(p.start)}–{formatTime(effectiveEnd(p))}
                               </span>
                               <span className="min-w-0 flex-1">{p.title}</span>
                               {flagged.has(p.id) && <OctagonAlert className="size-4 shrink-0 text-brand-600" aria-label={c.oneConflict} />}
-                            </Link>
+                            </ProgrammeLink>
                           </li>
                         ))}
                       </ul>

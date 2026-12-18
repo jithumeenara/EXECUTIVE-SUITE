@@ -2,6 +2,8 @@
 // day in time order. Everything else lives under Schedule, Staff, Money and More.
 import type { Metadata } from "next";
 import Link from "next/link";
+import { ProgrammeLink } from "@/components/programme-link";
+import { isBusyId } from "@/lib/programme-privacy";
 import { ChevronRight, MapPin, Phone } from "lucide-react";
 import { Alert, Card, CardBody, CardHeader, EmptyState, ButtonLink, cn } from "@/components/ui";
 import { ConfirmDay } from "@/components/day-confirm";
@@ -49,6 +51,7 @@ import { getDictionary, getLocale } from "@/i18n/server";
 import { longDay } from "@/i18n/dates";
 import type { Dictionary } from "@/i18n/dictionaries/en";
 import { StaffToday } from "./_staff/today";
+import { fullWhere, linkedWhere, pageViewer } from "@/server/programme-privacy";
 
 type T = Dictionary;
 
@@ -82,7 +85,8 @@ export default async function TodayPage({ searchParams }: PageProps<"/">) {
   }
 
   const today = todayKey();
-  const plan = await getDayPlan(executive, today);
+  const viewer = await pageViewer(user);
+  const plan = await getDayPlan(executive, today, viewer);
   const nothing = plan.programmes.length === 0 && plan.journeys.length === 0;
   const active = plan.analysis.programmes;
 
@@ -107,7 +111,7 @@ export default async function TodayPage({ searchParams }: PageProps<"/">) {
   const next = nextPlanned ? active.find((p) => p.id === nextPlanned.id) : undefined;
   const nextGap = next ? plan.analysis.gaps.find((g) => g.toId === next.id) : undefined;
   // Who shares a live location now (Telegram): for the office only. The distance is to where they go now.
-  const live = manage ? await liveNow(executive.id, now) : [];
+  const live = manage ? await liveNow(executive.id, viewer, now) : [];
   const goingTo = plan.programmes.find((p) => p.id === (where.kind === "travelling" ? (where.programmeId ?? next?.id) : next?.id))?.venue;
   const contactIds = [...new Set([hereId, next?.id].filter((v): v is string => Boolean(v)))];
   const cardContacts = await contactsFor(contactIds);
@@ -120,11 +124,11 @@ export default async function TodayPage({ searchParams }: PageProps<"/">) {
   // What needs the PA (each item one line; the card is hidden when there is nothing).
   const taskWhere = { AND: [await taskScope(user)] };
   const approvable = manage ? await approvableExecutiveIds(user) : [];
-  const replyScope = { ...(await executiveFilter(user)), repliedAt: null, replyBy: { not: null } };
+  const replyScope = { ...(await executiveFilter(user)), repliedAt: null, replyBy: { not: null }, AND: [linkedWhere(user)] };
   const [overdueTasks, pendingApprovals, repliesDue, repliesOverdue, documents, myPas, venues] = await Promise.all([
     prisma.task.count({ where: { ...taskWhere, status: { not: "DONE" }, dueAt: { lt: now } } }),
     approvable === null || approvable.length > 0
-      ? prisma.programmeChangeRequest.count({ where: { status: "PENDING", requestedById: { not: user.id }, ...(approvable === null ? {} : { programme: { executiveId: { in: approvable } } }) } })
+      ? prisma.programmeChangeRequest.count({ where: { status: "PENDING", requestedById: { not: user.id }, programme: { ...(approvable === null ? {} : { executiveId: { in: approvable } }), ...fullWhere(user) } } })
       : 0,
     manage ? prisma.eventInvitation.count({ where: { ...replyScope, replyBy: { lte: parseDateKey(addDaysKey(today, REPLY_SOON_DAYS - 1))! } } }) : 0,
     manage ? prisma.eventInvitation.count({ where: { ...replyScope, replyBy: { lt: parseDateKey(today)! } } }) : 0,
@@ -141,12 +145,13 @@ export default async function TodayPage({ searchParams }: PageProps<"/">) {
   ]);
   // From the afternoon: has tomorrow been looked through?
   const tomorrow = addDaysKey(today, 1);
-  const tomorrowPlan = manage && h >= CONFIRM_FROM_HOUR ? await getDayPlan(executive, tomorrow) : null;
-  const tomorrowState = tomorrowPlan && (await getDayConfirmation(executive.id, tomorrow, tomorrowPlan, user.role));
-  const confirmation = await getDayConfirmation(executive.id, today, plan, user.role);
+  const tomorrowPlan = manage && h >= CONFIRM_FROM_HOUR ? await getDayPlan(executive, tomorrow, viewer) : null;
+  const tomorrowState = tomorrowPlan && (await getDayConfirmation(executive.id, tomorrow, viewer, user.role));
+  const confirmation = await getDayConfirmation(executive.id, today, viewer, user.role);
   const paContacts = await staffContacts(myPas.map((a) => a.user.id));
   const queue = buildActionQueue({
-    programmes: active,
+    // A "Busy" programme is not theirs to mark or postpone.
+    programmes: active.filter((p) => !isBusyId(p.id)),
     pickups: plan.journeys.flatMap((j) =>
       j.segments
         .filter((s) => s.pickupStatus !== "NOT_NEEDED")
@@ -222,7 +227,7 @@ export default async function TodayPage({ searchParams }: PageProps<"/">) {
             {next && (
               <div className="border-t border-line bg-canvas/60 px-4 py-3.5 sm:px-5">
                 <p className="text-xs font-semibold uppercase tracking-wide text-muted">{t.today.next}</p>
-                <Link href={`/programmes/${next.id}`} className="mt-0.5 flex items-center gap-3 hover:underline">
+                <ProgrammeLink id={next.id} className="mt-0.5 flex items-center gap-3 hover:underline">
                   <span className="w-12 shrink-0 text-lg font-bold tabular-nums">{formatTime(next.start)}</span>
                   <span className="min-w-0 flex-1">
                     <span className="block truncate font-semibold">{next.title}</span>
@@ -232,7 +237,7 @@ export default async function TodayPage({ searchParams }: PageProps<"/">) {
                     </span>
                   </span>
                   <ChevronRight className="size-5 shrink-0 text-muted" aria-hidden="true" />
-                </Link>
+                </ProgrammeLink>
                 {(lateBy > 0 || (nextGap?.leaveBy && nextGap.travelMinutes !== 0) || (nextGap?.status === "conflict" && !nextGap.leaveBy)) && (
                   <p className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-sm font-semibold">
                     {lateBy > 0 && (
@@ -357,9 +362,9 @@ function NowLine({ where, now, t, locale }: { where: WhereNow; now: Date; t: T; 
     case "at":
       return (
         <>
-          <Link href={`/programmes/${where.programmeId}`} className={cn(big, "hover:underline")}>
+          <ProgrammeLink id={where.programmeId} className={cn(big, "hover:underline")}>
             {fmt(d.at, { title: where.title })}
-          </Link>
+          </ProgrammeLink>
           <p className={cn(small, "first-letter:uppercase")}>
             {[where.venue, where.since ? fmt(d.startedAt, { time: at(where.since) }) : null, fmt(d.until, { time: formatTime(where.until) })].filter(Boolean).join(" · ")}
             {where.overdue ? (
@@ -398,18 +403,18 @@ function NowLine({ where, now, t, locale }: { where: WhereNow; now: Date; t: T; 
     case "finished":
       return (
         <>
-          <Link href={`/programmes/${where.programmeId}`} className={cn(big, "hover:underline")}>
+          <ProgrammeLink id={where.programmeId} className={cn(big, "hover:underline")}>
             {fmt(d.finished, { title: where.title })}
-          </Link>
+          </ProgrammeLink>
           {(where.venue || where.at) && <p className={small}>{[where.venue, where.at ? fmt(d.finishedAt, { time: at(where.at) }) : null].filter(Boolean).join(" · ")}</p>}
         </>
       );
     case "scheduled":
       return (
         <>
-          <Link href={`/programmes/${where.programmeId}`} className={cn(big, "hover:underline")}>
+          <ProgrammeLink id={where.programmeId} className={cn(big, "hover:underline")}>
             {fmt(d.scheduled, { title: where.title })}
-          </Link>
+          </ProgrammeLink>
           <p className={cn(small, "first-letter:uppercase")}>
             {where.venue && (
               <>

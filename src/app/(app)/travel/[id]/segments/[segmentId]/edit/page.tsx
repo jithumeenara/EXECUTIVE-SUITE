@@ -8,6 +8,7 @@ import { fleetOptions } from "@/server/options";
 import { SegmentForm } from "../../../../segment-form";
 import { segmentPhone } from "@/lib/field-crypto";
 import { getDictionary } from "@/i18n/server";
+import { seesJourney } from "@/server/programme-privacy";
 
 export async function generateMetadata(): Promise<Metadata> {
   return { title: (await getDictionary()).travel.legPage.editTitle };
@@ -19,7 +20,7 @@ export default async function EditSegmentPage({ params }: PageProps<"/travel/[id
   const { id, segmentId } = await params;
   const s = await prisma.journeySegment.findFirst({ where: { id: segmentId, journeyId: id }, include: { journey: true } }).catch(() => null);
   const visible = await visibleExecutiveIds(user);
-  if (!s || (visible && !visible.includes(s.journey.executiveId))) notFound();
+  if (!s || (visible && !visible.includes(s.journey.executiveId)) || !(await seesJourney(user, s.journeyId))) notFound();
   return (
     <div className="mx-auto max-w-2xl">
       <PageHeader title={t.editTitle} back={{ href: `/travel/${id}`, label: t.back }} />

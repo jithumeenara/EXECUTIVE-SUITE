@@ -15,7 +15,7 @@ export interface LegActor {
   name: string;
   channel: "web" | "telegram";
   /** Throws when this person may not change this executive's trips. */
-  check: (executiveId: string) => Promise<void>;
+  check: (executiveId: string, journeyId: string) => Promise<void>;
 }
 
 /** The most a leg can be said to run late (two days). */
@@ -26,7 +26,7 @@ const LEG = { id: true, mode: true, reference: true, toPlace: true, departAt: tr
 async function load(actor: LegActor, legId: string) {
   const leg = await prisma.journeySegment.findUnique({ where: { id: legId }, select: LEG });
   if (!leg) throw new AuthorizationError("This leg no longer exists.");
-  await actor.check(leg.journey.executiveId);
+  await actor.check(leg.journey.executiveId, leg.journeyId);
   if (leg.journey.status === "CANCELLED") throw new AuthorizationError("This journey is cancelled.");
   return leg;
 }

@@ -17,6 +17,7 @@ import { EVERYONE, canManage, requireUser, visibleExecutiveIds } from "@/lib/aut
 import { isStaffUser } from "@/server/staff-view";
 import { StaffTripPage } from "../../_staff/trip";
 import { prisma } from "@/lib/db";
+import { seesJourney } from "@/server/programme-privacy";
 import { journeyTravelMinutes } from "@/lib/conflicts";
 import { JOURNEY_STATUSES, JOURNEY_STATUS, PICKUP_STATUS, directionsUrl } from "@/lib/labels";
 import { formatTime, istDateKey } from "@/lib/time";
@@ -76,6 +77,7 @@ export default async function JourneyPage({ params }: PageProps<"/travel/[id]">)
     .catch(() => null);
   const visible = await visibleExecutiveIds(user);
   if (!j || (visible && !visible.includes(j.executiveId))) notFound();
+  if (!(await seesJourney(user, j.id))) notFound();
 
   const locale = await getLocale();
   const d = dictionaryFor(locale);
@@ -117,7 +119,7 @@ export default async function JourneyPage({ params }: PageProps<"/travel/[id]">)
   // Live location (Telegram) while this trip is today's or on its way, for the office only.
   const now = new Date();
   const under = j.status !== "CANCELLED" && !j.actualArrival && (j.actualDeparture !== null || day === istDateKey(now));
-  const live = manage && under ? await liveNow(j.executiveId, now) : [];
+  const live = manage && under ? await liveNow(j.executiveId, user, now) : [];
   const there = j.toProgramme?.venue;
   const nextTap = j.status === "CANCELLED" ? null : !j.actualDeparture ? "departed" : !j.actualArrival ? "arrived" : null;
 

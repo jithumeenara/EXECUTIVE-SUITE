@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { Card, CardBody, PageHeader } from "@/components/ui";
 import { MANAGERS, requireUser, visibleExecutiveIds } from "@/lib/authz";
 import { prisma } from "@/lib/db";
+import { seesJourney } from "@/server/programme-privacy";
 import { toInputDateTime } from "@/lib/time";
 import { listVisibleExecutives } from "@/server/executives";
 import { programmeOptions } from "@/server/options";
@@ -20,6 +21,7 @@ export default async function EditJourneyPage({ params }: PageProps<"/travel/[id
   const j = await prisma.journey.findUnique({ where: { id } }).catch(() => null);
   const visible = await visibleExecutiveIds(user);
   if (!j || (visible && !visible.includes(j.executiveId))) notFound();
+  if (!(await seesJourney(user, j.id))) notFound();
   const [executives, programmes] = await Promise.all([listVisibleExecutives(user, { includeInactive: true }), programmeOptions(user, j.executiveId)]);
   return (
     <div className="mx-auto max-w-2xl">

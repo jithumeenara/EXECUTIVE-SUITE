@@ -64,6 +64,8 @@ export const en = {
     home: "Today",
     calendar: "Schedule",
     programmes: "All programmes",
+    /** The same place in the phone's bottom bar, where there is room for one short word. */
+    programmesShort: "Programmes",
     travel: "Travel",
     tasks: "Tasks",
     invitations: "Invitations",

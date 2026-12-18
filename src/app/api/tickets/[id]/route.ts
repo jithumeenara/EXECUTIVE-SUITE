@@ -2,6 +2,7 @@ import { connection, NextResponse } from "next/server";
 import { z } from "zod";
 import { authorize, visibleExecutiveIds } from "@/lib/authz";
 import { prisma } from "@/lib/db";
+import { seesJourney } from "@/server/programme-privacy";
 import { audit } from "@/lib/audit";
 import { readStoredFile } from "@/server/attachments";
 
@@ -23,7 +24,7 @@ export async function GET(request: Request, ctx: { params: Promise<{ id: string 
 
   const ticket = await prisma.segmentTicket.findUnique({ where: { id }, include: { segment: { select: { toPlace: true, journey: { select: { id: true, executiveId: true } } } } } });
   const visible = ticket ? await visibleExecutiveIds(user) : null;
-  if (!ticket || (visible !== null && !visible.includes(ticket.segment.journey.executiveId))) {
+  if (!ticket || (visible !== null && !visible.includes(ticket.segment.journey.executiveId)) || !(await seesJourney(user, ticket.segment.journey.id))) {
     return NextResponse.json({ error: "Not found" }, { status: 404, headers: NO_STORE });
   }
   const bytes = await readStoredFile(ticket.storageKey);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { STATION_VERBS, stationDelay, stationDue, stationEscalationDue, stationKeyboard, stationTag, stationText } from "@/lib/station-question";
+import { STATION_VERBS, stationDelay, stationDue, stationEscalationDue, stationKeyboard, stationTag, stationText, stationMay } from "@/lib/station-question";
 import { parseCallback } from "@/lib/telegram-format";
 
 const at = (hhmm: string) => new Date(`2026-12-17T${hhmm}:00+05:30`);
@@ -52,5 +52,21 @@ describe("arrived at the station or airport?", () => {
     expect(text).toMatch(/40 min late/);
     expect(text.split("\n")[0]).toBe("❓ <b>Kozhikode-ൽ എത്തിയോ? · Arrived?</b>");
     expect(stationText({ mode: "FLIGHT", reference: "6E <1>", toPlace: "R&D", executive: "A <b>", expected: at("10:40"), late: 0 })).not.toMatch(/<1>|R&D|A <b>/);
+  });
+});
+
+describe("who may answer a station question", () => {
+  const leg = { executiveId: "e1", pickupDrivers: ["rahim"], seenBy: null as string[] | null };
+  const chat = (driverId: string) => ({ driverId, executiveIds: null, mayMark: true });
+  it("the driver who picks up, or somebody with the executive then", () => {
+    expect(stationMay(chat("rahim"), leg, new Set())).toBe(true);
+    expect(stationMay(chat("gunman"), leg, new Set(["gunman"]))).toBe(true);
+    expect(stationMay(chat("cook"), leg, new Set(["gunman"]))).toBe(false);
+  });
+  it("a trip to or from a private programme: only the staff given it, and the driver who picks up", () => {
+    const secret = { ...leg, seenBy: ["cook"] };
+    expect(stationMay(chat("gunman"), secret, new Set(["gunman"]))).toBe(false);
+    expect(stationMay(chat("cook"), secret, new Set(["cook"]))).toBe(true);
+    expect(stationMay(chat("rahim"), secret, new Set())).toBe(true);
   });
 });

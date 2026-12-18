@@ -20,6 +20,7 @@ import { getDayPlan } from "@/server/day-plan";
 import { NO_CONTACT, staffContacts } from "@/server/staff";
 import { contactsFor } from "@/server/programme-contacts";
 import { ContactList } from "@/components/contact-list";
+import { pageViewer, seesProgramme } from "@/server/programme-privacy";
 
 export async function generateMetadata(): Promise<Metadata> {
   return { title: (await getDictionary()).programmes.brief.title };
@@ -71,9 +72,10 @@ export default async function ProgrammeBriefPage({ params }: PageProps<"/program
     .catch(() => null);
   const visible = await visibleExecutiveIds(user);
   if (!p || (visible && !visible.includes(p.executiveId))) notFound();
+  if (!(await seesProgramme(user, p.id))) notFound();
   const contacts = (await contactsFor([p.id])).get(p.id) ?? [];
 
-  const plan = await getDayPlan(p.executive, istDateKey(p.officialStart));
+  const plan = await getDayPlan(p.executive, istDateKey(p.officialStart), await pageViewer(user));
   const issues = plan.analysis.issues.filter((i) => i.programmeIds.includes(p.id));
   const journeysIn = plan.journeys.filter((j) => j.toProgrammeId === p.id);
   const journeysOut = plan.journeys.filter((j) => j.fromProgrammeId === p.id);

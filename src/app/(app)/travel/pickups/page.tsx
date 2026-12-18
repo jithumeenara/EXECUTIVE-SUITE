@@ -6,6 +6,7 @@ import { CallButton } from "@/components/call-buttons";
 import { Badge, Card, CardBody, CardHeader, Chips, PageHeader, buttonClass, cn } from "@/components/ui";
 import { MANAGERS, executiveFilter, requireUser } from "@/lib/authz";
 import { prisma } from "@/lib/db";
+import { journeyWhere } from "@/server/programme-privacy";
 import { pickupCard } from "@/lib/pickup-card";
 import { addDaysKey, formatTime, istDayRange, todayKey } from "@/lib/time";
 import { fmt } from "@/i18n";
@@ -42,7 +43,7 @@ export default async function PickupBoardPage({ searchParams }: PageProps<"/trav
     where: {
       pickupStatus: { not: "NOT_NEEDED" },
       departAt: { gte: istDayRange(startKey).start, lt: istDayRange(endKey).start },
-      journey: { ...(await executiveFilter(user)), status: { not: "CANCELLED" } },
+      journey: { ...(await executiveFilter(user)), status: { not: "CANCELLED" }, ...journeyWhere(user) },
     },
     include: { journey: { select: { id: true, origin: true, destination: true, executive: { select: { name: true, userId: true } } } } },
     orderBy: { departAt: "asc" },

@@ -56,9 +56,9 @@ export async function GET(request: NextRequest) {
     return bad("Forbidden", 403);
   }
 
-  const total = await countProgrammes(exec, filter);
+  const total = await countProgrammes(exec, filter, user);
   if (total > EXPORT_MAX_ROWS) return bad(`Too many programmes (${total}). A file holds at most ${EXPORT_MAX_ROWS}: narrow the dates or filters.`);
-  const rows = await findProgrammes(exec, filter, { skip: 0, take: EXPORT_MAX_ROWS });
+  const rows = await findProgrammes(exec, filter, { skip: 0, take: EXPORT_MAX_ROWS }, user);
   const contacts = await contactsFor(rows.map((p) => p.id));
   const table = [
     HEADER,

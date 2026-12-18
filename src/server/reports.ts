@@ -1,6 +1,7 @@
 import "server-only";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
+import { fullWhere, journeyWhere, type PlanViewer } from "@/server/programme-privacy";
 import type { Prisma } from "@/generated/prisma/client";
 import { journeyTravelMinutes } from "@/lib/conflicts";
 import { groupDurations, summariseProgrammes, summariseTrips, type TripInput } from "@/lib/delay-stats";
@@ -75,9 +76,11 @@ export function parseProgrammeFilter(raw: Raw): { ok: true; filter: ProgrammeFil
   return { ok: true, filter };
 }
 
-function programmeWhere(executiveId: string, f: ProgrammeFilter): Prisma.ProgrammeWhereInput {
+function programmeWhere(executiveId: string, f: ProgrammeFilter, viewer: PlanViewer): Prisma.ProgrammeWhereInput {
   return {
     executiveId,
+    // A private programme is in a report only for those who see it whole.
+    AND: [fullWhere(viewer)],
     officialStart: { gte: istDayRange(f.from).start, lt: istDayRange(f.to).end },
     ...(f.statuses.length ? { status: { in: f.statuses } } : {}),
     ...(f.q
@@ -94,14 +97,14 @@ function programmeWhere(executiveId: string, f: ProgrammeFilter): Prisma.Program
   };
 }
 
-export async function countProgrammes(executiveId: string, f: ProgrammeFilter) {
-  return prisma.programme.count({ where: programmeWhere(executiveId, f) });
+export async function countProgrammes(executiveId: string, f: ProgrammeFilter, viewer: PlanViewer) {
+  return prisma.programme.count({ where: programmeWhere(executiveId, f, viewer) });
 }
 
 /** Programmes of the filter, oldest first, with the venue and the minutes added by "+15" taps. */
-export async function findProgrammes(executiveId: string, f: ProgrammeFilter, opts: { skip: number; take: number }) {
+export async function findProgrammes(executiveId: string, f: ProgrammeFilter, opts: { skip: number; take: number }, viewer: PlanViewer) {
   const rows = await prisma.programme.findMany({
-    where: programmeWhere(executiveId, f),
+    where: programmeWhere(executiveId, f, viewer),
     select: {
       id: true,
       title: true,
@@ -124,11 +127,11 @@ export async function findProgrammes(executiveId: string, f: ProgrammeFilter, op
 
 // ---- Travel and delays ---------------------------------------------------------------------
 
-export async function travelReport(executiveId: string, monthKey: string) {
+export async function travelReport(executiveId: string, monthKey: string, viewer: PlanViewer) {
   const month = istMonthRange(monthKey);
   const [journeys, programmes] = await Promise.all([
     prisma.journey.findMany({
-      where: { executiveId, plannedDeparture: { gte: month.start, lt: month.end }, status: { not: "CANCELLED" } },
+      where: { executiveId, plannedDeparture: { gte: month.start, lt: month.end }, status: { not: "CANCELLED" }, ...journeyWhere(viewer) },
       select: {
         plannedDeparture: true,
         plannedArrival: true,
@@ -141,7 +144,7 @@ export async function travelReport(executiveId: string, monthKey: string) {
       take: MONTH_CAP,
     }),
     prisma.programme.findMany({
-      where: { executiveId, officialStart: { gte: month.start, lt: month.end }, status: { notIn: ["DRAFT", "CANCELLED", "POSTPONED"] } },
+      where: { executiveId, officialStart: { gte: month.start, lt: month.end }, status: { notIn: ["DRAFT", "CANCELLED", "POSTPONED"] }, AND: [fullWhere(viewer)] },
       select: { id: true, title: true, officialStart: true, statusEvents: { where: { OR: [{ toStatus: "ONGOING" }, { minutes: { gt: 0 } }] }, select: { toStatus: true, createdAt: true, minutes: true } } },
       orderBy: { officialStart: "asc" },
       take: MONTH_CAP,
@@ -239,15 +242,15 @@ export async function answersReport(executiveId: string, monthKey: string, viewe
 
 // ---- Month summary -------------------------------------------------------------------------
 
-export async function summaryReport(executiveId: string, monthKey: string) {
+export async function summaryReport(executiveId: string, monthKey: string, viewer: PlanViewer) {
   const month = istMonthRange(monthKey);
   const trendKeys = Array.from({ length: 6 }, (_, i) => monthKeyShift(month.year, month.month, i - 5));
   const trendStart = istMonthRange(trendKeys[0]).start;
   const [byStatus, trendRows, journeys, expenses] = await Promise.all([
-    prisma.programme.groupBy({ by: ["status"], where: { executiveId, officialStart: { gte: month.start, lt: month.end } }, _count: true }),
-    prisma.programme.findMany({ where: { executiveId, officialStart: { gte: trendStart, lt: month.end }, status: { notIn: ["CANCELLED"] } }, select: { officialStart: true }, take: MONTH_CAP * 4 }),
+    prisma.programme.groupBy({ by: ["status"], where: { executiveId, officialStart: { gte: month.start, lt: month.end }, AND: [fullWhere(viewer)] }, _count: true }),
+    prisma.programme.findMany({ where: { executiveId, officialStart: { gte: trendStart, lt: month.end }, status: { notIn: ["CANCELLED"] }, AND: [fullWhere(viewer)] }, select: { officialStart: true }, take: MONTH_CAP * 4 }),
     prisma.journey.findMany({
-      where: { executiveId, plannedDeparture: { gte: month.start, lt: month.end }, status: { not: "CANCELLED" } },
+      where: { executiveId, plannedDeparture: { gte: month.start, lt: month.end }, status: { not: "CANCELLED" }, ...journeyWhere(viewer) },
       select: { plannedDeparture: true, plannedArrival: true, segments: { select: { departAt: true, arriveAt: true, distanceKm: true } } },
       take: MONTH_CAP,
     }),

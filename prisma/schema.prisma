@@ -77,6 +77,8 @@ model User {
   promptAnswers    PromptAnswer[]
   approvalsLent    ApprovalDelegation[]     @relation("ApprovalDelegate")
   approvalsGiven   ApprovalDelegation[]     @relation("ApprovalDelegator")
+  privateAccess    ProgrammeAccess[]        @relation("ProgrammeAccessUser")
+  privateGiven     ProgrammeAccess[]        @relation("ProgrammeAccessGiver")
 
   /// Deleted accounts keep only the name, for the history; sign-in data, email, phone, photo,
   /// Telegram and assignments are removed (src/server/accounts.ts).
@@ -565,28 +567,38 @@ enum ProgrammeKind {
   FUNCTION
 }
 
+/// Who sees a programme: everybody who sees the executive (OPEN), or, when private, only the
+/// Admins, the executive and the people chosen in programme_access; the rest see "Busy" (BUSY) or
+/// nothing (HIDDEN). Rules: src/lib/programme-privacy.ts.
+enum ProgrammePrivacy {
+  OPEN
+  BUSY
+  HIDDEN
+}
+
 /// An official engagement. officialStart/officialEnd are never changed by the system;
 /// expectedEnd is the PA's live estimate when a programme runs over.
 model Programme {
-  id            String          @id @default(uuid(7)) @db.Uuid
-  executiveId   String          @db.Uuid
-  executive     Executive       @relation(fields: [executiveId], references: [id], onDelete: Restrict)
+  id            String           @id @default(uuid(7)) @db.Uuid
+  executiveId   String           @db.Uuid
+  executive     Executive        @relation(fields: [executiveId], references: [id], onDelete: Restrict)
   title         String
   description   String?
-  venueId       String?         @db.Uuid
-  venue         Venue?          @relation(fields: [venueId], references: [id], onDelete: SetNull)
+  venueId       String?          @db.Uuid
+  venue         Venue?           @relation(fields: [venueId], references: [id], onDelete: SetNull)
   officialStart DateTime
   officialEnd   DateTime
   expectedEnd   DateTime?
-  status        ProgrammeStatus @default(PLANNED)
-  kind          ProgrammeKind   @default(OFFICIAL)
+  status        ProgrammeStatus  @default(PLANNED)
+  kind          ProgrammeKind    @default(OFFICIAL)
+  privacy       ProgrammePrivacy @default(OPEN)
   notes         String?
   /// Optimistic locking: every update must send the version it read.
-  version       Int             @default(1)
+  version       Int              @default(1)
   createdById   String?
   updatedById   String?
-  createdAt     DateTime        @default(now())
-  updatedAt     DateTime        @updatedAt
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
 
   statusEvents   ProgrammeStatusEvent[]
   journeysFrom   Journey[]                @relation("JourneyFrom")
@@ -598,6 +610,7 @@ model Programme {
   changeRequests ProgrammeChangeRequest[]
   invitation     EventInvitation?
   breakAfter     ProgrammeBreak?
+  access         ProgrammeAccess[]
 
   @@index([executiveId, officialStart])
   @@index([status])
@@ -828,6 +841,27 @@ model StaffAccessExecutive {
 
 /// Staff without a login (Staff page): drivers the office books (isDriver) and others such as a
 /// gunman or a PA who does not use the app. Phone and licence number are stored encrypted.
+/// A person chosen to see and manage a private programme: an account or a staff row, never both
+/// (check constraint programme_access_one_person, migration 20261218110000).
+model ProgrammeAccess {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  programmeId String    @db.Uuid
+  programme   Programme @relation(fields: [programmeId], references: [id], onDelete: Cascade)
+  userId      String?
+  user        User?     @relation("ProgrammeAccessUser", fields: [userId], references: [id], onDelete: Cascade)
+  driverId    String?   @db.Uuid
+  driver      Driver?   @relation(fields: [driverId], references: [id], onDelete: Cascade)
+  createdById String?
+  createdBy   User?     @relation("ProgrammeAccessGiver", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt   DateTime  @default(now())
+
+  @@unique([programmeId, userId])
+  @@unique([programmeId, driverId])
+  @@index([userId])
+  @@index([driverId])
+  @@map("programme_access")
+}
+
 model Driver {
   id                  String         @id @default(uuid(7)) @db.Uuid
   name                String
@@ -851,15 +885,16 @@ model Driver {
   createdAt           DateTime       @default(now())
   updatedAt           DateTime       @updatedAt
 
-  defaultFor   Vehicle[]           @relation("DefaultDriver")
-  segments     JourneySegment[]
-  telegramLink DriverTelegramLink?
-  dayPeople    DayPerson[]
-  dayDrivers   DayDriver[]
-  liveLocation LiveLocation[]
-  expensesPaid Expense[]
-  staffMoney   StaffMoney[]
-  answers      PromptAnswer[]
+  defaultFor    Vehicle[]           @relation("DefaultDriver")
+  segments      JourneySegment[]
+  telegramLink  DriverTelegramLink?
+  dayPeople     DayPerson[]
+  dayDrivers    DayDriver[]
+  liveLocation  LiveLocation[]
+  expensesPaid  Expense[]
+  staffMoney    StaffMoney[]
+  answers       PromptAnswer[]
+  privateAccess ProgrammeAccess[]
 
   @@index([active, name])
   @@map("drivers")

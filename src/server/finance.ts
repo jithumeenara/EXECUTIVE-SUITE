@@ -1,5 +1,7 @@
 import "server-only";
 import { prisma } from "@/lib/db";
+import { fullWhere } from "@/server/programme-privacy";
+import type { Role } from "@/lib/roles";
 import type { Tx } from "@/lib/audit";
 import type { Prisma } from "@/generated/prisma/client";
 import { AuthorizationError } from "@/lib/authz-error";
@@ -23,6 +25,8 @@ const accountName = { select: { name: true, role: true } } as const;
 export interface MoneyViewer {
   role: string | null;
   anAdmin: string;
+  /** The person reading: a private programme's title shows only when they see it whole. */
+  id?: string;
 }
 
 export function masked<T extends { name: string; role?: string | null } | null>(account: T, viewer?: MoneyViewer): T {
@@ -58,7 +62,17 @@ export async function getMonthStatement(executiveId: string, year: number, month
     db.monthClosing.findFirst({ where: { executiveId, month: start, reopenedAt: null }, include: { closedBy: accountName } }),
     staffLines(executiveId, end, db, viewer),
   ]);
-  const named = <E extends { spentByUser: { name: string; role: string | null } | null }>(e: E): E => ({ ...e, spentByUser: masked(e.spentByUser, viewer) });
+  // The money always counts; the programme it was for is named only to those who see it whole.
+  const linked = [...new Set([...expenses, ...pending, ...rejected].flatMap((e) => (e.programmeId ? [e.programmeId] : [])))];
+  const seen =
+    viewer?.id && linked.length > 0
+      ? new Set((await db.programme.findMany({ where: { id: { in: linked }, ...fullWhere({ id: viewer.id, role: viewer.role as Role }) }, select: { id: true } })).map((p) => p.id))
+      : null;
+  const named = <E extends { programmeId: string | null; programme: { id: string; title: string } | null; spentByUser: { name: string; role: string | null } | null }>(e: E): E => ({
+    ...e,
+    spentByUser: masked(e.spentByUser, viewer),
+    ...(seen && e.programmeId && !seen.has(e.programmeId) ? { programmeId: null, programme: null } : {}),
+  });
 
   const opening = (advBefore._sum.amountPaise ?? 0) - (expBefore._sum.amountPaise ?? 0);
   const advanceTotal = advances.reduce((s, a) => s + a.amountPaise, 0);

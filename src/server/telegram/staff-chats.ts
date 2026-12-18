@@ -1,6 +1,7 @@
 import "server-only";
 import { say, staffLang, type TgLang } from "@/lib/tg-lang";
 import { prisma } from "@/lib/db";
+import { STAFF_ACCESS, staffRowsSeeing, staffRowsSeeingTrip } from "@/server/programme-privacy";
 import type { Prisma } from "@/generated/prisma/client";
 import { AuthorizationError } from "@/lib/authz-error";
 import { ROLES, type Role } from "@/lib/permissions";
@@ -15,6 +16,7 @@ import { getTwoFactorPolicy } from "@/server/system-settings";
 import { extendProgrammeBy, recordProgrammeHeld, setProgrammeStatus, type Actor } from "@/server/programme-status";
 import { TripRefusal, markTrip } from "@/server/trip-marks";
 import { telegramRole } from "./links";
+import { executiveLabel } from "@/lib/executive-label";
 
 // The chats of staff (DriverTelegramLink, or the account's own TelegramLink for somebody who works as
 // a PA or Admin: then one chat has both): who they belong to, what they may be shown, and the taps
@@ -97,6 +99,9 @@ export function withDayDrivers<T extends OnDay>(people: T[], drivers: Pick<DayDr
   return [...people.filter((p) => !all.some((d) => d.executiveId === p.executiveId && d.driverId === p.driverId)), ...all];
 }
 
+/** Both ends of a trip, with who may see them (private programmes). */
+const TRIP_ENDS = { fromProgramme: { select: STAFF_ACCESS }, toProgramme: { select: STAFF_ACCESS } } as const;
+
 /** One IST day for these staff: the executives they go with or drive, programmes (no drafts) and trips. */
 export async function loadDay(date: string, driverIds: string[]): Promise<DayData> {
   const { start, end } = istDayRange(date);
@@ -111,25 +116,25 @@ export async function loadDay(date: string, driverIds: string[]): Promise<DayDat
   const [programmes, segments, bare] = await Promise.all([
     prisma.programme.findMany({
       where: { executiveId: { in: executiveIds }, status: { not: "DRAFT" }, officialStart: { gte: start, lt: end } },
-      select: { id: true, executiveId: true, title: true, officialStart: true, officialEnd: true, status: true, venue: { select: { name: true } } },
+      select: { id: true, executiveId: true, title: true, officialStart: true, officialEnd: true, status: true, venue: { select: { name: true } }, ...STAFF_ACCESS },
     }),
     prisma.journeySegment.findMany({
       where: { departAt: { gte: start, lt: end }, OR: [{ journey: { ...active, executiveId: { in: executiveIds } } }, { driverId: { in: driverIds }, journey: active }] },
-      select: { id: true, mode: true, fromPlace: true, toPlace: true, departAt: true, arriveAt: true, reference: true, driverId: true, driverName: true, vehicleNumber: true, pickupPoint: true, journey: { select: { executiveId: true, status: true } } },
+      select: { id: true, mode: true, fromPlace: true, toPlace: true, departAt: true, arriveAt: true, reference: true, driverId: true, driverName: true, vehicleNumber: true, pickupPoint: true, journey: { select: { executiveId: true, status: true, ...TRIP_ENDS } } },
     }),
     // A trip with no legs yet: only from where to where, and when.
     prisma.journey.findMany({
       where: { executiveId: { in: executiveIds }, plannedDeparture: { gte: start, lt: end }, segments: { none: {} } },
-      select: { id: true, executiveId: true, origin: true, destination: true, plannedDeparture: true, plannedArrival: true, status: true },
+      select: { id: true, executiveId: true, origin: true, destination: true, plannedDeparture: true, plannedArrival: true, status: true, ...TRIP_ENDS },
     }),
   ]);
   const ids = [...new Set([...executiveIds, ...segments.map((s) => s.journey.executiveId)])];
-  const executives = await prisma.executive.findMany({ where: { id: { in: ids } }, orderBy: [{ name: "asc" }, { id: "asc" }], select: { id: true, name: true } });
+  const executives = await prisma.executive.findMany({ where: { id: { in: ids } }, orderBy: [{ name: "asc" }, { id: "asc" }], select: { id: true, name: true, designation: true } });
   return {
     executives,
     people: people.map((p) => ({ executiveId: p.executiveId, driverId: p.driverId!, from: p.startsAt, until: p.endsAt })),
     // The official times: running over for a few minutes is not a new plan.
-    programmes: programmes.map((p) => ({ id: p.id, executiveId: p.executiveId, start: p.officialStart, end: p.officialEnd, title: p.title, venue: p.venue?.name ?? null, off: offOf(p.status) })),
+    programmes: programmes.map((p) => ({ id: p.id, executiveId: p.executiveId, start: p.officialStart, end: p.officialEnd, title: p.title, venue: p.venue?.name ?? null, off: offOf(p.status), seenBy: staffRowsSeeing(p) })),
     legs: [
       ...segments.map((s) => ({
         id: s.id,
@@ -145,8 +150,9 @@ export async function loadDay(date: string, driverIds: string[]): Promise<DayDat
         vehicle: s.vehicleNumber,
         pickup: s.pickupPoint,
         off: offOf(s.journey.status),
+        seenBy: staffRowsSeeingTrip(s.journey),
       })),
-      ...bare.map((j) => ({ id: j.id, executiveId: j.executiveId, driverId: null, start: j.plannedDeparture, end: j.plannedArrival, mode: "ROAD_OWN_CAR", from: j.origin, to: j.destination, reference: null, driver: null, vehicle: null, pickup: null, off: offOf(j.status) })),
+      ...bare.map((j) => ({ id: j.id, executiveId: j.executiveId, driverId: null, start: j.plannedDeparture, end: j.plannedArrival, mode: "ROAD_OWN_CAR", from: j.origin, to: j.destination, reference: null, driver: null, vehicle: null, pickup: null, off: offOf(j.status), seenBy: staffRowsSeeingTrip(j) })),
     ],
   };
 }
@@ -159,7 +165,7 @@ export const TRIP = {
   actualDeparture: true,
   actualArrival: true,
   status: true,
-  executive: { select: { name: true, active: true } },
+  executive: { select: { name: true, designation: true, active: true } },
   segments: { orderBy: { position: "asc" }, select: { driverId: true, mode: true, fromPlace: true, toPlace: true, departAt: true, arriveAt: true, vehicleNumber: true, pickupPoint: true } },
 } as const satisfies Prisma.JourneySelect;
 export type TripRow = Prisma.JourneyGetPayload<{ select: typeof TRIP }>;
@@ -175,7 +181,7 @@ export function tripCard(who: StaffChat, j: TripRow): TripCard {
   const ends = tripEnds(who, j);
   return {
     id: j.id,
-    executive: j.executive.name,
+    executive: executiveLabel(j.executive),
     plannedDeparture: j.plannedDeparture,
     actualDeparture: j.actualDeparture,
     actualArrival: j.actualArrival,
@@ -196,7 +202,7 @@ const PROGRAMME = {
   expectedEnd: true,
   status: true,
   venue: { select: { name: true } },
-  executive: { select: { name: true, active: true } },
+  executive: { select: { name: true, designation: true, active: true } },
 } as const satisfies Prisma.ProgrammeSelect;
 export type ProgrammeRow = Prisma.ProgrammeGetPayload<{ select: typeof PROGRAMME }>;
 type Marked = Pick<ProgrammeRow, "id" | "executiveId" | "officialStart" | "officialEnd" | "expectedEnd" | "status">;
@@ -213,7 +219,7 @@ export const programmesOn = (now: Date) =>
 export async function staffThere(p: Pick<Marked, "id" | "executiveId" | "officialStart" | "officialEnd">): Promise<Set<string>> {
   const date = istDateKey(p.officialStart);
   const { start, end } = istDayRange(date);
-  const [added, trips, next, drivers] = await Promise.all([
+  const [added, trips, next, drivers, privacy] = await Promise.all([
     prisma.dayPerson.findMany({ where: { executiveId: p.executiveId, date: parseDateKey(date)!, driverId: { not: null } }, select: { driverId: true, startsAt: true, endsAt: true } }),
     prisma.journey.findMany({
       where: { executiveId: p.executiveId, status: { not: "CANCELLED" }, OR: [{ toProgrammeId: p.id }, { fromProgrammeId: p.id }, { plannedDeparture: { gte: start, lt: end } }] },
@@ -221,13 +227,17 @@ export async function staffThere(p: Pick<Marked, "id" | "executiveId" | "officia
     }),
     prisma.programme.findFirst({ where: { executiveId: p.executiveId, id: { not: p.id }, status: { notIn: ["DRAFT", "CANCELLED", "POSTPONED"] }, officialStart: { gte: p.officialStart } }, orderBy: { officialStart: "asc" }, select: { officialStart: true } }),
     driversOfDay(date, [p.executiveId]),
+    prisma.programme.findUnique({ where: { id: p.id }, select: STAFF_ACCESS }),
   ]);
   const people = withDayDrivers(added.map((x) => ({ ...x, executiveId: p.executiveId })), [...drivers.values()]);
-  return staffAtEnd(
+  // A private programme: only the staff it was given to are asked "Is it over?" (and may answer).
+  const seeing = privacy ? staffRowsSeeing(privacy) : null;
+  const there = staffAtEnd(
     { id: p.id, start: p.officialStart, end: p.officialEnd, next: next?.officialStart ?? null },
     people.map((x) => ({ driverId: x.driverId, from: x.startsAt, until: x.endsAt })),
     trips.map((t) => ({ ...t, departs: t.plannedDeparture, drivers: t.segments.map((s) => s.driverId) })),
   );
+  return seeing ? new Set([...there].filter((id) => seeing.includes(id))) : there;
 }
 
 /** Their login, if any, lets them mark this programme. (Whether they are there: staffThere.) */
@@ -237,7 +247,7 @@ export const loginMarks = (who: StaffChat, p: Marked, now: Date) =>
 /** `tapped`: after an answer; a programme that goes on then shows until when. */
 export function overCard(p: ProgrammeRow, tapped: boolean): OverCard {
   const state = offOf(p.status) ?? (p.status === "COMPLETED" ? "over" : tapped ? "longer" : "ask");
-  return { id: p.id, title: p.title, venue: p.venue?.name ?? null, executive: p.executive.name, start: p.officialStart, end: effectiveEnd(p), state };
+  return { id: p.id, title: p.title, venue: p.venue?.name ?? null, executive: executiveLabel(p.executive), start: p.officialStart, end: effectiveEnd(p), state };
 }
 
 /** The short notes shown when a button is tapped, in the person's language. */

@@ -11,6 +11,7 @@ import { executiveIdsFor } from "@/server/visibility";
 import { isTwoFactorRequired } from "@/lib/two-factor-policy";
 import { getTwoFactorPolicy } from "@/server/system-settings";
 import { AuthorizationError } from "@/lib/authz-error";
+import { fullWhere } from "@/server/programme-privacy";
 
 // Data Access Layer: every page, Server Action and Route Handler calls one of these.
 // Server Actions are public POST endpoints, so the check must happen inside each one,
@@ -128,7 +129,8 @@ export async function taskScope(user: CurrentUser) {
   if (user.role === "executive" || user.role === "staff") return { assigneeId: user.id };
   const ids = await visibleExecutiveIds(user);
   if (ids === null) return {};
-  return { OR: [{ assigneeId: user.id }, { programmeId: null }, { programme: { executiveId: { in: ids } } }] };
+  // A task of a private programme shows only to those who see the programme whole (or to its assignee).
+  return { OR: [{ assigneeId: user.id }, { programmeId: null }, { programme: { executiveId: { in: ids }, ...fullWhere(user) } }] };
 }
 
 /** Prisma `where` fragment limiting rows to visible executives. */

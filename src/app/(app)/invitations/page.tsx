@@ -10,6 +10,7 @@ import { fmt } from "@/i18n";
 import { getDictionary, getLocale } from "@/i18n/server";
 import { shortDate, shortDay } from "@/i18n/dates";
 import type { Prisma } from "@/generated/prisma/client";
+import { linkedWhere } from "@/server/programme-privacy";
 
 export async function generateMetadata(): Promise<Metadata> {
   return { title: (await getDictionary()).invitations.title };
@@ -31,7 +32,8 @@ export default async function InvitationsPage({ searchParams }: PageProps<"/invi
   const sp = await searchParams;
   const view: View = typeof sp.view === "string" && sp.view in VIEWS ? (sp.view as View) : "open";
   const q = typeof sp.q === "string" ? sp.q.trim().slice(0, 80) : "";
-  const scope = await executiveFilter(user);
+  // An invitation now on the schedule as a private programme this person was not given is left out.
+  const scope = { ...(await executiveFilter(user)), AND: [linkedWhere(user)] } satisfies Prisma.EventInvitationWhereInput;
   const search: Prisma.EventInvitationWhereInput = q
     ? { OR: ["eventTitle", "fromName", "organisation", "reference", "place"].map((f) => ({ [f]: { contains: q, mode: "insensitive" } })) }
     : {};

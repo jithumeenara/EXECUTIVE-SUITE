@@ -13,6 +13,8 @@ import { executiveIdsFor } from "@/server/visibility";
 import { lockTelegramChat } from "@/server/telegram/links";
 import { staffChats, withDayDrivers } from "@/server/telegram/staff-chats";
 import type { Role } from "@/lib/permissions";
+import { executiveLabel } from "@/lib/executive-label";
+import { BUSY_STATUSES, fullWhere, journeyWhere, seesAllPrivate, type PlanViewer } from "@/server/programme-privacy";
 
 // Live location: what somebody shares with the bot on Telegram, kept as one sealed position for each
 // chat (live_locations) and shown to the office of that executive only. Written over, never added to;
@@ -69,7 +71,7 @@ async function dayOf(who: LivePerson, began: Date, now: Date): Promise<LiveFor> 
   );
 }
 
-const NAMES = { user: { select: { name: true } }, driver: { select: { name: true } }, executive: { select: { name: true } } } as const;
+const NAMES = { user: { select: { name: true } }, driver: { select: { name: true } }, executive: { select: { name: true, designation: true } } } as const;
 const nameOf = (r: { user: { name: string } | null; driver: { name: string } | null }) => r.driver?.name ?? r.user?.name ?? "";
 
 /** Removes what this chat shared (all of it, or only one message's). True when there was something. */
@@ -142,7 +144,7 @@ export async function shareLive(who: LivePerson, p: SharedPosition, now = new Da
     const row = await tx.liveLocation.upsert({ where: { chatId: p.chatId }, create: { chatId: p.chatId, sharedAt: p.sentAt, ...data }, update: { ...data, sharedAt: p.sentAt }, select: NAMES });
     if (before?.messageId === p.messageId && before.executiveId === whose.executiveId) return null;
     await audit(tx, { actorId: who.userId, action: "live.start", entityType: "executive", entityId: whose.executiveId, summary: `${nameOf(row)} shares live location with the office of ${row.executive.name} (Telegram)` });
-    return p.edit ? null : LIVE_WORDS.started(row.executive.name);
+    return p.edit ? null : LIVE_WORDS.started(executiveLabel(row.executive));
   });
 }
 
@@ -183,8 +185,54 @@ export interface LiveView extends Point {
   map: string | null;
 }
 
-/** Who shares a position on this executive's day now. The caller has checked that it is the office and may see the executive. */
-export async function liveNow(executiveId: string, now = new Date()): Promise<LiveView[]> {
+/** Around a private programme or trip, positions say where it is: from this long before it until this long after. */
+const PRIVATE_BEFORE_MS = 3 * 3600_000;
+const PRIVATE_AFTER_MS = 3600_000;
+
+/**
+ * Something private of this executive around now that this person does not see whole: a private
+ * programme from 3 h before its start (waiting, the drive there) to 1 h after its end (a position
+ * stays shown 30 minutes), or marked En route or Ongoing (running over, nobody wrote how long); a trip
+ * to or from one from 1 h before it leaves to 1 h after it arrives, or under way. A position then
+ * would show where it is, so nobody's is shown to them.
+ */
+async function privateNow(executiveId: string, viewer: PlanViewer, now: Date): Promise<boolean> {
+  if (seesAllPrivate(viewer)) return false;
+  const soon = new Date(now.getTime() + PRIVATE_BEFORE_MS);
+  const lately = new Date(now.getTime() - PRIVATE_AFTER_MS);
+  const day = new Date(now.getTime() - 24 * 3600_000);
+  const [programmes, trips] = await Promise.all([
+    prisma.programme.count({
+      where: {
+        executiveId,
+        privacy: { not: "OPEN" },
+        status: { in: [...BUSY_STATUSES] },
+        NOT: fullWhere(viewer),
+        OR: [
+          // Marked En route or Ongoing (either only on its own day): hidden however far the start is.
+          { status: { in: ["EN_ROUTE", "ONGOING"] }, officialStart: { gte: day } },
+          { officialStart: { lte: soon }, OR: [{ officialEnd: { gte: lately } }, { expectedEnd: { gte: lately } }] },
+        ],
+      },
+    }),
+    prisma.journey.count({
+      where: {
+        executiveId,
+        status: { not: "CANCELLED" },
+        NOT: journeyWhere(viewer),
+        OR: [
+          { status: "IN_PROGRESS", plannedDeparture: { gte: day } },
+          { plannedDeparture: { lte: new Date(now.getTime() + PRIVATE_AFTER_MS) }, plannedArrival: { gte: lately } },
+        ],
+      },
+    }),
+  ]);
+  return programmes + trips > 0;
+}
+
+/** Who shares a position on this executive's day now, as `viewer` may see it. The caller has checked that it is the office and may see the executive. */
+export async function liveNow(executiveId: string, viewer: PlanViewer, now = new Date()): Promise<LiveView[]> {
+  if (await privateNow(executiveId, viewer, now)) return [];
   const rows = await prisma.liveLocation.findMany({ where: { executiveId, until: { gt: now }, seenAt: { gt: new Date(now.getTime() - LIVE_GONE_MS) } }, orderBy: { sharedAt: "asc" }, select: { id: true, chatId: true, role: true, positionSealed: true, accuracyM: true, seenAt: true, ...NAMES } });
   if (rows.length === 0) return [];
   const [linked, key] = await Promise.all([linkedChats(rows.map((r) => r.chatId)), embedKey()]);

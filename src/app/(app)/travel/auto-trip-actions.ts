@@ -12,6 +12,7 @@ import { formatTime, parseDateKey, todayKey } from "@/lib/time";
 import { fmt } from "@/i18n";
 import { getDictionary } from "@/i18n/server";
 import { getDayPlan } from "@/server/day-plan";
+import { pageViewer } from "@/server/programme-privacy";
 
 const Schema = z.object({
   executiveId: uuid,
@@ -37,7 +38,7 @@ export async function planDayTrips(_: FormState, formData: FormData): Promise<Fo
 
     const executive = await prisma.executive.findUnique({ where: { id: executiveId }, select: { id: true, defaultBufferMinutes: true } });
     if (!executive) return { error: t.nothing };
-    const plan = await getDayPlan(executive, date);
+    const plan = await getDayPlan(executive, date, await pageViewer(user));
     const wanted = tripDrafts(plan.analysis.programmes, plan.analysis.gaps, plan.estimates).drafts.filter((d) => shown.has(gapKey(d.fromId, d.toId)));
 
     const made = await prisma.$transaction(async (tx) => {

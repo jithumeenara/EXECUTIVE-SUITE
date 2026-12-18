@@ -26,7 +26,7 @@ export default async function FinancePage({ searchParams }: PageProps<"/finance"
 
   const monthKey = typeof sp.month === "string" && /^\d{4}-(0[1-9]|1[0-2])$/.test(sp.month) ? sp.month : todayKey().slice(0, 7);
   const [year, m] = monthKey.split("-").map(Number);
-  const [st, approver] = await Promise.all([getMonthStatement(executive.id, year, m - 1, undefined, { role: user.role, anAdmin: (await getDictionary()).common.anAdmin }), isScheduleApprover(user, executive.id)]);
+  const [st, approver] = await Promise.all([getMonthStatement(executive.id, year, m - 1, undefined, { id: user.id, role: user.role, anAdmin: (await getDictionary()).common.anAdmin }), isScheduleApprover(user, executive.id)]);
   const label = monthName(year, m - 1, locale);
   const shift = (n: number) => new Date(Date.UTC(year, m - 1 + n, 1)).toISOString().slice(0, 7);
   const qs = (month: string) => `month=${month}&exec=${executive.id}`;

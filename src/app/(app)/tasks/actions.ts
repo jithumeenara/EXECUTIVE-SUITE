@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
+import { assertSeesProgramme } from "@/server/programme-privacy";
 import { audit } from "@/lib/audit";
 import { AuthorizationError, EVERYONE, MANAGERS, assertExecutiveVisible, authorize, taskScope, type CurrentUser } from "@/lib/authz";
 
@@ -41,6 +42,7 @@ export async function saveTask(_: FormState, formData: FormData): Promise<FormSt
       const prog = await prisma.programme.findUnique({ where: { id: data.programmeId }, select: { executiveId: true } });
       if (!prog) return { error: "Choose a valid programme.", fieldErrors: { programmeId: "Choose a valid programme." } };
       await assertExecutiveVisible(user, prog.executiveId);
+      await assertSeesProgramme(user, data.programmeId);
     }
     if (id && !(await visibleTask(user, id))) throw new AuthorizationError("This task no longer exists.");
     // "keep": the person already holding the task, whom this user may not see (src/lib/hidden-admin.ts).

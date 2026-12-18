@@ -2,6 +2,7 @@ import { connection, NextResponse } from "next/server";
 import { z } from "zod";
 import { authorize, visibleExecutiveIds } from "@/lib/authz";
 import { prisma } from "@/lib/db";
+import { seesProgramme } from "@/server/programme-privacy";
 import { audit } from "@/lib/audit";
 import { readStoredFile } from "@/server/attachments";
 
@@ -22,7 +23,7 @@ export async function GET(request: Request, ctx: RouteContext<"/api/attachments/
 
   const a = await prisma.programmeAttachment.findUnique({ where: { id }, include: { programme: { select: { id: true, executiveId: true, title: true } } } });
   const visible = a ? await visibleExecutiveIds(user) : null;
-  if (!a || (visible !== null && !visible.includes(a.programme.executiveId))) {
+  if (!a || (visible !== null && !visible.includes(a.programme.executiveId)) || !(await seesProgramme(user, a.programme.id))) {
     return NextResponse.json({ error: "Not found" }, { status: 404, headers: NO_STORE });
   }
   const bytes = await readStoredFile(a.storageKey);

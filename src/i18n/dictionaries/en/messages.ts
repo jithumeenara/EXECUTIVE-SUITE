@@ -50,7 +50,7 @@ export const messages = {
   // A wedding, birthday or function the executive did not attend: a task for the Primary PA.
   missed: {
     task: { WEDDING: "Send wedding wishes: {title}", BIRTHDAY: "Send birthday wishes: {title}", FUNCTION: "Send wishes: {title}" },
-    detail: "{executive} did not attend “{title}” on {day} ({why}). Call or send wishes, or plan a visit. Mark this task done when it is done.",
+    detail: "{executive} did not attend “{title}” on {day} ({why}). Call, send a card or letter with wishes, or plan a visit. Mark this task done when it is done.",
     why: { cancelled: "cancelled", postponed: "postponed", notMarked: "not marked as attended" },
     title: "New task: send wishes",
     body: "{executive} did not attend “{title}”. The task is due {due}.",

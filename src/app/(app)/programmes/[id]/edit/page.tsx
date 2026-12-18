@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { Card, CardBody, PageHeader } from "@/components/ui";
 import { MANAGERS, requireUser, visibleExecutiveIds } from "@/lib/authz";
 import { prisma } from "@/lib/db";
+import { seesProgramme } from "@/server/programme-privacy";
 import { parseISTDateTime, toInputDateTime } from "@/lib/time";
 import { listVisibleExecutives } from "@/server/executives";
 import { venueOptions } from "@/server/options";
@@ -29,6 +30,7 @@ export default async function EditProgrammePage({ params, searchParams }: PagePr
   const p = await prisma.programme.findUnique({ where: { id } }).catch(() => null);
   const visible = await visibleExecutiveIds(user);
   if (!p || (visible && !visible.includes(p.executiveId))) notFound();
+  if (!(await seesProgramme(user, p.id))) notFound();
   const [executives, venues, google] = await Promise.all([listVisibleExecutives(user, { includeInactive: true }), venueOptions(), mapsReady()]);
   const contacts = (await contactsFor([p.id])).get(p.id) ?? [];
   const approvalNeeded = isProtected(p.status) && !(await isScheduleApprover(user, p.executiveId));

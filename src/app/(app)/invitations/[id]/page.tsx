@@ -2,6 +2,7 @@ import { LockForm } from "@/components/form";
 import type { Metadata } from "next";
 import { ChangeList } from "@/components/change-list";
 import Link from "next/link";
+import { ProgrammeLink } from "@/components/programme-link";
 import { notFound } from "next/navigation";
 import { CalendarDays, CalendarPlus, History, Mail, Pencil } from "lucide-react";
 import { CallIcon } from "@/components/call-buttons";
@@ -20,6 +21,7 @@ import { changeLog } from "@/server/change-log";
 import { checkProgrammeSlot } from "@/server/day-plan";
 import { deleteInvitation, markInvitationReplied } from "../actions";
 import { InvitationDecisionForm } from "../invitation-forms";
+import { pageViewer, seesProgramme } from "@/server/programme-privacy";
 
 export async function generateMetadata(): Promise<Metadata> {
   return { title: (await getDictionary()).invitations.editPage.back };
@@ -43,14 +45,18 @@ export default async function InvitationPage({ params }: PageProps<"/invitations
     .catch(() => null);
   const visible = await visibleExecutiveIds(user);
   if (!inv || (visible && !visible.includes(inv.executiveId))) notFound();
+  // On the schedule as a private programme this person was not given: the invitation is theirs no more.
+  if (inv.programme && !(await seesProgramme(user, inv.programme.id))) notFound();
 
   const st = INVITATION_STATUS[inv.status];
   const urgency = replyUrgency({ status: inv.status, replyBy: inv.replyBy ? toInputDate(inv.replyBy) : null, replied: Boolean(inv.repliedAt) }, todayKey());
+  // A private programme made from it is named only to those who see it whole.
+  const programme = inv.programme && (await seesProgramme(user, inv.programme.id)) ? inv.programme : null;
   // The executive's day at the invited time, with the same clash check as a new programme.
   const assumedEnd = inv.eventStart ? (inv.eventEnd ?? addMinutes(inv.eventStart, 60)) : null;
   const day =
     inv.eventStart && assumedEnd && !inv.programme
-      ? await checkProgrammeSlot(inv.executive, { title: inv.eventTitle, start: inv.eventStart, end: assumedEnd, venueId: inv.venueId })
+      ? await checkProgrammeSlot(inv.executive, { title: inv.eventTitle, start: inv.eventStart, end: assumedEnd, venueId: inv.venueId }, await pageViewer(user))
       : null;
   // "No venue" is not a clash: say it once, only when there is other travel to check.
   const issues = day ? day.issues.filter((i) => i.kind !== "MISSING_VENUE") : [];
@@ -83,12 +89,12 @@ export default async function InvitationPage({ params }: PageProps<"/invitations
 
       <div className="grid gap-5 lg:grid-cols-3">
         <div className="min-w-0 space-y-5 lg:col-span-2">
-          {inv.programme && (
+          {programme && (
             <Alert tone="success" title={t.onSchedule}>
-              <Link href={`/programmes/${inv.programme.id}`} className="font-semibold underline">
-                {inv.programme.title}
+              <Link href={`/programmes/${programme.id}`} className="font-semibold underline">
+                {programme.title}
               </Link>
-              {fmt(t.onScheduleRest, { day: longDay(inv.programme.officialStart, locale), time: formatTime(inv.programme.officialStart), status: dict.status[inv.programme.status].toLowerCase() })}
+              {fmt(t.onScheduleRest, { day: longDay(programme.officialStart, locale), time: formatTime(programme.officialStart), status: dict.status[programme.status].toLowerCase() })}
             </Alert>
           )}
           {inv.status === "ACCEPTED" && !inv.programme && manage && (
@@ -145,10 +151,10 @@ export default async function InvitationPage({ params }: PageProps<"/invitations
                         <span className="tabular-nums font-semibold">
                           {formatTime(o.start)}–{formatTime(o.end)}
                         </span>
-                        <Link href={`/programmes/${o.id}`} className="min-w-0 flex-1 break-words hover:underline">
+                        <ProgrammeLink id={o.id} className="min-w-0 flex-1 break-words hover:underline">
                           {o.title}
                           {o.venueName && <span className="text-muted"> · {o.venueName}</span>}
-                        </Link>
+                        </ProgrammeLink>
                         <Badge tone={PROGRAMME_STATUS[o.status].tone}>{dict.status[o.status]}</Badge>
                       </li>
                     ))}

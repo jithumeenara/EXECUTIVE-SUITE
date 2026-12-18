@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { Card, CardBody, CardHeader, PageHeader } from "@/components/ui";
 import { MANAGERS, executiveFilter, requireUser } from "@/lib/authz";
 import { prisma } from "@/lib/db";
+import { journeyWhere } from "@/server/programme-privacy";
 import { formatTime, toInputDate } from "@/lib/time";
 import { getDictionary, getLocale } from "@/i18n/server";
 import { shortDate } from "@/i18n/dates";
@@ -23,7 +24,7 @@ export default async function VehiclePage({ params }: PageProps<"/travel/fleet/v
   const [drivers, trips] = await Promise.all([
     prisma.driver.findMany({ where: { OR: [{ active: true, isDriver: true }, { id: v.defaultDriverId ?? undefined }] }, orderBy: { name: "asc" }, select: { id: true, name: true } }),
     prisma.journeySegment.findMany({
-      where: { vehicleId: id, journey: await executiveFilter(user) },
+      where: { vehicleId: id, journey: { ...(await executiveFilter(user)), ...journeyWhere(user) } },
       orderBy: { departAt: "desc" },
       take: 10,
       select: { id: true, departAt: true, fromPlace: true, toPlace: true, journeyId: true, driverName: true },

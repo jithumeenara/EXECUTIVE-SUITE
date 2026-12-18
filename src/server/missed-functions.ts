@@ -1,5 +1,6 @@
 import "server-only";
 import { prisma } from "@/lib/db";
+import { whoSees } from "@/server/programme-privacy";
 import { audit } from "@/lib/audit";
 import { MISSED_LOOKBACK_DAYS, followUpDue, missedKey, missedReason, type PersonalKind } from "@/lib/programme-kind";
 import { oneLine } from "@/lib/schedule-alerts";
@@ -8,6 +9,7 @@ import { DEFAULT_LOCALE, fmt, isLocale } from "@/i18n";
 import { longDay, shortDay } from "@/i18n/dates";
 import { dictionaryFor } from "@/i18n/server";
 import { notify } from "@/server/notices";
+import { executiveLabel } from "@/lib/executive-label";
 
 const notBanned = { OR: [{ banned: false }, { banned: null }] };
 
@@ -47,17 +49,20 @@ export async function runMissedFunctions(now = new Date()): Promise<number> {
     try {
       made += await prisma.$transaction(async (tx) => {
         // Checked again here: someone may have marked it attended a moment ago.
-        const p = await tx.programme.findUnique({ where: { id: m.id }, select: { id: true, title: true, kind: true, status: true, officialEnd: true, executiveId: true, executive: { select: { name: true } } } });
+        const p = await tx.programme.findUnique({ where: { id: m.id }, select: { id: true, title: true, kind: true, status: true, officialEnd: true, executiveId: true, executive: { select: { name: true, designation: true } } } });
         const why = p ? missedReason(p, now) : null;
         if (!p || !why) return 0;
         const claimed = await tx.reminderLog.createMany({ data: [{ key: missedKey(p.id) }], skipDuplicates: true });
         if (claimed.count === 0) return 0;
-        const primary = await tx.executiveAssignment.findFirst({
+        const firstPrimary = await tx.executiveAssignment.findFirst({
           // Someone who can sign in: not blocked, not deleted, and not a staff member who left.
           where: { executiveId: p.executiveId, role: "PRIMARY", user: { role: { in: ["pa", "admin"] }, deletedAt: null, ...notBanned, NOT: { staffMember: { is: { active: false } } } } },
           orderBy: { createdAt: "asc" },
           select: { user: { select: { id: true, locale: true } } },
         });
+        // A private programme the Primary PA may not see: the task is left unassigned, so only the
+        // Admins (and the people chosen for it) see it (src/server/programme-privacy.ts).
+        const primary = firstPrimary && (await whoSees(p.id, [firstPrimary.user.id], tx)).length > 0 ? firstPrimary : null;
         const locale = isLocale(primary?.user.locale) ? primary.user.locale : DEFAULT_LOCALE;
         const w = dictionaryFor(locale).messages.missed;
         const title = oneLine(p.title).slice(0, 150);
@@ -65,7 +70,7 @@ export async function runMissedFunctions(now = new Date()): Promise<number> {
         const task = await tx.task.create({
           data: {
             title: fmt(w.task[p.kind as PersonalKind], { title }).slice(0, 200),
-            description: fmt(w.detail, { executive: p.executive.name, title, day: longDay(p.officialEnd, locale), why: w.why[why] }),
+            description: fmt(w.detail, { executive: executiveLabel(p.executive), title, day: longDay(p.officialEnd, locale), why: w.why[why] }),
             priority: "MEDIUM",
             dueAt,
             assigneeId: primary?.user.id ?? null,
@@ -78,7 +83,7 @@ export async function runMissedFunctions(now = new Date()): Promise<number> {
           await notify(tx, [primary.user.id], {
             kind: "task.new",
             href: "/tasks",
-            say: (t, l) => ({ title: t.messages.missed.title, body: fmt(t.messages.missed.body, { executive: p.executive.name, title, due: shortDay(dueAt, l) }) }),
+            say: (t, l) => ({ title: t.messages.missed.title, body: fmt(t.messages.missed.body, { executive: executiveLabel(p.executive), title, due: shortDay(dueAt, l) }) }),
           });
         }
         return 1;

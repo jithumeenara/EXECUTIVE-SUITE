@@ -11,6 +11,7 @@ import { formatTime } from "@/lib/time";
 import { fmt } from "@/i18n";
 import { getDictionary } from "@/i18n/server";
 import { MAX_LEG_DELAY, recordLegArrived, setLegDelay, type LegActor } from "@/server/leg-status";
+import { assertSeesJourney } from "@/server/programme-privacy";
 import { UploadRejected, prepareUpload, removeStoredFile, storeFile } from "@/server/attachments";
 
 // A leg on the trip page: how late it runs, that it arrived, and its tickets. Office only (Global
@@ -18,7 +19,12 @@ import { UploadRejected, prepareUpload, removeStoredFile, storeFile } from "@/se
 
 const TICKETS_PER_LEG = 5;
 
-const office = (user: CurrentUser): LegActor => ({ id: user.id, name: user.name, channel: "web", check: (executiveId) => assertExecutiveVisible(user, executiveId) });
+const office = (user: CurrentUser): LegActor => ({ id: user.id, name: user.name, channel: "web", check: async (executiveId, journeyId) => {
+    await assertExecutiveVisible(user, executiveId);
+    // A trip to or from a private programme this person was not given is not theirs to change.
+    await assertSeesJourney(user, journeyId);
+  },
+});
 
 const DelaySchema = z.object({ id: uuid, minutes: z.coerce.number().int().min(0).max(MAX_LEG_DELAY), was: z.coerce.number().int().min(0).max(MAX_LEG_DELAY), note: optionalText(200) });
 
@@ -62,6 +68,7 @@ export async function uploadTicket(_: FormState, formData: FormData): Promise<Fo
     const leg = await prisma.segmentTicket.count({ where: { segmentId } }).then(async (count) => ({ count, s: await prisma.journeySegment.findUnique({ where: { id: segmentId }, select: { journeyId: true, toPlace: true, journey: { select: { executiveId: true } } } }) }));
     if (!leg.s) return { error: t.errors.gone };
     await assertExecutiveVisible(user, leg.s.journey.executiveId);
+    await assertSeesJourney(user, leg.s.journeyId);
     if (leg.count >= TICKETS_PER_LEG) return { error: fmt(t.errors.tooMany, { n: TICKETS_PER_LEG }) };
     const prepared = await prepareUpload(file);
     storedKey = await storeFile(prepared);
@@ -94,6 +101,7 @@ export async function deleteTicket(_: FormState, formData: FormData): Promise<Fo
       return { ok: true };
     }
     await assertExecutiveVisible(user, ticket.segment.journey.executiveId);
+    await assertSeesJourney(user, ticket.segment.journeyId);
     const gone = await prisma.$transaction(async (tx) => {
       const res = await tx.segmentTicket.deleteMany({ where: { id } });
       if (res.count) await audit(tx, { actorId: user.id, action: "ticket.delete", entityType: "journey", entityId: ticket.segment.journeyId, summary: `Removed ticket “${ticket.fileName}” from the leg to ${ticket.segment.toPlace}`, data: { ticketId: id, sha256: ticket.sha256 } });

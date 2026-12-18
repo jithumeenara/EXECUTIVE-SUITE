@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { ProgrammeLink } from "@/components/programme-link";
 import { AlertTriangle, Car, CheckCircle2, ChevronDown, CircleHelp, Coffee, MapPin, OctagonAlert } from "lucide-react";
 import { AlertBar } from "@/components/alert-bar";
 import { Badge, cn } from "@/components/ui";
@@ -84,14 +85,14 @@ export async function DayTimeline({ plan, canManage, now = new Date() }: { plan:
               {/* Cancelled or postponed: muted and struck through (no opacity, so the text keeps its contrast). */}
               <div className={cn("rounded-xl px-3 py-2.5", live && "bg-brand-50")}>
                 <div className="flex flex-wrap items-start justify-between gap-x-2 gap-y-1">
-                  <Link href={`/programmes/${p.id}`} className={cn("min-w-0 font-semibold leading-snug hover:underline", inactive && "text-muted line-through")}>
+                  <ProgrammeLink id={p.id} className={cn("min-w-0 font-semibold leading-snug hover:underline", inactive && "text-muted line-through")}>
                     {p.title}
-                  </Link>
+                  </ProgrammeLink>
                   {/* Only statuses worth noticing; "Planned" is the normal case. The delay shows as "Expected about …". */}
                   {p.status !== "PLANNED" && <Badge tone={st.tone}>{t.status[p.status]}</Badge>}
                 </div>
                 <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted">
-                  {p.venue ? (
+                  {p.masked ? null : p.venue ? (
                     <span className="inline-flex min-w-0 items-center gap-1">
                       <MapPin className="size-3.5 shrink-0 text-brand-600" aria-hidden="true" />
                       {map ? (
@@ -179,13 +180,15 @@ type Place = NonNullable<DayProgramme["venue"]>;
 const spot = (v: Place) => (v.latitude !== null && v.longitude !== null ? `${v.latitude},${v.longitude}` : [v.name, v.district].filter(Boolean).join(", "));
 
 async function GapRow({ gap, from, to, canManage, t, locale }: { gap: Gap; from: DayProgramme; to: DayProgramme; canManage: boolean; t: Dictionary; locale: Locale }) {
+  // Next to a "Busy" programme (private, not theirs) nothing can be planned or changed: they do not know where it is.
+  const may = canManage && !from.masked && !to.masked;
   const s = gapStyle[gap.status];
   const d = (m: number) => durationText(m, locale);
   const travel = gap.travelMinutes === null ? t.timeline.travelUnknown : gap.travelMinutes === 0 ? t.timeline.sameVenue : fmt(t.timeline.travel, { time: d(gap.travelMinutes) });
   const leave = gap.leaveBy && gap.travelMinutes !== 0 ? fmt(t.timeline.leaveBy, { time: formatTime(gap.leaveBy) }) : null;
   const link = gap.journeyId
     ? { href: `/travel/${gap.journeyId}`, label: t.timeline.viewJourney }
-    : canManage && gap.travelMinutes !== 0
+    : may && gap.travelMinutes !== 0
       ? { href: `/travel/new?from=${from.id}&to=${to.id}`, label: t.timeline.planTravel }
       : null;
   const own = gap.estimate?.source === "own" ? gap.estimate : null;
@@ -193,9 +196,9 @@ async function GapRow({ gap, from, to, canManage, t, locale }: { gap: Gap; from:
   const samePlace = from.venueId !== null && from.venueId === to.venueId;
   const road = !gap.journeyId && !samePlace && from.venue && to.venue ? { a: from.venue, b: to.venue } : null;
   const pinned = (v: Place) => v.latitude !== null && v.longitude !== null;
-  const google = canManage && road !== null && pinned(road.a) && pinned(road.b) && (await mapsReady());
+  const google = may && road !== null && pinned(road.a) && pinned(road.b) && (await mapsReady());
   // Ways to fix it, offered only: each opens the normal form with the time filled in.
-  const fixes = canManage && gap.status !== "ok" ? gapFixes(gap, { ...from, start: from.officialStart }, { ...to, start: to.officialStart }) : [];
+  const fixes = may && gap.status !== "ok" ? gapFixes(gap, { ...from, start: from.officialStart }, { ...to, start: to.officialStart }) : [];
   const edit = (id: string, s: Date, e: Date) => `/programmes/${id}/edit?start=${encodeURIComponent(toInputDateTime(s))}&end=${encodeURIComponent(toInputDateTime(e))}`;
   return (
     <details className="group mt-1 rounded-xl bg-canvas text-sm">
@@ -256,9 +259,9 @@ async function GapRow({ gap, from, to, canManage, t, locale }: { gap: Gap; from:
             </ul>
           </div>
         )}
-        {(canManage || link) && (
+        {(may || link) && (
           <div className="flex w-full flex-wrap items-center justify-between gap-x-4 gap-y-1 pt-1">
-            {canManage && (
+            {may && (
               <GapEditor
                 from={{ id: from.id, title: from.title }}
                 to={{ id: to.id, title: to.title }}

@@ -9,6 +9,7 @@ import { getDictionary, getLocale } from "@/i18n/server";
 import { durationText, issueText } from "@/lib/issue-text";
 import { shownIssues, slotTone } from "@/lib/quick-add";
 import { NEW_PROGRAMME_ID, checkProgrammeSlot } from "@/server/day-plan";
+import { pageViewer, seesProgramme } from "@/server/programme-privacy";
 
 const NO_STORE = { "Cache-Control": "no-store, private" };
 
@@ -35,7 +36,7 @@ export async function GET(request: NextRequest) {
     await assertExecutiveVisible(user, q.executiveId);
     if (q.id) {
       const existing = await prisma.programme.findUnique({ where: { id: q.id }, select: { executiveId: true } });
-      if (!existing) return NextResponse.json({ error: "Not found" }, { status: 404, headers: NO_STORE });
+      if (!existing || !(await seesProgramme(user, q.id))) return NextResponse.json({ error: "Not found" }, { status: 404, headers: NO_STORE });
       await assertExecutiveVisible(user, existing.executiveId);
     }
     const executive = await prisma.executive.findUnique({ where: { id: q.executiveId }, select: { id: true, defaultBufferMinutes: true } });
@@ -43,7 +44,7 @@ export async function GET(request: NextRequest) {
     const [locale, words] = [await getLocale(), await getDictionary()];
     const t = words.quickAdd;
     const candidate = q.id ?? NEW_PROGRAMME_ID;
-    const r = await checkProgrammeSlot(executive, { id: q.id, title: q.title || t.thisOne, start: q.start, end: q.end, venueId: q.venueId });
+    const r = await checkProgrammeSlot(executive, { id: q.id, title: q.title || t.thisOne, start: q.start, end: q.end, venueId: q.venueId }, await pageViewer(user));
     return NextResponse.json(
       {
         dateKey: r.dateKey,

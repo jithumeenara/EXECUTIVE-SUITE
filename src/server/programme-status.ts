@@ -1,4 +1,5 @@
 import "server-only";
+import { seesProgramme, type PlanViewer } from "@/server/programme-privacy";
 import { programmeAllowed, type StaffAccessView } from "@/lib/staff-access";
 import { prisma } from "@/lib/db";
 import { audit } from "@/lib/audit";
@@ -51,6 +52,8 @@ async function loadVisible(actor: Actor, id: string) {
   if (actor.id === null) throw new AuthorizationError();
   const visible = await executiveIdsFor({ id: actor.id, role: actor.role });
   if (visible && !visible.includes(p.executiveId)) throw new AuthorizationError();
+  // A private programme the person does not see whole is not there for them (src/server/programme-privacy.ts).
+  if (!(await seesProgramme({ id: actor.id, role: actor.role }, p.id))) throw new AuthorizationError("This programme no longer exists.");
   // A staff login marks programmes only when allowed, and only within its schedule range.
   if (actor.role === "staff" && !(actor.staff?.markProgrammes && programmeAllowed(actor.staff, todayKey(), p))) throw new AuthorizationError();
   return p;
@@ -60,10 +63,10 @@ async function loadVisible(actor: Actor, id: string) {
 const OFF_SCHEDULE: ProgrammeStatusValue[] = ["DRAFT", "CANCELLED", "POSTPONED"];
 
 /** Critical clashes the programme would cause back on the schedule (same check as saving it). */
-export async function scheduleClashes(p: { id: string; executiveId: string; title: string; officialStart: Date; officialEnd: Date; venueId: string | null }): Promise<string[]> {
+export async function scheduleClashes(p: { id: string; executiveId: string; title: string; officialStart: Date; officialEnd: Date; venueId: string | null }, viewer: PlanViewer): Promise<string[]> {
   const executive = await prisma.executive.findUnique({ where: { id: p.executiveId }, select: { id: true, defaultBufferMinutes: true } });
   if (!executive) return [];
-  const check = await checkProgrammeSlot(executive, { id: p.id, title: p.title, start: p.officialStart, end: p.officialEnd, venueId: p.venueId });
+  const check = await checkProgrammeSlot(executive, { id: p.id, title: p.title, start: p.officialStart, end: p.officialEnd, venueId: p.venueId }, viewer);
   return check.issues.filter((i) => i.severity === "critical").map((i) => i.message);
 }
 
@@ -101,7 +104,7 @@ export async function setProgrammeStatus(
   // Back on the schedule (from a draft, cancelled or postponed): the same clash check as saving it.
   let clashOverride: { reason: string; clashes: string[] } | null = null;
   if (OFF_SCHEDULE.includes(p.status) && !OFF_SCHEDULE.includes(to)) {
-    const clashes = await scheduleClashes(p);
+    const clashes = await scheduleClashes(p, { id: actor.id ?? "", role: actor.role });
     if (clashes.length > 0) {
       const reason = (opts.clashReason ?? "").trim().slice(0, 300);
       if (reason.length < 5) throw new AuthorizationError(`This time clashes with the day's plan: ${clashes[0]} To go ahead, tick “Save anyway” and give a reason.`);

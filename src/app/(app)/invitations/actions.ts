@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { audit } from "@/lib/audit";
+import { assertSeesProgramme } from "@/server/programme-privacy";
 import { AuthorizationError, MANAGERS, assertExecutiveVisible, authorize } from "@/lib/authz";
 import { dateOnly, enumOf, errorState, formObject, optionalDate, optionalIstDateTime, optionalText, optionalUuid, phone, requiredText, uuid, zodErrors, type FormState } from "@/lib/forms";
 import { DECISION_NOTE_MAX, INVITATION_CHANNELS, INVITATION_STATUS, INVITATION_STATUSES, INVITATION_TRANSITIONS } from "@/lib/invitations";
@@ -51,6 +52,7 @@ export async function saveInvitation(_: FormState, formData: FormData): Promise<
         const before = await tx.eventInvitation.findUnique({ where: { id: existingId }, select: { executiveId: true, programmeId: true } });
         if (!before) throw new AuthorizationError("This invitation no longer exists.");
         await assertExecutiveVisible(user, before.executiveId);
+        if (before.programmeId) await assertSeesProgramme(user, before.programmeId, tx);
         if (before.programmeId && before.executiveId !== data.executiveId) throw new AuthorizationError("A programme was made from this invitation, so it stays with the same executive.");
         const res = await tx.eventInvitation.updateMany({ where: { id: existingId, version: version ?? -1 }, data: { ...data, version: { increment: 1 } } });
         if (res.count === 0) throw new AuthorizationError("Someone else changed this invitation while you were editing. Reload the page and try again.");
@@ -84,6 +86,7 @@ export async function setInvitationStatus(_: FormState, formData: FormData): Pro
     const inv = await prisma.eventInvitation.findUnique({ where: { id }, select: { executiveId: true, status: true, programmeId: true, eventTitle: true, version: true } });
     if (!inv) return { error: "This invitation no longer exists." };
     await assertExecutiveVisible(user, inv.executiveId);
+    if (inv.programmeId) await assertSeesProgramme(user, inv.programmeId);
     if (!INVITATION_TRANSITIONS[inv.status].includes(status)) return { error: `It is already ${INVITATION_STATUS[inv.status].label.toLowerCase()}.` };
     if (inv.programmeId && status !== "ACCEPTED") return { error: "A programme was made from this invitation. Cancel or postpone the programme instead." };
     await prisma.$transaction(async (tx) => {
@@ -114,9 +117,10 @@ export async function markInvitationReplied(formData: FormData) {
   const user = await authorize(MANAGERS);
   const id = uuid.parse(formData.get("id"));
   const sent = formData.get("sent") === "1";
-  const inv = await prisma.eventInvitation.findUnique({ where: { id }, select: { executiveId: true, status: true, eventTitle: true } });
+  const inv = await prisma.eventInvitation.findUnique({ where: { id }, select: { executiveId: true, status: true, eventTitle: true, programmeId: true } });
   if (!inv) throw new AuthorizationError("This invitation no longer exists.");
   await assertExecutiveVisible(user, inv.executiveId);
+  if (inv.programmeId) await assertSeesProgramme(user, inv.programmeId);
   if (sent && inv.status !== "ACCEPTED" && inv.status !== "DECLINED") throw new AuthorizationError("Accept or decline it first.");
   await prisma.$transaction(async (tx) => {
     await tx.eventInvitation.update({ where: { id }, data: { repliedAt: sent ? new Date() : null, version: { increment: 1 } } });

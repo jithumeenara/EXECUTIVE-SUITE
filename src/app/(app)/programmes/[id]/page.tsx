@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { FileText, History, Image as ImageIcon, MapPin, MapPinned, Paperclip, Pencil, Users } from "lucide-react";
-import { Badge, ButtonLink, Card, CardBody, CardHeader, Detail, PageHeader, buttonClass } from "@/components/ui";
+import { FileText, History, Lock, Image as ImageIcon, MapPin, MapPinned, Paperclip, Pencil, Users } from "lucide-react";
+import { Badge, ButtonLink, Card, CardBody, CardHeader, Detail, PageHeader, buttonClass, cn } from "@/components/ui";
 import { ConfirmSubmit } from "@/components/confirm-submit";
 import { IssueBar } from "@/components/day-timeline";
 import { EVERYONE, canManage, requireUser, visibleExecutiveIds } from "@/lib/authz";
@@ -16,6 +16,9 @@ import { formatBytes } from "@/lib/attachment-rules";
 import { deleteProgramme, deleteProgrammeAttachment, withdrawChangeRequest } from "../actions";
 import { DecideRequestForm } from "./change-request-forms";
 import { StatusCard } from "./status-card";
+import { PrivacyEditor } from "./privacy-editor";
+import { choosesPeople } from "@/lib/programme-privacy";
+import { privacyOptions, privacyState, privacyWas } from "@/server/programme-access";
 import { scheduleClashes } from "@/server/programme-status";
 import { fromStored, isProtected } from "@/lib/change-requests";
 import { describeSlot, isScheduleApprover } from "@/server/change-requests";
@@ -40,6 +43,7 @@ import { getDayPeople } from "@/server/day-people";
 import { changeLog, type ChangeLogEntry } from "@/server/change-log";
 import { actorName } from "@/lib/hidden-admin";
 import type { FieldChange } from "@/lib/programme-changes";
+import { pageViewer, seesProgramme } from "@/server/programme-privacy";
 
 export async function generateMetadata(): Promise<Metadata> {
   return { title: dictionaryFor(await getLocale()).programme.title };
@@ -65,6 +69,9 @@ export default async function ProgrammePage({ params }: PageProps<"/programmes/[
     .catch(() => null);
   const visible = await visibleExecutiveIds(user);
   if (!p || (visible && !visible.includes(p.executiveId))) notFound();
+  // A private programme opens only for those who see it whole (src/server/programme-privacy.ts).
+  const viewer = await pageViewer(user);
+  if (!(await seesProgramme(viewer, p.id))) notFound();
 
   const locale = await getLocale();
   const dictionary = dictionaryFor(locale);
@@ -76,7 +83,7 @@ export default async function ProgrammePage({ params }: PageProps<"/programmes/[
     staffContacts(p.executive.pas.map((a) => a.user.id)),
     manage ? isScheduleApprover(user, p.executiveId) : false,
     prisma.programmeChangeRequest.findMany({ where: { programmeId: p.id, status: "PENDING" }, include: { requestedBy: { select: { name: true, role: true } } }, orderBy: { createdAt: "asc" } }),
-    getDayPlan(p.executive, dateKey),
+    getDayPlan(p.executive, dateKey, viewer),
     getDayPeople(p.executiveId, dateKey, locale),
     // What changed is for the office (the same as the brief's change log).
     manage ? changeLog({ programmeIds: [p.id] }, user.role, 30) : Promise.resolve([] as ChangeLogEntry[]),
@@ -89,7 +96,7 @@ export default async function ProgrammePage({ params }: PageProps<"/programmes/[
       const before = fromStored(r.before);
       const proposed = r.kind === "RESCHEDULE" ? fromStored(r.proposed) : null;
       const proposedVenue = proposed?.venueId ? ((await prisma.venue.findUnique({ where: { id: proposed.venueId }, select: { name: true } }))?.name ?? t.request.removedVenue) : null;
-      const issues = approver && proposed ? (await checkProgrammeSlot(p.executive, { id: p.id, title: p.title, start: proposed.officialStart, end: proposed.officialEnd, venueId: proposed.venueId })).issues : [];
+      const issues = approver && proposed ? (await checkProgrammeSlot(p.executive, { id: p.id, title: p.title, start: proposed.officialStart, end: proposed.officialEnd, venueId: proposed.venueId }, viewer)).issues : [];
       const clashes = Array.isArray(r.clashes) ? r.clashes.filter((c): c is string => typeof c === "string") : [];
       return { r, before, proposed, proposedVenue, issues, clashes };
     }),
@@ -128,7 +135,7 @@ export default async function ProgrammePage({ params }: PageProps<"/programmes/[
   );
   // Back on the schedule from a draft, cancelled or postponed: a clash needs "Save anyway" and a reason.
   const offSchedule = p.status === "DRAFT" || p.status === "CANCELLED" || p.status === "POSTPONED";
-  const activationClashes = manage && offSchedule && allowed.some((s) => s === "PLANNED" || s === "CONFIRMED") ? await scheduleClashes(p) : [];
+  const activationClashes = manage && offSchedule && allowed.some((s) => s === "PLANNED" || s === "CONFIRMED") ? await scheduleClashes(p, viewer) : [];
   // Postponing needs a reason; a confirmed programme only by an approver (src/server/programme-status.ts).
   const canPostpone = manage && PROGRAMME_TRANSITIONS[p.status].includes("POSTPONED") && (approver || !isProtected(p.status));
   const canDelete = manage && (approver || p.status === "DRAFT" || p.status === "PLANNED");
@@ -144,6 +151,10 @@ export default async function ProgrammePage({ params }: PageProps<"/programmes/[
   const primary = p.executive.pas.find((a) => a.role === "PRIMARY");
   const otherPas = p.executive.pas.filter((a) => a.role !== "PRIMARY");
   const dur = (m: number) => durationText(m, locale);
+  // Who sees it: every reader of a private programme is told; the Admins may change it.
+  const choosesWho = choosesPeople(user.role);
+  const privacy = choosesWho || p.privacy !== "OPEN" ? await privacyState(p.id) : null;
+  const privacyChoice = choosesWho && privacy ? await privacyOptions(p.executiveId, locale) : [];
 
   return (
     <>
@@ -168,6 +179,21 @@ export default async function ProgrammePage({ params }: PageProps<"/programmes/[
       <div className="grid gap-5 lg:grid-cols-3">
         <div className="min-w-0 space-y-5 lg:col-span-2">
           <IssueBar issues={alerts} />
+
+          {privacy && (choosesWho || privacy.privacy !== "OPEN") && (
+            <div className="flex items-center gap-3 rounded-xl border border-line bg-surface px-4 py-2.5">
+              <Lock className={cn("size-4 shrink-0", privacy.privacy === "OPEN" ? "text-muted" : "text-brand-700")} aria-hidden="true" />
+              <p className="min-w-0 flex-1 text-sm">
+                <span className="font-semibold">{privacy.privacy === "OPEN" ? t.privacy.open : privacy.privacy === "BUSY" ? t.privacy.badgeBusy : t.privacy.badgeHidden}</span>
+                {privacy.privacy === "OPEN" ? (
+                  <span className="text-muted"> · {t.privacy.shown}</span>
+                ) : (
+                  choosesWho && <span className="text-muted"> · {t.privacy.people}: {privacy.keys.map((k) => privacyChoice.find((o) => o.key === k)?.name).filter(Boolean).join(", ") || t.privacy.nobody}</span>
+                )}
+              </p>
+              {choosesWho && <PrivacyEditor id={p.id} privacy={privacy.privacy} keys={privacy.keys} was={privacyWas(privacy)} options={privacyChoice} />}
+            </div>
+          )}
 
           {pendingViews.map(({ r, before, proposed, proposedVenue, issues, clashes }) => (
             <Card key={r.id}>

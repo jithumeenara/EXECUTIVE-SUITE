@@ -25,6 +25,15 @@ describe("the day sheet of staff", () => {
     expect(titles(daySheet(anybody("rahim"), DAY, TODAY, day()))).toEqual(["Home > Town Hall"]);
   });
 
+  it("a private programme and the trips to or from it reach only the staff given it, and the driver of the trip", () => {
+    const on = { people: [{ executiveId: "e1", driverId: "gunman", from: null, until: null }] };
+    const secret = day({ ...on, programmes: [programme({ seenBy: ["cook"] })], legs: [leg({ seenBy: ["cook"] })] });
+    expect(titles(daySheet(anybody("gunman"), DAY, TODAY, secret))).toEqual([]);
+    expect(titles(daySheet(anybody("rahim"), DAY, TODAY, secret))).toEqual(["Home > Town Hall"]);
+    const given = day({ ...on, programmes: [programme({ seenBy: ["gunman"] })], legs: [leg({ seenBy: ["gunman"] })] });
+    expect(titles(daySheet(anybody("gunman"), DAY, TODAY, given))).toEqual(["Home > Town Hall", "Library inauguration"]);
+  });
+
   it("somebody put on the day sees that executive's whole day, in time order", () => {
     const s = daySheet(anybody("gunman"), DAY, TODAY, day({ people: [{ executiveId: "e1", driverId: "gunman", from: null, until: null }] }));
     expect(titles(s)).toEqual(["Home > Town Hall", "Library inauguration"]);

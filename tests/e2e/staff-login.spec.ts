@@ -111,7 +111,8 @@ test.describe.serial("A driver's login", () => {
     for (const hidden of ["Draft idea", "Tomorrow meeting", "Later meeting", "Foreign meeting", "Kollam", "Kannur"]) await expect(phone.getByText(`${hidden} ${run}`)).toHaveCount(0);
     // No Schedule in the menu (Today shows the same) and no office pages.
     const bar = phone.getByRole("navigation", { name: "Main" }).filter({ visible: true });
-    await expect(bar.getByRole("link")).toHaveText(["Today", "Travel", "Tasks", "More"]);
+    // No All programmes either (an office page); Tasks are under More.
+    await expect(bar.getByRole("link")).toHaveText(["Today", "Travel", "More"]);
 
     // What is outside the range or not theirs does not open.
     for (const url of [`/programmes/${ids.tomorrow}`, `/programmes/${ids.draft}`, `/programmes/${ids.foreign}`, `/travel/${ids.otherTrip}`, `/travel/${ids.lateTrip}`]) {

@@ -3,6 +3,7 @@ import { z } from "zod";
 import { audit } from "@/lib/audit";
 import { AuthorizationError, assertExecutiveVisible, type CurrentUser } from "@/lib/authz";
 import { prisma } from "@/lib/db";
+import { fullWhere } from "@/server/programme-privacy";
 import { parseDateKey } from "@/lib/time";
 import type { FormState } from "@/lib/forms";
 import { EXPENSE_CATEGORIES, PAYMENT_MODES, formatPaise } from "@/lib/labels";
@@ -126,7 +127,7 @@ export async function saveExpenseEntry(user: CurrentUser, input: ExpenseInput, f
       if (input.id && (!before || before.executiveId !== executiveId)) throw new AuthorizationError(t.errors.gone);
       if (before && !(approver || (before.createdById === user.id && before.status !== "APPROVED"))) throw new AuthorizationError(t.errors.cannotEdit);
       await assertMonthsOpen(tx, executiveId, [before?.spentOn, input.spentOn]);
-      if (input.programmeId && !(await tx.programme.findFirst({ where: { id: input.programmeId, executiveId }, select: { id: true } }))) throw new AuthorizationError(t.errors.chooseOne);
+      if (input.programmeId && !(await tx.programme.findFirst({ where: { id: input.programmeId, executiveId, ...fullWhere(user) }, select: { id: true } }))) throw new AuthorizationError(t.errors.chooseOne);
 
       const bill = prepared && newKey ? { receiptKey: newKey, receiptName: prepared.fileName, receiptType: prepared.contentType, receiptBytes: prepared.bytes.length } : removeBill ? { receiptKey: null, receiptName: null, receiptType: null, receiptBytes: null } : {};
       const fields = {

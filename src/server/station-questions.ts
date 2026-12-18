@@ -1,8 +1,9 @@
 import "server-only";
 import { prisma } from "@/lib/db";
+import { STAFF_ACCESS, staffRowsSeeingTrip, whoSeesJourney } from "@/server/programme-privacy";
 import { fmt } from "@/i18n";
 import { legTimes } from "@/lib/leg-delay";
-import { STATION_ASK_HOURS, stationDelay, stationDue, stationEscalationDue, stationKeyboard, stationTag, stationText, type StationVerb } from "@/lib/station-question";
+import { STATION_ASK_HOURS, stationMay, stationDelay, stationDue, stationEscalationDue, stationKeyboard, stationTag, stationText, type StationVerb } from "@/lib/station-question";
 import { MAX_LEG_DELAY } from "@/server/leg-status";
 import { istDateKey, formatTime, parseDateKey } from "@/lib/time";
 import { executiveIdsFor } from "@/server/visibility";
@@ -18,6 +19,7 @@ import { driversOfDay } from "@/server/day-drivers";
 import { AuthorizationError } from "@/lib/authz-error";
 import { b, esc } from "@/lib/tg-html";
 import { accountLang, say, type TgLang } from "@/lib/tg-lang";
+import { executiveLabel } from "@/lib/executive-label";
 
 // "Arrived at the station / airport?" (src/lib/station-question.ts), run by the worker every minute.
 // Asked of the people who are there: the driver who picks the executive up (a later road leg of the
@@ -44,6 +46,8 @@ interface DueLeg {
   executive: { id: string; name: string; userId: string | null };
   /** Drivers of the road legs after this one. */
   pickupDrivers: string[];
+  /** A trip to or from a private programme: the staff rows given it; null = not private. */
+  seenBy: string[] | null;
 }
 
 async function openLegs(now: Date): Promise<DueLeg[]> {
@@ -56,7 +60,9 @@ async function openLegs(now: Date): Promise<DueLeg[]> {
       journey: {
         select: {
           id: true,
-          executive: { select: { id: true, name: true, userId: true } },
+          executive: { select: { id: true, name: true, designation: true, userId: true } },
+          fromProgramme: { select: STAFF_ACCESS },
+          toProgramme: { select: STAFF_ACCESS },
           segments: { orderBy: { position: "asc" }, select: { id: true, mode: true, reference: true, toPlace: true, departAt: true, arriveAt: true, delayMinutes: true, arrivedAt: true, driverId: true } },
         },
       },
@@ -80,6 +86,7 @@ async function openLegs(now: Date): Promise<DueLeg[]> {
       shift: times.shift,
       journeyId: l.journey.id,
       executive: l.journey.executive,
+      seenBy: staffRowsSeeingTrip(l.journey),
       pickupDrivers: segs.slice(i + 1).filter((x) => x.mode === "ROAD_OWN_CAR" || x.mode === "ROAD_ARRANGED_CAR").flatMap((x) => (x.driverId ? [x.driverId] : [])),
     });
   }
@@ -100,8 +107,7 @@ async function staffWith(executiveId: string, at: Date): Promise<Set<string>> {
 }
 
 /** A staff chat that may answer for this leg: it is theirs to pick up, or they are with the executive. */
-const staffMay = (who: StaffChat, leg: DueLeg, there: Set<string>) =>
-  (who.executiveIds === null || who.executiveIds.includes(leg.executive.id)) && who.mayMark && (leg.pickupDrivers.includes(who.driverId) || there.has(who.driverId));
+const staffMay = (who: StaffChat, leg: DueLeg, there: Set<string>) => stationMay(who, { executiveId: leg.executive.id, pickupDrivers: leg.pickupDrivers, seenBy: leg.seenBy }, there);
 
 type Chat = { linkId: string; chatId: string; name: string; lang: TgLang };
 
@@ -116,13 +122,15 @@ async function askWhom(leg: DueLeg, chats: StaffChat[]): Promise<Chat[]> {
   // Nobody there is on Telegram: the Primary PA is asked.
   const primary = await prisma.executiveAssignment.findFirst({
     where: { executiveId: leg.executive.id, role: "PRIMARY", user: { ...notBanned, deletedAt: null, telegramLink: { isNot: null } } },
-    select: { user: { select: { name: true, role: true, banned: true, twoFactorEnabled: true, locale: true, telegramLanguage: true, telegramLink: { select: { id: true, chatId: true } } } } },
+    select: { userId: true, user: { select: { name: true, role: true, banned: true, twoFactorEnabled: true, locale: true, telegramLanguage: true, telegramLink: { select: { id: true, chatId: true } } } } },
   });
   const link = primary?.user.telegramLink;
-  return link && primary && telegramRole(primary.user, policy) ? [{ linkId: link.id, chatId: link.chatId, name: primary.user.name, lang: accountLang(primary.user) }] : [];
+  // A trip to or from a private programme the Primary PA was not given: they are not asked.
+  const sees = primary ? (await whoSeesJourney(leg.journeyId, [primary.userId])).length > 0 : false;
+  return link && primary && sees && telegramRole(primary.user, policy) ? [{ linkId: link.id, chatId: link.chatId, name: primary.user.name, lang: accountLang(primary.user) }] : [];
 }
 
-const leaner = (leg: DueLeg) => ({ mode: leg.mode, reference: leg.reference, toPlace: leg.toPlace, executive: leg.executive.name, expected: leg.expectedArrive, late: Math.max(0, leg.shift) });
+const leaner = (leg: DueLeg) => ({ mode: leg.mode, reference: leg.reference, toPlace: leg.toPlace, executive: executiveLabel(leg.executive), expected: leg.expectedArrive, late: Math.max(0, leg.shift) });
 
 /** Sends the questions that are due. Returns how many went out. */
 export async function runStationQuestions(token: string | null, now = new Date()): Promise<number> {
@@ -161,12 +169,13 @@ export async function runStationEscalations(now = new Date()): Promise<number> {
         tx.user.findMany({ where: { role: "admin", deletedAt: null, ...notBanned }, select: { id: true } }),
         tx.executiveAssignment.findMany({ where: { executiveId: leg.executive.id, role: "PRIMARY", user: { deletedAt: null, ...notBanned } }, select: { userId: true } }),
       ]);
-      return notify(tx, [...leads.map((u) => u.id), ...primary.map((a) => a.userId)], {
+      // A trip to a private programme: only those who see it are told.
+      return notify(tx, await whoSeesJourney(leg.journeyId, [...leads.map((u) => u.id), ...primary.map((a) => a.userId)], tx), {
         kind: "travel.station",
         severity: "critical",
         href: `/travel/${leg.journeyId}#leg-${leg.id}`,
         say: (t) => {
-          const words = { executive: leg.executive.name, place: leg.toPlace, time: formatTime(leg.expectedArrive), what: leg.mode === "FLIGHT" ? t.messages.station.flight : t.messages.station.train };
+          const words = { executive: executiveLabel(leg.executive), place: leg.toPlace, time: formatTime(leg.expectedArrive), what: leg.mode === "FLIGHT" ? t.messages.station.flight : t.messages.station.train };
           return { title: fmt(t.messages.station.title, words), body: fmt(t.messages.station.body, words) };
         },
       });
@@ -211,7 +220,7 @@ export async function tapStation(
     person = { userId: chat.userId, driverId: chat.driverId };
   } else {
     const ids = await executiveIdsFor(who.user as Parameters<typeof executiveIdsFor>[0]);
-    const mine = leg.executive.userId === who.user.id || (who.user.role !== "staff" && (ids === null || ids.includes(leg.executive.id)));
+    const mine = leg.executive.userId === who.user.id || (who.user.role !== "staff" && (ids === null || ids.includes(leg.executive.id)) && (await whoSeesJourney(leg.journeyId, [who.user.id])).length > 0);
     if (!mine) return { note: NOT_YOURS, alert: true, text: null, notYours: true };
     actor = { id: who.user.id, name: who.user.name, channel: "telegram", check: async () => undefined };
     person = { userId: who.user.id, driverId: null };
@@ -235,7 +244,7 @@ export async function tapStation(
   const n = stationDelay(verb);
   const text =
     verb === "in"
-      ? `✅ ${b(two(`${time}-ന് എത്തി`, `Arrived ${time}`))}\n📍 ${esc(leg.toPlace)}\n👤 ${esc(leg.executive.name)} · ${esc(actor.name)}`
-      : `⏳ ${b(two(`${n} മിനിറ്റ് കൂടി`, `${n} min more`))}\n📍 ${esc(leg.toPlace)}\n👤 ${esc(leg.executive.name)} · ${esc(actor.name)}\n${two("വീണ്ടും ചോദിക്കും.", "We will ask again.")}`;
+      ? `✅ ${b(two(`${time}-ന് എത്തി`, `Arrived ${time}`))}\n📍 ${esc(leg.toPlace)}\n👤 ${esc(executiveLabel(leg.executive))} · ${esc(actor.name)}`
+      : `⏳ ${b(two(`${n} മിനിറ്റ് കൂടി`, `${n} min more`))}\n📍 ${esc(leg.toPlace)}\n👤 ${esc(executiveLabel(leg.executive))} · ${esc(actor.name)}\n${two("വീണ്ടും ചോദിക്കും.", "We will ask again.")}`;
   return { note: two("സേവ് ചെയ്തു", "Saved"), alert: false, text };
 }

@@ -16,6 +16,7 @@ import { addDaysKey, formatTime, istDayRange, parseDateKey, todayKey } from "@/l
 import { resolveExecutive } from "@/server/executives";
 import { getDayPlan } from "@/server/day-plan";
 import { PlanTrips } from "./plan-trips";
+import { journeyWhere, pageViewer } from "@/server/programme-privacy";
 
 export async function generateMetadata(): Promise<Metadata> {
   return { title: (await getDictionary()).travel.title };
@@ -32,12 +33,13 @@ export default async function TravelPage({ searchParams }: PageProps<"/travel">)
   if (!executive) return <EmptyState title={t.noExecutive} />;
 
   const date = typeof sp.date === "string" && parseDateKey(sp.date) ? sp.date : todayKey();
-  const plan = await getDayPlan(executive, date);
+  const viewer = await pageViewer(user);
+  const plan = await getDayPlan(executive, date, viewer);
   const { start } = istDayRange(date);
   const qs = (d: string) => `/travel?date=${d}${executives.length > 1 ? `&exec=${executive.id}` : ""}`;
 
   const upcoming = await prisma.journey.findMany({
-    where: { executiveId: executive.id, plannedDeparture: { gte: start }, status: { notIn: ["CANCELLED", "COMPLETED"] } },
+    where: { executiveId: executive.id, plannedDeparture: { gte: start }, status: { notIn: ["CANCELLED", "COMPLETED"] }, ...journeyWhere(viewer) },
     include: { segments: { orderBy: { position: "asc" } } },
     orderBy: { plannedDeparture: "asc" },
     take: 30,

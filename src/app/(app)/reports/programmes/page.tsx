@@ -33,10 +33,10 @@ export default async function ProgrammeHistoryPage({ searchParams }: { searchPar
 
   const parsed = parseProgrammeFilter(sp);
   const filter = parsed.filter;
-  const total = parsed.ok ? await countProgrammes(executive.id, filter) : 0;
+  const total = parsed.ok ? await countProgrammes(executive.id, filter, user) : 0;
   const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const page = Math.min(filter.page, pages);
-  const rows = parsed.ok && total > 0 ? await findProgrammes(executive.id, filter, { skip: (page - 1) * PAGE_SIZE, take: PAGE_SIZE }) : [];
+  const rows = parsed.ok && total > 0 ? await findProgrammes(executive.id, filter, { skip: (page - 1) * PAGE_SIZE, take: PAGE_SIZE }, user) : [];
   const file = (format: "csv" | "xlsx") => `/api/reports/programmes?${query(executive.id, filter, { format })}`;
 
   return (

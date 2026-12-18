@@ -7,6 +7,7 @@ import { Badge, Card, CardBody, EmptyState, PageHeader, buttonClass, cn } from "
 import { EVERYONE, requireUser, visibleExecutiveIds } from "@/lib/authz";
 import { segmentPhone } from "@/lib/field-crypto";
 import { prisma } from "@/lib/db";
+import { journeyWhere } from "@/server/programme-privacy";
 import { formatTime } from "@/lib/time";
 import { fmt } from "@/i18n";
 import { getDictionary, getLocale } from "@/i18n/server";
@@ -48,7 +49,7 @@ async function driverCalls(user: Awaited<ReturnType<typeof requireUser>>, items:
   if (cards.length === 0) return out;
   const visible = await visibleExecutiveIds(user);
   const legs = await prisma.journeySegment.findMany({
-    where: { journeyId: { in: cards.map((c) => c.journeyId) }, pickupStatus: "DRIVER_ARRIVED", ...(visible === null ? {} : { journey: { executiveId: { in: visible } } }) },
+    where: { journeyId: { in: cards.map((c) => c.journeyId) }, pickupStatus: "DRIVER_ARRIVED", journey: { ...(visible === null ? {} : { executiveId: { in: visible } }), ...journeyWhere(user) } },
     orderBy: { position: "asc" },
   });
   for (const c of cards) {

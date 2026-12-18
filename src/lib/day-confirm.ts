@@ -67,3 +67,46 @@ export type ConfirmState = "open" | "confirmed" | "changed";
 
 /** `now` is null when nothing is left on a day that was confirmed: that is a change too. */
 export const confirmState = (stored: string | null, now: string | null): ConfirmState => (stored === null ? "open" : stored === now ? "confirmed" : "changed");
+
+/**
+ * The part of a day everybody sees: programmes in `open` (not private), trips whose linked programmes
+ * are all open, and the office's own travel times between two open programmes.
+ */
+export function openDay(day: ConfirmInput, open: ReadonlySet<string>): ConfirmInput {
+  const seen = (id: string | null) => id === null || open.has(id);
+  return {
+    programmes: day.programmes.filter((p) => open.has(p.id)),
+    journeys: day.journeys.filter((j) => seen(j.fromProgrammeId) && seen(j.toProgrammeId)),
+    estimates: Object.fromEntries(Object.entries(day.estimates).filter(([k]) => k.split(">").every((id) => open.has(id)))),
+  };
+}
+
+/**
+ * One fingerprint for everybody, made from the whole day whoever looks: the open part (what a person
+ * not given a private programme confirms) and the whole day. Stored shortened as "open:whole" (31 + 1 + 32
+ * characters, the column holds 64): still far too many to meet by chance.
+ */
+export function confirmParts(day: ConfirmInput, open: ReadonlySet<string>, people: string) {
+  const openPart = dayFingerprint(openDay(day, open), people);
+  const whole = dayFingerprint(day, people);
+  return { open: openPart, whole, stored: `${openPart?.slice(0, 31) ?? ""}:${whole?.slice(0, 32) ?? ""}` };
+}
+
+/** `whole`: this person sees every private programme of the day whole. A row stored before (no ":") was the whole day, all open. */
+export function confirmStateFor(stored: string | null, now: { open: string | null; whole: string | null }, whole: boolean): ConfirmState {
+  if (stored === null) return "open";
+  if (!stored.includes(":")) return confirmState(stored, whole ? now.whole : now.open);
+  const [o, w] = stored.split(":");
+  return whole ? confirmState(w || null, now.whole?.slice(0, 32) ?? null) : confirmState(o || null, now.open?.slice(0, 31) ?? null);
+}
+
+/**
+ * What a confirmation stores. Somebody who sees the whole day confirms both parts; somebody who does not
+ * see a private programme confirms the open part only and keeps what was confirmed of the whole day
+ * before (none: the Admin is still asked).
+ */
+export function storedAfter(old: string | null, parts: { open: string | null; stored: string }, whole: boolean): string {
+  if (whole) return parts.stored;
+  const before = old === null ? "" : old.includes(":") ? old.split(":")[1] : old.slice(0, 32);
+  return `${parts.open?.slice(0, 31) ?? ""}:${before}`;
+}

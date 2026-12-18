@@ -31,6 +31,8 @@ import { fieldChanges, type FieldChange } from "@/lib/programme-changes";
 import { changeText, slotText, type SlotChange } from "@/lib/slot-text";
 import { notify } from "@/server/notices";
 import { PROGRAMME_KINDS } from "@/lib/programme-kind";
+import { choosesPeople, isPrivacy } from "@/lib/programme-privacy";
+import { assertSeesProgramme, pageViewer, whoSees } from "@/server/programme-privacy";
 
 /** A new programme starts as a draft, planned or confirmed; other statuses come from the status table. */
 const CREATE_STATUSES = ["DRAFT", "PLANNED", "CONFIRMED"] as const;
@@ -144,6 +146,7 @@ async function store(formData: FormData, once: boolean): Promise<FormState | str
       });
       if (!before) return { error: "This programme no longer exists." };
       await assertExecutiveVisible(user, before.executiveId);
+      await assertSeesProgramme(user, existingId);
       timeOrPlaceChanged =
         before.executiveId !== data.executiveId ||
         before.venueId !== data.venueId ||
@@ -188,7 +191,7 @@ async function store(formData: FormData, once: boolean): Promise<FormState | str
     if (timeOrPlaceChanged && !draft) {
       const executive = await prisma.executive.findUnique({ where: { id: data.executiveId }, select: { id: true, defaultBufferMinutes: true } });
       if (!executive) return { error: "Choose a valid executive." };
-      const check = await checkProgrammeSlot(executive, { id: existingId ?? null, title: data.title, start: data.officialStart, end: data.officialEnd, venueId: data.venueId });
+      const check = await checkProgrammeSlot(executive, { id: existingId ?? null, title: data.title, start: data.officialStart, end: data.officialEnd, venueId: data.venueId }, await pageViewer(user));
       const critical = check.issues.filter((i) => i.severity === "critical");
       const clashes = critical.map((i) => i.message); // English: kept in the audit log
       if (clashes.length > 0) {
@@ -259,7 +262,7 @@ async function store(formData: FormData, once: boolean): Promise<FormState | str
             data: { programmeId: existingId, kind: "RESCHEDULE", before: { ...toStored(approval.before) }, proposed: { ...toStored(proposed) }, reason: approval.reason, clashes: override ? override.clashes : undefined, requestedById: user.id },
           });
           const change = (await describeChange(approval.before, proposed)) ?? {};
-          const to = await approverIds(data.executiveId, tx, user.id);
+          const to = await whoSees(existingId, await approverIds(data.executiveId, tx, user.id), tx);
           const why = approval.reason;
           await notify(tx, to, {
             kind: "programme.change_request",
@@ -271,7 +274,7 @@ async function store(formData: FormData, once: boolean): Promise<FormState | str
         }
         if (announce && announce.executiveId !== data.executiveId) {
           // Moved to another executive: the old one hears it left their day, the new one that it arrived.
-          await alertScheduleChange(tx, { executiveId: announce.executiveId, programmeId: null, title: data.title, starts: [announce.officialStart], say: (t, l) => ({ body: fmt(t.messages.schedule.movedOff, { slot: slotText(announce, l) }) }), actorId: user.id, always: isProtected(announce.status) });
+          await alertScheduleChange(tx, { executiveId: announce.executiveId, programmeId: null, about: existingId, title: data.title, starts: [announce.officialStart], say: (t, l) => ({ body: fmt(t.messages.schedule.movedOff, { slot: slotText(announce, l) }) }), actorId: user.id, always: isProtected(announce.status) });
           await alertScheduleChange(tx, { executiveId: data.executiveId, programmeId: existingId, title: data.title, starts: [data.officialStart], say: (t, l) => ({ body: fmt(t.messages.schedule.added, { slot: slotText(data, l) }) }), actorId: user.id, always: isProtected(announce.status) });
         } else if (announce && moved) {
           // A confirmed programme is always announced, the same as when the change goes through approval.
@@ -287,7 +290,10 @@ async function store(formData: FormData, once: boolean): Promise<FormState | str
         const same = await alreadyAdded(tx, data);
         if (same) return same.id;
       }
-      const p = await tx.programme.create({ data: { ...data, status: initial, createdById: user.id, updatedById: user.id } });
+      // An Admin may make it private from the start, so nobody else hears about it (people are chosen on its page).
+      const pick = formData.get("privacy");
+      const privacy = choosesPeople(user.role) && isPrivacy(pick) ? pick : "OPEN";
+      const p = await tx.programme.create({ data: { ...data, status: initial, privacy, createdById: user.id, updatedById: user.id } });
       await tx.programmeStatusEvent.create({ data: { programmeId: p.id, fromStatus: null, toStatus: initial, actorId: user.id, note: "Created" } });
       const contactChange = await replaceContacts(tx, p.id, contacts);
       if (initial !== "DRAFT") {
@@ -313,9 +319,9 @@ async function store(formData: FormData, once: boolean): Promise<FormState | str
           data: { programmeId: p.id, version: { increment: 1 } },
         });
         if (linked.count === 0) throw new AuthorizationError("This invitation is not accepted, belongs to another executive or is already on the schedule.");
-        await audit(tx, { actorId: user.id, action: "invitation.programme", entityType: "invitation", entityId: invitationId, summary: `Added to the schedule as “${data.title}”` });
+        await audit(tx, { actorId: user.id, action: "invitation.programme", entityType: "invitation", entityId: invitationId, summary: "Added to the schedule" });
       }
-      await audit(tx, { actorId: user.id, action: "programme.create", entityType: "programme", entityId: p.id, summary: `Created “${data.title}”${override ? ` despite a clash: ${override.reason}` : ""}`, data: { contacts: contactChange.rows, ...(override ? { clashOverride: override } : {}) } });
+      await audit(tx, { actorId: user.id, action: "programme.create", entityType: "programme", entityId: p.id, summary: `Created “${data.title}”${privacy !== "OPEN" ? ` (${privacy === "BUSY" ? "Busy for others" : "hidden from others"})` : ""}${override ? ` despite a clash: ${override.reason}` : ""}`, data: { privacy, contacts: contactChange.rows, ...(override ? { clashOverride: override } : {}) } });
       return p.id;
     });
     storedKey = null;
@@ -441,6 +447,7 @@ export async function cancelProgramme(_: FormState, formData: FormData): Promise
     if (!parsed.success) return zodErrors(parsed.error);
     const { id, reason } = parsed.data;
     const p = await prisma.programme.findUnique({ where: { id } });
+    if (p) await assertSeesProgramme(user, p.id);
     if (!p) return { error: "This programme no longer exists." };
     await assertExecutiveVisible(user, p.executiveId);
     if (!PROGRAMME_TRANSITIONS[p.status].includes("CANCELLED")) return { error: `A ${PROGRAMME_STATUS[p.status].label.toLowerCase()} programme cannot be cancelled.` };
@@ -452,7 +459,7 @@ export async function cancelProgramme(_: FormState, formData: FormData): Promise
           data: { status: "WITHDRAWN", decidedById: user.id, decidedAt: new Date(), decisionNote: "Replaced by a newer request." },
         });
         const request = await tx.programmeChangeRequest.create({ data: { programmeId: id, kind: "CANCEL", before: { ...toStored(p) }, reason, requestedById: user.id } });
-        const to = await approverIds(p.executiveId, tx, user.id);
+        const to = await whoSees(id, await approverIds(p.executiveId, tx, user.id), tx);
         await notify(tx, to, {
           kind: "programme.change_request",
           severity: "warning",
@@ -496,6 +503,7 @@ export async function decideChangeRequest(_: FormState, formData: FormData): Pro
     if (!parsed.success) return zodErrors(parsed.error);
     const { id, decision, note } = parsed.data;
     const r = await prisma.programmeChangeRequest.findUnique({ where: { id }, include: { programme: true } });
+    if (r) await assertSeesProgramme(user, r.programmeId);
     if (!r) return { error: "This request no longer exists." };
     const p = r.programme;
     await assertExecutiveVisible(user, p.executiveId);
@@ -518,7 +526,7 @@ export async function decideChangeRequest(_: FormState, formData: FormData): Pro
     if (decision === "approve" && proposed) {
       const executive = await prisma.executive.findUnique({ where: { id: p.executiveId }, select: { id: true, defaultBufferMinutes: true } });
       if (!executive) return { error: "This executive no longer exists." };
-      const check = await checkProgrammeSlot(executive, { id: p.id, title: p.title, start: proposed.officialStart, end: proposed.officialEnd, venueId: proposed.venueId });
+      const check = await checkProgrammeSlot(executive, { id: p.id, title: p.title, start: proposed.officialStart, end: proposed.officialEnd, venueId: proposed.venueId }, await pageViewer(user));
       const clashes = check.issues.filter((i) => i.severity === "critical").map((i) => i.message);
       if (clashes.length > 0) {
         if (!note || note.length < 5) return { error: `The new time clashes with the day's plan: ${clashes[0]} To approve anyway, write a note saying why.`, fieldErrors: { note: "Say why you approve despite the clash." } };
@@ -591,6 +599,7 @@ export async function withdrawChangeRequest(formData: FormData) {
   const user = await authorize(MANAGERS);
   const id = uuid.parse(formData.get("id"));
   const r = await prisma.programmeChangeRequest.findUnique({ where: { id }, include: { programme: { select: { title: true, executiveId: true } } } });
+  if (r) await assertSeesProgramme(user, r.programmeId);
   if (!r || r.requestedById !== user.id) throw new AuthorizationError("Only the person who asked can withdraw this request.");
   await assertExecutiveVisible(user, r.programme.executiveId);
   await prisma.$transaction(async (tx) => {
@@ -625,6 +634,7 @@ export async function clearExtension(formData: FormData) {
   const user = await authorize(MANAGERS);
   const id = uuid.parse(formData.get("id"));
   const p = await prisma.programme.findUnique({ where: { id } });
+  if (p) await assertSeesProgramme(user, p.id);
   if (!p) return;
   await assertExecutiveVisible(user, p.executiveId);
   await prisma.$transaction(async (tx) => {
@@ -640,9 +650,10 @@ const DELETABLE_BY_ANY_PA: ProgrammeStatusValue[] = ["DRAFT", "PLANNED"];
 export async function deleteProgramme(formData: FormData) {
   const user = await authorize(MANAGERS);
   const id = uuid.parse(formData.get("id"));
-  const owner = await prisma.programme.findUnique({ where: { id }, select: { executiveId: true, status: true, title: true, officialStart: true, officialEnd: true } });
+  const owner = await prisma.programme.findUnique({ where: { id }, select: { executiveId: true, status: true, title: true, officialStart: true, officialEnd: true, privacy: true, access: { select: { userId: true } } } });
   if (!owner) throw new AuthorizationError("This programme no longer exists.");
   await assertExecutiveVisible(user, owner.executiveId);
+  await assertSeesProgramme(user, id);
   // Deleting a confirmed (or cancelled/postponed) programme would get around the approval rule and
   // its history, so only an approver may do it; everyone else deletes only drafts and planned ones.
   if (!DELETABLE_BY_ANY_PA.includes(owner.status) && !(await isScheduleApprover(user, owner.executiveId))) {
@@ -657,7 +668,7 @@ export async function deleteProgramme(formData: FormData) {
     if (gone.count === 0) throw new AuthorizationError("Someone changed this programme at the same moment. Reload the page and try again.");
     const p = owner;
     if (ON_SCHEDULE.includes(owner.status)) {
-      await alertScheduleChange(tx, { executiveId: owner.executiveId, programmeId: null, title: owner.title, starts: [owner.officialStart], say: (t, l) => ({ body: fmt(t.messages.schedule.removed, { slot: slotText(owner, l) }) }), actorId: user.id, severity: "critical", always: isProtected(owner.status) });
+      await alertScheduleChange(tx, { executiveId: owner.executiveId, programmeId: null, title: owner.title, starts: [owner.officialStart], say: (t, l) => ({ body: fmt(t.messages.schedule.removed, { slot: slotText(owner, l) }) }), actorId: user.id, severity: "critical", always: isProtected(owner.status), privacy: { privacy: owner.privacy, chosen: owner.access.flatMap((a) => (a.userId ? [a.userId] : [])) } });
     }
     await audit(tx, { actorId: user.id, action: "programme.delete", entityType: "programme", entityId: id, summary: `Deleted “${p.title}” (${p.officialStart.toISOString()})${attached.length ? ` with ${attached.length} attachment(s)` : ""}${systemTasks.count ? ` and ${systemTasks.count} task(s) made for it` : ""}` });
     return attached;
@@ -677,6 +688,7 @@ export async function uploadProgrammeAttachment(_: FormState, formData: FormData
     const file = formData.get("file");
     if (!(file instanceof File) || file.size === 0) return { error: "Choose a file to attach.", fieldErrors: { file: "Choose a file to attach." } };
     const p = await prisma.programme.findUnique({ where: { id: programmeId }, select: { executiveId: true, title: true, _count: { select: { attachments: true } } } });
+    if (p) await assertSeesProgramme(user, programmeId);
     if (!p) return { error: "This programme no longer exists." };
     await assertExecutiveVisible(user, p.executiveId);
     if (p._count.attachments >= ATTACHMENTS_PER_PROGRAMME) return { error: `A programme can have at most ${ATTACHMENTS_PER_PROGRAMME} attachments. Remove one first.` };
@@ -711,6 +723,7 @@ export async function deleteProgrammeAttachment(formData: FormData) {
   const user = await authorize(MANAGERS);
   const id = uuid.parse(formData.get("id"));
   const a = await prisma.programmeAttachment.findUnique({ where: { id }, include: { programme: { select: { id: true, title: true, executiveId: true } } } });
+  if (a) await assertSeesProgramme(user, a.programme.id);
   if (!a) throw new AuthorizationError("This attachment no longer exists.");
   await assertExecutiveVisible(user, a.programme.executiveId);
   await prisma.$transaction(async (tx) => {

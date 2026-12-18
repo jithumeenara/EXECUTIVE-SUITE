@@ -6,27 +6,47 @@ import { istDateKey, istDayRange } from "@/lib/time";
 import { legTimes, type LegForDelay } from "@/lib/leg-delay";
 import { getTravelDefaults } from "@/server/system-settings";
 import type { TravelDefaults } from "@/lib/travel-defaults";
+import { BUSY_STATUSES, journeyWhere, shownWhere, viewOf, type PlanViewer } from "@/server/programme-privacy";
+import { busyId, isBusyId } from "@/lib/programme-privacy";
+export { isBusyId };
 
 /** When a trip is expected to arrive: its last leg, with delays said so far carried over (src/lib/leg-delay.ts). */
 function expectedArrival(j: { plannedArrival: Date; segments: LegForDelay[] }, d: TravelDefaults): Date {
   return legTimes(j.segments, d).at(-1)?.expectedArrive ?? j.plannedArrival;
 }
 
-/** Everything needed to show one executive's day: programmes, journeys and the conflict analysis. */
-export async function getDayPlan(executive: { id: string; defaultBufferMinutes: number }, dateKey: string) {
+const KEEPS_BUSY = new Set<string>(BUSY_STATUSES);
+
+/**
+ * Everything needed to show one executive's day: programmes, journeys and the conflict analysis, as
+ * `viewer` may see it (src/server/programme-privacy.ts). A private programme they were not given is
+ * left out (HIDDEN) or stands as "Busy": its time only, under a made-up id, `masked: true`, so no title,
+ * place, notes or trip of it reaches them. "system" (the worker deciding, never showing) sees all.
+ */
+export async function getDayPlan(executive: { id: string; defaultBufferMinutes: number }, dateKey: string, viewer: PlanViewer) {
   const { start, end } = istDayRange(dateKey);
 
-  const programmes = await prisma.programme.findMany({
-    where: { executiveId: executive.id, officialStart: { gte: start, lt: end } },
-    include: { venue: true, breakAfter: { select: { minutes: true, place: true } } },
+  const rows = await prisma.programme.findMany({
+    where: { executiveId: executive.id, officialStart: { gte: start, lt: end }, ...shownWhere(viewer) },
+    include: { venue: true, breakAfter: { select: { minutes: true, place: true } }, access: { select: { userId: true } } },
     orderBy: { officialStart: "asc" },
   });
-  const ids = programmes.map((p) => p.id);
+  let busy = 0;
+  const programmes = rows.flatMap(({ access, ...p }) => {
+    const view = viewOf(viewer, { privacy: p.privacy, access });
+    if (view === "full") return [{ ...p, masked: false }];
+    if (view === "none" || !KEEPS_BUSY.has(p.status)) return [];
+    busy += 1;
+    const title = viewer === "system" ? p.title : (viewer.busyTitle ?? "Busy");
+    return [{ ...p, id: busyId(busy), title, description: null, notes: null, venueId: null, venue: null, breakAfter: null, kind: "OFFICIAL" as const, status: "CONFIRMED" as const, createdById: null, updatedById: null, version: 0, masked: true }];
+  });
+  const ids = programmes.filter((p) => !p.masked).map((p) => p.id);
 
   const journeys = await prisma.journey.findMany({
     where: {
       executiveId: executive.id,
       status: { not: "CANCELLED" },
+      ...journeyWhere(viewer),
       OR: [{ fromProgrammeId: { in: ids } }, { toProgrammeId: { in: ids } }, { plannedDeparture: { gte: start, lt: end } }],
     },
     include: { segments: { orderBy: { position: "asc" } } },
@@ -80,33 +100,45 @@ export const NEW_PROGRAMME_ID = "new-programme";
 export async function checkProgrammeSlot(
   executive: { id: string; defaultBufferMinutes: number },
   slot: { id?: string | null; title: string; start: Date; end: Date; venueId: string | null },
+  viewer: PlanViewer,
 ) {
   const dateKey = istDateKey(slot.start);
   const { start, end } = istDayRange(dateKey);
   const candidateId = slot.id ?? NEW_PROGRAMME_ID;
 
-  const [others, venue, ownBreak] = await Promise.all([
+  const [rows, venue, ownBreak] = await Promise.all([
     prisma.programme.findMany({
       where: {
         executiveId: executive.id,
         ...(slot.id ? { id: { not: slot.id } } : {}),
+        // A HIDDEN programme the person was not given is not there for them at all, not even as a clash.
+        AND: [shownWhere(viewer)],
         // That day, and whatever goes on at the same time on the other side of midnight.
         OR: [
           { officialStart: { gte: start, lt: end } },
           { officialStart: { lt: slot.end }, OR: [{ officialEnd: { gt: slot.start } }, { expectedEnd: { gt: slot.start } }] },
         ],
       },
-      include: { venue: true, breakAfter: { select: { minutes: true } } },
+      include: { venue: true, breakAfter: { select: { minutes: true } }, access: { select: { userId: true } } },
       orderBy: { officialStart: "asc" },
     }),
     slot.venueId ? prisma.venue.findUnique({ where: { id: slot.venueId } }) : null,
     slot.id ? prisma.programmeBreak.findUnique({ where: { programmeId: slot.id }, select: { minutes: true } }) : null,
   ]);
-  const ids = [...others.map((p) => p.id), ...(slot.id ? [slot.id] : [])];
+  let busy = 0;
+  const others = rows.flatMap(({ access, ...p }) => {
+    const view = viewOf(viewer, { privacy: p.privacy, access });
+    if (view === "full") return [p];
+    if (view === "none" || !KEEPS_BUSY.has(p.status)) return [];
+    busy += 1;
+    return [{ ...p, id: busyId(busy), title: viewer === "system" ? p.title : (viewer.busyTitle ?? "Busy"), venueId: null, venue: null, breakAfter: null, status: "CONFIRMED" as const }];
+  });
+  const ids = [...others.filter((p) => !isBusyId(p.id)).map((p) => p.id), ...(slot.id ? [slot.id] : [])];
   const journeys = await prisma.journey.findMany({
     where: {
       executiveId: executive.id,
       status: { not: "CANCELLED" },
+      ...journeyWhere(viewer),
       // Trips of these programmes, and any other trip going on at that time.
       OR: [{ fromProgrammeId: { in: ids } }, { toProgrammeId: { in: ids } }, { plannedDeparture: { lt: slot.end }, plannedArrival: { gt: slot.start } }],
     },

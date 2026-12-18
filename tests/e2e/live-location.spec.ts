@@ -110,6 +110,49 @@ test.describe.serial("live location through Telegram", () => {
     expect(JSON.stringify(logged)).not.toMatch(/8\.[68]9|76\.[68]/);
   });
 
+  test("during a hidden programme a PA not given it sees nobody's position; the Admin still does", async ({ page, browser }) => {
+    const pa = (await db.query(`SELECT id FROM "user" WHERE email = 'pa@demo.local'`)).rows[0].id;
+    const utc = (min: number) => new Date(Date.now() + min * 60_000).toISOString();
+    await db.query(`INSERT INTO executive_assignments (id, "executiveId", "userId", role) VALUES (gen_random_uuid(), $1, $2, 'BACKUP')`, [ids.executive, pa]);
+    const url = `/api/live-location?exec=${ids.executive}`;
+    const asPa = async () => {
+      const ctx = await browser.newContext({ storageState: authFile("pa") });
+      const res = await ctx.request.get(`${BASE}${url}`);
+      const body = await res.text();
+      await ctx.close();
+      return { status: res.status(), body };
+    };
+    try {
+      // The PA of this executive sees the driver while nothing private is on.
+      expect((await asPa()).body).toContain(DRIVER);
+      const secret = await insert(`INSERT INTO programmes (id, "executiveId", title, "officialStart", "officialEnd", status, privacy, "updatedAt") VALUES (gen_random_uuid(), $1, $2, $3, $4, 'ONGOING', 'HIDDEN', now())`, [ids.executive, `E2E Live secret ${run}`, utc(-10), utc(30)]);
+      const seen = await asPa();
+      expect(seen.status).toBe(200);
+      expect(seen.body).not.toContain(DRIVER);
+      expect(seen.body).not.toContain("8.69");
+      // The Admin sees every private programme, so the position too.
+      expect(await (await page.request.get(url)).text()).toContain(DRIVER);
+      // Around it too: waiting before it starts, and a while after it ends (a position stays shown 30 minutes).
+      const set = (status: string, start: number, end: number) => db.query(`UPDATE programmes SET status = $2, "officialStart" = $3, "officialEnd" = $4 WHERE id = $1`, [secret, status, utc(start), utc(end)]);
+      await set("CONFIRMED", 40, 100);
+      expect((await asPa()).body, "before it starts").not.toContain(DRIVER);
+      await set("COMPLETED", -100, -20);
+      expect((await asPa()).body, "just after it ended").not.toContain(DRIVER);
+      // Still going on past its end, though nobody wrote down how long.
+      await set("ONGOING", -200, -120);
+      expect((await asPa()).body, "running over").not.toContain(DRIVER);
+      // Marked En route early in the day, hours before it starts: the drive there stays unseen.
+      await set("EN_ROUTE", 300, 360);
+      expect((await asPa()).body, "en route early").not.toContain(DRIVER);
+      // Long over: the position shows again.
+      await set("COMPLETED", -300, -200);
+      expect((await asPa()).body, "long over").toContain(DRIVER);
+      await db.query(`DELETE FROM programmes WHERE id = $1`, [secret]);
+    } finally {
+      await db.query(`DELETE FROM executive_assignments WHERE "executiveId" = $1 AND "userId" = $2`, [ids.executive, pa]);
+    }
+  });
+
   test("stopped by the driver: gone at once; after the trip it is let go by itself", async ({ request }) => {
     test.setTimeout(120_000);
     await send(request, "edited_message", 101, KOLLAM);

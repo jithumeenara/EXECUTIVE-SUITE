@@ -14,6 +14,7 @@ import { saveProgramme } from "./actions";
 import { SlotCheck } from "./slot-check";
 import { VenueField } from "./venue-field";
 import { KindChoice, useKind } from "./kind-choice";
+import { PrivacyChoice } from "./[id]/privacy-editor";
 import type { ProgrammeKind } from "@/lib/programme-kind";
 
 export interface ProgrammeFormValues {
@@ -47,6 +48,7 @@ export function ProgrammeForm({
   approvalNeeded = false,
   invitationId,
   google,
+  privacyChoice = false,
 }: {
   values: ProgrammeFormValues;
   /** Confirmed programme, edited by someone who is not an approver: a new time or venue goes for approval. */
@@ -58,6 +60,8 @@ export function ProgrammeForm({
   cancelHref: string;
   /** The office has a Google Maps key: a new place can be found by its name. */
   google: boolean;
+  /** A new programme made by an Admin: who sees it, from the start. */
+  privacyChoice?: boolean;
 }) {
   const t = useT();
   const f = t.programmeForm;
@@ -76,6 +80,7 @@ export function ProgrammeForm({
       )}
       <TextField label={f.name} name="title" required defaultValue={values.title} maxLength={200} placeholder={f.namePlaceholder} autoComplete="off" onChange={(e) => kind.guess(e.currentTarget.value)} />
       <KindChoice value={kind.kind} onPick={kind.pick} />
+      {privacyChoice && !values.id && <PrivacyChoice />}
       <div>
         <VenueField
           venues={venues}

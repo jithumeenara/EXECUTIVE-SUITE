@@ -60,3 +60,18 @@ export function stationText(q: { mode: string; reference: string | null; toPlace
   const time = `🕐 ${two("പ്രതീക്ഷിച്ച സമയം", "Expected")} ${b(formatTime(q.expected))}${q.late > 0 ? ` (${two(`${q.late} മിനിറ്റ് വൈകി`, `${q.late} min late`)})` : ""}`;
   return [`❓ ${b(two(`${q.toPlace}-ൽ എത്തിയോ?`, "Arrived?"))}`, line, `👤 ${esc(q.executive)}`, time].join("\n");
 }
+
+/**
+ * A staff chat that may be asked, and answer, about this leg: it is theirs to pick up, or they are with
+ * the executive then (`there`). A trip to or from a private programme (`seenBy`, the staff rows given
+ * it; null = not private): only those, and the driver who picks up.
+ */
+export function stationMay(
+  who: { driverId: string; executiveIds: string[] | null; mayMark: boolean },
+  leg: { executiveId: string; pickupDrivers: string[]; seenBy: string[] | null },
+  there: ReadonlySet<string>,
+): boolean {
+  if (!who.mayMark || (who.executiveIds !== null && !who.executiveIds.includes(leg.executiveId))) return false;
+  if (leg.pickupDrivers.includes(who.driverId)) return true;
+  return there.has(who.driverId) && (leg.seenBy === null || leg.seenBy.includes(who.driverId));
+}

@@ -14,6 +14,7 @@ import { addDaysKey, formatTime, istDayRange, todayKey } from "@/lib/time";
 import { QuerySelect } from "@/components/pickers";
 import { peopleOptions } from "@/server/options";
 import { TaskToggle } from "./task-toggle";
+import { fullWhere } from "@/server/programme-privacy";
 import { SwipeRow } from "./swipe-row";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -67,6 +68,9 @@ export default async function TasksPage({ searchParams }: PageProps<"/tasks">) {
     orderBy: [{ status: "asc" }, { dueAt: { sort: "asc", nulls: "last" } }, { createdAt: "desc" }],
     take: 200,
   })]);
+  // A task given to this person about a private programme they were not given: the task shows, the programme does not.
+  const linked = [...new Set(tasks.flatMap((x) => (x.programme ? [x.programme.id] : [])))];
+  const seen = new Set(linked.length ? (await prisma.programme.findMany({ where: { id: { in: linked }, ...fullWhere(user) }, select: { id: true } })).map((p) => p.id) : []);
   /** Link that keeps the other filters. */
   const href = (change: Record<string, string>) => {
     const q = new URLSearchParams({ show: filter, ...(who && { who }), ...(priority && { priority }), ...(due !== "any" && { due }), ...change });
@@ -117,7 +121,7 @@ export default async function TasksPage({ searchParams }: PageProps<"/tasks">) {
                     <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-sm text-muted">
                       {actorName(t.assignee, user.role) && <span>{actorName(t.assignee, user.role)}</span>}
                       {t.dueAt && <span className={cn(overdue && "font-semibold text-brand-700")}>{fmt(overdue ? tt.overdueAt : tt.dueAt, { when: dt(t.dueAt) })}</span>}
-                      {t.programme && (
+                      {t.programme && seen.has(t.programme.id) && (
                         <Link href={`/programmes/${t.programme.id}`} className="hover:underline">
                           {t.programme.title}
                         </Link>

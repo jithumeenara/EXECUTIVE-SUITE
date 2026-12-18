@@ -65,6 +65,7 @@ export const ml: Strings<Dictionary> = {
     home: "ഇന്ന്",
     calendar: "ഷെഡ്യൂൾ",
     programmes: "എല്ലാ പരിപാടികളും",
+    programmesShort: "പരിപാടികൾ",
     travel: "യാത്ര",
     tasks: "ജോലികൾ",
     invitations: "ക്ഷണങ്ങൾ",

@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Card, CardBody, EmptyState, PageHeader } from "@/components/ui";
 import { MANAGERS, executiveFilter, requireUser } from "@/lib/authz";
 import { prisma } from "@/lib/db";
+import { fullWhere } from "@/server/programme-privacy";
 import { effectiveEnd, gapKey } from "@/lib/conflicts";
 import { estimateGaps } from "@/server/travel-estimates";
 import { addMinutes, formatTime, istDateKey, parseDateKey, toInputDateTime, todayKey } from "@/lib/time";
@@ -25,7 +26,7 @@ export default async function NewJourneyPage({ searchParams }: PageProps<"/trave
   // Only programmes this person may see: an id in the address is not a permission.
   // Pre-fill from "Plan travel" links: ?from=<programme>&to=<programme>
   const ids = [str(sp.from), str(sp.to)].filter((v): v is string => Boolean(v && /^[0-9a-f-]{36}$/i.test(v)));
-  const linked = ids.length ? await prisma.programme.findMany({ where: { id: { in: ids }, ...(await executiveFilter(user)) }, include: { venue: true, breakAfter: { select: { minutes: true } } } }) : [];
+  const linked = ids.length ? await prisma.programme.findMany({ where: { id: { in: ids }, ...(await executiveFilter(user)), AND: [fullWhere(user)] }, include: { venue: true, breakAfter: { select: { minutes: true } } } }) : [];
   const asked = (id: unknown) => linked.find((p) => p.id === str(id));
 
   const { executive, executives } = await resolveExecutive(user, asked(sp.from)?.executiveId ?? asked(sp.to)?.executiveId ?? sp.exec);

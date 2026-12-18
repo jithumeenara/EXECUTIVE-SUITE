@@ -12,12 +12,13 @@ import { enumOf, errorState, formObject, istDateTime, optionalText, optionalUuid
 import { JOURNEY_STATUSES, PICKUP_STATUSES, PICKUP_STATUS, TRAVEL_MODES } from "@/lib/labels";
 import { FIELD, openField, sealField } from "@/lib/field-crypto";
 import { formatDateTime, formatTime, todayKey } from "@/lib/time";
-import { journeyAllowed, tripEnds } from "@/lib/staff-access";
+import { journeyAllowed, tripEnds, drivesJourney } from "@/lib/staff-access";
 import { JOURNEY_RECORD_LEAD_HOURS, journeyTooEarly } from "@/lib/programme-timing";
 import { fmt } from "@/i18n";
 import { getDictionary } from "@/i18n/server";
 import { markTrip } from "@/server/trip-marks";
 import { notify } from "@/server/notices";
+import { assertSeesJourney, assertSeesProgramme } from "@/server/programme-privacy";
 
 const optionalNumber = (label: string, max: number) =>
   z
@@ -106,6 +107,7 @@ export async function saveJourney(_: FormState, formData: FormData): Promise<For
       if (!pid) continue;
       const p = await prisma.programme.findUnique({ where: { id: pid }, select: { executiveId: true } });
       if (!p || p.executiveId !== data.executiveId) return { error: "Linked programmes must belong to the same executive." };
+      await assertSeesProgramme(user, pid);
     }
 
     // On create, the form also describes the first (often only) leg.
@@ -122,6 +124,7 @@ export async function saveJourney(_: FormState, formData: FormData): Promise<For
         const before = await tx.journey.findUnique({ where: { id: existingId } });
         if (!before) throw new AuthorizationError("This journey no longer exists.");
         await assertExecutiveVisible(user, before.executiveId);
+        await assertSeesJourney(user, existingId, tx);
         await tx.journey.update({ where: { id: existingId }, data });
         await audit(tx, { actorId: user.id, action: "journey.update", entityType: "journey", entityId: existingId, summary: `Updated journey ${data.origin} → ${data.destination}` });
         return existingId;
@@ -158,6 +161,7 @@ export async function deleteJourney(formData: FormData) {
   const owner = await prisma.journey.findUnique({ where: { id: id }, select: { executiveId: true } });
   if (!owner) throw new AuthorizationError("This journey no longer exists.");
   await assertExecutiveVisible(user, owner.executiveId);
+  await assertSeesJourney(user, id);
   await prisma.$transaction(async (tx) => {
     const j = await tx.journey.delete({ where: { id } });
     await audit(tx, { actorId: user.id, action: "journey.delete", entityType: "journey", entityId: id, summary: `Deleted journey ${j.origin} → ${j.destination}` });
@@ -175,6 +179,7 @@ export async function setJourneyStatus(_: FormState, formData: FormData): Promis
     const owner = await prisma.journey.findUnique({ where: { id: id }, select: { executiveId: true, plannedDeparture: true } });
     if (!owner) return { error: t.journeyGone };
     await assertExecutiveVisible(user, owner.executiveId);
+    await assertSeesJourney(user, id);
     // Under way or done is a record of what happened: the same window as the Departed / Arrived taps.
     if (journeyTooEarly(status, owner.plannedDeparture)) return { error: fmt(t.tooEarly, { when: formatDateTime(owner.plannedDeparture), hours: JOURNEY_RECORD_LEAD_HOURS }) };
     const stale = await prisma.$transaction(async (tx) => {
@@ -217,6 +222,7 @@ export async function saveSegment(_: FormState, formData: FormData): Promise<For
     const journey = await prisma.journey.findUnique({ where: { id: journeyId }, include: { segments: { select: { position: true } } } });
     if (!journey) return { error: "This journey no longer exists." };
     await assertExecutiveVisible(user, journey.executiveId);
+    await assertSeesJourney(user, journeyId);
 
     await prisma.$transaction(async (tx) => {
       if (id) {
@@ -242,6 +248,7 @@ export async function deleteSegment(formData: FormData) {
   const owner = await prisma.journey.findUnique({ where: { id: journeyId }, select: { executiveId: true } });
   if (!owner) throw new AuthorizationError("This journey no longer exists.");
   await assertExecutiveVisible(user, owner.executiveId);
+  await assertSeesJourney(user, journeyId);
   await prisma.$transaction(async (tx) => {
     const res = await tx.journeySegment.deleteMany({ where: { id, journeyId } });
     if (res.count) await audit(tx, { actorId: user.id, action: "segment.delete", entityType: "journey", entityId: journeyId, summary: "Removed a leg" });
@@ -254,9 +261,10 @@ export async function deleteSegment(formData: FormData) {
 export async function setPickupStatus(formData: FormData) {
   const user = await authorize(MANAGERS);
   const { id, status } = z.object({ id: uuid, status: enumOf(PICKUP_STATUSES, "pickup status") }).parse(formObject(formData));
-  const seg = await prisma.journeySegment.findUnique({ where: { id }, select: { journey: { select: { executiveId: true, executive: { select: { userId: true } } } } } });
+  const seg = await prisma.journeySegment.findUnique({ where: { id }, select: { journeyId: true, journey: { select: { executiveId: true, executive: { select: { userId: true } } } } } });
   if (!seg) throw new AuthorizationError("This leg no longer exists.");
   await assertExecutiveVisible(user, seg.journey.executiveId);
+  await assertSeesJourney(user, seg.journeyId);
   await prisma.$transaction(async (tx) => {
     const s = await tx.journeySegment.update({ where: { id }, data: { pickupStatus: status } });
     await audit(tx, { actorId: user.id, action: "pickup.status", entityType: "journey", entityId: s.journeyId, summary: `Pickup at ${s.pickupPoint ?? s.fromPlace}: ${PICKUP_STATUS[status].label}` });
@@ -273,6 +281,7 @@ export async function resendPickupCard(formData: FormData) {
   const s = await prisma.journeySegment.findUnique({ where: { id }, include: { journey: { select: { executiveId: true, executive: { select: { userId: true, name: true } } } } } });
   if (!s) throw new AuthorizationError("This leg no longer exists.");
   await assertExecutiveVisible(user, s.journey.executiveId);
+  await assertSeesJourney(user, s.journeyId);
   if (!s.journey.executive.userId) throw new AuthorizationError(`${s.journey.executive.name} has no login linked, so the card cannot be sent.`);
   if (s.pickupStatus === "NOT_NEEDED" || s.pickupStatus === "PICKED_UP") throw new AuthorizationError("This pickup is not active.");
   const execUserId = s.journey.executive.userId;
@@ -329,6 +338,9 @@ async function saveTrip(formData: FormData): Promise<string> {
     actorId: user.id,
     allowed: async (j) => {
       await assertExecutiveVisible(user, j.executiveId);
+      // A staff driver marks the own trip even to a private programme they were not given (as on Telegram);
+      // everybody else must see the trip whole.
+      if (!(user.role === "staff" && user.staff && drivesJourney(user.staff, j))) await assertSeesJourney(user, j.id);
       if (user.role === "staff" && (!user.staff?.markTrips || !journeyAllowed(user.staff, todayKey(), j) || !tripEnds(user.staff, j)[kind])) throw new AuthorizationError("You can mark only your own trips.");
     },
   });

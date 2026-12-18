@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { authFile } from "./helpers";
 
-// The main places: Today · Schedule · Travel · Tasks (· More); Money and Staff are under More (Staff: administrators).
+// The main places: Today · Schedule · All programmes · Travel (· More); Tasks, Money and Staff are under More (Staff: administrators).
 test.describe("Today and Staff", () => {
   test.describe("PA", () => {
     test.use({ storageState: authFile("pa") });
@@ -19,13 +19,13 @@ test.describe("Today and Staff", () => {
       await expect(page.getByRole("heading", { name: "Today's programmes" })).toBeVisible();
     });
 
-    test("phone bar: Today, Schedule, Travel, Tasks and More; Money under More", async ({ page }) => {
+    test("phone bar: Today, Schedule, Programmes, Travel and More in that order; Tasks and Money under More", async ({ page }) => {
       await page.setViewportSize({ width: 390, height: 844 });
       await page.goto("/");
-      const bottom = page.getByRole("navigation", { name: "Main" });
-      for (const name of ["Today", "Schedule", "Travel", "Tasks", "More"]) await expect(bottom.getByRole("link", { name, exact: true })).toBeVisible();
-      await expect(bottom.getByRole("link", { name: "Money", exact: true })).toHaveCount(0);
+      const bottom = page.getByRole("navigation", { name: "Main" }).filter({ visible: true });
+      await expect(bottom.getByRole("link")).toHaveText(["Today", "Schedule", "Programmes", "Travel", "More"]);
       await bottom.getByRole("link", { name: "More", exact: true }).click();
+      await expect(page.getByRole("link", { name: /^Tasks/ }).first()).toBeVisible();
       await expect(page.getByRole("link", { name: /^Money/ }).first()).toBeVisible();
       await expect(page.getByRole("link", { name: /^Staff/ })).toHaveCount(0);
     });
@@ -75,14 +75,11 @@ test.describe("Today and Staff", () => {
   test.describe("Executive", () => {
     test.use({ storageState: authFile("executive") });
 
-    test("sees Today, Schedule, Travel and Tasks, and cannot open Staff", async ({ page }) => {
+    test("sees Today, Schedule, Programmes and Travel, and cannot open Staff", async ({ page }) => {
       await page.setViewportSize({ width: 390, height: 844 });
       await page.goto("/");
-      const bottom = page.getByRole("navigation", { name: "Main" });
-      await expect(bottom.getByRole("link", { name: "Today" })).toBeVisible();
-      await expect(bottom.getByRole("link", { name: "Schedule" })).toBeVisible();
-      await expect(bottom.getByRole("link", { name: "Travel" })).toBeVisible();
-      await expect(bottom.getByRole("link", { name: "Tasks" })).toBeVisible();
+      const bottom = page.getByRole("navigation", { name: "Main" }).filter({ visible: true });
+      await expect(bottom.getByRole("link")).toHaveText(["Today", "Schedule", "Programmes", "Travel", "More"]);
       await expect(bottom.getByRole("link", { name: "Staff" })).toHaveCount(0);
       await expect(bottom.getByRole("link", { name: "Money" })).toHaveCount(0);
       await page.goto("/settings/staff");

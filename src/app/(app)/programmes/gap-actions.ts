@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/db";
+import { fullWhere, shownWhere } from "@/server/programme-privacy";
 import { audit } from "@/lib/audit";
 import { AuthorizationError, MANAGERS, authorize, executiveFilter } from "@/lib/authz";
 import { isActive } from "@/lib/conflicts";
@@ -36,11 +37,11 @@ export async function saveGap(_: FormState, formData: FormData): Promise<FormSta
     if (!fromId.success || !toId.success) return { error: t.changed };
     const select = { id: true, title: true, executiveId: true, venueId: true, status: true, officialStart: true, venue: { select: { name: true, latitude: true, longitude: true } } } as const;
     // Only what this person may see: a hidden programme gets the same answer as one that is gone.
-    const found = await prisma.programme.findMany({ where: { id: { in: [fromId.data, toId.data] }, ...(await executiveFilter(user)) }, select });
+    const found = await prisma.programme.findMany({ where: { id: { in: [fromId.data, toId.data] }, ...(await executiveFilter(user)), AND: [fullWhere(user)] }, select });
     const [from, to] = [fromId.data, toId.data].map((id) => found.find((p) => p.id === id));
     if (!from || !to || from.id === to.id || from.executiveId !== to.executiveId || from.officialStart > to.officialStart || !isActive(from) || !isActive(to)) return { error: t.changed };
     // A programme added between them meanwhile: this is no longer the time between two neighbours.
-    const between = await prisma.programme.findFirst({ where: { executiveId: from.executiveId, officialStart: { gt: from.officialStart, lt: to.officialStart }, status: { notIn: ["CANCELLED", "POSTPONED"] } }, select: { id: true } });
+    const between = await prisma.programme.findFirst({ where: { executiveId: from.executiveId, officialStart: { gt: from.officialStart, lt: to.officialStart }, status: { notIn: ["CANCELLED", "POSTPONED"] }, AND: [shownWhere(user)] }, select: { id: true } });
     if (between) return { error: t.changed };
 
     const tea = readBreak(field("break"));

@@ -92,6 +92,17 @@ test.describe.serial("Limits of a staff login", () => {
     await expect.poll(async () => (await journey(last)).status).toBe("COMPLETED");
   });
 
+  test("the driver marks the own trip to a private programme they were not given, on the web as on Telegram", async ({ page }) => {
+    const secret = await insert(`INSERT INTO programmes (id, "executiveId", title, "officialStart", "officialEnd", status, privacy, "updatedAt") VALUES (gen_random_uuid(), $1, $2, $3, $4, 'CONFIRMED', 'HIDDEN', now())`, [ids.a, `E2E Limits secret ${run}`, minutes(60), minutes(120)]);
+    const own = await trip(`Private drive ${run}`, [ids.driver]);
+    await db.query(`UPDATE journeys SET "toProgrammeId" = $2 WHERE id = $1`, [own, secret]);
+    await signIn(page);
+    await page.goto(`/travel/${own}`);
+    await page.getByRole("button", { name: "Departed now" }).click();
+    await expect.poll(async () => (await journey(own)).status).toBe("IN_PROGRESS");
+    expect(await page.content()).not.toContain(`E2E Limits secret ${run}`);
+  });
+
   test("an old page does not replace a time that is already recorded", async ({ page }) => {
     const id = await trip(`Old page ${run}`, [ids.driver]);
     await signIn(page);

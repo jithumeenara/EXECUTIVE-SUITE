@@ -51,6 +51,8 @@ export interface AtRisk {
 export function atRiskProgrammes(
   analysis: { programmes: { id: string; title: string; start: Date; status: string }[]; forecast: Record<string, { start: Date; lateMinutes: number; causeId: string | null }> },
   now = new Date(),
+  /** Programmes everyone may see named (OPEN): a private one that runs over is never named as the cause. */
+  open: ReadonlySet<string>,
 ): AtRisk[] {
   const until = now.getTime() + AT_RISK_LOOKAHEAD_HOURS * 3600_000;
   return analysis.programmes
@@ -58,7 +60,7 @@ export function atRiskProgrammes(
     .flatMap((p) => {
       const f = analysis.forecast[p.id];
       if (!f || f.lateMinutes < AT_RISK_MIN_LATE) return [];
-      const cause = f.causeId && f.causeId !== p.id ? analysis.programmes.find((x) => x.id === f.causeId) : undefined;
+      const cause = f.causeId && f.causeId !== p.id && open.has(f.causeId) ? analysis.programmes.find((x) => x.id === f.causeId) : undefined;
       return [{ id: p.id, title: p.title, start: p.start, expectedStart: f.start, lateMinutes: f.lateMinutes, causeTitle: cause?.title ?? null }];
     });
 }
