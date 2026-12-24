@@ -1,0 +1,44 @@
+# Dependencies and builds (for the future app)
+node_modules/
+.next/
+dist/
+build/
+coverage/
+
+# Environment and secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Office lock files and OS files
+~$*
+.DS_Store
+Thumbs.db
+
+# Local Claude Code settings
+.claude/settings.local.json
+
+# Next.js / TypeScript generated
+out/
+next-env.d.ts
+*.tsbuildinfo
+npm-debug.log*
+
+# Local development database cluster (PostgreSQL data folder)
+.dev/
+
+# Generated Prisma client
+src/generated/
+
+# Playwright output
+test-results/
+playwright-report/
+blob-report/
+.next-e2e/
+.next-build/
+
+# playwright-cli output and saved sign-ins
+.playwright-cli/
+*.auth-state.json

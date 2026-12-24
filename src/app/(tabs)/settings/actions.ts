@@ -1,0 +1,11 @@
+"use server";
+
+import { headers } from "next/headers";
+import { redirect } from "next/navigation";
+import { auth } from "@/lib/auth";
+
+/** Sign out of this device. */
+export async function signOut() {
+  await auth.api.signOut({ headers: await headers() }).catch(() => undefined);
+  redirect("/login");
+}

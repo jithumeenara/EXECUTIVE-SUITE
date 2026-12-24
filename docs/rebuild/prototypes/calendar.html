@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="ml">
+<head>
+<meta charset="utf-8">
+<title>കലണ്ടർ മൊബൈൽ മാതൃക</title>
+<meta name="claude:search" content="A tappable Malayalam phone prototype of an office calendar. The month opens first with quiet dates, up to three status dots, and programmes hang on a day timeline as small coloured cards by status and a small mark on days in Delhi; a week view lists each day in short lines; tapping a date opens a full-screen day that swipes to the next or previous day, and tapping a programme shows its invitation large with place, contact and status. White, charcoal and red, with sample programmes.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Anek+Malayalam:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#15171b);--soft:light-dark(#f4f5f7,#1f2228);--ink:light-dark(#1f2329,#f0f2f5);--mute:light-dark(#5b6472,#aab1bd);--line:light-dark(#e6e8ec,#31353d);--red:light-dark(#c8102e,#ff6b7e);--fill:#c8102e;--put:light-dark(#6a6fd8,#a5a9ff);--putT:light-dark(#e8e9fc,#292b4d);--doneI:light-dark(#17703f,#6fe0a3);--nextI:light-dark(#7d5a00,#f7d25a);--askI:light-dark(#a04a00,#ffb070);--noI:light-dark(#b3152d,#ff8f9d);--putI:light-dark(#4146a8,#b9bcff);--del:light-dark(#dde6f6,#27324b);--delI:light-dark(#27508c,#a9c4f2);
+--done:light-dark(#2fa866,#4fcf8b);--doneT:light-dark(#def5e8,#17382a);--next:light-dark(#e8b400,#f5cb3d);--nextT:light-dark(#fff3c9,#3d3410);--ask:light-dark(#ee7a12,#ff9d4a);--askT:light-dark(#ffe6cf,#452c14);--no:light-dark(#dc2f45,#ff6b7e);--noT:light-dark(#fde3e7,#45202a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;margin:0}
+body{background:var(--soft);color:var(--ink);font:16px/1.5 "Anek Malayalam","Noto Sans Malayalam",system-ui,sans-serif;overflow:hidden}
+h1,h2,h3,p{margin:0}h1,h2{line-height:1.2}
+button,a.btn,input,select,textarea{font:inherit;color:inherit}
+button{border:0;background:none;padding:0;cursor:pointer;touch-action:manipulation;user-select:none}
+button:active,a.btn:active{transform:scale(.97)}
+:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+svg{display:block}.ic{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+#app{position:relative;height:100%;background:var(--bg);overflow:hidden}
+.scr{position:absolute;inset:0;background:var(--bg);display:flex;flex-direction:column}.scr[hidden]{display:none}
+.top{display:flex;align-items:center;gap:8px;padding:calc(8px + env(safe-area-inset-top,0px)) 12px 8px;border-bottom:1px solid var(--line);flex:none}
+.rb{width:48px;height:48px;border-radius:50%;display:grid;place-items:center;flex:none}
+.body{flex:1;overflow-y:auto;overscroll-behavior:contain;padding:0 16px calc(104px + env(safe-area-inset-bottom,0px))}
+.big{min-height:52px;border-radius:14px;padding:10px 16px;font-weight:700;display:flex;align-items:center;justify-content:center;gap:10px;text-decoration:none}
+.pri{background:var(--fill);color:#fff}.sec{background:var(--soft)}
+aside{display:none}
+@media(min-width:820px){body{display:grid;grid-template-columns:minmax(0,340px) 412px;gap:64px;justify-content:center;align-items:center}aside{display:block}aside h1{font-size:40px;font-weight:800;margin-bottom:16px}aside p{margin-bottom:12px;color:var(--mute)}#app{height:min(860px,94vh);border-radius:36px;border:8px solid #1f2329}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}::view-transition-group(*),::view-transition-old(*),::view-transition-new(*){animation:none!important}}
+::view-transition-group(*){animation-duration:.32s;animation-timing-function:cubic-bezier(.2,.8,.2,1)}
+</style>
+</head>
+<body>
+<aside>
+  <h1>കലണ്ടർ മൊബൈൽ മാതൃക</h1>
+  <p>മാസം, ആഴ്ച എന്നിവ മുകളിലെ ബട്ടണിൽ മാറ്റുക.</p>
+  <p>തീയതി തൊടുക: ആ ദിവസം മുഴുവൻ സ്ക്രീനിൽ വരും.</p>
+  <p>വശത്തേക്ക് നീക്കുക, അല്ലെങ്കിൽ ← → അമർത്തുക: അടുത്തതും മുമ്പത്തേതും വരും.</p>
+  <p>പരിപാടി തൊടുക: ക്ഷണക്കത്തും എല്ലാ വിവരങ്ങളും ഒറ്റ പേജിൽ.</p>
+</aside>
+<div id="app">
+<style>
+.hd{flex:none;padding:calc(6px + env(safe-area-inset-top,0px)) 16px 0}.hr{display:flex;align-items:center}
+.hd h1{flex:1;font-size:21px;font-weight:700;white-space:nowrap}.hd h1 small{font-size:15px;font-weight:500;color:var(--mute);margin-left:6px}
+.loc{width:46px;height:46px;display:grid;place-items:center;margin-right:-6px;flex:none}.loc svg{width:32px;height:32px}
+.seg{display:flex;gap:18px;flex:1}.seg button{height:44px;min-width:44px;font-size:15px;font-weight:600;color:var(--mute)}.seg [aria-pressed=true]{color:var(--ink);box-shadow:inset 0 -2px var(--red)}
+.nav{display:flex;margin-right:-10px;color:var(--mute)}.nav .rb{width:44px;height:44px}.nav svg,.sm svg{width:20px;height:20px}
+.pgr{flex:1;display:flex;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;scrollbar-width:none;border-top:1px solid var(--line)}.pgr::-webkit-scrollbar{display:none}.pgr[hidden]{display:none}
+.pg{flex:0 0 100%;scroll-snap-align:start;scroll-snap-stop:always;overflow-y:auto;overscroll-behavior-y:contain;padding:12px 16px 84px}
+i.done{background:var(--done)}i.next{background:var(--next)}i.ask{background:var(--ask)}i.no{background:var(--no)}i.put{background:var(--put)}
+.wk,.wr{display:grid;grid-template-columns:repeat(7,minmax(0,1fr))}.wk span{text-align:center;font-size:13px;color:var(--mute);padding-bottom:6px}
+.c{position:relative;height:52px;display:flex;flex-direction:column;align-items:center;gap:3px;padding-top:3px;font-variant-numeric:tabular-nums}
+.c b{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;font-size:16px;font-weight:400}.c.has b{background:var(--soft);font-weight:700}.c.today b{background:var(--fill);color:#fff;font-weight:700}
+.c>svg{position:absolute;right:3px;top:1px;width:11px;height:11px;color:var(--delI)}
+.dots{display:flex;gap:3px;height:6px}.dots i{width:5px;height:5px;border-radius:50%}
+.lg{display:flex;flex-wrap:wrap;justify-content:center;gap:2px 14px;font-size:13px;color:var(--mute);margin:8px 0 18px}.lg span{display:flex;align-items:center;gap:5px}.lg i{width:6px;height:6px;border-radius:50%}
+.nx{display:flex;width:100%;text-align:left;border-radius:14px;padding:11px 14px;min-height:60px;align-items:center;gap:10px}.nx span{flex:1}.nx small{display:block;font-size:13px;font-weight:600;color:var(--k)}.nx b{display:block;font-size:16px;font-weight:600;line-height:1.35}.nx svg{width:18px;height:18px;color:var(--mute)}
+.note{font-size:13px;color:var(--mute);margin-top:10px}
+.sw{position:sticky;top:-12px;z-index:1;background:var(--bg);margin:-12px -16px 0;padding:12px 16px 2px;border-bottom:1px solid var(--line)}
+.w{padding-top:14px}.wd{display:flex;align-items:center;gap:8px;width:100%;min-height:44px;text-align:left;font-size:15px}.wd b{font-weight:700}.wd span{color:var(--mute);font-size:14px}.wd span:last-child{margin-left:auto;font-size:13px}.w.today .wd b{color:var(--red)}
+.wl{border:1px solid var(--line);border-radius:16px;overflow:hidden}
+.it{display:grid;grid-template-columns:58px minmax(0,1fr) 16px 14px;gap:10px;align-items:center;width:100%;min-height:50px;text-align:left;font-size:15px;line-height:1.35;padding:6px 10px 6px 8px}.it+.it,.mr{border-top:1px solid var(--line)}
+.it time{background:var(--t);color:var(--k);border-radius:9px;height:32px;display:grid;place-items:center;font-weight:700;font-variant-numeric:tabular-nums}.it .ar{width:14px;height:14px;stroke:var(--mute)}.it span{font-weight:600}
+.w:last-child{padding-bottom:88px}.wl .mr{display:block;margin:0;padding:0 10px 0 76px;text-align:left}.mr{width:100%;min-height:44px;font-size:14px;font-weight:600;color:var(--mute)}
+.done{--t:var(--doneT);--k:var(--doneI)}.next{--t:var(--nextT);--k:var(--nextI)}.ask{--t:var(--askT);--k:var(--askI)}.no{--t:var(--noT);--k:var(--noI)}.put{--t:var(--putT);--k:var(--putI)}
+.nx{background:var(--t)}.si{width:16px;height:16px;fill:none;stroke:var(--k);stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;flex:none}.it.no span,.it.put span,.e.no b,.e.put b{text-decoration:line-through;text-decoration-thickness:1px}
+.mr{min-height:44px;font-size:14px;color:var(--mute);width:100%;text-align:left;padding-left:50px}
+.fab{position:absolute;right:16px;bottom:calc(16px + env(safe-area-inset-bottom,0px));background:var(--fill);color:#fff;width:52px;height:52px;border-radius:50%;display:grid;place-items:center;box-shadow:0 3px 10px #0003}
+</style>
+<section class="scr" id="cal">
+  <header class="hd"><div class="hr"><h1 id="mt" aria-live="polite"></h1><button class="loc" id="loc"></button></div>
+  <div class="hr"><div class="seg" role="group" aria-label="കാഴ്ച"><button id="vm">മാസം</button><button id="vw">ആഴ്ച</button></div>
+  <div class="nav"><button class="rb" id="mp" aria-label="മുമ്പത്തേത്"><svg viewBox="0 0 24 24" class="ic"><path d="M15 5l-7 7 7 7"/></svg></button><button class="rb" id="mn" aria-label="അടുത്തത്"><svg viewBox="0 0 24 24" class="ic"><path d="M9 5l7 7-7 7"/></svg></button></div></div></header>
+  <div class="pgr" id="mv" tabindex="0" aria-label="മാസങ്ങൾ"></div><div class="pgr" id="wv" tabindex="0" aria-label="ആഴ്ചകൾ" hidden></div>
+  <button class="fab" data-add aria-label="പരിപാടി ചേർക്കുക"><svg class="ic"><path d="M12 5v14M5 12h14"/></svg></button>
+</section>
+<style>
+#dt{flex:1;text-align:center}#dt b{font-size:19px;font-weight:700;font-variant-numeric:tabular-nums}#dt span{display:block;font-size:13px;color:var(--mute);line-height:1.2}
+#day .hd{padding:calc(6px + env(safe-area-inset-top,0px)) 8px 6px}#day .pg{padding-top:12px}.sm{width:44px;height:44px;color:var(--mute)}
+.tl{position:relative}.tl::before{content:"";position:absolute;left:65px;top:36px;bottom:36px;width:2px;background:var(--line)}
+.e{display:grid;grid-template-columns:54px 24px minmax(0,1fr);width:100%;text-align:left;align-items:center;padding:4px 0;background:none}.e time{font-size:15px;font-weight:700;line-height:1.25;font-variant-numeric:tabular-nums}.e time small{display:block;font-size:13px;font-weight:400;color:var(--mute)}.nd{justify-self:center;width:12px;height:12px;border-radius:50%;position:relative;box-shadow:0 0 0 3px var(--bg)}
+.cd{display:grid;grid-template-columns:minmax(0,1fr) 18px;gap:8px;align-items:center;margin-left:8px;border-radius:14px;padding:10px 10px 10px 14px;min-height:62px;background:var(--t)}.e b{display:block;font-size:16px;font-weight:700;line-height:1.35}.ar{width:18px;height:18px;fill:none;stroke:var(--k);stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+.e .ln{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:0 10px;font-size:14px;line-height:1.4;margin-top:2px}.e em{font-style:normal;color:var(--mute);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.e .s{display:flex;align-items:center;gap:5px;font-weight:600;font-size:13px;color:var(--k);flex:none}
+.pill{display:inline-flex;gap:6px;align-items:center;font-size:14px;font-weight:600;color:var(--k);background:var(--t);border-radius:14px;padding:4px 12px;margin:4px 0 8px}
+.nil{text-align:center;color:var(--mute);padding:64px 20px;font-size:15px}
+</style>
+<section class="scr" id="day" hidden>
+  <header class="hd"><div class="hr"><button class="rb sm" data-back="cal" aria-label="കലണ്ടറിലേക്ക്"><svg viewBox="0 0 24 24" class="ic"><path d="M20 12H5M11 5l-7 7 7 7"/></svg></button><button class="rb sm" id="dp" aria-label="മുൻ ദിവസം"><svg viewBox="0 0 24 24" class="ic"><path d="M15 5l-7 7 7 7"/></svg></button><div id="dt" aria-live="polite"></div><button class="rb sm" id="dn" aria-label="അടുത്ത ദിവസം"><svg viewBox="0 0 24 24" class="ic"><path d="M9 5l7 7-7 7"/></svg></button><span class="sm" aria-hidden="true"></span></div></header>
+  <div class="pgr" id="pager" tabindex="0" aria-label="ദിവസങ്ങൾ"></div>
+  <button class="fab" data-add aria-label="പരിപാടി ചേർക്കുക"><svg class="ic"><path d="M12 5v14M5 12h14"/></svg></button>
+</section>
+<style>
+#prg .top h2{font-size:18px;flex:1}.inv{display:block;width:100%;margin:0;background:var(--soft)}.inv svg,.inv img{width:100%;height:auto;max-height:44vh;object-fit:contain}
+#prg .body{padding-inline:0;padding-bottom:40px}.pad{padding:16px}.pad h1{font-size:21px;font-weight:700;line-height:1.35;margin-bottom:4px}
+.inf{border-top:1px solid var(--line);padding:11px 0;font-size:16px}.inf small{display:block;color:var(--mute);font-size:13px}.inf b{font-size:16px;font-weight:600}.inf .big{margin-top:8px;min-height:44px;font-size:15px;font-weight:600;padding:6px 12px}
+.mark{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.mark button{border:1px solid var(--line);flex-direction:column;gap:3px!important;padding:8px 4px!important;font-size:14px!important;min-height:60px!important}.mark button[aria-pressed=true]{background:var(--t);border-color:var(--k)}#pw{display:grid;gap:6px;margin-top:10px;font-size:14px}#pw[hidden]{display:none}#pw input{height:46px;border:1px solid var(--line);border-radius:12px;padding:0 12px;background:var(--bg);font-size:16px;width:100%}
+#view{background:#111;color:#fff}#view .top{border:0}#vi{flex:1;overflow:auto;display:grid;place-items:center}#vi svg,#vi img{width:100%;height:auto}#vi.z svg,#vi.z img{width:200%;max-width:none}
+</style>
+<section class="scr" id="prg" hidden>
+  <div class="top"><button class="rb" data-back="day" aria-label="ദിവസത്തിലേക്ക് മടങ്ങുക"><svg class="ic"><path d="M20 12H5M11 5l-7 7 7 7"/></svg></button><h2 id="ph"></h2></div>
+  <div class="body" id="pb"></div>
+</section>
+<section class="scr" id="view" hidden><div class="top"><button class="rb" data-back="prg" aria-label="അടയ്ക്കുക"><svg class="ic"><path d="M6 6l12 12M18 6L6 18"/></svg></button><button class="big" id="zm">വലുതാക്കുക</button></div><div id="vi"></div></section>
+<style>
+#form form{display:grid;gap:14px;padding:16px}#form label{font-weight:600;font-size:15px;display:grid;gap:5px}#form input,#form textarea{min-height:50px;border:1px solid var(--line);border-radius:12px;padding:10px 12px;background:var(--bg);width:100%;font-weight:500;font-size:16px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:12px}fieldset{border:0;padding:0;margin:0;display:flex;flex-wrap:wrap;gap:8px}legend{font-weight:600;font-size:15px;margin-bottom:6px}
+#form fieldset label{display:flex;align-items:center;min-height:46px;padding:0 16px;border-radius:23px;background:var(--soft);cursor:pointer}#form fieldset input{position:absolute;opacity:0;width:1px;height:1px;min-height:0}#form fieldset label:has(:checked){background:var(--ink);color:var(--bg)}#form fieldset label:has(:focus-visible){outline:3px solid var(--red)}
+#err{color:var(--red);font-weight:600}
+#sheet{position:absolute;inset:auto 0 0;background:var(--bg);border-radius:24px 24px 0 0;padding:20px 20px calc(24px + env(safe-area-inset-bottom,0px));box-shadow:0 -10px 40px #0005;text-align:center;animation:up .28s cubic-bezier(.2,.8,.2,1)}#sheet[hidden],#dim[hidden]{display:none}#sheet svg.pic{width:150px;height:150px;margin:0 auto 8px}#sheet h2{font-size:24px}#sheet p{color:var(--mute);margin:4px 0 16px}#sheet .big{width:100%;margin-top:8px}#dim{position:absolute;inset:0;background:#0007}
+@keyframes up{from{transform:translateY(100%)}}
+.draw path,.draw line,.draw rect{stroke-dasharray:1;animation:dr .5s ease-out both}@keyframes dr{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}
+.eyes{animation:ey .5s ease-in-out .15s 1}@keyframes ey{30%{transform:translateX(-2.5px)}70%{transform:translateX(2.5px)}}
+</style>
+<section class="scr" id="form" hidden>
+  <div class="top"><button class="rb" id="fx" aria-label="അടയ്ക്കുക"><svg class="ic"><path d="M6 6l12 12M18 6L6 18"/></svg></button><h2>പരിപാടി ചേർക്കുക</h2></div>
+  <div class="body" style="padding-inline:0"><form id="f" novalidate>
+    <fieldset id="kinds"><legend>തരം</legend></fieldset>
+    <label>പരിപാടിയുടെ പേര്<input id="f-title" name="title" autocomplete="off"></label>
+    <label>തീയതി<input id="f-date" name="date" type="date"></label>
+    <div class="two"><label>തുടക്കം<input id="f-start" name="start" type="time" value="10:00"></label><label>അവസാനം<input id="f-end" name="end" type="time" value="11:00"></label></div>
+    <label>സ്ഥലം<input id="f-place" name="place" autocomplete="off" placeholder="പേര് അല്ലെങ്കിൽ ഗൂഗിൾ മാപ്പ് ലിങ്ക്"></label>
+    <label>ബന്ധപ്പെടേണ്ട ആൾ<input id="f-who" name="who" autocomplete="off"></label>
+    <label>ഫോൺ നമ്പർ<input id="f-tel" name="tel" type="tel" inputmode="tel" autocomplete="off"></label>
+    <label>വിവരണം<textarea id="f-desc" name="desc" rows="3"></textarea></label>
+    <label>ക്ഷണക്കത്ത് / ഫോട്ടോ<input id="f-file" name="file" type="file" accept="image/*"></label>
+    <p id="err" role="alert"></p><button class="big pri">ചേർക്കുക</button>
+  </form></div>
+</section>
+<div id="dim" hidden></div><div id="sheet" role="dialog" aria-modal="true" aria-label="ഇപ്പോൾ എവിടെ" hidden></div>
+</div>
+<script>
+{
+const $=i=>document.getElementById(i),esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const M=['ജനുവരി','ഫെബ്രുവരി','മാർച്ച്','ഏപ്രിൽ','മേയ്','ജൂൺ','ജൂലൈ','ഓഗസ്റ്റ്','സെപ്റ്റംബർ','ഒക്ടോബർ','നവംബർ','ഡിസംബർ'],W=['ഞായർ','തിങ്കൾ','ചൊവ്വ','ബുധൻ','വ്യാഴം','വെള്ളി','ശനി'];
+const ST={done:'കഴിഞ്ഞു',next:'നടക്കാനുള്ളത്',ask:'മാർക്ക് ചെയ്യണം',no:'പങ്കെടുത്തില്ല / റദ്ദാക്കി',put:'മാറ്റിവെച്ചു'},KIND=['ഔദ്യോഗികം','കല്യാണം','ജന്മദിനം','ചടങ്ങ്'];
+const p2=n=>String(n).padStart(2,'0'),now=new Date(),T=new Date(now.getFullYear(),now.getMonth(),now.getDate());
+const add=(d,n)=>new Date(d.getFullYear(),d.getMonth(),d.getDate()+n),key=d=>`${d.getFullYear()}-${p2(d.getMonth()+1)}-${p2(d.getDate())}`,un=k=>{const[a,b,c]=k.split('-').map(Number);return new Date(a,b-1,c)},dmy=d=>`${p2(d.getDate())}/${p2(d.getMonth()+1)}/${d.getFullYear()}`;
+const t12=t=>{const[h,m]=t.split(':').map(Number);return`${h%12||12}:${p2(m)}`},ap=t=>{const h=+t.slice(0,2);return h<12?'രാവിലെ':h<16?'ഉച്ച':h<19?'വൈകിട്ട്':'രാത്രി'};
+// day offset from today, start, end, title, place, kind, state (d done, x not held, blank = by the clock)
+const S=[[-19,'10:00','11:30','സ്കൂൾ വാർഷികം','ടൗൺ ഹാൾ, കൊല്ലം',3,'d'],[-16,'09:30','10:30','റോഡ് ഉദ്ഘാടനം','വർക്കല',0,'d'],[-16,'16:00','17:00','ലൈബ്രറി സമ്മേളനം','ആറ്റിങ്ങൽ',0,'d'],[-16,'18:30','19:30','കല്യാണ സൽക്കാരം','കഴക്കൂട്ടം',1,'x'],[-13,'11:00','18:00','പാർലമെന്റ് സമ്മേളനം','പാർലമെന്റ്, ന്യൂഡൽഹി',0,'d'],[-12,'11:00','18:00','പാർലമെന്റ് സമ്മേളനം','പാർലമെന്റ്, ന്യൂഡൽഹി',0,'d'],[-11,'11:00','18:00','പാർലമെന്റ് സമ്മേളനം','പാർലമെന്റ്, ന്യൂഡൽഹി',0,'d'],[-8,'10:00','11:00','ആശുപത്രി സന്ദർശനം','ജനറൽ ആശുപത്രി, തിരുവനന്തപുരം',0,'d'],[-5,'15:00','16:00','ക്ലബ്ബ് ഉദ്ഘാടനം','നീണ്ടകര',3,'x'],[-3,'09:00','10:00','കുടിവെള്ള പദ്ധതി അവലോകനം','കളക്ടറേറ്റ്, കൊല്ലം',0,'d'],[-3,'11:30','12:30','കല്യാണം','ചവറ',1,'d'],[-3,'17:00','18:00','സാംസ്കാരിക സമ്മേളനം','വർക്കല',3,'x'],[-1,'10:00','11:00','അങ്കണവാടി ഉദ്ഘാടനം','പരവൂർ',0,''],[-1,'15:00','16:00','ബാങ്ക് വാർഷികം','പരവൂർ',3,'d'],[-1,'16:30','17:30','കർഷക സംഗമം','പാരിപ്പള്ളി',0,'d'],
+[0,'07:30','08:30','വർക്ക് അവലോകന യോഗം','ഗസ്റ്റ് ഹൗസ്, കൊല്ലം',0,'d'],[0,'18:00','19:00','ക്ഷേത്രോത്സവ ഉദ്ഘാടനം','ശാസ്താംകോട്ട',3,''],[1,'10:00','11:00','സ്കൂൾ കെട്ടിട ഉദ്ഘാടനം','കുണ്ടറ',0,''],[1,'12:00','13:00','കല്യാണം','കൊട്ടാരക്കര',1,''],[1,'17:00','18:30','വായനശാല വാർഷികം','ഓച്ചിറ',3,''],[1,'19:30','20:30','ജന്മദിനാഘോഷം','കൊല്ലം',2,''],[3,'09:30','10:30','റോഡ് പണി പരിശോധന','പത്തനാപുരം',0,''],[4,'11:00','12:00','വാർത്താ സമ്മേളനം','പ്രസ് ക്ലബ്ബ്, കൊല്ലം',0,'x'],[5,'14:30','15:30','കുടുംബശ്രീ യോഗം','ചാത്തന്നൂർ',0,''],[4,'16:00','17:00','യുവജന സംഗമം','പുനലൂർ',0,''],[7,'11:00','17:00','മന്ത്രാലയ യോഗം','ശാസ്ത്രി ഭവൻ, ന്യൂഡൽഹി',0,''],[8,'11:00','13:00','കമ്മിറ്റി യോഗം','പാർലമെന്റ്, ന്യൂഡൽഹി',0,''],[12,'10:00','11:00','സ്റ്റേഡിയം പണി സന്ദർശനം','മീനാറ ഇൻഡോർ സ്റ്റേഡിയം',0,'']];
+let P=[...S,[1,'14:30','15:30','കുടുംബശ്രീ യോഗം','ചാത്തന്നൂർ',0,'m'],[-8,'15:00','16:00','ബാങ്ക് വാർഷികം','പരവൂർ',3,'m']].map((s,i)=>({id:'p'+i,date:key(add(T,s[0])),start:s[1],end:s[2],title:s[3],place:s[4],kind:s[5],mark:s[6]==='d'?'done':s[6]==='x'?'no':s[6]==='m'?'put':'',to:s[6]==='m'?key(add(T,s[0]>0?5:-1)):'',who:'പരിപാടി കൺവീനർ',tel:'0474 555 01'+p2(10+i),desc:'ഉദ്ഘാടകനായി പങ്കെടുക്കണം. 10 മിനിറ്റ് പ്രസംഗം. പാർക്കിംഗ് വേദിക്ക് പിന്നിൽ.'}));
+let sel=key(T),pid=null,showDelhi=false,from='cal',scr='cal';
+const st=p=>p.mark||(un(p.date).getTime()+(+p.end.slice(0,2)*60+ +p.end.slice(3))*6e4<Date.now()?'ask':'next');
+const on=k=>P.filter(p=>p.date===k).sort((a,b)=>a.start.localeCompare(b.start)),del=k=>on(k).some(p=>/ഡൽഹി/.test(p.place));
+const parl=c=>`<svg class="pic ${c}" viewBox="0 0 100 100" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" aria-hidden="true"><path pathLength="1" d="M50 12v12"/><path pathLength="1" d="M50 13h13v7H50" fill="var(--ask)"/><path pathLength="1" d="M34 38a16 14 0 0132 0"/><path pathLength="1" d="M14 46a36 9 0 0172 0v6H14z"/>${[20,30,40,50,60,70,80].map(x=>`<line pathLength="1" x1="${x}" y1="53" x2="${x}" y2="74"/>`).join('')}<path pathLength="1" d="M12 76h76M8 84h84"/></svg>`;
+const kath=()=>`<svg class="pic" viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="34" r="31" fill="#d99a1c"/><circle cx="50" cy="34" r="24" fill="#b3172b"/><circle cx="50" cy="34" r="17" fill="#e9b93a"/>${[0,1,2,3,4,5,6,7,8].map(i=>{const a=Math.PI*(1+i/8);return`<circle cx="${50+27.5*Math.cos(a)}" cy="${34+27.5*Math.sin(a)}" r="2.6" fill="#fff6d8"/>`}).join('')}<path d="M24 52q-6 34 26 44q32-10 26-44z" fill="#fff"/><path d="M29 50q-3 30 21 39q24-9 21-39q-21-12-42 0z" fill="#27a052"/><path d="M29 50q21-13 42 0l-2 6q-19-10-38 0z" fill="#e9b93a"/><path d="M32 61q8-7 15 0M53 61q7-7 15 0" fill="none" stroke="#111" stroke-width="3" stroke-linecap="round"/><path d="M32 66q7-6 14 0q-7 5-14 0zM54 66q7-6 14 0q-7 5-14 0z" fill="#fff" stroke="#111" stroke-width="1.6"/><g class="eyes"><circle cx="39" cy="66" r="2.6"/><circle cx="61" cy="66" r="2.6"/></g><path d="M50 50l3 5-3 5-3-5z" fill="#c8102e"/><path d="M42 80q8-5 16 0q-8 7-16 0z" fill="#c8102e"/><circle cx="20" cy="56" r="6" fill="#e9b93a"/><circle cx="80" cy="56" r="6" fill="#e9b93a"/></svg>`;
+const inv=p=>{if(p.img)return`<img src="${esc(p.img)}" alt="ക്ഷണക്കത്ത്">`;const c=['#8f1227','#a4431a','#1d5c74','#5a2a6b'][p.kind],w=p.title.split(' '),L=[];for(const x of w){if(L.length&&(L.at(-1)+x).length<14)L[L.length-1]+=' '+x;else L.push(x)}
+return`<svg viewBox="0 0 400 420" role="img" aria-label="ക്ഷണക്കത്ത്: ${esc(p.title)}" font-family="Anek Malayalam,sans-serif" text-anchor="middle"><rect width="400" height="420" fill="${c}"/><rect x="18" y="18" width="364" height="384" rx="6" fill="#fff8e6"/><rect x="28" y="28" width="344" height="364" rx="3" fill="none" stroke="${c}" stroke-width="2"/><g transform="translate(200 82)" fill="${c}">${[0,45,90,135,180,225,270,315].map(a=>`<path d="M0-6q9-16 0-34q-9 18 0 34" transform="rotate(${a})"/>`).join('')}<circle r="6" fill="#e9b93a"/></g><text x="200" y="158" font-size="19" fill="#5b4a3a">സ്നേഹപൂർവ്വം ക്ഷണിക്കുന്നു</text>${L.map((l,i)=>`<text x="200" y="${204+i*40}" font-size="33" font-weight="800" fill="${c}">${esc(l)}</text>`).join('')}<text x="200" y="330" font-size="20" font-weight="700" fill="#2b221a">${dmy(un(p.date))} · ${ap(p.start)} ${t12(p.start)}</text><text x="200" y="362" font-size="18" fill="#2b221a">${esc(p.place)}</text></svg>`};
+const IC={done:'<path d="M3 8.5l3.2 3L13 4.5"/>',next:'<circle cx="8" cy="8" r="6"/><path d="M8 4.8V8l2.2 1.5"/>',ask:'<path d="M8 3v6M8 12.6v.1"/>',no:'<path d="M4 4l8 8M12 4l-8 8"/>',put:'<path d="M2.5 8h10M9 4.5L12.5 8 9 11.5"/>'},si=v=>`<svg class="si" viewBox="0 0 16 16" aria-hidden="true">${IC[v]}</svg>`,sm=k=>{const[,m,d]=k.split('-');return d+'/'+m},lab=p=>{const v=st(p);return v==='put'&&p.to?'മാറ്റിവെച്ചു → '+sm(p.to):v==='no'?'പങ്കെടുത്തില്ല':ST[v]};
+const AR='<svg class="ar" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3l5 5-5 5"/></svg>';
+const PI='<svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0v3l5 3H3l5-3zM2 7h12v2H2zM3 10h2v3H3zm4 0h2v3H7zm4 0h2v3h-2zM1 14h14v2H1z"/></svg>',WS=['ഞാ','തി','ചൊ','ബു','വ്യാ','വെ','ശ'];
+const mins=t=>+t.slice(0,2)*60+ +t.slice(3),dur=n=>[n>=1440&&Math.floor(n/1440)+' ദിവസം',n%1440>=60&&Math.floor(n%1440/60)+' മണിക്കൂർ',n<1440&&n%60&&n%60+' മിനിറ്റ്'].filter(Boolean).join(' ');
+const mk=d=>key(new Date(d.getFullYear(),d.getMonth(),1)),wkk=d=>key(add(d,-d.getDay())),rm=()=>matchMedia('(prefers-reduced-motion:reduce)').matches;
+let view='m',cM=mk(T),cW=wkk(T);
+const nextP=()=>P.filter(p=>st(p)==='next').sort((a,b)=>(a.date+a.start).localeCompare(b.date+b.start))[0];
+const dotsOf=L=>{const a=L.map(st).filter(v=>v!=='put');return`<span class="dots">${(a.length>3?[...new Set(a),...a].slice(0,3):a).map(v=>`<i class="${v}"></i>`).join('')}</span>`};
+const SH={done:'കഴിഞ്ഞു',next:'വരാനുള്ളത്',ask:'മാർക്ക് ചെയ്യണം',no:'ഇല്ല / റദ്ദാക്കി'};
+const cell=q=>{const d=un(q),i=d.getDate(),L=on(q),D=del(q);return`<button class="c ${L.some(p=>st(p)!=='put')?'has':''} ${q===key(T)?'today':''}" data-d="${q}" aria-label="${i} ${M[d.getMonth()]}, ${L.length} പരിപാടി${q===key(T)?', ഇന്ന്':''}${D?', ഡൽഹിയിൽ':''}"><b>${i}</b>${dotsOf(L)}${D?PI:''}</button>`};
+function month(k){const f=un(k),m=f.getMonth(),n=new Date(f.getFullYear(),m+1,0).getDate(),x=nextP();let h='<span></span>'.repeat(f.getDay());
+for(let i=1;i<=n;i++)h+=cell(key(new Date(f.getFullYear(),m,i)));
+return`<div class="wk">${WS.map(w=>`<span>${w}</span>`).join('')}</div><div class="wr">${h}</div><div class="lg">${Object.keys(SH).map(v=>`<span><i class="${v}"></i>${SH[v]}</span>`).join('')}</div>${x?`<button class="nx next" data-p="${x.id}"><span><small>അടുത്തത് · ${left(x)}</small><b>${esc(x.title)}</b></span><svg viewBox="0 0 24 24" class="ic"><path d="M9 5l7 7-7 7"/></svg></button>`:''}<p class="note">മാതൃക: വിവരങ്ങൾ സാങ്കൽപ്പികം</p>`}
+const left=p=>{const n=Math.round((un(p.date).getTime()+mins(p.start)*6e4-Date.now())/6e4),d=Math.round((un(p.date)-T)/864e5);return n<=0?'ഇപ്പോൾ':d===0?dur(n)+' ബാക്കി':d===1?`നാളെ ${ap(p.start)} ${t12(p.start)}`:d+' ദിവസം കഴിഞ്ഞ്'};
+function week(k){const D=[0,1,2,3,4,5,6].map(i=>key(add(un(k),i))),n=D.filter(q=>on(q).length);
+return`<div class="sw"><div class="wk">${WS.map(w=>`<span>${w}</span>`).join('')}</div><div class="wr">${D.map(cell).join('')}</div></div>${n.length?n.map(q=>{const L=on(q),d=un(q),c=L.length>4?3:4;return`<div class="w ${q===key(T)?'today':''}"><button class="wd" data-d="${q}"><b>${W[d.getDay()]}, ${d.getDate()}</b>${q===key(T)?'<span>ഇന്ന്</span>':''}${del(q)?'<span>ഡൽഹിയിൽ</span>':''}<span>${L.length} പരിപാടി</span></button><div class="wl">${L.slice(0,c).map(p=>`<button class="it ${st(p)}" data-p="${p.id}" aria-label="${ap(p.start)} ${t12(p.start)}, ${esc(p.title)}, ${ST[st(p)]}"><time>${t12(p.start)}</time><span>${esc(p.title)}</span>${si(st(p))}${AR}</button>`).join('')}${L.length>c?`<button class="mr" data-d="${q}">+${L.length-c} കൂടി കാണുക</button>`:''}</div></div>`}).join(''):'<div class="nil">ഈ ആഴ്ച പരിപാടി ഇല്ല</div>'}`}
+function dayPg(k){const L=on(k);return L.length?'<div class="tl">'+L.map(p=>{const v=st(p);return`<button class="e ${v}" data-p="${p.id}" aria-label="${ap(p.start)} ${t12(p.start)}, ${esc(p.title)}, ${esc(p.place)}, ${ST[v]}"><time>${t12(p.start)}<small>${ap(p.start)}</small></time><i class="nd ${v}"></i><span class="cd"><span><b>${esc(p.title)}</b><span class="ln"><em>${esc(p.place)}</em><span class="s">${si(v)}${lab(p)}</span></span></span>${AR}</span></button>`}).join('')+'</div>':'<div class="nil">പരിപാടി ഇല്ല</div>'}
+function loc(){const d=showDelhi||del(key(T));$('loc').innerHTML=d?parl('draw'):kath();$('loc').setAttribute('aria-label',(d?'ഡൽഹിയിൽ':'കേരളത്തിൽ')+', ഇപ്പോൾ എവിടെ എന്ന് കാണുക')}
+// One swipe pager for months, weeks and days.
+const PG={};
+function pager(id,ks,html,cb){const g=$(id);PG[id]={ks,k:null,cb};g.innerHTML=ks.map(k=>`<div class="pg" data-k="${k}">${html(k)}</div>`).join('')}
+function jump(id,k,smooth){const g=$(id),o=PG[id],i=o.ks.indexOf(k);if(i<0)return;if(!smooth)o.k=k;g.scrollTo({left:i*g.clientWidth,behavior:smooth&&!rm()?'smooth':'instant'})}
+const by=(id,n)=>{const o=PG[id],i=o.ks.indexOf(o.k)+n;if(o.ks[i])jump(id,o.ks[i],1)};
+for(const id of['mv','wv','pager']){let f=0;$(id).addEventListener('scroll',()=>{cancelAnimationFrame(f);f=requestAnimationFrame(()=>{const g=$(id),o=PG[id];if(!g.clientWidth||!o)return;const k=o.ks[Math.round(g.scrollLeft/g.clientWidth)];if(k&&k!==o.k){o.k=k;o.cb(k)}})},{passive:true})}
+const szs=new ResizeObserver(()=>{for(const id in PG)if(PG[id].k&&$(id).clientWidth)jump(id,PG[id].k)});szs.observe($('app'));
+function title(){const h=$('mt');if(view==='m'){const d=un(cM);h.innerHTML=`${M[d.getMonth()]}<small>${d.getFullYear()}</small>`}else{const a=un(cW),b=add(a,6);h.innerHTML=`${a.getDate()} – ${b.getDate()}<small>${M[b.getMonth()]} ${b.getFullYear()}</small>`}$('vm').setAttribute('aria-pressed',view==='m');$('vw').setAttribute('aria-pressed',view==='w')}
+function cal(){const m=view==='m';$('mv').hidden=!m;$('wv').hidden=m;if(m){const d=un(cM);pager('mv',Array.from({length:25},(_,i)=>key(new Date(d.getFullYear(),d.getMonth()+i-12,1))),month,k=>{cM=k;title()})}else pager('wv',Array.from({length:53},(_,i)=>key(add(un(cW),(i-26)*7))),week,k=>{cW=k;title()});title();loc()}
+const place=()=>{if(view==='m')jump('mv',cM);else jump('wv',cW)};
+const setView=v=>{if(v===view)return;if(v==='w')cW=cM===mk(T)?wkk(T):wkk(un(cM));else cM=mk(add(un(cW),3));view=v;const f=()=>{cal();place()};document.startViewTransition&&!rm()?document.startViewTransition(f).ready.catch(()=>{}):f()};
+$('vm').onclick=()=>setView('m');$('vw').onclick=()=>setView('w');const cv=()=>view==='m'?'mv':'wv';$('mp').onclick=()=>by(cv(),-1);$('mn').onclick=()=>by(cv(),1);
+function pages(){pager('pager',Array.from({length:121},(_,i)=>key(add(un(sel),i-60))),dayPg,k=>{sel=k;head()});head()}
+function head(){const d=un(sel);$('dt').innerHTML=`<b>${dmy(d)}</b><span>${W[d.getDay()]}${sel===key(T)?' · ഇന്ന്':''}${del(sel)?' · ഡൽഹി':''}</span>`}
+const step=n=>by('pager',n);$('dp').onclick=()=>step(-1);$('dn').onclick=()=>step(1);
+function prog(){const p=P.find(x=>x.id===pid),s=st(p);$('ph').textContent=dmy(un(p.date));$('pb').innerHTML=`<button class="inv" id="inv" aria-label="ക്ഷണക്കത്ത് മുഴുവൻ സ്ക്രീനിൽ കാണുക">${inv(p)}</button><div class="pad"><h1>${esc(p.title)}</h1><span class="pill ${s}">${si(s)}${s==='no'?ST.no:lab(p)}</span>
+<div class="inf" style="border:0"><small>സമയം</small><b>${ap(p.start)} ${t12(p.start)} മുതൽ ${ap(p.end)} ${t12(p.end)} വരെ</b></div>
+<div class="inf"><small>സ്ഥലം</small><b>${esc(p.place||'നൽകിയിട്ടില്ല')}</b>${p.place?`<a class="btn big sec" target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(p.place)}"><svg class="ic"><path d="M12 21s7-6 7-12a7 7 0 10-14 0c0 6 7 12 7 12z"/><circle cx="12" cy="9" r="2.5"/></svg>വഴി കാണിക്കുക</a>`:''}</div>
+<div class="inf"><small>ബന്ധപ്പെടേണ്ട ആൾ</small><b>${esc(p.who||'നൽകിയിട്ടില്ല')}</b>${p.tel?`<a class="btn big sec" href="tel:${esc(p.tel.replace(/[^\d+]/g,''))}"><svg class="ic"><path d="M5 4h4l2 5-3 2a12 12 0 005 5l2-3 5 2v4a2 2 0 01-2 2A17 17 0 013 6a2 2 0 012-2z"/></svg>${esc(p.tel)}</a>`:''}</div>
+${p.desc?`<div class="inf"><small>വിവരണം</small>${esc(p.desc)}</div>`:''}
+<div class="inf"><small style="margin-bottom:8px">പരിപാടി എന്തായി?</small><div class="mark">${[['done','പങ്കെടുത്തു'],['put','മാറ്റിവെച്ചു'],['no','പങ്കെടുത്തില്ല']].map(([v,t])=>`<button class="big ${v}" data-m="${v}" aria-pressed="${p.mark===v}">${si(v)}${t}</button>`).join('')}</div><div id="pw" ${p.mark==='put'?'':'hidden'}><label for="pd">പുതിയ തീയതി</label><input id="pd" type="date" value="${p.to||''}"></div></div></div>`;$('inv').onclick=()=>go('view')}
+const draw={cal,day:pages,prg:prog,view(){$('vi').className='';$('vi').innerHTML=inv(P.find(x=>x.id===pid))},form(){$('f-date').value||=scr==='day'?sel:key(T)}};
+function show(s){draw[s]();document.querySelectorAll('.scr').forEach(e=>e.hidden=e.id!==s);scr=s;if(s==='day')jump('pager',sel);if(s==='cal')place();if(s==='prg')$('pb').scrollTop=0;save()}
+function go(s,el){const tgt=()=>s==='day'&&el?$('dt'):s==='prg'&&el?$('inv'):null;if(!document.startViewTransition||matchMedia('(prefers-reduced-motion:reduce)').matches)return show(s);if(el)el.style.viewTransitionName='m';const t=document.startViewTransition(()=>{if(el)el.style.viewTransitionName='';show(s);const x=tgt();if(x)x.style.viewTransitionName='m'});t.ready.catch(()=>{});t.finished.finally(()=>{for(const i of['dt','inv'])if($(i))$(i).style.viewTransitionName=''})}
+function sheet(){const d=showDelhi||del(key(T)),x=nextP();$('sheet').innerHTML=`${d?parl('draw'):kath()}<h2>${d?'നിലവിൽ പാർലമെന്റിലാണ്':'നിലവിൽ കേരളത്തിലാണ്'}</h2><p>${d?'ന്യൂഡൽഹി':'കൊല്ലം'} · 5 മിനിറ്റ് മുമ്പ് അറിഞ്ഞത്${x?`<br>അടുത്തത്: ${esc(x.title)}`:''}</p><button class="big sec" id="tg">മാതൃകയിൽ ${d?'കേരളം':'ഡൽഹി'} കാണുക</button><button class="big pri" id="sc">ശരി</button>`;$('sheet').hidden=$('dim').hidden=false;$('sc').onclick=close;$('tg').onclick=()=>{showDelhi=!showDelhi;loc();sheet()};$('sc').focus()}
+const close=()=>{$('sheet').hidden=$('dim').hidden=true;$('loc').focus()};$('dim').onclick=close;$('loc').onclick=sheet;
+$('zm').onclick=()=>{$('zm').textContent=$('vi').classList.toggle('z')?'ചെറുതാക്കുക':'വലുതാക്കുക'};
+$('app').addEventListener('click',e=>{const q=s=>e.target.closest(s);let x;if(x=q('[data-d]')){sel=x.dataset.d;go('day',x)}else if(x=q('[data-p]')){pid=x.dataset.p;sel=P.find(p=>p.id===pid).date;go('prg',x)}else if(x=q('[data-back]')){if(x.dataset.back==='cal'){cM=mk(un(sel));cW=wkk(un(sel))}go(x.dataset.back)}else if(q('[data-add]')){from=scr;$('err').textContent='';$('f-date').value=scr==='day'?sel:key(T);go('form')}else if(x=q('[data-m]')){const p=P.find(p=>p.id===pid);P=P.filter(q=>q.id!==p.cp);p.cp=p.to='';p.mark=p.mark===x.dataset.m?'':x.dataset.m;const t=$('pb').scrollTop;prog();$('pb').scrollTop=t;save()}});
+$('app').addEventListener('change',e=>{if(e.target.id!=='pd'||!e.target.value)return;const p=P.find(p=>p.id===pid),v=e.target.value;if(v===p.date)return;P=P.filter(q=>q.id!==p.cp);p.to=v;p.cp='c'+Date.now();P.push({...p,id:p.cp,date:v,mark:'',to:'',cp:''});const t=$('pb').scrollTop;prog();$('pb').scrollTop=t});
+$('fx').onclick=()=>go(from);$('kinds').insertAdjacentHTML('beforeend',KIND.map((k,i)=>`<label><input type="radio" id="k${i}" name="kind" value="${i}" ${i?'':'checked'}>${k}</label>`).join(''));
+$('f').onsubmit=async e=>{e.preventDefault();const v=Object.fromEntries(new FormData(e.target)),f=$('f-file').files[0];if(!v.title.trim()||!v.date)return $('err').textContent='പേരും തീയതിയും നൽകുക.';if(v.end<=v.start)return $('err').textContent='അവസാന സമയം തുടക്കത്തിനു ശേഷമാകണം.';let img='';if(f&&f.type.startsWith('image/'))img=await new Promise(r=>{const o=new FileReader;o.onload=()=>r(o.result);o.onerror=()=>r('');o.readAsDataURL(f)});const p={id:'n'+Date.now(),date:v.date,start:v.start,end:v.end,title:v.title.trim(),place:v.place.trim(),kind:+v.kind,mark:'',who:v.who.trim(),tel:v.tel.trim(),desc:v.desc.trim(),img};P.push(p);sel=p.date;e.target.reset();go('day')};
+addEventListener('keydown',e=>{if(scr==='day'&&e.key==='ArrowRight'){e.preventDefault();step(1)}if(scr==='day'&&e.key==='ArrowLeft'){e.preventDefault();step(-1)}if(scr==='cal'&&$('sheet').hidden&&!e.target.closest('input')&&/^Arrow(Left|Right)$/.test(e.key)){e.preventDefault();by(cv(),e.key==='ArrowRight'?1:-1)}if(e.key==='Escape'){if(!$('sheet').hidden)close();else if(scr!=='cal')go(scr==='day'?'cal':scr==='prg'?'day':scr==='view'?'prg':from)}});
+const hot=window.claude?.hot;function save(){}hot?.snapshot(()=>({P,sel,pid,scr:scr==='form'?from:scr,view,cM,cW}));
+const start=d=>{if(d?.P){P=d.P;sel=d.sel;pid=d.pid;view=d.view||'m';cM=d.cM||cM;cW=d.cW||cW}show(d?.scr||'cal')};hot?.ready?hot.ready(start):start(hot?.data);
+}
+</script>
+</body>
+</html>

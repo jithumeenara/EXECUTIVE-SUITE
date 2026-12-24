@@ -1,0 +1,32 @@
+import { notFound } from "next/navigation";
+import { z } from "zod";
+import { signedIn } from "@/components/page-boundary";
+import { BackLink, Note, PageBody, PageHeader, SectionTitle } from "@/components/ui/page";
+import { getDictionary } from "@/i18n/server";
+import { prisma } from "@/lib/db";
+import { SwitchButton, VehicleForm } from "../../forms";
+import "@/app/people.css";
+
+export default signedIn(async function VehiclePage({ params }: PageProps<"/settings/people/vehicle/[id]">) {
+  const { id } = await params;
+  if (!z.string().uuid().safeParse(id).success) notFound();
+  const v = await prisma.vehicle.findUnique({ where: { id } });
+  if (!v) notFound();
+  const drivers = await prisma.person.findMany({ where: { role: "driver", OR: [{ active: true }, { id: v.defaultDriverId ?? "00000000-0000-0000-0000-000000000000" }] }, orderBy: { name: "asc" }, select: { id: true, name: true } });
+  const t = await getDictionary();
+  const w = t.people;
+  return (
+    <>
+      <PageHeader title={v.name} leading={<BackLink href="/settings/people" label={t.common.back} />} />
+      <PageBody>
+        {v.active ? null : <p className="tag tag-off" style={{ marginLeft: 0 }}>{w.off}</p>}
+        <VehicleForm vehicle={{ id: v.id, name: v.name, number: v.number ?? "", driver: v.defaultDriverId ?? "", version: v.version }} drivers={drivers} />
+        <SectionTitle>{v.active ? w.switchOff : w.switchOn}</SectionTitle>
+        <Note>{w.vehicleOffNote}</Note>
+        <div className="mt-[12px] form-card">
+          <SwitchButton kind="vehicle" id={v.id} active={v.active} />
+        </div>
+      </PageBody>
+    </>
+  );
+});

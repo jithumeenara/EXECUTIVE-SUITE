@@ -1,0 +1,93 @@
+import "server-only";
+import { betterAuth } from "better-auth";
+import { prismaAdapter } from "better-auth/adapters/prisma";
+import { APIError, createAuthMiddleware, isAPIError } from "better-auth/api";
+import { nextCookies } from "better-auth/next-js";
+import { haveIBeenPwned, username } from "better-auth/plugins";
+import { prisma } from "@/lib/db";
+import { PASSWORD_MAX, PASSWORD_MIN } from "@/lib/login-name";
+import { clearFailedSignIns, lockedUntil, recordFailedSignIn } from "@/server/sign-in-guard";
+
+const isProd = process.env.NODE_ENV === "production";
+
+// Sign-in with a user name and password. No sign-up: the Global Admin makes every login
+// (src/server/accounts.ts). Over HTTP only sign-in, sign-out and the session are open
+// (src/app/api/auth/[...all]/route.ts); everything else goes through Server Actions.
+export const auth = betterAuth({
+  appName: "Executive Suite",
+  database: prismaAdapter(prisma, { provider: "postgresql" }),
+
+  emailAndPassword: {
+    enabled: true,
+    disableSignUp: true,
+    minPasswordLength: PASSWORD_MIN,
+    maxPasswordLength: PASSWORD_MAX,
+  },
+
+  session: {
+    expiresIn: 60 * 60 * 24 * 7, // 7 days
+    updateAge: 60 * 60 * 24, // extended at most once a day
+    freshAge: 60 * 15, // a password change needs a sign-in in the last 15 minutes
+    cookieCache: { enabled: true, maxAge: 60 }, // short, so a switched-off login ends quickly
+  },
+
+  databaseHooks: {
+    session: {
+      create: {
+        // A switched-off login gets no session. Said only after the right password.
+        before: async (session) => {
+          const user = await prisma.user.findUnique({ where: { id: session.userId }, select: { active: true } });
+          if (!user?.active) throw new APIError("FORBIDDEN", { code: "SWITCHED_OFF", message: "This login is switched off." });
+        },
+      },
+    },
+  },
+
+  rateLimit: {
+    enabled: true,
+    storage: "database",
+    window: 60,
+    max: 100,
+    customRules: {
+      "/sign-in/username": { window: 60, max: 5 },
+    },
+  },
+
+  advanced: {
+    useSecureCookies: isProd,
+    // Behind Nginx in production: trust only the header Nginx sets.
+    ipAddress: { ipAddressHeaders: ["x-real-ip", "x-forwarded-for"] },
+  },
+
+  hooks: {
+    // Lockout: refuse while the name is locked, before the password is checked.
+    before: createAuthMiddleware(async (ctx) => {
+      if (ctx.path !== "/sign-in/username") return;
+      const until = await lockedUntil(ctx.body?.username);
+      if (until) throw new APIError("LOCKED", { code: "ACCOUNT_LOCKED", message: "Too many wrong passwords. Try again later." });
+    }),
+    // Count wrong passwords; clear the count after the right one.
+    after: createAuthMiddleware(async (ctx) => {
+      if (ctx.path !== "/sign-in/username") return;
+      const returned = ctx.context.returned;
+      // Bookkeeping only: a failure here must not change the answer (that would show which names exist).
+      try {
+        if (isAPIError(returned)) {
+          if (returned.statusCode === 401) await recordFailedSignIn(ctx.body?.username);
+          return;
+        }
+        await clearFailedSignIns(ctx.body?.username);
+      } catch (err) {
+        console.error("Sign-in bookkeeping failed:", err instanceof Error ? err.message : err);
+      }
+    }),
+  },
+
+  plugins: [
+    username({ minUsernameLength: 3, maxUsernameLength: 30 }),
+    // Refuses passwords found in known data breaches. Only the first 5 characters of the password's
+    // SHA-1 hash are sent (k-anonymity), never the password.
+    haveIBeenPwned({ customPasswordCompromisedMessage: "This password has appeared in a data breach. Choose a different one." }),
+    nextCookies(), // must stay last
+  ],
+});

@@ -1,0 +1,72 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import { useState, useSyncExternalStore, type FormEvent } from "react";
+import { authClient } from "@/lib/auth-client";
+import { useT } from "@/i18n/client";
+
+type Problem = "wrong" | "locked" | "off" | "tooMany" | "failed";
+
+function problemOf(error: { code?: string; status?: number } | null): Problem {
+  if (!error) return "failed";
+  if (error.status === 429) return "tooMany";
+  if (error.code === "ACCOUNT_LOCKED") return "locked";
+  if (error.code === "SWITCHED_OFF") return "off";
+  if (error.status === 401 || error.code === "INVALID_USERNAME_OR_PASSWORD") return "wrong";
+  return "failed";
+}
+
+const noChange = () => () => {};
+
+/** User name and password. The button locks on the first tap until the server answers. */
+export function LoginForm() {
+  const t = useT();
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<Problem | null>(null);
+  // Until the page's script runs the button stays locked, so the browser never sends the form by
+  // itself (that would put the password in the address).
+  const ready = useSyncExternalStore(noChange, () => true, () => false);
+
+  async function submit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (busy) return;
+    const f = new FormData(e.currentTarget);
+    setBusy(true);
+    setProblem(null);
+    try {
+      const { error } = await authClient.signIn.username({ username: String(f.get("username") ?? "").trim(), password: String(f.get("password") ?? "") });
+      if (error) {
+        setProblem(problemOf(error));
+        setBusy(false);
+        return;
+      }
+      router.replace("/");
+      router.refresh();
+    } catch {
+      setProblem("failed");
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form className="form" method="post" onSubmit={submit} aria-busy={busy || undefined}>
+      <div className="field">
+        <label htmlFor="username">{t.login.username}</label>
+        <input id="username" name="username" className="input" autoComplete="username" autoCapitalize="none" spellCheck={false} required maxLength={60} aria-invalid={problem === "wrong" || undefined} />
+      </div>
+      <div className="field">
+        <label htmlFor="password">{t.login.password}</label>
+        <input id="password" name="password" type="password" className="input" autoComplete="current-password" required maxLength={128} aria-invalid={problem === "wrong" || undefined} />
+      </div>
+      {problem ? (
+        <p className="form-answer is-error" role="alert">
+          {t.login[problem]}
+        </p>
+      ) : null}
+      <button type="submit" className="btn-big btn-pri" disabled={busy || !ready}>
+        {busy ? t.login.working : t.login.submit}
+      </button>
+    </form>
+  );
+}

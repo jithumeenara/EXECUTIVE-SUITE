@@ -1,0 +1,489 @@
+/* Programme form, programme page, letter view (docs/rebuild/prototypes/calendar.html: #form,
+   #prg, #view). Only transform and opacity move; nothing moves with Reduce motion. */
+
+@layer components {
+  .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  /* ---- Form ---- */
+  .prog-form {
+    padding: 16px 0 24px;
+  }
+  .prog-form textarea.input {
+    padding: 10px 14px;
+    min-height: 96px;
+    resize: vertical;
+  }
+  .input-file {
+    padding: 12px 14px;
+  }
+  .kind-chips {
+    border: 0;
+    padding: 0;
+    margin: 0;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .kind-chips legend {
+    font-size: 15px;
+    font-weight: 700;
+    margin-bottom: 8px;
+    padding: 0;
+  }
+  .kind-chip {
+    position: relative;
+    display: flex;
+    align-items: center;
+    min-height: 46px;
+    padding: 0 16px;
+    border-radius: 23px;
+    background: var(--soft);
+    font-weight: 600;
+    cursor: pointer;
+    user-select: none;
+    transition: transform 140ms ease-out;
+  }
+  .kind-chip:active {
+    transform: scale(0.97);
+  }
+  .kind-chip input {
+    position: absolute;
+    opacity: 0;
+    width: 1px;
+    height: 1px;
+  }
+  .kind-chip:has(:checked) {
+    background: var(--ink);
+    color: var(--bg);
+  }
+  .kind-chip:has(:focus-visible) {
+    outline: 3px solid var(--red);
+    outline-offset: 2px;
+  }
+
+  /* ---- Programme page ---- */
+  .prog-page {
+    padding-bottom: calc(var(--bh, 0px) + 40px);
+  }
+  .prog-letter {
+    display: block;
+    background: var(--soft);
+  }
+  .prog-letter img {
+    display: block;
+    width: 100%;
+    height: auto;
+    max-height: 44vh;
+    object-fit: contain;
+  }
+  .prog-pad {
+    padding: 16px;
+    max-width: 720px;
+  }
+  .prog-title {
+    font-size: 21px;
+    font-weight: 700;
+    line-height: 1.35;
+    margin-bottom: 4px;
+  }
+  .pill {
+    display: inline-flex;
+    gap: 6px;
+    align-items: center;
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--k);
+    background: var(--t);
+    border-radius: 14px;
+    padding: 4px 12px;
+    margin: 4px 0 8px;
+  }
+  .inf {
+    border-top: 1px solid var(--line);
+    padding: 11px 0;
+    font-size: 16px;
+  }
+  .inf-first {
+    border-top: 0;
+  }
+  .inf > small {
+    display: block;
+    color: var(--mute);
+    font-size: 13px;
+  }
+  .inf > b {
+    font-size: 16px;
+    font-weight: 600;
+  }
+  .inf-gap {
+    margin-bottom: 8px;
+  }
+  .inf-btn {
+    margin-top: 8px;
+    min-height: 44px;
+    font-size: 15px;
+    font-weight: 600;
+    padding: 6px 12px;
+  }
+  .inf-btns.has-wa {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+    gap: 8px;
+  }
+  .inf-wa {
+    color: var(--doneI);
+  }
+  .inline-link {
+    color: var(--putI);
+    font-weight: 600;
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+  }
+  .prog-desc,
+  .prog-reply {
+    white-space: pre-line;
+  }
+  .prog-history {
+    margin-top: 16px;
+    font-size: 13px;
+    color: var(--mute);
+  }
+  .prog-invite {
+    margin: 6px 0 12px;
+    display: grid;
+    gap: 6px;
+  }
+  .prog-invite-from {
+    font-weight: 700;
+    color: var(--k);
+  }
+  .prog-invite-clash {
+    font-weight: 600;
+    color: var(--noI);
+  }
+  .prog-invite-actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    align-items: start;
+  }
+  .invite-accept {
+    gap: 8px;
+  }
+  .invite-accept .btn-big {
+    margin-top: 0;
+  }
+
+  /* ---- What happened ---- */
+  .mark-row {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .mark-row form {
+    display: contents;
+  }
+  .mark-btn {
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    background: var(--bg);
+    color: var(--ink);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    padding: 8px 4px;
+    font-size: 14px;
+    font-weight: 700;
+    min-height: 60px;
+    transition: transform 140ms ease-out;
+  }
+  .mark-btn:active {
+    transform: scale(0.97);
+  }
+  .mark-btn .si {
+    width: 20px;
+    height: 20px;
+  }
+  .mark-btn[aria-pressed="true"] {
+    background: var(--t);
+    border-color: var(--k);
+  }
+  .mark-btn:disabled {
+    opacity: 0.5;
+  }
+  .mark-btn[aria-pressed="true"]:disabled {
+    opacity: 1;
+  }
+  .postpone-form {
+    margin-top: 12px;
+    gap: 10px;
+  }
+
+  /* ---- Promises ---- */
+  .todo-list {
+    list-style: none;
+    margin: 8px 0 0;
+    padding: 0;
+    display: grid;
+    gap: 8px;
+  }
+  .todo-row {
+    display: grid;
+    grid-template-columns: 26px minmax(0, 1fr);
+    gap: 14px;
+    align-items: center;
+    width: 100%;
+    text-align: left;
+    padding: 12px 14px;
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    background: var(--bg);
+    color: var(--ink);
+    min-height: 60px;
+  }
+  .todo-tick {
+    width: 26px;
+    height: 26px;
+    border-radius: 50%;
+    border: 2.5px solid var(--mute);
+    display: grid;
+    place-items: center;
+  }
+  .todo-row.is-done .todo-tick {
+    background: var(--done);
+    border-color: var(--done);
+  }
+  .todo-tick svg {
+    width: 16px;
+    height: 16px;
+    fill: none;
+    stroke: #fff;
+    stroke-width: 2.4;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .todo-text b {
+    display: block;
+    font-weight: 700;
+    line-height: 1.35;
+  }
+  .todo-row.is-done .todo-text b {
+    text-decoration: line-through;
+    color: var(--mute);
+  }
+  .todo-text small {
+    display: block;
+    font-size: 13px;
+    color: var(--mute);
+  }
+  .todo-text .is-late {
+    color: var(--noI);
+    font-weight: 600;
+  }
+  .todo-add {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 8px;
+    margin-top: 8px;
+  }
+  .todo-add #todo-text,
+  .todo-add .form-answer {
+    grid-column: 1 / -1;
+  }
+  .todo-add .btn-big {
+    margin-top: 0;
+    min-height: 50px;
+  }
+  .todo-add .btn-pri {
+    background: var(--soft);
+    color: var(--ink);
+  }
+
+  /* ---- Decline sheet ---- */
+  .sheet-title {
+    font-size: 21px;
+    font-weight: 700;
+    margin-bottom: 4px;
+  }
+  .decline-form {
+    margin-top: 12px;
+    gap: 10px;
+  }
+  .decline-form textarea {
+    padding: 10px 14px;
+    line-height: 1.5;
+  }
+
+  /* ---- Letter full screen ---- */
+  .letter-view {
+    position: fixed;
+    inset: 0;
+    z-index: 60;
+    background: #111;
+    color: #fff;
+    display: flex;
+    flex-direction: column;
+  }
+  .letter-top {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: calc(8px + env(safe-area-inset-top, 0px)) 12px 8px;
+  }
+  .letter-top .head-btn {
+    color: #fff;
+  }
+  .letter-btn {
+    width: auto;
+    min-height: 44px;
+    background: #ffffff1f;
+    color: #fff;
+  }
+  .letter-top .head-btn + .letter-btn {
+    margin-left: auto;
+  }
+  .letter-pic.is-pdf {
+    display: block;
+  }
+  .pdf-pages {
+    display: grid;
+    gap: 10px;
+    padding: 0 0 calc(16px + env(safe-area-inset-bottom, 0px));
+    justify-items: center;
+  }
+  .pdf-pages canvas {
+    display: block;
+    width: 100%;
+    height: auto;
+    background: #fff;
+  }
+  .pdf-pages.is-big canvas {
+    width: 200%;
+    max-width: none;
+    justify-self: start;
+  }
+  .pdf-note {
+    padding: 24px 16px;
+    text-align: center;
+    color: #fffc;
+  }
+
+  /* A file as a small picture with its name: tap opens it full screen. */
+  .prog-letter-pdf {
+    margin-top: 14px;
+  }
+  .file-cards {
+    display: grid;
+    gap: 8px;
+  }
+  .file-card {
+    display: grid;
+    grid-template-columns: 72px minmax(0, 1fr);
+    gap: 12px;
+    align-items: center;
+    padding: 8px;
+    border-radius: 14px;
+    background: var(--soft);
+    color: var(--ink);
+    text-decoration: none;
+  }
+  .file-card-text {
+    display: grid;
+    gap: 2px;
+    min-width: 0;
+  }
+  .file-card-text b {
+    overflow-wrap: anywhere;
+  }
+  .file-card-text small {
+    color: var(--mute);
+  }
+  .file-card-text .file-card-open {
+    font-weight: 700;
+    color: var(--ink);
+  }
+  .pdf-thumb {
+    position: relative;
+    display: block;
+    width: 72px;
+    aspect-ratio: 3 / 4;
+    border-radius: 8px;
+    overflow: hidden;
+    background: #fff;
+    box-shadow: 0 0 0 1px #0000001a;
+  }
+  .pdf-thumb canvas,
+  .pdf-thumb img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: top;
+  }
+  .pdf-mark {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    font-weight: 800;
+    font-size: 13px;
+    color: var(--red);
+  }
+
+  /* Delete: a quiet red line at the end of the page, asked once more in a sheet. */
+  .prog-delete {
+    display: block;
+    margin: 28px auto 0;
+    min-height: 44px;
+    padding: 8px 16px;
+    color: var(--red);
+    font-weight: 700;
+    background: none;
+  }
+  .delete-form .btn-pri {
+    background: var(--red);
+  }
+  .letter-pic {
+    flex: 1;
+    overflow: auto;
+    display: grid;
+    place-items: center;
+  }
+  .letter-pic img {
+    width: 100%;
+    height: auto;
+    display: block;
+  }
+  .letter-pic.is-big img {
+    width: 200%;
+    max-width: none;
+  }
+
+  @media (min-width: 1024px) {
+    .prog-page {
+      padding-bottom: 40px;
+    }
+    .prog-letter img {
+      max-height: 56vh;
+    }
+    .letter-pic img {
+      width: auto;
+      max-width: 100%;
+      max-height: calc(100vh - 80px);
+    }
+    .letter-pic.is-big img {
+      max-height: none;
+      width: 160%;
+    }
+  }
+}

@@ -1,0 +1,277 @@
+import { io } from "next/cache";
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { signedIn } from "@/components/page-boundary";
+import { BackLink, PageHeader } from "@/components/ui/page";
+import { StatusIcon, statusClass } from "@/components/ui/status";
+import { getDictionary, getLocale } from "@/i18n/server";
+import { clockWords, dmy, fmt, minutesText } from "@/i18n/format";
+import { formatBytes } from "@/lib/attachment-rules";
+import { telDigits } from "@/lib/field-crypto";
+import { isUuid } from "@/lib/ids";
+import { formatDate, formatTime, todayKey } from "@/lib/time";
+import { getMember } from "@/server/member";
+import { programmeFull } from "@/server/programmes";
+import { tripView } from "@/server/trips";
+import { PdfThumb } from "@/components/pdf-view";
+import { DeclineSheet, DeleteSheet, InviteAccept, MarkButtons, TodoAdd, TodoTick } from "../programme-parts";
+import { TripCard, TripMark } from "../trip-parts";
+
+type FileRow = { id: string; fileName: string; contentType: string; sizeBytes: number };
+
+/** Indian mobiles (and numbers typed with a country code) get a WhatsApp button too. */
+function whatsappDigits(phone: string): string | null {
+  const d = telDigits(phone).replace(/^\+/, "");
+  if (/^[6-9]\d{9}$/.test(d)) return `91${d}`;
+  if (/^91[6-9]\d{9}$/.test(d)) return d;
+  if (phone.trim().startsWith("+") && d.length >= 8 && d.length <= 15) return d;
+  return null;
+}
+
+function mapsLink(p: { place: string | null; latitude: number | null; longitude: number | null }) {
+  if (p.latitude !== null && p.longitude !== null) return `https://www.google.com/maps/dir/?api=1&destination=${p.latitude},${p.longitude}`;
+  return p.place ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(p.place)}` : null;
+}
+
+/** One programme (cal-05, cal-06): the invitation first, then the details, then what happened. */
+export default signedIn(async function ProgrammePage({ params }: PageProps<"/programmes/[id]">) {
+  await io();
+  const { id } = await params;
+  if (!isUuid(id)) notFound();
+  const now = new Date();
+  const p = await programmeFull(id, now);
+  if (!p) notFound();
+  const [t, locale, member, trip] = await Promise.all([getDictionary(), getLocale(), getMember(), p.onSchedule ? tripView(p.id, now) : null]);
+  const w = t.prog;
+  const clock = (hhmm: string) => clockWords(hhmm, locale, { am: w.am, pm: w.pm, parts: t.dayPart });
+  const picture = p.files.find((f) => f.contentType.startsWith("image/"));
+  // Without a picture, the first PDF is the letter: a small first-page picture under the title.
+  const letterPdf = picture ? undefined : p.files.find((f) => f.contentType === "application/pdf");
+  const others = p.files.filter((f) => f !== picture && f !== letterPdf);
+  const open = (f: FileRow) => `/programmes/${p.id}/letter?f=${f.id}`;
+  const fileCard = (f: FileRow, name: string) => {
+    const isPdf = f.contentType === "application/pdf";
+    return (
+      <Link key={f.id} href={open(f)} className="file-card press" aria-label={fmt(w.fileOpen, { name })}>
+        {isPdf ? (
+          <PdfThumb src={`/api/files/${f.id}`} label={name} />
+        ) : (
+          <span className="pdf-thumb is-ok">
+            {/* eslint-disable-next-line @next/next/no-img-element -- a private file served after sign-in */}
+            <img src={`/api/files/${f.id}`} alt="" />
+          </span>
+        )}
+        <span className="file-card-text">
+          <b>{name}</b>
+          <small>{isPdf ? fmt(w.pdf, { size: formatBytes(f.sizeBytes) }) : formatBytes(f.sizeBytes)}</small>
+          <small className="file-card-open">{w.tapToOpen}</small>
+        </span>
+      </Link>
+    );
+  };
+  const directions = mapsLink(p);
+  const wa = p.contactPhone ? whatsappDigits(p.contactPhone) : null;
+  const pill =
+    p.invitation === "open"
+      ? { cls: "st-next", label: w.invitation, icon: null }
+      : p.invitation === "declined"
+        ? { cls: "st-no", label: w.declined, icon: "no" as const }
+        : { cls: statusClass(p.status), label: p.stored === "missed" ? t.statusShort.notAttended : p.stored === "cancelled" ? w.cancelled : t.status[p.status], icon: p.status };
+  const tw = t.trip;
+  const at = (d: Date) => clock(formatTime(d));
+  const travel = trip
+    ? (() => {
+        const time = trip.minutes !== null ? minutesText(trip.minutes, tw) : null;
+        const size = time && trip.km ? fmt(trip.own ? tw.kmOwn : tw.kmAbout, { km: trip.km, time }) : time ? fmt(trip.own ? tw.own : tw.about, { time }) : null;
+        const from = trip.fromTitle ? fmt(tw.fromProgramme, { title: trip.fromTitle }) : trip.fromPlace ? fmt(tw.fromPlace, { place: trip.fromPlace }) : null;
+        const head = trip.departedAt && trip.arrivedAt ? fmt(tw.leftArrived, { a: at(trip.departedAt), b: at(trip.arrivedAt) }) : trip.departedAt ? fmt(tw.leftAt, { time: at(trip.departedAt) }) : trip.leaveBy ? fmt(tw.leaveAt, { time: at(trip.leaveBy) }) : null;
+        const card = [trip.driver?.name ?? tw.noDriver, trip.vehicle?.name].filter(Boolean).join(", ");
+        const along = trip.people.length ? fmt(tw.along, { names: trip.people.map((x) => x.name).join(", ") }) : tw.nobody;
+        return { size, from, head, card, along };
+      })()
+    : null;
+  const back = p.onSchedule ? `/calendar/${p.date}` : "/programmes?f=invitations";
+
+  return (
+    <>
+      <PageHeader
+        title={dmy(p.date)}
+        leading={<BackLink href={back} label={t.common.back} />}
+        trailing={
+          <Link href={`/programmes/${p.id}/edit`} className="head-link press">
+            {w.editLink}
+          </Link>
+        }
+      />
+      <div className="prog-page">
+        {picture ? (
+          <Link href={open(picture)} className="prog-letter" aria-label={w.letterOpen}>
+            {/* eslint-disable-next-line @next/next/no-img-element -- a private file served after sign-in, not an optimisable asset */}
+            <img src={`/api/files/${picture.id}`} alt={fmt(w.letterPicture, { title: p.title })} />
+          </Link>
+        ) : null}
+        <div className="prog-pad">
+          <h1 className="prog-title">{p.title}</h1>
+          <span className={`pill ${pill.cls}`}>
+            {pill.icon ? <StatusIcon status={pill.icon} /> : null}
+            {pill.label}
+          </span>
+          {p.kind === "private" ? <p className="note">{w.privateNote}</p> : null}
+          {letterPdf ? <div className="prog-letter-pdf">{fileCard(letterPdf, w.letter)}</div> : null}
+
+          {p.invitation === "open" ? (
+            <div className="prog-invite tint-card st-next">
+              <p className="prog-invite-from">{fmt(w.inviteFrom, { who: p.invitedBy ?? w.notGiven })}</p>
+              {p.clashes.map((c) => (
+                <p key={c} className="prog-invite-clash">
+                  {fmt(w.inviteClash, { title: c })}
+                </p>
+              ))}
+              <div className="prog-invite-actions">
+                <InviteAccept id={p.id} version={p.version} />
+                <DeclineSheet
+                  id={p.id}
+                  version={p.version}
+                  text={fmt(w.declineText, { who: p.invitedBy ?? "", member: member?.name ?? w.theMember, title: p.title, date: dmy(p.date) })}
+                  wa={wa}
+                />
+              </div>
+            </div>
+          ) : null}
+          {p.invitation === "declined" && p.declineReply ? (
+            <div className="inf">
+              <small>{w.replyLabel}</small>
+              <p className="prog-reply">{p.declineReply}</p>
+            </div>
+          ) : null}
+
+          <div className="inf inf-first">
+            <small>{w.time}</small>
+            <b>{fmt(w.fromTo, { from: clock(p.start), to: clock(p.end) })}</b>
+          </div>
+          {p.movedFrom ? (
+            <div className="inf">
+              <Link href={`/programmes/${p.movedFrom.id}`} className="inline-link">
+                {fmt(w.postponedFrom, { date: dmy(p.movedFrom.date) })}
+              </Link>
+            </div>
+          ) : null}
+          {p.movedTo && p.movedToId ? (
+            <div className="inf">
+              <Link href={`/programmes/${p.movedToId}`} className="btn-big btn-sec">
+                {fmt(w.postponedTo, { date: dmy(p.movedTo) })} · {w.openNew}
+              </Link>
+            </div>
+          ) : null}
+
+          <div className="inf">
+            <small>{w.place}</small>
+            <b>{p.place ?? w.notGiven}</b>
+            {directions ? (
+              <a className="btn-big btn-sec inf-btn" href={directions} target="_blank" rel="noopener noreferrer">
+                <svg className="ic" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M12 21s7-6 7-12a7 7 0 10-14 0c0 6 7 12 7 12zM12 11.5a2.5 2.5 0 100-5 2.5 2.5 0 000 5" />
+                </svg>
+                {w.directions}
+              </a>
+            ) : null}
+          </div>
+
+          {trip && travel ? (
+            <div className="inf trip">
+              <small>{tw.title}</small>
+              {travel.head ? <b>{travel.head}</b> : null}
+              <p className="trip-sub">{[travel.size ?? tw.unknown, travel.from].filter(Boolean).join(" · ")}</p>
+              {trip.gap === "conflict" || trip.gap === "tight" ? (
+                <p className={`trip-warn ${trip.gap === "conflict" ? "is-red" : ""}`}>{fmt(trip.gap === "conflict" ? tw.clash : tw.tight, { title: trip.fromTitle ?? "" })}</p>
+              ) : null}
+              {trip.lateMinutes > 0 && !trip.arrivedAt ? <p className="trip-warn">{fmt(tw.late, { time: minutesText(trip.lateMinutes, tw) })}</p> : null}
+              {trip.driver && trip.driverBusy.length ? <p className="trip-warn is-red">{fmt(tw.busy, { driver: trip.driver.name, title: trip.driverBusy.join(", ") })}</p> : null}
+              <TripCard
+                programmeId={p.id}
+                version={trip.version}
+                first={trip.first}
+                driverId={trip.driver?.id ?? null}
+                vehicleId={trip.vehicle?.id ?? null}
+                people={trip.people.map((x) => x.id)}
+                ownKm={trip.ownKm}
+                ownMinutes={trip.ownMinutes}
+                fromPlace={trip.fromPlace}
+                head={travel.card}
+                sub={travel.along}
+                choices={trip.choices}
+              />
+              {trip.markable ? (
+                <TripMark
+                  programmeId={p.id}
+                  version={trip.version}
+                  step={trip.step}
+                  leftAt={trip.departedAt ? at(trip.departedAt) : null}
+                  undo={trip.arrivedAt ? "arrived" : trip.departedAt ? "left" : null}
+                />
+              ) : null}
+            </div>
+          ) : null}
+
+          <div className="inf">
+            <small>{w.contactName}</small>
+            <b>{p.contactName ?? w.notGiven}</b>
+            {p.contactPhone ? (
+              <div className={wa ? "inf-btns has-wa" : "inf-btns"}>
+                <a className="btn-big btn-sec inf-btn" href={`tel:${telDigits(p.contactPhone)}`}>
+                  <svg className="ic" viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M5 4h4l2 5-3 2a12 12 0 005 5l2-3 5 2v4a2 2 0 01-2 2A17 17 0 013 6a2 2 0 012-2z" />
+                  </svg>
+                  {p.contactPhone}
+                </a>
+                {wa ? (
+                  <a className="btn-big btn-sec inf-btn inf-wa" href={`https://wa.me/${wa}`} target="_blank" rel="noopener noreferrer">
+                    {w.whatsapp}
+                  </a>
+                ) : null}
+              </div>
+            ) : null}
+          </div>
+
+          <div className="inf">
+            <small>{w.promises}</small>
+            {p.todos.length ? (
+              <ul className="todo-list">
+                {p.todos.map((d) => (
+                  <li key={d.id}>
+                    <TodoTick id={d.id} done={d.done} text={d.text} due={d.dueOn ? dmy(d.dueOn).slice(0, 5) : null} late={!d.done && !!d.dueOn && d.dueOn < todayKey()} />
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+            <TodoAdd programmeId={p.id} />
+          </div>
+
+          {p.description ? (
+            <div className="inf">
+              <small>{w.description}</small>
+              <p className="prog-desc">{p.description}</p>
+            </div>
+          ) : null}
+
+          {others.length ? (
+            <div className="inf">
+              <small>{picture || letterPdf ? w.moreFiles : w.letter}</small>
+              <div className="file-cards">{others.map((f) => fileCard(f, f.fileName))}</div>
+            </div>
+          ) : null}
+
+          {p.onSchedule ? (
+            <div className="inf">
+              <small className="inf-gap">{w.whatHappened}</small>
+              <MarkButtons id={p.id} version={p.version} stored={p.stored} date={p.date} />
+            </div>
+          ) : null}
+
+          <DeleteSheet id={p.id} version={p.version} title={p.title} promises={p.todos.length > 0} />
+          {p.last ? <p className="prog-history">{fmt(p.last.name ? w.history : w.historyApp, { name: p.last.name ?? "", when: `${formatDate(p.last.at)}, ${formatTime(p.last.at)}` })}</p> : null}
+        </div>
+      </div>
+    </>
+  );
+});

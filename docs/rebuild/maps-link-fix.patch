@@ -1,0 +1,264 @@
+diff --git a/src/lib/maps-link.ts b/src/lib/maps-link.ts
+index 9401135..daf8829 100644
+--- a/src/lib/maps-link.ts
++++ b/src/lib/maps-link.ts
+@@ -31,8 +31,10 @@ const SHORT_HOSTS = new Set(["maps.app.goo.gl", "goo.gl", "share.google"]);
+ 
+ /** The link as a URL, if it is an https (or http) link to Google Maps or a Google short link. */
+ export function parseMapsLink(text: string): { url: URL; short: boolean } | null {
+-  const trimmed = text.trim();
+-  if (!trimmed || trimmed.length > 2000) return null;
++  const whole = text.trim();
++  if (!whole || whole.length > 2000) return null;
++  // A phone shares the place's name and the link in one text: the link is taken out of it.
++  const trimmed = /https?:\/\/[^\s<>"]+/i.exec(whole)?.[0] ?? whole;
+   let url: URL;
+   try {
+     url = new URL(/^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`);
+@@ -80,18 +82,23 @@ export function coordsFromMapsText(text: string): FoundPosition | null {
+   } catch {
+     /* keep the raw text */
+   }
+-  const pin = new RegExp(String.raw`!3d${NUM}!4d${NUM}`).exec(decoded);
++  // The place's own pin ("!8m2") first: a link may list other points before it.
++  const pin = new RegExp(String.raw`!8m2!3d${NUM}!4d${NUM}`).exec(decoded) ?? new RegExp(String.raw`!3d${NUM}!4d${NUM}`).exec(decoded);
+   const fromPin = pin && valid(Number(pin[1]), Number(pin[2]), "pin");
+   if (fromPin) return fromPin;
+   const pair = String.raw` {0,3}${NUM} {0,3}, {0,3}\+?${NUM}`;
+-  const query = new RegExp(String.raw`[?&](?:q|query|destination|daddr)=(?:loc:)?${pair}(?=[&#"\s]|$)`).exec(decoded);
++  const query = new RegExp(String.raw`[?&](?:q|query|destination|daddr)=(?:loc:)?${pair}(?=[&#"\s(]|$)`).exec(decoded);
+   const fromQuery = query && valid(Number(query[1]), Number(query[2]), "query");
+   if (fromQuery) return fromQuery;
+   const search = new RegExp(String.raw`/maps/(?:search|place)/${pair}(?=[/?,]|$)`).exec(decoded);
+   const fromSearch = search && valid(Number(search[1]), Number(search[2]), "query");
+   if (fromSearch) return fromSearch;
+-  // A directions link without a destination position: its "@" is only the view, often the start.
+-  if (/\/maps\/dir\//.test(decoded)) return null;
++  // Degrees in the address (a dropped pin): /maps/place/8°44'16.4"N+76°42'58.7"E
++  const degrees = /\/maps\/(?:search|place)\/([^/@?]{5,80})/.exec(decoded);
++  const fromDegrees = degrees && coordsFromPlainText(degrees[1].replace(/\+/g, " "));
++  if (fromDegrees) return fromDegrees;
++  // A directions link: its "@" is only the view, often the start, so it is never used.
++  if (/\/maps\/dir\//.test(decoded)) return destinationOf(decoded);
+   const centre = new RegExp(String.raw`@${NUM},${NUM}(?=,|z|$)`).exec(decoded);
+   const fromCentre = centre && valid(Number(centre[1]), Number(centre[2]), "centre");
+   if (fromCentre) return fromCentre;
+@@ -99,6 +106,18 @@ export function coordsFromMapsText(text: string): FoundPosition | null {
+   return ll ? valid(Number(ll[1]), Number(ll[2]), "centre") : null;
+ }
+ 
++/**
++ * The last stop of a directions link (`!2m2!1d<lng>!2d<lat>` for each stop). Only when every stop in
++ * the address has a position: with one missing, the last position could be the start.
++ */
++function destinationOf(decoded: string): FoundPosition | null {
++  const path = /\/maps\/dir\/([^@?]*)/.exec(decoded)?.[1] ?? "";
++  const stops = path.split("/").filter((p) => p && !p.startsWith("data=")).length;
++  const points = [...decoded.matchAll(new RegExp(String.raw`!2m2!1d${NUM}!2d${NUM}`, "g"))];
++  const last = points.at(-1);
++  return last && points.length === stops ? valid(Number(last[2]), Number(last[1]), "query") : null;
++}
++
+ const DMS = String.raw`(\d{1,3})\s*°\s*(\d{1,2})\s*['′]\s*(\d{1,2}(?:\.\d+)?)\s*(?:"|″|'')\s*([NSEW])`;
+ 
+ /**
+@@ -189,6 +208,33 @@ export function placeIdFromMapsText(text: string): string | null {
+   return m ? m[1] : null;
+ }
+ 
++/**
++ * Google's own number of the place in a link (`ftid=0x…:0x…`, or `!1s0x…:0x…`), which links shared from
++ * a phone carry instead of a position. `placeId`: the same two numbers in the form the Places API
++ * takes; `cid`: the second one in decimal, as in the API's googleMapsUri. None in a directions link
++ * (it has one for each stop) or when a link holds two different ones.
++ */
++export function featureFromMapsText(text: string): { placeId: string; cid: string } | null {
++  let decoded = text;
++  try {
++    decoded = decodeURIComponent(text);
++  } catch {
++    /* keep the raw text */
++  }
++  if (/\/maps\/dir\//.test(decoded)) return null;
++  const ids = new Set([...decoded.matchAll(/(?:[?&]ftid=|!1s)(0x[0-9a-f]{1,16}:0x[0-9a-f]{1,16})(?![0-9a-f])/gi)].map((m) => m[1].toLowerCase()));
++  if (ids.size !== 1) return null;
++  const [cell, cid] = [...ids][0].split(":").map((h) => BigInt(h));
++  if (cell === BigInt(0) || cid === BigInt(0)) return null;
++  const bytes = [0x0a, 0x12];
++  for (const [tag, n] of [[0x09, cell], [0x11, cid]] as const) {
++    bytes.push(tag);
++    for (let i = 0; i < 8; i++) bytes.push(Number((n >> BigInt(8 * i)) & BigInt(255)));
++  }
++  const placeId = btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
++  return { placeId, cid: cid.toString() };
++}
++
+ /**
+  * The place or address a link names, for a place search: Google search "map of <address>"
+  * (where share.google links often end), `/maps/place/<name>`, `/maps/search/<text>` or a text `q=`.
+diff --git a/src/server/maps-link.ts b/src/server/maps-link.ts
+index 1918bfd..60ad8c5 100644
+--- a/src/server/maps-link.ts
++++ b/src/server/maps-link.ts
+@@ -7,6 +7,7 @@ import {
+   consentTarget,
+   coordsFromMapsText,
+   coordsFromPlainText,
++  featureFromMapsText,
+   inIndia,
+   isFollowableHost,
+   parseMapsLink,
+@@ -260,7 +261,7 @@ export async function coordinatesFromMapsLink(text: string, opts: ResolveOptions
+         if (current.pathname.startsWith("/sorry")) return fail("NETWORK_ERROR", `Google is limiting look-ups from this server just now. Try later. ${NEEDS_PIN}`);
+         // Stop as soon as the address itself says where it is. A Google search page ("map of
+         // <address>", where share.google often ends) is never opened.
+-        if (coordsFromMapsText(current.href)?.approx === false || placeIdFromMapsText(current.href) || current.pathname === "/search") break;
++        if (coordsFromMapsText(current.href)?.approx === false || placeIdFromMapsText(current.href) || featureFromMapsText(current.href) || current.pathname === "/search") break;
+         continue;
+       }
+       if (reply.status >= 200 && reply.status < 300 && short && reply.body) {
+@@ -301,7 +302,9 @@ export async function coordinatesFromMapsLink(text: string, opts: ResolveOptions
+   const centre = found?.approx ? found : null;
+ 
+   // 3–4. Place ID, then the place or address it names: Places API (New), only with a key.
+-  const placeId = placeIdFromMapsText(resolvedUrl);
++  // A link shared from a phone has no Place ID but Google's number of the place, which gives it.
++  const feature = featureFromMapsText(resolvedUrl);
++  const placeId = placeIdFromMapsText(resolvedUrl) ?? feature?.placeId ?? null;
+   if (placeId || place) {
+     const key = opts.apiKey !== undefined ? opts.apiKey : await mapsKey();
+     if (!key) {
+@@ -328,12 +331,13 @@ export async function coordinatesFromMapsLink(text: string, opts: ResolveOptions
+           if (timeLeft() <= 0) return fail("NETWORK_ERROR", TOO_SLOW, resolvedUrl, place);
+           const allowed = await claim("search");
+           if (!allowed.ok) return fail("API_ERROR", dailyLimitMessage(allowed.limit), resolvedUrl, place);
+-          hit = await placeSearch(http, key, place, centre, timeLeft());
+-          source = "place_search";
++          hit = await placeSearch(http, key, place, centre, timeLeft(), feature?.cid ?? null);
++          // The same number as in the link: this very place, not only one with its name.
++          source = feature && hit ? "place_id" : "place_search";
+           // A same-named place far from the map the link showed is someone else's: not used.
+           if (hit && centre && distanceKm(hit, centre) > NEAR_KM) hit = null;
+         }
+-        if (hit) return done(hit.lat, hit.lng, source, { placeId: hit.id ?? placeId, name: name ?? hit.name, address: hit.address, region: hit.region });
++        if (hit) return done(hit.lat, hit.lng, source, { placeId: hit.id ?? placeIdFromMapsText(resolvedUrl), name: name ?? hit.name, address: hit.address, region: hit.region });
+       } catch (err) {
+         if (err instanceof GoogleError) return fail("API_ERROR", err.message, resolvedUrl, place);
+         return fail("NETWORK_ERROR", "Google Places did not answer just now. Try again, or paste the numbers instead.", resolvedUrl, place);
+@@ -435,22 +439,29 @@ export async function placeDetails(http: HttpClient, key: string, placeId: strin
+   return readPlace(await googleCall(http, key, { api: "Places API (New)", method: "GET", path, fields: "id,location,formattedAddress,addressComponents", timeoutMs }));
+ }
+ 
+-async function placeSearch(http: HttpClient, key: string, query: string, near: { lat: number; lng: number } | null, timeoutMs: number): Promise<PlaceHit | null> {
++async function placeSearch(http: HttpClient, key: string, query: string, near: { lat: number; lng: number } | null, timeoutMs: number, cid: string | null): Promise<PlaceHit | null> {
+   const json = (await googleCall(http, key, {
+     api: "Places API (New)",
+     method: "POST",
+     path: "/v1/places:searchText",
+-    // Text Search Pro already (location, displayName); addressComponents is in the same tier.
+-    fields: "places.id,places.location,places.displayName,places.formattedAddress,places.addressComponents",
++    // Text Search Pro already (location, displayName); addressComponents and googleMapsUri are in the same tier.
++    fields: `places.id,places.location,places.displayName,places.formattedAddress,places.addressComponents${cid ? ",places.googleMapsUri" : ""}`,
+     timeoutMs,
+     body: {
+       textQuery: query,
+       regionCode: "IN",
+       languageCode: "en",
+-      pageSize: 1,
++      pageSize: cid ? 10 : 1,
+       // Prefer results around the map the link showed (a bias, not a hard limit; checked after).
+       ...(near ? { locationBias: { circle: { center: { latitude: near.lat, longitude: near.lng }, radius: NEAR_KM * 1000 } } } : {}),
+     },
+   })) as { places?: unknown[] } | null;
+-  return readPlace(json?.places?.[0] ?? null);
++  if (!cid) return readPlace(json?.places?.[0] ?? null);
++  // The link says which place it is: one that only has the same name is never used.
++  return readPlace(json?.places?.find((p) => cidOf((p as { googleMapsUri?: unknown } | null)?.googleMapsUri) === cid) ?? null);
++}
++
++/** The number in Google's own link to a place: https://maps.google.com/?cid=123… */
++function cidOf(uri: unknown): string | null {
++  return typeof uri === "string" ? (/[?&]cid=(\d{1,20})(?!\d)/.exec(uri)?.[1] ?? null) : null;
+ }
+diff --git a/tests/unit/maps-link-server.test.ts b/tests/unit/maps-link-server.test.ts
+index e3b8fb9..96b5fc2 100644
+--- a/tests/unit/maps-link-server.test.ts
++++ b/tests/unit/maps-link-server.test.ts
+@@ -318,3 +318,50 @@ describe("network guard", () => {
+     expect(allowLookup("u1", t + 61_000)).toBe(true);
+   });
+ });
++
++// Links whose place Google Maps shows rightly but the look-up got wrong (23 Dec 2026).
++describe("the exact place of a link shared from a phone", () => {
++  // The two halves of Google's feature id are the Place ID; the second is the CID in decimal.
++  const FEATURE = "0x876c7435bf9c31b3:0xc3f2ee6ae4a3fedf";
++  const PLACE_ID = "ChIJszGcvzV0bIcR3_6j5Gru8sM";
++  const CID = "14119609924629823199";
++  const phone = `https://maps.google.com/?q=Town+Hall,+Main+Road,+Kerala&ftid=${FEATURE}&entry=gps`;
++  const hit = (over: object = {}) => ({ id: "ChIJother_place_1234", location: { latitude: 9.99, longitude: 76.3 }, displayName: { text: "Town Hall" }, googleMapsUri: "https://maps.google.com/?cid=999", ...over });
++
++  it("asks for the place itself, not for a place with the same name", async () => {
++    for (const link of [phone, `https://www.google.com/maps/place/Town+Hall/data=!4m2!3m1!1s${FEATURE}?entry=gps`]) {
++      const net = fakeHttp(page(JSON.stringify({ id: PLACE_ID, location: { latitude: 8.7379, longitude: 76.7163 }, formattedAddress: "Main Road" })));
++      const r = await coordinatesFromMapsLink(link, { http: net.http, ...withKey() });
++      expect(r, link).toMatchObject({ ok: true, latitude: 8.7379, longitude: 76.7163, source: "place_id", confidence: "high" });
++      expect(net.urls()).toEqual([`https://places.googleapis.com/v1/places/${PLACE_ID}`]);
++    }
++  });
++
++  it("when Google does not know that id, only the search result with the same CID is used", async () => {
++    const right = hit({ id: "ChIJright_place_1234", location: { latitude: 8.7379, longitude: 76.7163 }, googleMapsUri: `https://maps.google.com/?cid=${CID}&g_mp=x` });
++    for (const status of [400, 404]) {
++      const net = fakeHttp(page("{}", status), page(JSON.stringify({ places: [hit(), right] })));
++      const r = await coordinatesFromMapsLink(phone, { http: net.http, ...withKey() });
++      expect(r, String(status)).toMatchObject({ ok: true, latitude: 8.7379, longitude: 76.7163, placeId: "ChIJright_place_1234", confidence: "high" });
++    }
++  });
++
++  it("another place with the same name is never filled in", async () => {
++    const net = fakeHttp(page("{}", 404), page(JSON.stringify({ places: [hit()] })));
++    const r = await coordinatesFromMapsLink(phone, { http: net.http, ...withKey() });
++    expect(r).toMatchObject({ ok: false, code: "COORDINATES_NOT_FOUND" });
++  });
++
++  it("a refused key is still said, not hidden by the search", async () => {
++    const net = fakeHttp(page('{"error":{"status":"PERMISSION_DENIED"}}', 403));
++    expect(await coordinatesFromMapsLink(phone, { http: net.http, ...withKey() })).toMatchObject({ ok: false, code: "API_ERROR" });
++    expect(net.calls).toHaveLength(1);
++  });
++
++  it("reads the link out of the text a phone shares with it", async () => {
++    for (const text of ["Town Hall\nhttps://maps.google.com/?q=8.7379,76.7163", "Town Hallhttps://maps.google.com/?q=8.7379,76.7163"]) {
++      expect(await coordinatesFromMapsLink(text, { http: fakeHttp().http, ...noKey }), text).toMatchObject({ ok: true, latitude: 8.7379, longitude: 76.7163 });
++    }
++    expect(await coordinatesFromMapsLink("see https://evil.example/?u=https://www.google.com/maps/@8.7,76.7,14z", { http: fakeHttp().http, ...noKey })).toMatchObject({ ok: false });
++  });
++});
+diff --git a/tests/unit/maps-link.test.ts b/tests/unit/maps-link.test.ts
+index 3cd9086..fb9e228 100644
+--- a/tests/unit/maps-link.test.ts
++++ b/tests/unit/maps-link.test.ts
+@@ -100,3 +100,22 @@ describe("Google Maps links", () => {
+     expect(consentTarget(new URL(`http://consent.google.com/m?continue=${target}`))).toBeNull();
+   });
+ });
++
++describe("the right one of several positions in a link", () => {
++  it("takes the place's own pin, not another point listed before it", () => {
++    expect(coordsFromMapsText("https://www.google.com/maps/place/B/@8.9,76.6,15z/data=!4m9!1m2!3d8.1!4d76.1!3m5!1s0x1:0x2!8m2!3d8.7379!4d76.7163")).toMatchObject({ lat: 8.7379, lng: 76.7163, kind: "pin" });
++  });
++
++  it("reads a point with a label, and degrees in the address, instead of the map centre", () => {
++    expect(coordsFromMapsText("https://maps.google.com/?q=8.7379,76.7163(Town+Hall)")).toMatchObject({ lat: 8.7379, lng: 76.7163, approx: false });
++    expect(coordsFromMapsText("https://www.google.com/maps/place/8%C2%B044'16.4%22N+76%C2%B042'58.7%22E/@8.75,76.75,14z")).toMatchObject({ lat: expect.closeTo(8.73789, 4), lng: expect.closeTo(76.71631, 4), approx: false });
++  });
++
++  it("reads the destination of a directions link, only when every stop has a position", () => {
++    const stop = (lng: number, lat: number) => `!1m5!1m1!1s0x1:0x2!2m2!1d${lng}!2d${lat}`;
++    expect(coordsFromMapsText(`https://www.google.com/maps/dir/A/B/@8.9,76.6,12z/data=!4m14!4m13${stop(76.1, 8.1)}${stop(76.7163, 8.7379)}!3e0`)).toMatchObject({ lat: 8.7379, lng: 76.7163, approx: false });
++    expect(coordsFromMapsText(`https://www.google.com/maps/dir//B/@8.9,76.6,12z/data=!4m9!4m8!1m0${stop(76.7163, 8.7379)}`)).toMatchObject({ lat: 8.7379, lng: 76.7163 });
++    // The destination has no position here: the start must not be taken for it.
++    expect(coordsFromMapsText(`https://www.google.com/maps/dir/A/B/@8.9,76.6,12z/data=!4m9!4m8${stop(76.1, 8.1)}!1m0`)).toBeNull();
++  });
++});

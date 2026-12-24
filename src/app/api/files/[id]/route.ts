@@ -1,0 +1,36 @@
+import { connection } from "next/server";
+import { getCurrentUser } from "@/lib/authz";
+import { prisma } from "@/lib/db";
+import { isUuid } from "@/lib/ids";
+import { readStoredFile } from "@/server/files";
+
+// A programme's invitation letter or photo, only after sign-in. Served with its own type, never
+// guessed by the browser, in a sandbox, and never cached. A PDF is always a download (the page draws
+// it with pdf.js from these bytes); a picture is shown, or downloaded with ?download=1.
+
+const NOT_FOUND = () => new Response("Not found", { status: 404, headers: { "Cache-Control": "no-store" } });
+
+export async function GET(req: Request, ctx: RouteContext<"/api/files/[id]">) {
+  await connection();
+  const user = await getCurrentUser();
+  if (!user) return new Response("Sign in", { status: 401, headers: { "Cache-Control": "no-store" } });
+  const { id } = await ctx.params;
+  if (!isUuid(id)) return NOT_FOUND();
+  const f = await prisma.programmeFile.findUnique({ where: { id }, select: { fileName: true, contentType: true, storageKey: true } });
+  if (!f) return NOT_FOUND();
+  const bytes = await readStoredFile(f.storageKey);
+  if (!bytes) return NOT_FOUND();
+  const download = f.contentType === "application/pdf" || new URL(req.url).searchParams.get("download") === "1";
+  const name = encodeURIComponent(f.fileName);
+  return new Response(new Uint8Array(bytes), {
+    headers: {
+      "Content-Type": f.contentType,
+      "Content-Length": String(bytes.length),
+      "Content-Disposition": `${download ? "attachment" : "inline"}; filename*=UTF-8''${name}`,
+      "Content-Security-Policy": "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox",
+      "X-Content-Type-Options": "nosniff",
+      "Cache-Control": "private, no-store",
+      "Cross-Origin-Resource-Policy": "same-origin",
+    },
+  });
+}

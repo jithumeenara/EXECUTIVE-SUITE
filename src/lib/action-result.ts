@@ -1,0 +1,13 @@
+// What a Server Action answers: a key of the `refusals` words (both languages), never raw text.
+// A clash check may add `lines` (already in the person's language) and `confirm`: the form then
+// shows the lines and offers to save anyway (it posts again with anyway=1).
+import type { Dictionary } from "@/i18n/dictionaries/en";
+
+export type Say = keyof Dictionary["refusals"];
+export type ActionResult = { ok: true; say?: Say } | { ok: false; say: Say; fields?: string[]; lines?: string[]; confirm?: boolean };
+export type ActionState = ActionResult | null;
+
+export const done = (say?: Say): ActionResult => ({ ok: true, say });
+export const refuse = (say: Say, fields?: string[]): ActionResult => ({ ok: false, say, fields });
+/** A clash: the lines to show and a second button that saves anyway. */
+export const askAnyway = (lines: string[]): ActionResult => ({ ok: false, say: "clash", lines, confirm: true });

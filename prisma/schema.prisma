@@ -1,0 +1,432 @@
+// Executive Suite (MP / MLA edition). Fresh schema: models are added phase by phase
+// (docs/rebuild/REBUILD.md, section 17). Times are UTC, money is integer paise.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// Settings and secrets set in System configuration (secrets sealed with SETTINGS_ENCRYPTION_KEY).
+model SystemSetting {
+  key         String   @id
+  value       String
+  secret      Boolean  @default(false)
+  updatedById String?
+  updatedAt   DateTime @updatedAt
+
+  @@map("system_settings")
+}
+
+// Claim-once keys for jobs and daily counters (for example Google Places calls per day).
+model ReminderLog {
+  key    String   @id
+  sentAt DateTime @default(now())
+
+  @@map("reminder_log")
+}
+
+// ---------------------------------------------------------------------------------------------
+// Logins (Better Auth 1.7 with the username plugin). Every login has the office role, except one
+// Global Admin ("superadmin"; partial unique index one_global_admin). Accounts are switched off
+// (active = false), never deleted, so the history keeps its names.
+
+model User {
+  id              String    @id
+  name            String
+  /// Not shown and not used to sign in: "<username>@office.invalid" (src/lib/login-name.ts).
+  email           String    @unique
+  emailVerified   Boolean   @default(false)
+  image           String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+  /// Sign-in name, lower case (username plugin).
+  username        String?   @unique
+  displayUsername String?
+  /// "superadmin" or "office" (src/lib/roles.ts); check constraint user_role_check.
+  role            String    @default("office")
+  /// Switched off: no sign-in, no session, no alerts. Switched on again by the Global Admin.
+  active          Boolean   @default(true)
+  switchedOffAt   DateTime?
+  /// Language of the app, Telegram and alerts: "en" or "ml".
+  locale          String    @default("en") @db.VarChar(5)
+  // 5 wrong passwords in a row lock sign-in for 15 minutes (src/server/sign-in-guard.ts).
+  failedSignIns   Int       @default(0)
+  lockedUntil     DateTime?
+
+  sessions          Session[]
+  accounts          Account[]
+  auditLogs         AuditLog[]
+  memberUpdated     Member[]
+  recipientsUpdated AlertRecipient[]
+
+  @@map("user")
+}
+
+model Session {
+  id        String   @id
+  expiresAt DateTime
+  token     String   @unique
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  ipAddress String?
+  userAgent String?
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("session")
+}
+
+model Account {
+  id                    String    @id
+  accountId             String
+  providerId            String
+  userId                String
+  user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  accessToken           String?
+  refreshToken          String?
+  idToken               String?
+  accessTokenExpiresAt  DateTime?
+  refreshTokenExpiresAt DateTime?
+  scope                 String?
+  password              String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  @@index([userId])
+  @@map("account")
+}
+
+model Verification {
+  id         String   @id
+  identifier String
+  value      String
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([identifier])
+  @@map("verification")
+}
+
+model RateLimit {
+  id          String @id
+  key         String @unique
+  count       Int
+  lastRequest BigInt
+
+  @@map("rateLimit")
+}
+
+// ---------------------------------------------------------------------------------------------
+// Who did what (REBUILD.md section 2). Append-only: the app's database role may only add rows.
+// The person's name is kept as it was; "app" rows are what the app did by itself (shown as "ആപ്പ്").
+// Never phone numbers or secrets: write "phone changed".
+
+model AuditLog {
+  id           String   @id @default(uuid(7)) @db.Uuid
+  createdAt    DateTime @default(now())
+  /// "user" (a login), "staff" (a staff row without a login, on Telegram) or "app".
+  actorKind    String
+  actorId      String?
+  actor        User?    @relation(fields: [actorId], references: [id], onDelete: SetNull)
+  /// A staff row without a login (phase 7 adds the table; no link yet).
+  actorStaffId String?
+  /// The name as it was when this was done.
+  actorName    String?
+  /// "app", "telegram" or "system".
+  channel      String
+  action       String
+  entityType   String
+  entityId     String?
+  summary      String
+  /// For an edit: the old and the new values of what changed.
+  before       Json?
+  after        Json?
+
+  @@index([entityType, entityId, createdAt])
+  @@index([actorId, createdAt])
+  @@index([createdAt])
+  @@map("audit_logs")
+}
+
+// ---------------------------------------------------------------------------------------------
+// The MP or MLA of this installation: one row only (id = 1). The term dates drive every term sum.
+
+model Member {
+  id          Int      @id @default(1)
+  name        String
+  /// "MLA", "LS" (Lok Sabha MP) or "RS" (Rajya Sabha MP), src/lib/term.ts.
+  post        String
+  /// How messages address the member: "sir" or "madam" (DECISIONS.md 11).
+  honorific   String   @default("sir")
+  /// Free text, such as "Minister" or "Speaker".
+  designation String?
+  /// Constituency, or the state for a Rajya Sabha MP.
+  seat        String
+  termFrom    DateTime @db.Date
+  termTo      DateTime @db.Date
+  updatedAt   DateTime @updatedAt
+  updatedById String?
+  updatedBy   User?    @relation(fields: [updatedById], references: [id], onDelete: SetNull)
+
+  @@map("member")
+}
+
+// Who receives each of the nine alerts (src/lib/alerts.ts). Set by the Global Admin only.
+// No row = the default of the brief.
+model AlertRecipient {
+  alert       String   @id
+  executive   Boolean
+  pa          Boolean
+  along       Boolean
+  driver      Boolean
+  updatedAt   DateTime @updatedAt
+  updatedById String?
+  updatedBy   User?    @relation(fields: [updatedById], references: [id], onDelete: SetNull)
+
+  @@map("alert_recipients")
+}
+
+// ---------------------------------------------------------------------------------------------
+// Programmes (phase 5). One fact is stored once: the calendar, ഇന്ന്, the list and the
+// invitations all read these rows. Official times are never changed by the app.
+
+/// A place a programme happens at. A Google Maps link gives the position; a typed name is kept as
+/// it is until somebody adds the link (the map asks for it).
+model Place {
+  id            String      @id @default(uuid(7)) @db.Uuid
+  name          String
+  address       String?
+  latitude      Float?
+  longitude     Float?
+  /// Google's own id of the place, when it came from a link.
+  googlePlaceId String?     @db.VarChar(255)
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+  updatedById   String?
+  programmes    Programme[]
+  tripsFrom     Trip[]
+
+  @@index([name])
+  @@map("places")
+}
+
+/// A programme, or an invitation that is not decided yet (invitation "open"). Rules:
+/// src/lib/programme-rules.ts. Kind, status and invitation are checked by the database.
+model Programme {
+  id                 String          @id @default(uuid(7)) @db.Uuid
+  /// "official", "wedding", "birthday", "function" or "private".
+  kind               String          @default("official")
+  title              String
+  description        String?
+  placeId            String?         @db.Uuid
+  place              Place?          @relation(fields: [placeId], references: [id], onDelete: SetNull)
+  startsAt           DateTime
+  endsAt             DateTime
+  /// "planned", "attended", "missed", "cancelled" or "postponed". "Over, not marked" is worked out
+  /// from the clock, never stored.
+  status             String          @default("planned")
+  statusNote         String?
+  statusAt           DateTime?
+  statusById         String?
+  /// null = entered as a programme; "open" = invitation to decide; "accepted"; "declined".
+  invitation         String?
+  invitedBy          String?
+  /// The polite reply prepared when an invitation is declined. The app never sends it.
+  declineReply       String?
+  /// The programme this one was postponed from (the old day keeps its violet card).
+  postponedFromId    String?         @unique @db.Uuid
+  postponedFrom      Programme?      @relation("Postponed", fields: [postponedFromId], references: [id], onDelete: SetNull)
+  postponedTo        Programme?      @relation("Postponed")
+  contactName        String?
+  /// Sealed with FIELD.programmeContactPhone (src/lib/field-crypto.ts). Never logged.
+  contactPhoneSealed String?
+  /// Every change sends the version it showed; another version is refused as stale.
+  version            Int             @default(1)
+  createdById        String?
+  updatedById        String?
+  createdAt          DateTime        @default(now())
+  updatedAt          DateTime        @updatedAt
+  files              ProgrammeFile[]
+  todos              Todo[]
+  trip               Trip?
+
+  @@index([startsAt])
+  @@index([status])
+  @@index([invitation])
+  @@map("programmes")
+}
+
+/// An invitation letter, photo or PDF of a programme. The file lives under UPLOAD_DIR with a random
+/// name and is served only after sign-in by /api/files/[id].
+model ProgrammeFile {
+  id           String    @id @default(uuid(7)) @db.Uuid
+  programmeId  String    @db.Uuid
+  programme    Programme @relation(fields: [programmeId], references: [id], onDelete: Cascade)
+  fileName     String
+  contentType  String
+  sizeBytes    Int
+  sha256       String
+  storageKey   String    @unique
+  uploadedById String?
+  createdAt    DateTime  @default(now())
+
+  @@index([programmeId])
+  @@map("programme_files")
+}
+
+/// A promise or something to do (ചെയ്യാനുള്ളവ), written on a programme (later also on a work).
+model Todo {
+  id          String     @id @default(uuid(7)) @db.Uuid
+  text        String
+  dueOn       DateTime?  @db.Date
+  programmeId String?    @db.Uuid
+  programme   Programme? @relation(fields: [programmeId], references: [id], onDelete: SetNull)
+  doneAt      DateTime?
+  doneById    String?
+  createdById String?
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+
+  @@index([doneAt, dueOn])
+  @@index([programmeId])
+  @@map("todos")
+}
+
+// ---------------------------------------------------------------------------------------------
+// Travel (phase 5). One trip for each programme; Departed / Arrived stored once, so the app and
+// Telegram show the same. People and vehicles are switched off, never deleted.
+
+/// A person who drives or goes along: driver, gunman, PA, photographer, staff or other. Most have
+/// no login (Telegram only, later); one with a login is linked by userId.
+model Person {
+  id          String     @id @default(uuid(7)) @db.Uuid
+  name        String
+  /// "driver", "gunman", "pa", "photographer", "staff" or "other" (people_role_check).
+  role        String     @default("staff")
+  /// Sealed with FIELD.personPhone (src/lib/field-crypto.ts). Never logged.
+  phoneSealed String?
+  userId      String?    @unique
+  active      Boolean    @default(true)
+  version     Int        @default(1)
+  createdById String?
+  updatedById String?
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+  drives      Trip[]     @relation("TripDriver")
+  departed    Trip[]     @relation("TripDepartedBy")
+  arrived     Trip[]     @relation("TripArrivedBy")
+  trips       TripPerson[]
+  pickups     TripLeg[]
+  vehicles    Vehicle[]
+
+  @@index([active, role])
+  @@map("people")
+}
+
+/// One of the office's vehicles, with the driver who usually drives it.
+model Vehicle {
+  id              String   @id @default(uuid(7)) @db.Uuid
+  name            String
+  /// Registration, such as KL-02-AB-1234.
+  number          String?
+  defaultDriverId String?  @db.Uuid
+  defaultDriver   Person?  @relation(fields: [defaultDriverId], references: [id], onDelete: SetNull)
+  active          Boolean  @default(true)
+  version         Int      @default(1)
+  createdById     String?
+  updatedById     String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  trips           Trip[]
+
+  @@map("vehicles")
+}
+
+/// The way to one programme. "road" is the car; "long" has legs (flight, train, car…).
+model Trip {
+  id                 String       @id @default(uuid(7)) @db.Uuid
+  programmeId        String       @unique @db.Uuid
+  programme          Programme    @relation(fields: [programmeId], references: [id], onDelete: Cascade)
+  kind               String       @default("road")
+  /// Where it starts when there is no programme before it that day.
+  fromPlaceId        String?      @db.Uuid
+  fromPlace          Place?       @relation(fields: [fromPlaceId], references: [id], onDelete: SetNull)
+  /// The office's own figures win over the map estimate.
+  ownKm              Int?
+  ownMinutes         Int?
+  /// A leaving time the office chose; empty = worked out.
+  leaveAt            DateTime?
+  driverId           String?      @db.Uuid
+  driver             Person?      @relation("TripDriver", fields: [driverId], references: [id], onDelete: SetNull)
+  vehicleId          String?      @db.Uuid
+  vehicle            Vehicle?     @relation(fields: [vehicleId], references: [id], onDelete: SetNull)
+  note               String?
+  departedAt         DateTime?
+  departedById       String?
+  departedByPersonId String?      @db.Uuid
+  departedByPerson   Person?      @relation("TripDepartedBy", fields: [departedByPersonId], references: [id], onDelete: SetNull)
+  /// "app" or "telegram".
+  departedVia        String?
+  arrivedAt          DateTime?
+  arrivedById        String?
+  arrivedByPersonId  String?      @db.Uuid
+  arrivedByPerson    Person?      @relation("TripArrivedBy", fields: [arrivedByPersonId], references: [id], onDelete: SetNull)
+  arrivedVia         String?
+  version            Int          @default(1)
+  createdById        String?
+  updatedById        String?
+  createdAt          DateTime     @default(now())
+  updatedAt          DateTime     @updatedAt
+  people             TripPerson[]
+  legs               TripLeg[]
+
+  @@index([driverId])
+  @@index([vehicleId])
+  @@map("trips")
+}
+
+/// Who goes along on a trip.
+model TripPerson {
+  tripId    String   @db.Uuid
+  trip      Trip     @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  personId  String   @db.Uuid
+  person    Person   @relation(fields: [personId], references: [id], onDelete: Restrict)
+  createdAt DateTime @default(now())
+
+  @@id([tripId, personId])
+  @@index([personId])
+  @@map("trip_people")
+}
+
+/// One part of a long trip: flight, train, car, bus or other, with ticket and pickup.
+model TripLeg {
+  id                String   @id @default(uuid(7)) @db.Uuid
+  tripId            String   @db.Uuid
+  trip              Trip     @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  position          Int
+  mode              String
+  fromText          String
+  toText            String
+  departsAt         DateTime
+  arrivesAt         DateTime
+  /// Flight or train number and name, such as "6E 2131" or "12625 Kerala Express".
+  carrier           String?
+  /// PNR / ticket number, sealed with FIELD.ticket. Never sent to Telegram.
+  ticketSealed      String?
+  pickupPersonId    String?  @db.Uuid
+  pickupPerson      Person?  @relation(fields: [pickupPersonId], references: [id], onDelete: SetNull)
+  pickupName        String?
+  pickupPhoneSealed String?
+  note              String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@unique([tripId, position])
+  @@map("trip_legs")
+}

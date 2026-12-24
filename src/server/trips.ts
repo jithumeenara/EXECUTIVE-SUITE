@@ -1,0 +1,155 @@
+import "server-only";
+import { prisma } from "@/lib/db";
+import type { GapStatus } from "@/lib/conflicts";
+import { istDateKey, istDayRange } from "@/lib/time";
+import { estimateTravel } from "@/lib/travel-estimate";
+import { MARK_FROM_HOURS, MARK_UNTIL_HOURS, nextStep, overlaps, type PersonRole, type TripStep } from "@/lib/trip-rules";
+import { BUFFER_MIN, dayAnalysis } from "@/server/programme-plan";
+
+// What the programme page shows under "യാത്ര" (app-18), and the choices of the sheet (app-19).
+// The travel time comes from the same day plan as the clash check, so both always agree.
+
+export interface Choice {
+  id: string;
+  name: string;
+  role: PersonRole;
+}
+
+export interface TripView {
+  tripId: string | null;
+  /** 0 when there is no trip row yet. */
+  version: number;
+  /** The first programme of its day: the trip starts at a place, not at another programme. */
+  first: boolean;
+  /** Where it starts: the programme before it, or the starting place. */
+  fromTitle: string | null;
+  fromPlace: string | null;
+  minutes: number | null;
+  km: number | null;
+  /** The office typed the km or minutes. */
+  own: boolean;
+  ownKm: number | null;
+  ownMinutes: number | null;
+  leaveBy: Date | null;
+  /** From the programme before it: "tight" or "conflict" are said quietly under the travel. */
+  gap: GapStatus | null;
+  /** Expected to start this many minutes late because of earlier delays (0 = on time). */
+  lateMinutes: number;
+  driver: Choice | null;
+  vehicle: { id: string; name: string; number: string | null } | null;
+  people: Choice[];
+  departedAt: Date | null;
+  arrivedAt: Date | null;
+  step: TripStep | null;
+  /** Left / Arrived may be marked now (from 12 h before the start to 12 h after the end). */
+  markable: boolean;
+  /** The chosen driver is on another trip at the same time. */
+  driverBusy: string[];
+  choices: { drivers: Choice[]; vehicles: { id: string; name: string; driverId: string | null }[]; people: Choice[] };
+}
+
+const point = (p: { latitude: number | null; longitude: number | null } | null | undefined) =>
+  p && p.latitude !== null && p.longitude !== null ? { latitude: p.latitude, longitude: p.longitude } : null;
+
+const LIVE = { notIn: ["cancelled", "postponed"] };
+const SCHEDULED = [{ invitation: null }, { invitation: "accepted" }];
+
+export async function tripView(programmeId: string, now: Date): Promise<TripView | null> {
+  const p = await prisma.programme.findUnique({
+    where: { id: programmeId },
+    select: {
+      id: true,
+      startsAt: true,
+      endsAt: true,
+      status: true,
+      invitation: true,
+      place: { select: { latitude: true, longitude: true } },
+      trip: {
+        include: {
+          driver: { select: { id: true, name: true, role: true } },
+          vehicle: { select: { id: true, name: true, number: true } },
+          fromPlace: { select: { name: true, latitude: true, longitude: true } },
+          people: { include: { person: { select: { id: true, name: true, role: true } } }, orderBy: { createdAt: "asc" } },
+        },
+      },
+    },
+  });
+  if (!p || p.status === "cancelled" || p.status === "postponed") return null;
+  if (p.invitation === "open" || p.invitation === "declined") return null;
+  const t = p.trip;
+  const dateKey = istDateKey(p.startsAt);
+  const day = await dayAnalysis(prisma, dateKey);
+  const gap = day.gaps.find((g) => g.toId === p.id) ?? null;
+  const own = !!t && (t.ownKm !== null || t.ownMinutes !== null);
+
+  let minutes: number | null = null;
+  let km: number | null = null;
+  let leaveBy: Date | null = null;
+  let fromTitle: string | null = null;
+  if (gap) {
+    minutes = gap.travelMinutes;
+    km = gap.estimate?.roadKm ?? null;
+    leaveBy = gap.leaveBy;
+    fromTitle = day.programmes.find((x) => x.id === gap.fromId)?.title ?? null;
+  } else {
+    const e = estimateTravel({ from: point(t?.fromPlace), to: point(p.place), own: own ? { distanceKm: t!.ownKm, minutes: t!.ownMinutes } : null });
+    minutes = e?.minutes ?? null;
+    km = e?.roadKm ?? null;
+    leaveBy = minutes !== null ? new Date(p.startsAt.getTime() - (minutes + BUFFER_MIN) * 60_000) : null;
+  }
+
+  const [drivers, vehicles, everyone] = await Promise.all([
+    prisma.person.findMany({ where: { OR: [{ active: true, role: "driver" }, ...(t?.driverId ? [{ id: t.driverId }] : [])] }, select: { id: true, name: true, role: true }, orderBy: { name: "asc" } }),
+    prisma.vehicle.findMany({ where: { OR: [{ active: true }, ...(t?.vehicleId ? [{ id: t.vehicleId }] : [])] }, select: { id: true, name: true, defaultDriverId: true }, orderBy: { name: "asc" } }),
+    prisma.person.findMany({
+      where: { OR: [{ active: true }, ...(t && t.people.length ? [{ id: { in: t.people.map((x) => x.personId) } }] : [])] },
+      select: { id: true, name: true, role: true },
+      orderBy: [{ role: "asc" }, { name: "asc" }],
+    }),
+  ]);
+
+  // Is the driver on another trip at the same time (from leaving until that programme ends)?
+  const driverBusy: string[] = [];
+  if (t?.driverId) {
+    const { start, end } = istDayRange(dateKey);
+    const others = await prisma.trip.findMany({
+      where: { driverId: t.driverId, programmeId: { not: p.id }, programme: { startsAt: { lt: end }, endsAt: { gt: start }, status: LIVE, OR: SCHEDULED } },
+      select: { programme: { select: { id: true, title: true, startsAt: true, endsAt: true } } },
+    });
+    const span = (id: string, s: Date, e: Date, leave: Date | null) => ({ from: leave && leave < s ? leave : s, to: e, id });
+    const mine = span(p.id, p.startsAt, p.endsAt, leaveBy);
+    for (const o of others) {
+      const g = day.gaps.find((x) => x.toId === o.programme.id);
+      if (overlaps(mine, span(o.programme.id, o.programme.startsAt, o.programme.endsAt, g?.leaveBy ?? null))) driverBusy.push(o.programme.title);
+    }
+  }
+
+  return {
+    tripId: t?.id ?? null,
+    version: t?.version ?? 0,
+    first: !gap,
+    fromTitle,
+    fromPlace: gap ? null : (t?.fromPlace?.name ?? null),
+    minutes,
+    km,
+    own,
+    ownKm: t?.ownKm ?? null,
+    ownMinutes: t?.ownMinutes ?? null,
+    leaveBy,
+    gap: gap?.status ?? null,
+    lateMinutes: day.forecast[p.id]?.lateMinutes ?? 0,
+    driver: t?.driver ? { id: t.driver.id, name: t.driver.name, role: t.driver.role as PersonRole } : null,
+    vehicle: t?.vehicle ?? null,
+    people: (t?.people ?? []).map((x) => ({ id: x.person.id, name: x.person.name, role: x.person.role as PersonRole })),
+    departedAt: t?.departedAt ?? null,
+    arrivedAt: t?.arrivedAt ?? null,
+    step: nextStep(t ?? null),
+    markable: now.getTime() >= p.startsAt.getTime() - MARK_FROM_HOURS * 3_600_000 && now.getTime() <= p.endsAt.getTime() + MARK_UNTIL_HOURS * 3_600_000,
+    driverBusy,
+    choices: {
+      drivers: drivers.map((d) => ({ ...d, role: d.role as PersonRole })),
+      vehicles: vehicles.map((v) => ({ id: v.id, name: v.name, driverId: v.defaultDriverId })),
+      people: everyone.map((d) => ({ ...d, role: d.role as PersonRole })),
+    },
+  };
+}

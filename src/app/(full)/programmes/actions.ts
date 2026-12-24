@@ -1,0 +1,442 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
+import { askAnyway, refuse, type ActionResult, type ActionState } from "@/lib/action-result";
+import { actorOf, authorize } from "@/lib/authz";
+import { changes } from "@/lib/changes";
+import { prisma } from "@/lib/db";
+import { FIELD, openField, sealField } from "@/lib/field-crypto";
+import { isUuid } from "@/lib/ids";
+import { checkProgramme, markAs, onSchedule, postponeTo, type MarkChoice } from "@/lib/programme-rules";
+import { istDateKey, parseDateKey } from "@/lib/time";
+import { ATTACHMENTS_PER_PROGRAMME } from "@/lib/attachment-rules";
+import { getLocale } from "@/i18n/server";
+import { audit } from "@/server/audit";
+import { prepareUpload, removeStoredFile, storeFile, UploadRejected, type PreparedFile } from "@/server/files";
+import { guarded } from "@/server/guarded";
+import { readPlace, placeRow } from "@/server/places";
+import { clashLines } from "@/server/programme-plan";
+
+// Programmes and invitations (REBUILD.md 10 and 11). Every action: authorize, check, one
+// transaction with the audit line, then revalidate. Official times are never changed by the app:
+// a person saves them, and a clash is shown first ("save anyway" is that person's choice).
+
+const str = (form: FormData, k: string) => {
+  const v = form.get(k);
+  return typeof v === "string" ? v : "";
+};
+
+async function fileFrom(form: FormData): Promise<{ ok: true; file: PreparedFile | null } | { ok: false; result: ActionResult }> {
+  const f = form.get("file");
+  if (!(f instanceof File) || f.size === 0) return { ok: true, file: null };
+  try {
+    return { ok: true, file: await prepareUpload(f) };
+  } catch (err) {
+    if (err instanceof UploadRejected) return { ok: false, result: refuse(err.say, ["file"]) };
+    throw err;
+  }
+}
+
+/** Adds or changes a programme (or an invitation, with mode=invitation). */
+export async function saveProgramme(_: ActionState, form: FormData): Promise<ActionResult> {
+  let goTo = "";
+  let stored: string | null = null;
+  const result = await guarded(async () => {
+    const user = await authorize();
+    const c = checkProgramme(Object.fromEntries(form));
+    if (!c.ok) return refuse(c.say, c.fields);
+    const v = c.value;
+    const id = str(form, "id");
+    const editing = id !== "";
+    if (editing && !isUuid(id)) return refuse("gone");
+    const asInvitation = !editing && str(form, "mode") === "invitation";
+    const invitedBy = str(form, "invitedBy").trim().replace(/\s+/g, " ").slice(0, 200) || null;
+    const anyway = str(form, "anyway") === "1";
+
+    // The place as it was is kept without a new look-up.
+    const placeWas = str(form, "placeWas");
+    const keepPlace = editing && v.place !== null && v.place === placeWas;
+    const place = keepPlace ? ({ ok: true, found: null } as const) : await readPlace(v.place, user.id);
+    if (!place.ok) return refuse(place.say, ["place"]);
+
+    const file = await fileFrom(form);
+    if (!file.ok) return file.result;
+    if (file.file) stored = await storeFile(file.file);
+    const locale = await getLocale();
+
+    return prisma.$transaction(async (tx) => {
+      // One save of a day at a time, so a double tap or two people cannot add the same twice.
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${"programme-day:" + v.date}))`;
+      const cur = editing ? await tx.programme.findUnique({ where: { id }, include: { place: { select: { name: true } }, _count: { select: { files: true } } } }) : null;
+      if (editing && !cur) return refuse("gone");
+      if (cur && String(cur.version) !== str(form, "version")) return refuse("stale");
+      if (cur && file.file && cur._count.files >= ATTACHMENTS_PER_PROGRAMME) return refuse("fileRefused", ["file"]);
+
+      const placeId = keepPlace ? cur!.placeId : v.place === null ? null : await placeRow(tx, place.found, user.id);
+
+      if (!editing) {
+        // The same title at the same time, just added by this person: the first tap counts.
+        const twin = await tx.programme.findFirst({
+          where: { title: v.title, startsAt: v.startsAt, endsAt: v.endsAt, createdById: user.id, createdAt: { gt: new Date(Date.now() - 2 * 60_000) } },
+          select: { id: true },
+        });
+        if (twin) {
+          goTo = `/programmes/${twin.id}`;
+          return { ok: true as const };
+        }
+      }
+
+      const scheduled = cur ? onSchedule(cur) : !asInvitation;
+      if (scheduled && !anyway) {
+        const lines = await clashLines(tx, { id: cur?.id ?? "00000000-0000-0000-0000-000000000000", title: v.title, startsAt: v.startsAt, endsAt: v.endsAt, placeId }, locale);
+        if (lines.length > 0) return askAnyway(lines);
+      }
+
+      const data = {
+        kind: v.kind,
+        title: v.title,
+        description: v.description,
+        placeId,
+        startsAt: v.startsAt,
+        endsAt: v.endsAt,
+        contactName: v.contactName,
+        contactPhoneSealed: sealField(v.contactPhone, FIELD.programmeContactPhone),
+        updatedById: user.id,
+      };
+      const placeName = keepPlace ? (cur!.place?.name ?? null) : (place.found?.name ?? null);
+      const now = { kind: v.kind, title: v.title, date: v.date, start: v.start, end: v.end, place: placeName, contactName: v.contactName, description: v.description ? "…" : null };
+      let rowId: string;
+      if (cur) {
+        const oldPhone = openField(cur.contactPhoneSealed, FIELD.programmeContactPhone);
+        const old = {
+          kind: cur.kind,
+          title: cur.title,
+          date: istDateKey(cur.startsAt),
+          start: formatHM(cur.startsAt),
+          end: formatHM(cur.endsAt),
+          place: cur.place?.name ?? null,
+          contactName: cur.contactName,
+          description: cur.description ? "…" : null,
+        };
+        const diff = changes(old, now);
+        const phoneChanged = (oldPhone ?? null) !== (v.contactPhone ?? null);
+        const descChanged = (cur.description ?? null) !== (v.description ?? null);
+        if (diff.changed.length === 0 && !phoneChanged && !descChanged && !file.file) {
+          goTo = `/programmes/${cur.id}`;
+          return { ok: true as const };
+        }
+        await tx.programme.update({ where: { id: cur.id }, data: { ...data, version: { increment: 1 } } });
+        rowId = cur.id;
+        const what = [...diff.changed.map(String), ...(phoneChanged ? ["phone"] : []), ...(descChanged && !diff.changed.includes("description") ? ["description"] : []), ...(file.file ? ["file added"] : [])];
+        await audit(tx, actorOf(user), "app", {
+          action: "programme.update",
+          entityType: "programme",
+          entityId: cur.id,
+          summary: `Programme changed: ${v.title} (${what.join(", ")})${anyway ? ", saved despite a clash" : ""}`,
+          before: diff.before as never,
+          after: diff.after as never,
+        });
+      } else {
+        const row = await tx.programme.create({
+          data: { ...data, invitation: asInvitation ? "open" : null, invitedBy: asInvitation ? invitedBy : null, createdById: user.id },
+          select: { id: true },
+        });
+        rowId = row.id;
+        await audit(tx, actorOf(user), "app", {
+          action: asInvitation ? "invitation.create" : "programme.create",
+          entityType: "programme",
+          entityId: row.id,
+          summary: `${asInvitation ? "Invitation added" : "Programme added"}: ${v.title}, ${v.date} ${v.start}–${v.end}${anyway ? ", saved despite a clash" : ""}`,
+          after: now as never,
+        });
+      }
+      if (file.file && stored) {
+        await tx.programmeFile.create({
+          data: { programmeId: rowId, fileName: file.file.fileName, contentType: file.file.contentType, sizeBytes: file.file.bytes.length, sha256: file.file.sha256, storageKey: stored, uploadedById: user.id },
+        });
+        stored = null; // kept: it belongs to the row now
+      }
+      goTo = `/programmes/${rowId}`;
+      return { ok: true as const };
+    });
+  });
+  if (stored) await removeStoredFile(stored);
+  if (!result.ok || !goTo) return result;
+  revalidatePath("/", "layout");
+  redirect(goTo);
+}
+
+function formatHM(d: Date): string {
+  return new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(d);
+}
+
+const MARKS: Record<string, MarkChoice> = { attended: "attended", missed: "missed", planned: "planned" };
+
+/** പങ്കെടുത്തു / പങ്കെടുത്തില്ല, or back to not marked. The form posts the version it showed. */
+export async function markProgramme(_: ActionState, form: FormData): Promise<ActionResult> {
+  const result = await guarded(async () => {
+    const user = await authorize();
+    const id = str(form, "id");
+    const choice = MARKS[str(form, "mark")];
+    if (!isUuid(id) || !choice) return refuse("invalid");
+    return prisma.$transaction(async (tx) => {
+      const rows = await tx.$queryRaw<{ id: string }[]>`SELECT "id" FROM "programmes" WHERE "id" = ${id}::uuid FOR UPDATE`;
+      if (!rows[0]) return refuse("gone");
+      const p = await tx.programme.findUniqueOrThrow({ where: { id } });
+      if (String(p.version) !== str(form, "version")) return refuse("stale");
+      if (!onSchedule(p)) return refuse("invalid");
+      const m = markAs(choice, p, new Date());
+      if (!m.ok) return refuse(m.say);
+      if (m.status === p.status) return { ok: true as const };
+      await tx.programme.update({ where: { id }, data: { status: m.status, statusAt: new Date(), statusById: user.id, version: { increment: 1 }, updatedById: user.id } });
+      await audit(tx, actorOf(user), "app", {
+        action: "programme.status",
+        entityType: "programme",
+        entityId: id,
+        summary: `${p.title}: ${p.status} → ${m.status}`,
+        before: { status: p.status },
+        after: { status: m.status },
+      });
+      const say = m.status === "attended" ? "attendedSaved" : m.status === "missed" ? "missedSaved" : m.status === "cancelled" ? "cancelledSaved" : "undone";
+      return { ok: true as const, say };
+    });
+  });
+  if (result.ok) revalidatePath("/", "layout");
+  return result;
+}
+
+/** മാറ്റിവെച്ചു: the old one keeps its day (violet), a new programme is made on the new day. */
+export async function postponeProgramme(_: ActionState, form: FormData): Promise<ActionResult> {
+  let goTo = "";
+  const result = await guarded(async () => {
+    const user = await authorize();
+    const id = str(form, "id");
+    const day = str(form, "day");
+    if (!isUuid(id)) return refuse("invalid");
+    if (!parseDateKey(day)) return refuse("dateMissing", ["day"]);
+    const anyway = str(form, "anyway") === "1";
+    const locale = await getLocale();
+    return prisma.$transaction(async (tx) => {
+      const rows = await tx.$queryRaw<{ id: string }[]>`SELECT "id" FROM "programmes" WHERE "id" = ${id}::uuid FOR UPDATE`;
+      if (!rows[0]) return refuse("gone");
+      const p = await tx.programme.findUniqueOrThrow({ where: { id }, include: { files: true } });
+      if (String(p.version) !== str(form, "version")) return refuse("stale");
+      if (!onSchedule(p)) return refuse("invalid");
+      if (p.status === "postponed") return refuse("postponedAlready");
+      const to = postponeTo(p, day);
+      if (!to.ok) return refuse(to.say, ["day"]);
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${"programme-day:" + day}))`;
+      if (!anyway) {
+        const lines = await clashLines(tx, { id: "00000000-0000-0000-0000-000000000000", title: p.title, startsAt: to.startsAt, endsAt: to.endsAt, placeId: p.placeId }, locale);
+        if (lines.length > 0) return askAnyway(lines);
+      }
+      const fresh = await tx.programme.create({
+        data: {
+          kind: p.kind,
+          title: p.title,
+          description: p.description,
+          placeId: p.placeId,
+          startsAt: to.startsAt,
+          endsAt: to.endsAt,
+          invitation: p.invitation,
+          invitedBy: p.invitedBy,
+          contactName: p.contactName,
+          contactPhoneSealed: p.contactPhoneSealed,
+          postponedFromId: p.id,
+          createdById: user.id,
+          updatedById: user.id,
+        },
+        select: { id: true },
+      });
+      // The invitation letter moves with it; the old day links to the new one.
+      if (p.files.length > 0) await tx.programmeFile.updateMany({ where: { programmeId: p.id }, data: { programmeId: fresh.id } });
+      // The driver, vehicle and people going along move too; the old trip's marks stay on the old day.
+      const trip = await tx.trip.findUnique({ where: { programmeId: p.id }, include: { people: { select: { personId: true } } } });
+      if (trip) {
+        await tx.trip.create({
+          data: {
+            programmeId: fresh.id,
+            kind: trip.kind,
+            fromPlaceId: trip.fromPlaceId,
+            ownKm: trip.ownKm,
+            ownMinutes: trip.ownMinutes,
+            driverId: trip.driverId,
+            vehicleId: trip.vehicleId,
+            note: trip.note,
+            createdById: user.id,
+            updatedById: user.id,
+            people: { create: trip.people.map((x) => ({ personId: x.personId })) },
+          },
+        });
+      }
+      await tx.programme.update({ where: { id }, data: { status: "postponed", statusAt: new Date(), statusById: user.id, version: { increment: 1 }, updatedById: user.id } });
+      await audit(tx, actorOf(user), "app", {
+        action: "programme.postpone",
+        entityType: "programme",
+        entityId: id,
+        summary: `${p.title}: postponed from ${istDateKey(p.startsAt)} to ${day}${anyway ? ", saved despite a clash" : ""}`,
+        before: { status: p.status, date: istDateKey(p.startsAt) },
+        after: { status: "postponed", newId: fresh.id, date: day },
+      });
+      goTo = `/programmes/${fresh.id}`;
+      return { ok: true as const, say: "postponed" as const };
+    });
+  });
+  if (!result.ok || !goTo) return result;
+  revalidatePath("/", "layout");
+  redirect(goTo);
+}
+
+/** സ്വീകരിക്കുക: the invitation goes on the schedule, after the same clash check. */
+export async function acceptInvitation(_: ActionState, form: FormData): Promise<ActionResult> {
+  const result = await guarded(async () => {
+    const user = await authorize();
+    const id = str(form, "id");
+    if (!isUuid(id)) return refuse("invalid");
+    const anyway = str(form, "anyway") === "1";
+    const locale = await getLocale();
+    return prisma.$transaction(async (tx) => {
+      const rows = await tx.$queryRaw<{ id: string }[]>`SELECT "id" FROM "programmes" WHERE "id" = ${id}::uuid FOR UPDATE`;
+      if (!rows[0]) return refuse("gone");
+      const p = await tx.programme.findUniqueOrThrow({ where: { id } });
+      if (String(p.version) !== str(form, "version")) return refuse("stale");
+      if (p.invitation === "accepted") return { ok: true as const, say: "accepted" as const };
+      if (p.invitation !== "open" && p.invitation !== "declined") return refuse("invalid");
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${"programme-day:" + istDateKey(p.startsAt)}))`;
+      if (!anyway) {
+        const lines = await clashLines(tx, { id: p.id, title: p.title, startsAt: p.startsAt, endsAt: p.endsAt, placeId: p.placeId }, locale);
+        if (lines.length > 0) return askAnyway(lines);
+      }
+      await tx.programme.update({ where: { id }, data: { invitation: "accepted", declineReply: null, version: { increment: 1 }, updatedById: user.id } });
+      await audit(tx, actorOf(user), "app", {
+        action: "invitation.accept",
+        entityType: "programme",
+        entityId: id,
+        summary: `Invitation accepted: ${p.title}${anyway ? ", despite a clash" : ""}`,
+        before: { invitation: p.invitation },
+        after: { invitation: "accepted" },
+      });
+      return { ok: true as const, say: "accepted" as const };
+    });
+  });
+  if (result.ok) revalidatePath("/", "layout");
+  return result;
+}
+
+/** പറ്റില്ല: kept as declined with the polite reply the office wrote. The app never sends it. */
+export async function declineInvitation(_: ActionState, form: FormData): Promise<ActionResult> {
+  const result = await guarded(async () => {
+    const user = await authorize();
+    const id = str(form, "id");
+    if (!isUuid(id)) return refuse("invalid");
+    const reply = str(form, "reply").trim().slice(0, 2000) || null;
+    return prisma.$transaction(async (tx) => {
+      const rows = await tx.$queryRaw<{ id: string }[]>`SELECT "id" FROM "programmes" WHERE "id" = ${id}::uuid FOR UPDATE`;
+      if (!rows[0]) return refuse("gone");
+      const p = await tx.programme.findUniqueOrThrow({ where: { id } });
+      if (String(p.version) !== str(form, "version")) return refuse("stale");
+      if (p.invitation === "declined") return { ok: true as const, say: "declined" as const };
+      if (p.invitation !== "open") return refuse("invalid");
+      await tx.programme.update({ where: { id }, data: { invitation: "declined", declineReply: reply, version: { increment: 1 }, updatedById: user.id } });
+      await audit(tx, actorOf(user), "app", {
+        action: "invitation.decline",
+        entityType: "programme",
+        entityId: id,
+        summary: `Invitation declined: ${p.title}`,
+        before: { invitation: p.invitation },
+        after: { invitation: "declined" },
+      });
+      return { ok: true as const, say: "declined" as const };
+    });
+  });
+  if (result.ok) revalidatePath("/", "layout");
+  return result;
+}
+
+/** ഉറപ്പ് / ചെയ്യാനുള്ളത് on a programme. The same text on the same programme twice counts once. */
+export async function addTodo(_: ActionState, form: FormData): Promise<ActionResult> {
+  const result = await guarded(async () => {
+    const user = await authorize();
+    const programmeId = str(form, "programmeId");
+    if (!isUuid(programmeId)) return refuse("invalid");
+    const text = str(form, "text").trim().replace(/\s+/g, " ").slice(0, 500);
+    if (!text) return refuse("todoMissing", ["text"]);
+    const due = str(form, "dueOn");
+    const dueOn = due ? parseDateKey(due) : null;
+    if (due && !dueOn) return refuse("dateMissing", ["dueOn"]);
+    return prisma.$transaction(async (tx) => {
+      const rows = await tx.$queryRaw<{ id: string; title: string }[]>`SELECT "id", "title" FROM "programmes" WHERE "id" = ${programmeId}::uuid FOR UPDATE`;
+      if (!rows[0]) return refuse("gone");
+      const twin = await tx.todo.findFirst({ where: { programmeId, text, doneAt: null }, select: { id: true } });
+      if (twin) return { ok: true as const, say: "added" as const };
+      const row = await tx.todo.create({ data: { text, dueOn, programmeId, createdById: user.id }, select: { id: true } });
+      await audit(tx, actorOf(user), "app", { action: "todo.create", entityType: "todo", entityId: row.id, summary: `Promise added on ${rows[0].title}: ${text}${due ? ` (by ${due})` : ""}` });
+      return { ok: true as const, say: "added" as const };
+    });
+  });
+  if (result.ok) revalidatePath("/", "layout");
+  return result;
+}
+
+/** Ticks a promise done, or back. The form says which it showed, so a double tap does nothing. */
+export async function setTodoDone(_: ActionState, form: FormData): Promise<ActionResult> {
+  const result = await guarded(async () => {
+    const user = await authorize();
+    const id = str(form, "id");
+    const done = str(form, "done");
+    if (!isUuid(id) || (done !== "1" && done !== "0")) return refuse("invalid");
+    return prisma.$transaction(async (tx) => {
+      const t = await tx.todo.findUnique({ where: { id } });
+      if (!t) return refuse("gone");
+      if ((t.doneAt !== null) === (done === "1")) return { ok: true as const };
+      const changed = await tx.todo.updateMany({ where: { id, doneAt: done === "1" ? null : { not: null } }, data: done === "1" ? { doneAt: new Date(), doneById: user.id } : { doneAt: null, doneById: null } });
+      if (changed.count === 0) return { ok: true as const };
+      await audit(tx, actorOf(user), "app", { action: done === "1" ? "todo.done" : "todo.undone", entityType: "todo", entityId: id, summary: `${done === "1" ? "Done" : "Not done"}: ${t.text}` });
+      return { ok: true as const, say: done === "1" ? ("done" as const) : undefined };
+    });
+  });
+  if (result.ok) revalidatePath("/", "layout");
+  return result;
+}
+
+/**
+ * Deletes a programme (or invitation) after the person confirmed it. Its promises stay on To do,
+ * a programme postponed from it keeps its own day, and the audit line keeps what it was. A second
+ * tap, or a stale page, deletes nothing.
+ */
+export async function deleteProgramme(_: ActionState, form: FormData): Promise<ActionResult> {
+  let goTo = "";
+  let keys: string[] = [];
+  const result = await guarded(async () => {
+    const user = await authorize();
+    const id = str(form, "id");
+    if (!isUuid(id)) return refuse("gone");
+    return prisma.$transaction(async (tx) => {
+      const rows = await tx.$queryRaw<{ id: string }[]>`SELECT "id" FROM "programmes" WHERE "id" = ${id}::uuid FOR UPDATE`;
+      if (!rows[0]) return refuse("gone");
+      const p = await tx.programme.findUniqueOrThrow({
+        where: { id },
+        select: { title: true, startsAt: true, endsAt: true, status: true, invitation: true, kind: true, version: true, files: { select: { storageKey: true } }, _count: { select: { todos: true } } },
+      });
+      if (String(p.version) !== str(form, "version")) return refuse("stale");
+      keys = p.files.map((f) => f.storageKey);
+      await tx.programme.delete({ where: { id } });
+      const date = istDateKey(p.startsAt);
+      await audit(tx, actorOf(user), "app", {
+        action: "programme.delete",
+        entityType: "programme",
+        entityId: id,
+        summary: `Programme deleted: ${p.title} (${date})`,
+        before: { title: p.title, startsAt: p.startsAt.toISOString(), endsAt: p.endsAt.toISOString(), status: p.status, invitation: p.invitation, kind: p.kind, files: keys.length, promises: p._count.todos },
+      });
+      goTo = onSchedule(p) ? `/calendar/${date}` : "/programmes?f=invitations";
+      return { ok: true as const, say: "deleted" as const };
+    });
+  });
+  if (!result.ok) return result;
+  // The files go from the disk only once the row is gone for sure.
+  await Promise.all(keys.map((k) => removeStoredFile(k)));
+  revalidatePath("/", "layout");
+  redirect(goTo);
+}

@@ -1,0 +1,64 @@
+import "server-only";
+import type { Prisma } from "@/generated/prisma/client";
+import { coordsFromPlainText, parseMapsLink, placeNameFromMapsText } from "@/lib/maps-link";
+import { allowLookup, coordinatesFromMapsLink } from "@/server/maps-link";
+
+// The place of a programme, from what was typed: a name, a Google Maps link or coordinates.
+// A name is matched to a place of the same name (case and spaces aside), else a new place without
+// a position is made. A link is read on the server (src/server/maps-link.ts); when it does not
+// say the place for certain, nothing is filled in (REBUILD.md 13).
+
+type Tx = Prisma.TransactionClient;
+
+export type PlaceAnswer =
+  | { ok: true; placeId: string | null }
+  | { ok: false; say: "placeUnsure" | "placeLookupBusy" | "placeLookupFailed" };
+
+const clean = (s: string) => s.trim().replace(/\s+/g, " ");
+const NEAR = 0.0005; // about 50 m: the same pin
+
+/** Looks the link up before the transaction (it may take a few seconds). */
+export async function readPlace(text: string | null, userId: string): Promise<{ ok: true; found: Found | null } | { ok: false; say: Extract<PlaceAnswer, { ok: false }>["say"] }> {
+  if (!text) return { ok: true, found: null };
+  const isLink = parseMapsLink(text) !== null || coordsFromPlainText(text) !== null;
+  if (!isLink) return { ok: true, found: { name: clean(text).slice(0, 300), latitude: null, longitude: null, googlePlaceId: null, address: null } };
+  if (!allowLookup(userId)) return { ok: false, say: "placeLookupBusy" };
+  const r = await coordinatesFromMapsLink(text);
+  if (!r.ok) {
+    // No key: a link that only names a place keeps that name, without a position.
+    if (r.code === "API_KEY_MISSING" && r.place) return { ok: true, found: { name: clean(r.place).slice(0, 300), latitude: null, longitude: null, googlePlaceId: null, address: null } };
+    return { ok: false, say: r.code === "NETWORK_ERROR" || r.code === "API_ERROR" ? "placeLookupFailed" : "placeUnsure" };
+  }
+  if (r.confidence === "low") return { ok: false, say: "placeUnsure" };
+  const name = clean(r.name ?? placeNameFromMapsText(text) ?? r.address ?? `${r.latitude.toFixed(5)}, ${r.longitude.toFixed(5)}`).slice(0, 300);
+  return { ok: true, found: { name, latitude: r.latitude, longitude: r.longitude, googlePlaceId: r.placeId, address: r.address } };
+}
+
+export interface Found {
+  name: string;
+  latitude: number | null;
+  longitude: number | null;
+  googlePlaceId: string | null;
+  address: string | null;
+}
+
+/** The place row for what was found: the same Google place, the same pin, or the same name. */
+export async function placeRow(tx: Tx, found: Found | null, userId: string): Promise<string | null> {
+  if (!found) return null;
+  if (found.googlePlaceId) {
+    const same = await tx.place.findFirst({ where: { googlePlaceId: found.googlePlaceId }, select: { id: true } });
+    if (same) return same.id;
+  }
+  if (found.latitude !== null && found.longitude !== null) {
+    const near = await tx.place.findFirst({
+      where: { latitude: { gte: found.latitude - NEAR, lte: found.latitude + NEAR }, longitude: { gte: found.longitude - NEAR, lte: found.longitude + NEAR } },
+      select: { id: true },
+    });
+    if (near) return near.id;
+  } else {
+    const rows = await tx.$queryRaw<{ id: string }[]>`SELECT "id" FROM "places" WHERE lower("name") = lower(${found.name}) ORDER BY ("latitude" IS NULL), "createdAt" LIMIT 1`;
+    if (rows[0]) return rows[0].id;
+  }
+  const made = await tx.place.create({ data: { ...found, updatedById: userId }, select: { id: true } });
+  return made.id;
+}

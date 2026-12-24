@@ -1,0 +1,70 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { expect, type Browser, type Page } from "@playwright/test";
+import pg from "pg";
+
+type Who = "ga" | "one" | "two";
+
+export function login(who: Who): { username: string; password: string } {
+  return JSON.parse(readFileSync(join(process.cwd(), ".dev", "e2e-logins.json"), "utf8"))[who];
+}
+
+type State = Awaited<ReturnType<import("@playwright/test").BrowserContext["storageState"]>>;
+// One sign-in per login and test worker: the app allows 5 sign-ins a minute from one address, and
+// the suite opens many pages. A kept session that no longer works is replaced by a new sign-in.
+const kept = new Map<Who, State>();
+
+/** A new browser context signed in as `who`, through the sign-in page like a person (once per run). */
+export async function signedInPage(browser: Browser, who: Who): Promise<Page> {
+  const state = kept.get(who);
+  if (state) {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, storageState: state });
+    const page = await ctx.newPage();
+    await page.goto("/more");
+    if (!new URL(page.url()).pathname.startsWith("/login")) return page;
+    await ctx.close();
+    kept.delete(who);
+  }
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const page = await ctx.newPage();
+  const l = login(who);
+  await page.goto("/login");
+  await page.getByLabel("User name").fill(l.username);
+  await page.getByLabel("Password").fill(l.password);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  // A refusal (such as too many sign-ins) fails at once instead of waiting for the test's timeout.
+  const alert = page.locator(".form-answer[role=alert]");
+  const moved = page.waitForURL((u) => !u.pathname.startsWith("/login")).then(
+    () => "moved" as const,
+    () => "stuck" as const,
+  );
+  const refused = alert.waitFor({ timeout: 60_000 }).then(
+    () => "refused" as const,
+    () => "quiet" as const,
+  );
+  let first = await Promise.race([moved, refused]);
+  if (first === "quiet") first = await moved;
+  if (first === "stuck") first = await refused;
+  if (first === "refused") throw new Error(`Sign-in refused: ${await alert.innerText()}`);
+  if (first !== "moved") throw new Error("Sign-in did not open the app");
+  kept.set(who, await ctx.storageState());
+  return page;
+}
+
+export async function query<T extends pg.QueryResultRow>(sql: string, params: unknown[] = []): Promise<T[]> {
+  const db = new pg.Client({ connectionString: process.env.DATABASE_URL });
+  await db.connect();
+  try {
+    return (await db.query<T>(sql, params)).rows;
+  } finally {
+    await db.end();
+  }
+}
+
+export const noConsoleErrors = (page: Page) => {
+  const errors: string[] = [];
+  page.on("console", (m) => {
+    if (m.type() === "error") errors.push(m.text());
+  });
+  return () => expect(errors).toEqual([]);
+};

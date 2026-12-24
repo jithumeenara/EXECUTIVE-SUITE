@@ -1,0 +1,1408 @@
+/* Shared parts, carried over from docs/rebuild/prototypes/app.html (sizes, radii, spacing as
+   there). Used through the components in src/components/ui/. Tap targets are at least 44 px; text
+   is at least 13 px (12 px only in the bottom bar, map labels and counts). */
+
+@layer base {
+  * {
+    min-width: 0;
+    -webkit-tap-highlight-color: transparent;
+  }
+  html {
+    background: var(--bg);
+  }
+  body {
+    background: var(--bg);
+    color: var(--ink);
+    font: 16px/1.5 var(--font-ml), "Noto Sans Malayalam", system-ui, sans-serif;
+    overflow-wrap: break-word;
+  }
+  h1,
+  h2 {
+    line-height: 1.2;
+  }
+  button,
+  a {
+    touch-action: manipulation;
+  }
+  button {
+    cursor: pointer;
+    user-select: none;
+  }
+  :focus-visible {
+    outline: 3px solid var(--red);
+    outline-offset: 2px;
+  }
+  svg {
+    display: block;
+  }
+}
+
+@layer components {
+  /* ---- Pressing a button: a small, quick scale (the only motion of a tap). ---- */
+  .press:active,
+  .btn-big:active,
+  .card-actions > :active,
+  .list-row:active,
+  .chips > :active,
+  .fab:active {
+    transform: scale(0.97);
+  }
+
+  .ic {
+    width: 24px;
+    height: 24px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    flex: none;
+  }
+  .ar {
+    width: 18px;
+    height: 18px;
+    fill: none;
+    stroke: var(--k, var(--mute));
+    stroke-width: 2.2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    flex: none;
+  }
+  .si {
+    width: 16px;
+    height: 16px;
+    fill: none;
+    stroke: var(--k);
+    stroke-width: 2.2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    flex: none;
+  }
+
+  /* ---- Status: tint (--t), ink on the tint (--k), main colour (--c). ---- */
+  .st-done {
+    --t: var(--doneT);
+    --k: var(--doneI);
+    --c: var(--done);
+  }
+  .st-next {
+    --t: var(--nextT);
+    --k: var(--nextI);
+    --c: var(--next);
+  }
+  .st-ask {
+    --t: var(--askT);
+    --k: var(--askI);
+    --c: var(--ask);
+  }
+  .st-no {
+    --t: var(--noT);
+    --k: var(--noI);
+    --c: var(--no);
+  }
+  .st-put {
+    --t: var(--putT);
+    --k: var(--putI);
+    --c: var(--put);
+  }
+  .dot {
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--c);
+    flex: none;
+  }
+
+  /* ---- Page header (quiet, white, line below) ---- */
+  .page-head {
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    background: var(--bg);
+    padding: calc(6px + env(safe-area-inset-top, 0px)) 16px 6px;
+    border-bottom: 1px solid var(--line);
+  }
+  .head-row {
+    display: flex;
+    align-items: center;
+    min-height: 48px;
+  }
+  .page-head h1 {
+    flex: 1;
+    font-size: 21px;
+    font-weight: 700;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .page-head h1 small {
+    font-size: 15px;
+    font-weight: 500;
+    color: var(--mute);
+    margin-left: 6px;
+  }
+  .head-btn {
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    flex: none;
+    color: var(--mute);
+  }
+  .head-btn .ic {
+    width: 20px;
+    height: 20px;
+  }
+  .head-back {
+    margin-left: -10px;
+  }
+  .head-link {
+    min-height: 44px;
+    padding: 0 4px 0 12px;
+    font-weight: 600;
+    font-size: 15px;
+    color: var(--red);
+    display: flex;
+    align-items: center;
+  }
+  .avatar-btn {
+    width: 44px;
+    height: 44px;
+    display: grid;
+    place-items: center;
+    margin: 0 8px 0 -4px;
+    flex: none;
+  }
+  .avatar {
+    border-radius: 50%;
+    overflow: hidden;
+    background: var(--soft);
+    display: grid;
+    place-items: center;
+    color: var(--mute);
+    flex: none;
+  }
+  .avatar svg {
+    width: 58%;
+    height: 58%;
+  }
+
+  /* ---- Page body ---- */
+  .page-body {
+    padding: 14px 16px calc(var(--bh) + 84px);
+  }
+  .full .page-body {
+    padding-bottom: calc(40px + env(safe-area-inset-bottom, 0px));
+  }
+  .section-title {
+    font-size: 15px;
+    font-weight: 700;
+    margin: 22px 0 8px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+  }
+  .section-title a,
+  .section-title button {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--red);
+    min-height: 44px;
+    margin: -10px 0;
+    padding: 0 0 0 12px;
+    display: flex;
+    align-items: center;
+  }
+  .page-body > .section-title:first-child {
+    margin-top: 8px;
+  }
+  .note {
+    font-size: 13px;
+    color: var(--mute);
+    margin-top: 10px;
+  }
+  .empty {
+    text-align: center;
+    color: var(--mute);
+    padding: 64px 20px;
+    font-size: 15px;
+  }
+  .date-head {
+    font-size: 14px;
+    color: var(--mute);
+    margin: 16px 0 4px;
+  }
+  .page-body > :first-child > .date-head:first-child,
+  .page-body > .date-head:first-child {
+    margin-top: 0;
+  }
+  .date-head b {
+    color: var(--ink);
+    font-size: 15px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+  }
+  .date-head.today b {
+    color: var(--red);
+  }
+
+  /* ---- Buttons ---- */
+  .btn-big {
+    min-height: 52px;
+    border-radius: 14px;
+    padding: 10px 16px;
+    font-weight: 700;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    text-decoration: none;
+    width: 100%;
+  }
+  .btn-pri {
+    background: var(--fill);
+    color: #fff;
+  }
+  .btn-sec {
+    background: var(--soft);
+    color: var(--ink);
+  }
+  .btn-big:disabled,
+  .btn-big[aria-busy="true"] {
+    opacity: 0.6;
+    cursor: progress;
+  }
+  .fab {
+    position: fixed;
+    right: 16px;
+    bottom: calc(var(--bh) + 16px);
+    z-index: 25;
+    background: var(--fill);
+    color: #fff;
+    width: 52px;
+    height: 52px;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    box-shadow: 0 3px 10px #0003;
+  }
+
+  /* ---- Tinted cards ---- */
+  /* Large: now or next programme on ഇന്ന്. */
+  .tint-card {
+    background: var(--t);
+    border-radius: 16px;
+    padding: 12px 14px;
+  }
+  .tint-card > a {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 18px;
+    gap: 8px;
+    align-items: center;
+    min-height: 52px;
+  }
+  .tint-card small,
+  .tint-ask small,
+  .tint-line small {
+    display: block;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--k);
+  }
+  .tint-card b {
+    display: block;
+    font-size: 18px;
+    font-weight: 700;
+    line-height: 1.35;
+  }
+  .tint-card em {
+    display: block;
+    font-style: normal;
+    font-size: 14px;
+    color: var(--mute);
+  }
+  .tint-card em.strong {
+    color: var(--ink);
+    font-weight: 600;
+  }
+  /* Answer needed: a programme that is over and not marked. */
+  .tint-ask {
+    background: var(--t);
+    border-radius: 14px;
+    padding: 9px 12px 10px 14px;
+    margin-bottom: 8px;
+  }
+  .tint-ask > a {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 16px;
+    gap: 8px;
+    align-items: center;
+    min-height: 44px;
+  }
+  .tint-ask b {
+    display: block;
+    font-size: 16px;
+    font-weight: 700;
+    line-height: 1.35;
+  }
+  /* One line: the next programme under the month. */
+  .tint-line {
+    display: flex;
+    width: 100%;
+    background: var(--t);
+    border-radius: 14px;
+    padding: 11px 14px;
+    min-height: 60px;
+    align-items: center;
+    gap: 10px;
+  }
+  .tint-line > span {
+    flex: 1;
+  }
+  .tint-line b {
+    display: block;
+    font-size: 16px;
+    font-weight: 600;
+    line-height: 1.35;
+  }
+  .card-actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    margin-top: 10px;
+  }
+  .tint-ask .card-actions {
+    margin-top: 6px;
+  }
+  .card-actions > a,
+  .card-actions > button,
+  .card-actions form > button {
+    width: 100%;
+    min-height: 44px;
+    border-radius: 12px;
+    background: var(--bg);
+    display: grid;
+    place-items: center;
+    font-size: 14px;
+    font-weight: 600;
+    padding: 4px 8px;
+    text-align: center;
+  }
+
+  /* ---- Timeline (calendar day, ഇന്ന്) and the date-grouped list (പരിപാടികൾ) ---- */
+  .timeline {
+    position: relative;
+  }
+  .timeline::before {
+    content: "";
+    position: absolute;
+    left: 65px;
+    top: 36px;
+    bottom: 36px;
+    width: 2px;
+    background: var(--line);
+  }
+  .tl-item {
+    display: grid;
+    grid-template-columns: 54px 24px minmax(0, 1fr);
+    width: 100%;
+    align-items: center;
+    padding: 4px 0;
+  }
+  .tl-flat .tl-item {
+    grid-template-columns: 62px minmax(0, 1fr);
+  }
+  .tl-item time {
+    font-size: 15px;
+    font-weight: 700;
+    line-height: 1.25;
+    font-variant-numeric: tabular-nums;
+  }
+  .tl-item time small {
+    display: block;
+    font-size: 13px;
+    font-weight: 400;
+    color: var(--mute);
+  }
+  .tl-dot {
+    justify-self: center;
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    position: relative;
+    background: var(--c);
+    box-shadow: 0 0 0 3px var(--bg);
+  }
+  .tl-card {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 18px;
+    gap: 8px;
+    align-items: center;
+    margin-left: 8px;
+    border-radius: 14px;
+    padding: 10px 10px 10px 14px;
+    min-height: 62px;
+    background: var(--t);
+  }
+  .tl-flat .tl-card {
+    margin-left: 0;
+  }
+  .tl-card b {
+    display: block;
+    font-size: 16px;
+    font-weight: 700;
+    line-height: 1.35;
+  }
+  .st-no .tl-card b,
+  .st-put .tl-card b {
+    text-decoration: line-through;
+    text-decoration-thickness: 1px;
+  }
+  .tl-line {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0 10px;
+    font-size: 14px;
+    line-height: 1.4;
+    margin-top: 2px;
+  }
+  .tl-line em {
+    font-style: normal;
+    color: var(--mute);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .tl-status {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    font-weight: 600;
+    font-size: 13px;
+    color: var(--k);
+    flex: none;
+  }
+
+  /* ---- Box of rows (കൂടുതൽ, നാളെ, answers) ---- */
+  .list-box {
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    overflow: hidden;
+  }
+  .list-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    min-height: 54px;
+    padding: 8px 12px 8px 14px;
+    text-align: left;
+  }
+  .list-row + .list-row {
+    border-top: 1px solid var(--line);
+  }
+  .list-row > span {
+    flex: 1;
+    font-weight: 600;
+    font-size: 16px;
+    line-height: 1.35;
+  }
+  .list-row small {
+    display: block;
+    font-size: 13px;
+    font-weight: 400;
+    color: var(--mute);
+  }
+  .list-row .ic {
+    width: 21px;
+    height: 21px;
+    color: var(--mute);
+  }
+  .list-row .ar {
+    width: 15px;
+    height: 15px;
+    stroke: var(--mute);
+  }
+  .list-box.small-rows .list-row {
+    min-height: 50px;
+    gap: 10px;
+  }
+  .list-box.small-rows .list-row > span {
+    font-size: 15px;
+  }
+  .list-row > .dot {
+    width: 9px;
+    height: 9px;
+  }
+
+  /* ---- Search field ---- */
+  .search {
+    display: block;
+    width: 100%;
+    height: 46px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 0 14px;
+    background: var(--bg);
+    font-size: 16px;
+  }
+  .search::placeholder {
+    color: var(--mute);
+  }
+
+  /* ---- Filter chips (scroll sideways) ---- */
+  .chips {
+    display: flex;
+    gap: 6px;
+    overflow-x: auto;
+    scrollbar-width: none;
+    margin: 10px -16px 0;
+    padding: 0 16px 4px;
+  }
+  .chips::-webkit-scrollbar {
+    display: none;
+  }
+  .chips > a,
+  .chips > button {
+    flex: none;
+    min-height: 44px;
+    padding: 0 13px;
+    border-radius: 22px;
+    border: 1px solid var(--line);
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--mute);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    white-space: nowrap;
+  }
+  .chips > [aria-current="true"],
+  .chips > [aria-pressed="true"] {
+    background: var(--ink);
+    color: var(--bg);
+    border-color: transparent;
+  }
+
+  /* ---- Tabs (മാസം / ആഴ്ച, കാലാവധി / year) ---- */
+  .tabs {
+    display: flex;
+    gap: 18px;
+    flex: 1;
+  }
+  .tabs > a,
+  .tabs > button {
+    height: 44px;
+    min-width: 44px;
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--mute);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .tabs > [aria-current="true"],
+  .tabs > [aria-pressed="true"] {
+    color: var(--ink);
+    box-shadow: inset 0 -2px var(--red);
+  }
+  .tab-count {
+    min-width: 20px;
+    height: 20px;
+    border-radius: 10px;
+    padding: 0 6px;
+    margin-left: 6px;
+    background: var(--fill);
+    color: #fff;
+    font-size: 12px;
+    font-weight: 700;
+    line-height: 20px;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+  }
+  .tabs-line {
+    border-bottom: 1px solid var(--line);
+    margin: 0 -16px 16px;
+    padding: 0 16px;
+  }
+
+  /* ---- Bottom sheet ---- */
+  .sheet {
+    position: fixed;
+    inset: auto 0 0;
+    margin: 0;
+    width: 100%;
+    max-width: none;
+    max-height: 90dvh;
+    overflow-y: auto;
+    border: 0;
+    background: var(--bg);
+    color: var(--ink);
+    border-radius: 24px 24px 0 0;
+    padding: 20px 20px calc(24px + env(safe-area-inset-bottom, 0px));
+    box-shadow: 0 -10px 40px #0005;
+    text-align: center;
+  }
+  .sheet[open] {
+    animation: sheet-up 0.28s cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  .sheet::backdrop {
+    background: #0007;
+  }
+  .sheet h2 {
+    font-size: 24px;
+    font-weight: 700;
+  }
+  .sheet p {
+    color: var(--mute);
+    margin: 4px 0 16px;
+  }
+  .sheet .btn-big + .btn-big,
+  .sheet .btn-big {
+    margin-top: 8px;
+  }
+  @keyframes sheet-up {
+    from {
+      transform: translateY(100%);
+    }
+  }
+
+  /* ---- Main menu: bottom bar on the phone, side bar on a wide screen ---- */
+  .main-nav {
+    position: fixed;
+    inset: auto 0 0;
+    z-index: 30;
+    height: var(--bh);
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+    background: var(--bg);
+    border-top: 1px solid var(--line);
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    view-transition-name: main-nav;
+  }
+  .main-nav a {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 1.2;
+    color: var(--mute);
+    white-space: nowrap;
+    -webkit-tap-highlight-color: transparent;
+    transition: color 200ms ease;
+  }
+  .main-nav .ic {
+    width: 22px;
+    height: 22px;
+  }
+  .main-nav [aria-current] {
+    color: var(--red);
+  }
+  .main-nav .nav-brand,
+  .main-nav .nav-group,
+  .main-nav .nav-extra {
+    display: none;
+  }
+  /* The tinted marker slides to the place that was opened; its icon gives a short lift. */
+  .nav-mark {
+    position: absolute;
+    top: 7px;
+    left: 0;
+    width: 20%;
+    height: 28px;
+    transform: translateX(calc(var(--i, 0) * 100%));
+    transition: transform 340ms var(--ease-out), opacity 200ms ease;
+    pointer-events: none;
+  }
+  .nav-mark::before {
+    content: "";
+    display: block;
+    width: 56px;
+    height: 100%;
+    margin: 0 auto;
+    border-radius: 14px;
+    background: color-mix(in srgb, var(--red) 13%, transparent);
+  }
+  .nav-mark:not([data-on]) {
+    opacity: 0;
+  }
+  @media (max-width: 1023.98px) {
+    .main-nav [aria-current] .ic {
+      animation: nav-lift 380ms var(--ease-out);
+    }
+  }
+  @keyframes nav-lift {
+    40% {
+      transform: translateY(-3px) scale(1.12);
+    }
+  }
+
+  .fab-text {
+    display: none;
+  }
+  .more-lang {
+    margin-top: 18px;
+  }
+
+  /* Tablet: one column, a comfortable reading width. */
+  @media (min-width: 640px) and (max-width: 1023.98px) {
+    .with-nav .page-frame {
+      max-width: 720px;
+      margin: 0 auto;
+    }
+  }
+
+  /* Desktop: side bar with the office's name, the places and കൂടുതൽ's pages; a wide work area. */
+  @media (min-width: 1024px) {
+    .main-nav {
+      inset: 0 auto 0 0;
+      width: var(--side);
+      height: 100dvh;
+      padding: 18px 14px 16px;
+      background: var(--soft);
+      border-top: 0;
+      border-right: 1px solid var(--line);
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      overflow-y: auto;
+    }
+    .nav-mark,
+    .main-nav .nav-more {
+      display: none;
+    }
+    .main-nav .nav-brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 4px 10px 20px;
+      margin-bottom: 6px;
+      border-bottom: 1px solid var(--line);
+    }
+    .nav-brand .brand-mark {
+      width: 40px;
+      height: 40px;
+      border-radius: 12px;
+      background: var(--fill);
+      color: #fff;
+      display: grid;
+      place-items: center;
+      font-weight: 700;
+      font-size: 15px;
+      flex: none;
+      overflow: hidden;
+    }
+    .nav-brand .brand-mark img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+    .nav-brand b {
+      display: block;
+      font-size: 15px;
+      line-height: 1.3;
+    }
+    .nav-brand small {
+      display: block;
+      font-size: 12.5px;
+      color: var(--mute);
+      line-height: 1.3;
+    }
+    .main-nav a {
+      flex-direction: row;
+      justify-content: flex-start;
+      gap: 12px;
+      min-height: 46px;
+      padding: 0 12px;
+      border-radius: 12px;
+      font-size: 15px;
+      color: var(--ink);
+      transition:
+        background-color 160ms ease,
+        color 160ms ease;
+    }
+    .main-nav a .ic {
+      color: var(--mute);
+      transition: color 160ms ease;
+    }
+    .main-nav [aria-current] {
+      background: var(--bg);
+      color: var(--red);
+      font-weight: 700;
+      box-shadow: 0 1px 3px #00000014;
+    }
+    .main-nav [aria-current] .ic {
+      color: var(--red);
+    }
+    .main-nav .nav-group {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .nav-group-title {
+      font-size: 12.5px;
+      font-weight: 700;
+      color: var(--mute);
+      padding: 18px 12px 6px;
+    }
+    .main-nav .nav-extra {
+      display: block;
+      margin-top: auto;
+      padding: 16px 10px 0;
+    }
+    .with-nav {
+      padding-left: var(--side);
+    }
+    .with-nav .page-frame {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 0 24px;
+    }
+    .with-nav .page-head {
+      padding: 18px 8px 10px;
+    }
+    .with-nav .page-head h1 {
+      font-size: 26px;
+    }
+    .with-nav .page-head h1 small {
+      font-size: 16px;
+    }
+    .page-body {
+      padding: 22px 8px 80px;
+    }
+    /* The add button becomes a labelled button at the top right. */
+    .fab {
+      top: 22px;
+      bottom: auto;
+      right: max(32px, calc((100vw - var(--side) - 1120px) / 2 + 32px));
+      width: auto;
+      height: 44px;
+      padding: 0 18px 0 14px;
+      border-radius: 22px;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 15px;
+      font-weight: 700;
+      box-shadow: 0 2px 8px #c8102e40;
+    }
+    /* Lists of rows read best at a modest width; the side bar already lists കൂടുതൽ. */
+    .page-body > .list-box,
+    .page-body > .search,
+    .page-body > .note {
+      max-width: 760px;
+    }
+    .more-lang {
+      display: none;
+    }
+    .fab .ic {
+      width: 20px;
+      height: 20px;
+    }
+    .fab-text {
+      display: inline;
+    }
+  }
+  /* Two parts side by side on a wide screen (ഇന്ന്: the day | what waits for an answer).
+     On the phone the page's tabs choose one; there both show and the tabs go. */
+  .split-aside-title {
+    display: none;
+  }
+  @media (max-width: 1179.98px) {
+    .split [data-tab-off] {
+      display: none;
+    }
+  }
+  @media (min-width: 1180px) {
+    .split {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 380px;
+      gap: 32px;
+      align-items: start;
+    }
+    .split > aside {
+      position: sticky;
+      top: 96px;
+    }
+    .split-aside-title {
+      display: flex;
+      justify-content: flex-start;
+      gap: 8px;
+      margin-top: 0;
+    }
+    .split-tabs {
+      display: none;
+    }
+  }
+
+  /* Hover only where there is a mouse. */
+  @media (hover: hover) and (pointer: fine) {
+    .main-nav a:not([aria-current]):hover {
+      background: color-mix(in srgb, var(--ink) 6%, transparent);
+    }
+    .list-row:hover {
+      background: var(--soft);
+    }
+    .tl-card,
+    .tint-card {
+      transition: box-shadow 160ms ease;
+    }
+    a.tl-card:hover,
+    .tint-card:has(> a:hover) {
+      box-shadow: 0 2px 10px #0000001a;
+    }
+    .fab:hover {
+      filter: brightness(1.08);
+    }
+  }
+
+  /* ---- Forms (the prototype's sheet form) ---- */
+  .form {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+  .field {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .field label {
+    font-size: 15px;
+    font-weight: 700;
+  }
+  .input,
+  .form select {
+    width: 100%;
+    min-height: 50px;
+    padding: 0 14px;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    background: var(--bg);
+    color: var(--ink);
+    font: inherit;
+    font-size: 16px; /* 16 px: phones do not zoom into the field */
+  }
+  .input:focus-visible,
+  .form select:focus-visible {
+    outline: 2px solid var(--red);
+    outline-offset: 1px;
+  }
+  .input[aria-invalid="true"] {
+    border-color: var(--no);
+    box-shadow: 0 0 0 1px var(--no);
+  }
+  .field-hint {
+    font-size: 13px;
+    color: var(--mute);
+  }
+  .two {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+  }
+  .form-answer:empty {
+    display: none;
+  }
+  .form-answer {
+    font-size: 15px;
+    font-weight: 600;
+    margin: -4px 0 -6px;
+  }
+  .form-answer.is-error {
+    color: var(--noI);
+  }
+  .form-answer.is-ok {
+    color: var(--doneI);
+  }
+  .form .btn-big {
+    margin-top: 4px;
+  }
+  .form-lines {
+    margin: 6px 0 0;
+    padding-left: 20px;
+    font-weight: 500;
+    color: var(--ink);
+  }
+  .form-lines li + li {
+    margin-top: 4px;
+  }
+  .quick-form {
+    display: contents;
+  }
+  .quick-form .form-answer {
+    grid-column: 1 / -1;
+    margin: 0;
+  }
+  button[aria-busy="true"] {
+    opacity: 0.6;
+  }
+  .form-card {
+    max-width: 560px;
+  }
+
+  /* Four switches per alert: tinted when on (fund-19). */
+  .alert-box {
+    border: 1px solid var(--line);
+    border-radius: 18px;
+    overflow: hidden;
+  }
+  .alert-item {
+    padding: 14px 14px 16px;
+  }
+  .alert-item + .alert-item {
+    border-top: 1px solid var(--line);
+  }
+  .alert-item h3 {
+    font-size: 16px;
+    font-weight: 700;
+    margin-bottom: 10px;
+  }
+  .pick-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+  }
+  .pick {
+    min-height: 44px;
+    border: 1px solid var(--line);
+    border-radius: 22px;
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--mute);
+    transition:
+      background-color 160ms ease,
+      color 160ms ease,
+      border-color 160ms ease,
+      transform 160ms var(--ease-out);
+  }
+  .pick:active {
+    transform: scale(0.97);
+  }
+  .pick[aria-pressed="true"] {
+    background: var(--doneT);
+    color: var(--doneI);
+    border-color: transparent;
+  }
+  @media (min-width: 1024px) {
+    .alert-box {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      max-width: 980px;
+    }
+    .alert-item:nth-child(2) {
+      border-top: 0;
+    }
+    .alert-item:nth-child(even) {
+      border-left: 1px solid var(--line);
+    }
+  }
+
+  /* Setup steps, logins list tags, history lines. */
+  .steps {
+    counter-reset: step;
+  }
+  .step-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 54px;
+    padding: 8px 14px;
+  }
+  .step-row + .step-row {
+    border-top: 1px solid var(--line);
+  }
+  .step-row .step-n {
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    font-size: 13px;
+    font-weight: 700;
+    background: var(--soft);
+    color: var(--mute);
+    flex: none;
+  }
+  .step-row.is-now .step-n {
+    background: var(--fill);
+    color: #fff;
+  }
+  .step-row span {
+    flex: 1;
+  }
+  .step-row small {
+    display: block;
+    color: var(--mute);
+    font-size: 13px;
+  }
+  .tag {
+    display: inline-block;
+    font-size: 12px;
+    font-weight: 700;
+    padding: 2px 8px;
+    border-radius: 10px;
+    background: var(--soft);
+    color: var(--mute);
+    margin-left: 6px;
+    vertical-align: 1px;
+  }
+  .tag-ga {
+    background: var(--delI);
+    color: var(--bg);
+  }
+  .tag-off {
+    background: var(--noT);
+    color: var(--noI);
+  }
+  .history-row {
+    padding: 10px 14px;
+  }
+  .history-row + .history-row {
+    border-top: 1px solid var(--line);
+  }
+  .history-row b {
+    font-size: 15px;
+  }
+  .history-row p {
+    font-size: 15px;
+    margin-top: 2px;
+  }
+  .history-row small {
+    display: block;
+    color: var(--mute);
+    font-size: 13px;
+  }
+  .row-button {
+    width: 100%;
+    color: var(--red);
+    font-weight: 700;
+  }
+
+  /* ---- Sign-in page ---- */
+  .login-page {
+    min-height: 100dvh;
+    display: grid;
+    place-items: center;
+    padding: 24px 20px calc(24px + env(safe-area-inset-bottom, 0px));
+    background: var(--bg);
+  }
+  .login-card {
+    width: 100%;
+    max-width: 400px;
+  }
+  .login-top {
+    display: flex;
+    justify-content: flex-end;
+    margin-bottom: 28px;
+  }
+  .login-brand {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 28px;
+  }
+  .login-brand .brand-mark {
+    width: 48px;
+    height: 48px;
+    border-radius: 14px;
+    background: var(--fill);
+    color: #fff;
+    display: grid;
+    place-items: center;
+    font-weight: 700;
+  }
+  .login-brand h1 {
+    font-size: 24px;
+    font-weight: 700;
+    line-height: 1.2;
+  }
+  .login-brand p {
+    color: var(--mute);
+    font-size: 15px;
+  }
+  @media (min-width: 1024px) {
+    .login-page {
+      background: var(--soft);
+    }
+    .login-card {
+      background: var(--bg);
+      border: 1px solid var(--line);
+      border-radius: 24px;
+      padding: 28px 32px 32px;
+      box-shadow: 0 10px 40px #00000012;
+    }
+  }
+
+  /* ---- Where now (Kerala / Parliament / a state / not known), top right of the header ---- */
+  .where-now {
+    position: relative;
+    width: 46px;
+    height: 46px;
+    display: grid;
+    place-items: center;
+    flex: none;
+    margin-right: -6px;
+    color: var(--ink);
+    -webkit-tap-highlight-color: transparent;
+  }
+  .where-now .pic {
+    width: 34px;
+    height: 34px;
+    animation: wn-in 420ms var(--ease-out) both;
+  }
+  .pin.faded {
+    opacity: 0.35;
+  }
+  /* Known lately: a small green dot that breathes. */
+  .wn-live {
+    position: absolute;
+    right: 7px;
+    bottom: 8px;
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: var(--done);
+    box-shadow: 0 0 0 2px var(--bg);
+  }
+  .wn-live::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: 50%;
+    background: var(--done);
+    animation: wn-ping 2.4s ease-out infinite;
+  }
+  /* The Kathakali face looks left and right now and then; the Parliament flag waves. */
+  .wn-eyes {
+    animation: wn-glance 6s ease-in-out 1s infinite;
+  }
+  .wn-flag {
+    transform-box: fill-box;
+    transform-origin: left center;
+    animation: wn-wave 3s ease-in-out infinite;
+  }
+  .wn-sheet .wn-big {
+    display: block;
+    width: 150px;
+    height: 150px;
+    margin: 0 auto 8px;
+    animation: wn-in 480ms var(--ease-out) both;
+  }
+  .wn-sheet .parliament path,
+  .wn-sheet .parliament line {
+    stroke-dasharray: 1;
+    animation: wn-draw 700ms var(--ease-out) both;
+  }
+  .wn-sheet .wn-eyes {
+    animation: wn-glance-once 700ms ease-in-out 250ms 1;
+  }
+  @keyframes wn-in {
+    from {
+      transform: scale(0.85);
+      opacity: 0;
+    }
+  }
+  @keyframes wn-ping {
+    0% {
+      transform: scale(1);
+      opacity: 0.7;
+    }
+    70%,
+    100% {
+      transform: scale(2.6);
+      opacity: 0;
+    }
+  }
+  @keyframes wn-glance {
+    0%,
+    78%,
+    100% {
+      transform: translateX(0);
+    }
+    84% {
+      transform: translateX(-2.5px);
+    }
+    92% {
+      transform: translateX(2.5px);
+    }
+  }
+  @keyframes wn-glance-once {
+    30% {
+      transform: translateX(-2.5px);
+    }
+    70% {
+      transform: translateX(2.5px);
+    }
+  }
+  @keyframes wn-wave {
+    50% {
+      transform: skewY(-8deg) scaleX(0.92);
+    }
+  }
+  @keyframes wn-draw {
+    from {
+      stroke-dashoffset: 1;
+    }
+    to {
+      stroke-dashoffset: 0;
+    }
+  }
+
+  /* ---- Language switch EN | മ ---- */
+  .lang {
+    display: inline-flex;
+    border: 1px solid var(--line);
+    border-radius: 22px;
+    overflow: hidden;
+  }
+  .lang button {
+    min-width: 52px;
+    min-height: 44px;
+    padding: 0 14px;
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--mute);
+  }
+  .lang [aria-pressed="true"] {
+    background: var(--ink);
+    color: var(--bg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
+  }
+}
+
+/* Full-screen pages (day, programme, form, trip): no bottom bar on the phone. */
+@layer components {
+  @media (max-width: 1023.98px) {
+    .is-full {
+      --bh: 0px;
+    }
+    .is-full .main-nav {
+      display: none;
+    }
+  }
+}

@@ -1,0 +1,9 @@
+/* People and vehicles (Settings). Tokens come from globals.css. */
+.people-add {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-top: 12px;
+  min-height: 48px;
+  text-decoration: none;
+}

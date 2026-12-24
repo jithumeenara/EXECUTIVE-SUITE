@@ -1,0 +1,112 @@
+/* Travel on the programme page (app-18) and its sheet (app-19). Only transform moves; nothing
+   moves with Reduce motion (globals.css). */
+
+@layer components {
+  .trip-sub {
+    font-size: 14px;
+    color: var(--mute);
+    margin-top: 2px;
+  }
+  .trip-warn {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--putI);
+    margin-top: 4px;
+  }
+  .trip-warn.is-red {
+    color: var(--red);
+  }
+  .trip-card {
+    width: 100%;
+    margin-top: 10px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    text-align: left;
+    padding: 12px 16px;
+    min-height: 56px;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    background: var(--bg);
+    color: var(--ink);
+    transition: transform 140ms ease-out;
+  }
+  .trip-card:active {
+    transform: scale(0.98);
+  }
+  .trip-card span {
+    display: grid;
+    gap: 2px;
+    min-width: 0;
+  }
+  .trip-card b {
+    font-size: 16px;
+    font-weight: 700;
+    overflow-wrap: anywhere;
+  }
+  .trip-card small {
+    font-size: 14px;
+    color: var(--mute);
+    overflow-wrap: anywhere;
+  }
+  .trip-card em {
+    font-style: normal;
+    font-weight: 600;
+    font-size: 15px;
+    color: var(--red);
+    flex: none;
+  }
+  .trip-mark {
+    display: grid;
+    gap: 6px;
+  }
+  .trip-mark .quick-form {
+    display: grid;
+  }
+  .trip-go {
+    margin-top: 10px;
+    width: 100%;
+  }
+  .trip-go small {
+    font-weight: 500;
+    color: var(--mute);
+  }
+  .trip-undo {
+    background: none;
+    border: 0;
+    padding: 8px 0;
+    min-height: 44px;
+    font-size: 14px;
+    color: var(--mute);
+    text-decoration: underline;
+    text-align: left;
+  }
+  /* The travel sheet reads from the left, like app-19. */
+  .sheet:has(.trip-form) {
+    text-align: left;
+  }
+  .trip-form {
+    margin-top: 12px;
+    gap: 16px;
+  }
+  .trip-chips legend {
+    color: var(--mute);
+    font-weight: 600;
+    font-size: 15px;
+  }
+  .trip-fold summary {
+    font-weight: 600;
+    min-height: 44px;
+    display: flex;
+    align-items: center;
+    cursor: pointer;
+  }
+  .trip-fold .note {
+    margin: 0 0 8px;
+  }
+  .trip-fold .field + .field,
+  .trip-fold .two + .field {
+    margin-top: 10px;
+  }
+}

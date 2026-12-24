@@ -1,0 +1,54 @@
+# Pages of v1 and their place in the MP / MLA edition
+
+Approved by the owner on 24 Dec 2026 (phase 3); the Telegram answer-times report stays as a part of the one report. 66 pages in v1 (tag `v1`).
+**Keep** = the same page, rebuilt. **Merge** = its work moves to the page named. **Remove** = gone.
+Old addresses that are merged redirect to the new home.
+
+| v1 page | Decision | New home |
+|---|---|---|
+| `/` Today | Keep | ഇന്ന് `/` |
+| `/calendar` | Keep | കലണ്ടർ `/calendar` (month, week; day full screen `/calendar/<date>`) |
+| `/programmes` | Keep | പരിപാടികൾ `/programmes` |
+| `/programmes/new`, `/programmes/[id]/edit` | Keep | the one programme form |
+| `/programmes/[id]` | Keep | programme page, full screen |
+| `/programmes/[id]/brief` | Merge | programme page → Print (one-page brief) |
+| `/programmes/requests` | Remove | no approval step; history on the programme |
+| `/invitations`, `/invitations/new`, `/invitations/[id]`, `/invitations/[id]/edit` | Merge | പരിപാടികൾ → ക്ഷണങ്ങൾ; an invitation is a programme not decided yet |
+| `/travel` | Remove | trips are shown inside the programme and the calendar day |
+| `/travel/new`, `/travel/[id]/edit`, `/travel/[id]/segments/new`, `/travel/[id]/segments/[segmentId]/edit` | Merge | sheets on the one trip page |
+| `/travel/[id]` | Keep | the one trip page (flight, train, ticket, pickup), opened from the programme |
+| `/travel/pickups` | Merge | the trip page and the calendar day |
+| `/travel/fleet`, `/travel/fleet/vehicles/new`, `/travel/fleet/vehicles/[id]` | Merge | Settings → ആളുകളും വാഹനങ്ങളും |
+| `/tasks`, `/tasks/new`, `/tasks/[id]/edit` | Merge | ചെയ്യാനുള്ളവ `/todo`; items are added on a programme or a work |
+| `/venues`, `/venues/new`, `/venues/[id]/edit` | Merge | മാപ്പും സ്ഥലങ്ങളും `/map` (map and list; edit in a sheet) |
+| `/reports`, `/reports/day`, `/reports/programmes`, `/reports/travel`, `/reports/answers` | Merge | one റിപ്പോർട്ട് page `/reports` (day sheet, programmes, funds, Telegram answer times; month, year, term; PDF and Excel) |
+| `/reports/expenses` | Remove | finance |
+| `/finance`, `/finance/mine`, `/finance/print`, `/finance/staff`, `/finance/advances/new`, `/finance/advances/[id]/edit`, `/finance/expenses/new`, `/finance/expenses/[id]/edit` | Remove | finance (tables untouched in v1's database) |
+| `/more` | Keep | കൂടുതൽ: the five rows |
+| `/notifications` | Merge | ഇന്ന് → tab മറുപടി വേണ്ടത് (DECISIONS.md 6) |
+| `/settings` | Keep | സെറ്റിങ്സ് list |
+| `/settings/executives`, `/settings/executives/new`, `/settings/executives/[id]/edit` | Merge | one MP / MLA profile (Settings → MP / MLA, കാലാവധി; page പ്രൊഫൈൽ) |
+| `/settings/users`, `/settings/users/[id]`, `/settings/staff`, `/settings/staff/new`, `/settings/staff/[id]` | Merge | Settings → ആളുകളും വാഹനങ്ങളും (one list: people with or without a login, vehicles) |
+| `/settings/profile` | Keep | Settings → എന്റെ അക്കൗണ്ട് (own name, photo) |
+| `/settings/security` | Keep | Settings → സുരക്ഷ (password, two-step sign-in, signed-in devices with sign out) |
+| `/settings/telegram` | Keep | Settings → ടെലിഗ്രാം (link own chat, test) |
+| `/settings/alerts` | Keep | Settings → അലർട്ടുകൾ: own quiet hours and web push; who receives which alert is Global Admin only |
+| `/settings/audit` | Keep | Settings → എല്ലാ മാറ്റങ്ങളും (Global Admin; filters by person, date, type) |
+| `/settings/system` | Keep | Settings → സിസ്റ്റം (Global Admin; tokens, keys, backups) |
+| `/login`, `/login/forgot`, `/login/reset`, `/login/two-factor`, `/login/welcome` | Keep | sign-in pages |
+| `/setup-two-step` | Keep | two-step sign-in set-up when it is required |
+| `/invite/[token]` | Keep | accept an account invitation |
+
+## New pages
+
+ഫണ്ട് `/fund` with category and work pages · പ്രൊഫൈൽ `/profile` · Settings → MP / MLA, കാലാവധി ·
+Settings → ഫണ്ടുകൾ, കാറ്റഗറി, ഘട്ടം, ഓഫീസർമാർ, ഇതുവരെ ചെലവായത്, തിരഞ്ഞെടുപ്പ് കാലം, അലർട്ട്
+ആർക്കൊക്കെ, സ്വകാര്യത · the first setup page (DECISIONS.md 5).
+
+## API routes
+
+Keep: attachments, audit export, auth, health, live-location, live, programmes/check, telegram
+webhook, tickets, user photo. Merge: reports/programmes → the one report's export.
+Remove: finance/export, receipts, reports/expenses.
+
+Count: 22 keep · 33 merge · 11 remove = 66 pages.

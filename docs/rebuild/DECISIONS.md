@@ -1,0 +1,135 @@
+# Owner's decisions after the brief
+
+These add to `REBUILD.md`. Where they differ, this file wins.
+
+## Funds (24 Dec 2026, from the review of the fund plan)
+
+1. **Money changes at "bill passed".** `committed(work)` uses the spent amount only once the work
+   reaches the stage marked *bill passed / closed*. "Work finished" (the inauguration alert, alert 6)
+   is the stage before it and does not change any sum.
+2. **Starting stages: the nine of the plan**, in this order: ശുപാർശ നൽകി · ഭരണാനുമതി ലഭിച്ചു ·
+   എസ്റ്റിമേറ്റ്, സാങ്കേതികാനുമതി · കൊട്ടേഷൻ അല്ലെങ്കിൽ ടെൻഡർ ക്ഷണിച്ചു · കൊട്ടേഷൻ സാങ്ഷനായി ·
+   കരാർ ഒപ്പിട്ടു, പണി തുടങ്ങി · പണി നടക്കുന്നു (25%, 50%, 75%) · പണി പൂർത്തിയായി ·
+   ബിൽ പാസായി, വർക്ക് അവസാനിപ്പിച്ചു. Stages stay custom, but five fixed marks must always be on
+   some stage, because the rules count from them: recommendation (45 days), sanction (one year,
+   three months), work started, work finished (alert 6), bill passed (sums).
+3. **A year that went over its limit: both ways, a switch on each fund.** When it is on, the amount
+   over the limit is taken from the next year's balance; when off, the next year starts from its own
+   limit. It works together with the carry-forward switch. All carried figures are worked out
+   again from the start every time (a work finished under budget in an old year changes later years).
+4. **"Still to pay" for works of earlier years** is shown on the fund page: works sanctioned in an
+   earlier financial year and not closed, sanctioned minus spent, in one line under the year figures.
+   It is not part of this year's balance.
+
+## Also from the review (no answer needed; follow the brief)
+
+- The term limit worked out from yearly limits is the sum over every financial year the term
+  touches (a term from June to May touches six years, not five).
+- Election days are left out of the official time limits too (45 days, one year, three months),
+  not only of the held-file days.
+- The "this year" part of earlier spending stores its financial year.
+
+## First setup (24 Dec 2026)
+
+5. **A step-by-step first setup page.** On a new installation the office goes through it once, one
+   step per screen, and can stop and come back: MP / MLA and term → funds and yearly amounts →
+   categories → stages (the nine above, ready to change) → officers → works already running →
+   money spent before the app. Every step can be skipped and finished later from Settings; the
+   fund page says in one line what is still missing. Built with the funds (phase 6), the first step
+   with the MP / MLA settings (phase 3).
+
+## ഇന്ന് (24 Dec 2026)
+
+6. **ഇന്ന് has two tabs**, because the page was bulky: **ഇന്നത്തെ പരിപാടികൾ** (now / next card,
+   the day's timeline, one line for tomorrow) and **മറുപടി വേണ്ടത്** with a red count (programmes
+   over and not marked with പങ്കെടുത്തു / പങ്കെടുത്തില്ല, invitations to decide, promises due, files
+   not moving, and the notices that used to be the bell list). This replaces REBUILD.md section 14,
+   point 4 on ഇന്ന്. With nothing waiting the second tab shows one quiet line and no count.
+   On a wide screen the page is at most 600 px wide.
+
+## Desktop, menu motion and profile (24 Dec 2026)
+
+7. **The desktop view is made good on every page**; the phone view stays as it is. Wide screens get
+   a proper side bar (the member's name and photo on top, the five places, the language switch at
+   the foot), a wider work area, and two columns where a page has two parts (for example ഇന്ന്:
+   the day on the left, മറുപടി വേണ്ടത് on the right). This replaces the 600 px limit of point 6
+   for the desktop. Tablets keep one column.
+8. **The bottom bar on the phone moves**: when another place is opened, a small marker slides
+   under the new icon and the icon gives a short lift. Off with reduced motion.
+9. **Every login sees the MP / MLA's profile** (not only the member): the photo large and centred,
+   below it the name, designation, post and constituency, the term and years left, then the money
+   spent and the rest of the details (REBUILD.md section 14, പ്രൊഫൈൽ, in a centred layout).
+   Each person's own login settings stay under Settings.
+10. **"Where now" on ഇന്ന് with motion** (owner, 24 Dec): the Kerala / Parliament / state / not-known
+    icon sits at the top right of ഇന്ന് from now on (sample data until phase 9 brings the real place;
+    then on every page after sign-in). The Kathakali face glances left and right now and then, the
+    Parliament flag waves, a small green dot breathes while the place is known; the sheet draws the
+    building in and the face glances once. All of it stops with reduced motion.
+
+## How Telegram speaks (24 Dec 2026)
+
+11. **Telegram asks like a friend** (owner): warm, natural, human words that build a relationship,
+    never stiff office language. Applies to every alert, question, reminder and reply (phase 8),
+    in both languages. Rules:
+    - Call the person by name; one question per message; short lines.
+    - The member (the main executive) is always addressed as **സാർ** / **Sir** (owner, 24 Dec), with
+      respect, never by first name: "സാർ, ഇറങ്ങാറായോ?" / "Sir, ready to leave?". For a woman
+      member the office chooses **മാഡം** / **Madam** in Settings → Member and term
+      (`member.honorific`, "sir" or "madam", default "sir"). Everybody else (PA, people along,
+      drivers) is called by name.
+    - Say why it matters in a few words, then ask. Never blame or scold; never sound like a system.
+    - The buttons answer in the same voice ("ഇറങ്ങി", "10 മിനിറ്റ് കൂടി"), and after an answer the
+      bot thanks and says plainly what happens next.
+    - Respectful always: the MP / MLA, the office and the drivers are all spoken to kindly.
+    - Still no phone numbers, booking numbers or private notes, and never a guess shown as fact.
+    Examples (words to be tuned with the owner; names are invented):
+    - പുറപ്പെട്ടോ?: "അനിൽ, ഇറങ്ങാറായോ? 6 മണിക്ക് ശാസ്താംകോട്ടയിൽ എത്തണം. ഇപ്പോൾ ഇറങ്ങിയാൽ സമയത്ത്
+      എത്താം." / "Anil, ready to leave? We are due in Sasthamcotta at 6. Leaving now gets us there
+      on time."
+    - Answer "10 minutes": "ശരി, കുഴപ്പമില്ല. 5:40-ന് ഒന്നുകൂടി ചോദിക്കാം." / "No problem. I will check
+      again at 5:40."
+    - Programme over?: "പരിപാടി കഴിഞ്ഞോ? കുറച്ചുകൂടി സമയം വേണമെങ്കിൽ പറഞ്ഞാൽ മതി." / "Is the
+      programme over? If you need a little more time, just tell me."
+    - File not moving: "മീനാറ സ്റ്റേഡിയത്തിന്റെ ഫയൽ 8 ദിവസമായി ഒരേ ഓഫീസിലാണ്. ഒന്ന് വിളിച്ച്
+      അന്വേഷിക്കാമോ?" / "The Meenara stadium file has been with the same office for 8 days. Could
+      you give them a call?"
+    - മറ്റൊരു സമയം: "എത്ര സമയം കൂടി വേണം? ഒരു നമ്പർ അയച്ചാൽ മതി, ഉദാ: 20." / "How much more time?
+      Just send a number, like 20."
+
+12. **Never "MP" or "MLA" on a screen** (owner, 24 Dec): the app says **Member of Parliament** /
+    **പാർലമെന്റ് അംഗം** (Lok Sabha and Rajya Sabha) or **Member of Legislative Assembly** /
+    **നിയമസഭാ അംഗം**, after the post chosen in Settings → Member and term, and changes with it.
+    Before a post is chosen it says only "Member" / "അംഗം". The post picker shows the full names
+    (with Lok Sabha / Rajya Sabha). `houseOf(post)` in `src/lib/term.ts`; checked by
+    `tests/unit/member-title.test.ts`. The codes MLA / LS / RS stay inside the data only.
+
+13. **Programme page answers** (owner, 24 Dec):
+    - **Private** stays as built: lists and the calendar say only "ഒഴിവില്ല" / "Not free"; the
+      programme page shows everything to every office login.
+    - **Delete** is wanted: a quiet red line "ഈ പ്രോഗ്രാം ഡിലീറ്റ് ചെയ്യുക" at the end of the page
+      opens a sheet that asks once more. The programme, its letter and files go; its promises stay
+      on To do; the audit line keeps what it was (`deleteProgramme`).
+    - **A PDF letter** shows as a small first-page picture (thumbnail); a tap opens it full screen
+      with every page, zoom and Download. Drawn in the browser by pdf.js (`src/components/pdf-view.tsx`);
+      the file route still sends a PDF only as a download, never shown by the browser itself.
+    - **Invitations are added by the office by hand** (Programmes → Invitations → +). The app does
+      not read email or WhatsApp. A letter photo sent to the Telegram bot becoming an invitation
+      is an idea for phase 8, if the owner wants it.
+
+14. **Travel on the programme page** (owner said "start the travel part", 24 Dec; built as app-18 / app-19):
+    - Under the place: "യാത്ര" with when to leave, km and time (the office's own figures win over
+      the map estimate, which is road distance at 40 km/h), and from where (the programme before
+      it, or the starting place typed for the first programme of a day). 15 minutes are kept free
+      before every programme, as in the clash check, so the leave time can differ from the
+      prototype by a few minutes.
+    - One card "driver, vehicle / കൂടെ: …" with മാറ്റുക opens one sheet: driver, vehicle (its
+      usual driver is offered), people going along, and folded "distance and time". ശരി saves.
+    - One button പുറപ്പെട്ടു → എത്തി, from 12 hours before the start to 12 hours after the end;
+      arrived counts from 2 minutes after leaving; the last mark can be taken back.
+    - Said quietly under the travel: too little time after the programme before, cannot reach in
+      time, may start late (delays passed on), the driver is on another trip then.
+    - ഇന്ന്'s card shows when to leave (or when they left) and the driver.
+    - People and vehicles: Settings → ആളുകളും വാഹനങ്ങളും; no login, switched off, never deleted.
+    - Still to come: the long-trip page (flight/train legs, ticket, pickup), messages to the driver
+      and people going along (phase 8). To ask the owner: the starting place of a day (the member's
+      home?), a return trip with no programme after it, the tea break.

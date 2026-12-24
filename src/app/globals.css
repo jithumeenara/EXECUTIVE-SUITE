@@ -1,0 +1,64 @@
+@import "tailwindcss";
+
+/* Colour tokens, taken as they are from the :root blocks of docs/rebuild/prototypes/app.html.
+   White, charcoal and one red; colour only for status. Light and dark come from light-dark(),
+   and data-theme on <html> (src/lib/theme.ts) can fix one of them. */
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#fff, #15171b);
+  --soft: light-dark(#f4f5f7, #1f2228);
+  --ink: light-dark(#1f2329, #f0f2f5);
+  --mute: light-dark(#5b6472, #aab1bd);
+  --line: light-dark(#e6e8ec, #31353d);
+  --red: light-dark(#c8102e, #ff6b7e);
+  --fill: #c8102e;
+
+  /* Status: main colour, tint (card background) and ink (text on the tint). */
+  --done: light-dark(#2fa866, #4fcf8b);
+  --doneT: light-dark(#def5e8, #17382a);
+  --doneI: light-dark(#17703f, #6fe0a3);
+  --next: light-dark(#e8b400, #f5cb3d);
+  --nextT: light-dark(#fff3c9, #3d3410);
+  --nextI: light-dark(#7d5a00, #f7d25a);
+  --ask: light-dark(#ee7a12, #ff9d4a);
+  --askT: light-dark(#ffe6cf, #452c14);
+  --askI: light-dark(#a04a00, #ffb070);
+  --no: light-dark(#dc2f45, #ff6b7e);
+  --noT: light-dark(#fde3e7, #45202a);
+  --noI: light-dark(#b3152d, #ff8f9d);
+  --put: light-dark(#6a6fd8, #a5a9ff);
+  --putT: light-dark(#e8e9fc, #292b4d);
+  --putI: light-dark(#4146a8, #b9bcff);
+  /* Delhi / Parliament mark. */
+  --del: light-dark(#dde6f6, #27324b);
+  --delI: light-dark(#27508c, #a9c4f2);
+  /* Map. */
+  --sea: light-dark(#d5e6f0, #1b2a36);
+  --land: light-dark(#f1f3ee, #23282a);
+  --road: light-dark(#fff, #3a4144);
+  --blue: light-dark(#2f6fd0, #7fb0ff);
+
+  /* Height of the bottom bar on the phone. */
+  --bh: calc(62px + env(safe-area-inset-bottom, 0px));
+  /* Motion: strong ease-out for things that arrive or move under a finger. */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  /* Wide screens: side bar width. */
+  --side: 264px;
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+}
+
+@theme inline {
+  --font-sans: var(--font-ml), "Noto Sans Malayalam", system-ui, sans-serif;
+  --color-bg: var(--bg);
+  --color-soft: var(--soft);
+  --color-ink: var(--ink);
+  --color-mute: var(--mute);
+  --color-line: var(--line);
+  --color-red: var(--red);
+  --color-fill: var(--fill);
+}
