@@ -134,7 +134,7 @@ wait for the owner's "yes" after each phase. These notes grow with every phase.
   `src/lib/alerts.ts`.
 - Travel (phase 5, DECISIONS 14): one `trips` row per programme (driver, vehicle, own km/minutes,
   starting place for the first of a day, Left/Arrived with who and via), `trip_people` (going along),
-  `trip_legs` (flight/train, ticket sealed with `FIELD.ticket`; page still to come). People and
+  `trip_legs` (flight/train, ticket sealed with `FIELD.ticket`, pickup phone with `FIELD.pickupPhone`; page `/programmes/[id]/trip` from `tripPage`, actions `saveLeg`/`removeLeg` post the trip version; `legJourneys` gives them to the clash check; the audit records only that a ticket was given). People and
   vehicles have no login and are switched off, never deleted (Settings → People and vehicles,
   `src/app/(tabs)/settings/people`, phones sealed with `FIELD.personPhone`). Travel time comes
   from the same day plan as the clash check (`src/server/programme-plan.ts`: the office's own

@@ -181,7 +181,19 @@ export default signedIn(async function ProgrammePage({ params }: PageProps<"/pro
             <div className="inf trip">
               <small>{tw.title}</small>
               {travel.head ? <b>{travel.head}</b> : null}
-              <p className="trip-sub">{[travel.size ?? tw.unknown, travel.from].filter(Boolean).join(" · ")}</p>
+              {trip.legs.length ? (
+                <ul className="trip-legs">
+                  {trip.legs.map((l) => (
+                    <li key={l.id}>
+                      <b>{fmt(tw.legLine, { mode: tw.modes[l.mode as keyof typeof tw.modes] ?? l.mode, carrier: l.carrier ?? "" }).trim()}</b>
+                      <span>{fmt(tw.legTimes, { from: l.fromText, a: at(l.departsAt), to: l.toText, b: at(l.arrivesAt) })}</span>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="trip-sub">{[travel.size ?? tw.unknown, travel.from].filter(Boolean).join(" · ")}</p>
+              )}
+              {trip.legsLate ? <p className="trip-warn is-red">{fmt(tw.arrivesLate, { time: at(trip.legsLate) })}</p> : null}
               {trip.gap === "conflict" || trip.gap === "tight" ? (
                 <p className={`trip-warn ${trip.gap === "conflict" ? "is-red" : ""}`}>{fmt(trip.gap === "conflict" ? tw.clash : tw.tight, { title: trip.fromTitle ?? "" })}</p>
               ) : null}
@@ -201,6 +213,12 @@ export default signedIn(async function ProgrammePage({ params }: PageProps<"/pro
                 sub={travel.along}
                 choices={trip.choices}
               />
+              <Link href={`/programmes/${p.id}/trip`} className="trip-long press">
+                <span>{trip.legs.length ? tw.longOpen : tw.longAdd}</span>
+                <svg className="ic" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M9 6l6 6-6 6" />
+                </svg>
+              </Link>
               {trip.markable ? (
                 <TripMark
                   programmeId={p.id}

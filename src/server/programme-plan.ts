@@ -1,7 +1,8 @@
 import "server-only";
 import type { Prisma } from "@/generated/prisma/client";
 import type { Locale } from "@/i18n/locale";
-import { analyseDay, gapKey, type DayAnalysis, type PlanProgramme } from "@/lib/conflicts";
+import { analyseDay, gapKey, type DayAnalysis, type PlanJourney, type PlanProgramme } from "@/lib/conflicts";
+import { legJourneys } from "@/lib/trip-rules";
 import { issueText } from "@/lib/issue-text";
 import { planStatus } from "@/lib/programme-rules";
 import { istDateKey, istDayRange } from "@/lib/time";
@@ -33,7 +34,7 @@ interface Row {
   placeId: string | null;
   place: { name: string; latitude: number | null; longitude: number | null } | null;
   /** The office's own km and minutes for the trip to it (they win over the estimate). */
-  trip?: { ownKm: number | null; ownMinutes: number | null } | null;
+  trip?: { ownKm: number | null; ownMinutes: number | null; legs?: { mode: string; departsAt: Date; arrivesAt: Date }[] } | null;
 }
 
 const point = (r: Row) => (r.place && r.place.latitude !== null && r.place.longitude !== null ? { latitude: r.place.latitude, longitude: r.place.longitude } : null);
@@ -56,7 +57,7 @@ async function dayRows(db: Db, dateKey: string, without?: string): Promise<Row[]
       status: true,
       placeId: true,
       place: { select: { name: true, latitude: true, longitude: true } },
-      trip: { select: { ownKm: true, ownMinutes: true } },
+      trip: { select: { ownKm: true, ownMinutes: true, legs: { select: { mode: true, departsAt: true, arrivesAt: true } } } },
     },
     orderBy: { startsAt: "asc" },
   });
@@ -83,7 +84,13 @@ function analyse(rows: Row[]): DayAnalysis {
     const e = estimateTravel({ from: point(a), to: point(b), own });
     if (e) estimates[gapKey(a.id, b.id)] = e;
   }
-  return analyseDay(plan, [], BUFFER_MIN, estimates);
+  // Flight and train legs are planned journeys: their own times count, not an estimate.
+  const journeys: PlanJourney[] = [];
+  for (let i = 0; i < live.length; i++) {
+    const r = live[i];
+    if (r.trip?.legs?.length) journeys.push(...legJourneys(r, i > 0 ? live[i - 1].id : null, r.trip.legs));
+  }
+  return analyseDay(plan, journeys, BUFFER_MIN, estimates);
 }
 
 /** The day as it stands. */
@@ -95,7 +102,7 @@ export async function dayAnalysis(db: Db, dateKey: string): Promise<DayAnalysis>
 export async function clashLines(db: Db, c: Candidate, locale: Locale): Promise<string[]> {
   const rows = await dayRows(db, istDateKey(c.startsAt), c.id);
   const place = c.placeId ? await db.place.findUnique({ where: { id: c.placeId }, select: { name: true, latitude: true, longitude: true } }) : null;
-  const trip = await db.trip.findUnique({ where: { programmeId: c.id }, select: { ownKm: true, ownMinutes: true } });
+  const trip = await db.trip.findUnique({ where: { programmeId: c.id }, select: { ownKm: true, ownMinutes: true, legs: { select: { mode: true, departsAt: true, arrivesAt: true } } } });
   rows.push({ id: c.id, title: c.title, startsAt: c.startsAt, endsAt: c.endsAt, status: "planned", placeId: c.placeId, place, trip });
   const day = analyse(rows);
   const lines = day.issues.filter((i) => i.severity === "critical" && i.programmeIds.includes(c.id)).map((i) => issueText(i, locale).title);
@@ -106,7 +113,7 @@ export async function clashLines(db: Db, c: Candidate, locale: Locale): Promise<
 export async function clashTitles(db: Db, c: Candidate): Promise<string[]> {
   const rows = await dayRows(db, istDateKey(c.startsAt), c.id);
   const place = c.placeId ? await db.place.findUnique({ where: { id: c.placeId }, select: { name: true, latitude: true, longitude: true } }) : null;
-  const trip = await db.trip.findUnique({ where: { programmeId: c.id }, select: { ownKm: true, ownMinutes: true } });
+  const trip = await db.trip.findUnique({ where: { programmeId: c.id }, select: { ownKm: true, ownMinutes: true, legs: { select: { mode: true, departsAt: true, arrivesAt: true } } } });
   rows.push({ id: c.id, title: c.title, startsAt: c.startsAt, endsAt: c.endsAt, status: "planned", placeId: c.placeId, place, trip });
   const day = analyse(rows);
   const others = new Set<string>();

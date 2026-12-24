@@ -1,5 +1,6 @@
 import "server-only";
 import { prisma } from "@/lib/db";
+import { FIELD, openField } from "@/lib/field-crypto";
 import type { GapStatus } from "@/lib/conflicts";
 import { istDateKey, istDayRange } from "@/lib/time";
 import { estimateTravel } from "@/lib/travel-estimate";
@@ -13,6 +14,16 @@ export interface Choice {
   id: string;
   name: string;
   role: PersonRole;
+}
+
+export interface LegLine {
+  id: string;
+  mode: string;
+  fromText: string;
+  toText: string;
+  departsAt: Date;
+  arrivesAt: Date;
+  carrier: string | null;
 }
 
 export interface TripView {
@@ -45,6 +56,10 @@ export interface TripView {
   markable: boolean;
   /** The chosen driver is on another trip at the same time. */
   driverBusy: string[];
+  /** Flight / train / car legs, in time order (no ticket or phone here). */
+  legs: LegLine[];
+  /** The last leg there arrives after start − buffer: its arrival time, else null. */
+  legsLate: Date | null;
   choices: { drivers: Choice[]; vehicles: { id: string; name: string; driverId: string | null }[]; people: Choice[] };
 }
 
@@ -70,6 +85,7 @@ export async function tripView(programmeId: string, now: Date): Promise<TripView
           vehicle: { select: { id: true, name: true, number: true } },
           fromPlace: { select: { name: true, latitude: true, longitude: true } },
           people: { include: { person: { select: { id: true, name: true, role: true } } }, orderBy: { createdAt: "asc" } },
+          legs: { select: { id: true, mode: true, fromText: true, toText: true, departsAt: true, arrivesAt: true, carrier: true }, orderBy: [{ departsAt: "asc" }, { position: "asc" }] },
         },
       },
     },
@@ -146,10 +162,70 @@ export async function tripView(programmeId: string, now: Date): Promise<TripView
     step: nextStep(t ?? null),
     markable: now.getTime() >= p.startsAt.getTime() - MARK_FROM_HOURS * 3_600_000 && now.getTime() <= p.endsAt.getTime() + MARK_UNTIL_HOURS * 3_600_000,
     driverBusy,
+    legs: t?.legs ?? [],
+    legsLate: (() => {
+      const there = (t?.legs ?? []).filter((l) => l.departsAt.getTime() < p.startsAt.getTime());
+      // The latest landing, as the clash check takes it (legJourneys).
+      const landing = there.length ? Math.max(...there.map((l) => l.arrivesAt.getTime())) : null;
+      return landing !== null && landing > p.startsAt.getTime() - BUFFER_MIN * 60_000 ? new Date(landing) : null;
+    })(),
     choices: {
       drivers: drivers.map((d) => ({ ...d, role: d.role as PersonRole })),
       vehicles: vehicles.map((v) => ({ id: v.id, name: v.name, driverId: v.defaultDriverId })),
       people: everyone.map((d) => ({ ...d, role: d.role as PersonRole })),
     },
+  };
+}
+
+export interface LegFull extends LegLine {
+  position: number;
+  ticket: string | null;
+  pickupPersonId: string | null;
+  pickupName: string | null;
+  pickupPhone: string | null;
+  note: string | null;
+}
+
+/** The trip page: the programme, its trip version and every leg with the ticket and pickup opened. */
+export async function tripPage(programmeId: string) {
+  const p = await prisma.programme.findUnique({
+    where: { id: programmeId },
+    select: {
+      id: true,
+      title: true,
+      startsAt: true,
+      endsAt: true,
+      status: true,
+      invitation: true,
+      trip: { select: { version: true, legs: { include: { pickupPerson: { select: { name: true, phoneSealed: true } } }, orderBy: [{ departsAt: "asc" }, { position: "asc" }] } } },
+    },
+  });
+  if (!p) return null;
+  const people = await prisma.person.findMany({ where: { active: true }, select: { id: true, name: true, role: true }, orderBy: [{ role: "asc" }, { name: "asc" }] });
+  const legs: LegFull[] = (p.trip?.legs ?? []).map((l) => ({
+    id: l.id,
+    position: l.position,
+    mode: l.mode,
+    fromText: l.fromText,
+    toText: l.toText,
+    departsAt: l.departsAt,
+    arrivesAt: l.arrivesAt,
+    carrier: l.carrier,
+    ticket: openField(l.ticketSealed, FIELD.ticket),
+    pickupPersonId: l.pickupPersonId,
+    // A person from the list shows their own name and phone.
+    pickupName: l.pickupPerson?.name ?? l.pickupName,
+    pickupPhone: l.pickupPerson ? openField(l.pickupPerson.phoneSealed, FIELD.personPhone) : openField(l.pickupPhoneSealed, FIELD.pickupPhone),
+    note: l.note,
+  }));
+  return {
+    id: p.id,
+    title: p.title,
+    startsAt: p.startsAt,
+    endsAt: p.endsAt,
+    live: (p.invitation === null || p.invitation === "accepted") && p.status !== "cancelled" && p.status !== "postponed",
+    version: p.trip?.version ?? 0,
+    legs,
+    people: people.map((x) => ({ ...x, role: x.role as PersonRole })),
   };
 }

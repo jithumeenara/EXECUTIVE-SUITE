@@ -130,6 +130,9 @@ These add to `REBUILD.md`. Where they differ, this file wins.
       time, may start late (delays passed on), the driver is on another trip then.
     - ഇന്ന്'s card shows when to leave (or when they left) and the driver.
     - People and vehicles: Settings → ആളുകളും വാഹനങ്ങളും; no login, switched off, never deleted.
-    - Still to come: the long-trip page (flight/train legs, ticket, pickup), messages to the driver
-      and people going along (phase 8). To ask the owner: the starting place of a day (the member's
+    - Long trip (ദൂരയാത്ര, `/programmes/<id>/trip`, from "Flight, train and tickets" under the
+      travel): flight, train, car or bus legs with times, the flight/train number, the PNR (kept
+      locked, never on Telegram) and who picks the member up there (from the list, or a name and
+      phone). The legs count in the clash check; a landing too close to the start is said in red.
+    - Still to come: messages to the driver and people going along (phase 8). To ask the owner: the starting place of a day (the member's
       home?), a return trip with no programme after it, the tea break.

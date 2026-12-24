@@ -85,3 +85,109 @@ export function mayMark(shown: TripStep, t: MarkState | null, p: { startsAt: Dat
 
 /** Two time spans overlap (end exclusive). */
 export const overlaps = (a: { from: Date; to: Date }, b: { from: Date; to: Date }) => a.from < b.to && b.from < a.to;
+
+// ---- Long trips: flight, train, car or bus legs (the trip page) ----
+
+export const LEG_MODES = ["flight", "train", "car", "bus", "other"] as const;
+export type LegMode = (typeof LEG_MODES)[number];
+/** Legs of one trip, at most (the database checks positions 1 to 20). */
+export const MAX_LEGS = 20;
+/** One leg lasts at most this long. */
+export const LEG_MAX_HOURS = 72;
+/** A leg leaves at most this many days before the programme starts or after it ends. */
+export const LEG_WINDOW_DAYS = 4;
+
+export interface LegValue {
+  mode: LegMode;
+  fromText: string;
+  toText: string;
+  departsAt: Date;
+  arrivesAt: Date;
+  carrier: string | null;
+  ticket: string | null;
+  pickupPersonId: string | null;
+  pickupName: string | null;
+  pickupPhone: string | null;
+  note: string | null;
+}
+
+type LegSay = "invalid" | "legFromMissing" | "legToMissing" | "legTimesMissing" | "legTimesOrder" | "legTooLong" | "legFarFromProgramme" | "phoneInvalid";
+type LegCheck = { ok: true; value: LegValue } | { ok: false; say: LegSay; fields?: string[] };
+
+const line = (v: string | undefined, max: number) => (v ?? "").trim().replace(/\s+/g, " ").slice(0, max);
+const isPhoneText = (v: string) => /^[0-9+\-() ]+$/.test(v) && (v.match(/\d/g)?.length ?? 0) >= 6 && (v.match(/\d/g)?.length ?? 0) <= 15;
+
+/**
+ * Reads the leg form. Times are already parsed (IST → UTC) by the caller; null = missing or not a
+ * real time. `programme` bounds when a leg may be.
+ */
+export function checkLeg(
+  input: { mode?: string; from?: string; to?: string; carrier?: string; ticket?: string; pickupPerson?: string; pickupName?: string; pickupPhone?: string; note?: string },
+  departsAt: Date | null,
+  arrivesAt: Date | null,
+  programme: { startsAt: Date; endsAt: Date },
+): LegCheck {
+  const mode = (input.mode ?? "") as LegMode;
+  if (!LEG_MODES.includes(mode)) return { ok: false, say: "invalid", fields: ["mode"] };
+  const fromText = line(input.from, 120);
+  if (!fromText) return { ok: false, say: "legFromMissing", fields: ["from"] };
+  const toText = line(input.to, 120);
+  if (!toText) return { ok: false, say: "legToMissing", fields: ["to"] };
+  if (!departsAt || !arrivesAt) return { ok: false, say: "legTimesMissing", fields: [!departsAt ? "departs" : "arrives"] };
+  if (arrivesAt <= departsAt) return { ok: false, say: "legTimesOrder", fields: ["arrives"] };
+  if (arrivesAt.getTime() - departsAt.getTime() > LEG_MAX_HOURS * 3_600_000) return { ok: false, say: "legTooLong", fields: ["arrives"] };
+  const day = 86_400_000;
+  if (departsAt.getTime() < programme.startsAt.getTime() - LEG_WINDOW_DAYS * day || departsAt.getTime() > programme.endsAt.getTime() + LEG_WINDOW_DAYS * day)
+    return { ok: false, say: "legFarFromProgramme", fields: ["departs"] };
+  const pickupPerson = (input.pickupPerson ?? "").trim();
+  if (pickupPerson && !isUuid(pickupPerson)) return { ok: false, say: "invalid" };
+  const pickupPhone = line(input.pickupPhone, 40);
+  if (pickupPhone && !isPhoneText(pickupPhone)) return { ok: false, say: "phoneInvalid", fields: ["pickupPhone"] };
+  return {
+    ok: true,
+    value: {
+      mode,
+      fromText,
+      toText,
+      departsAt,
+      arrivesAt,
+      carrier: line(input.carrier, 80) || null,
+      ticket: line(input.ticket, 60) || null,
+      // A person from the list, or a name (and phone) typed for somebody else.
+      pickupPersonId: pickupPerson || null,
+      pickupName: pickupPerson ? null : line(input.pickupName, 120) || null,
+      pickupPhone: pickupPerson ? null : pickupPhone || null,
+      note: (input.note ?? "").trim().slice(0, 500) || null,
+    },
+  };
+}
+
+/** The first free position for a new leg, or null when the trip is full. */
+export function freePosition(taken: number[]): number | null {
+  for (let p = 1; p <= MAX_LEGS; p++) if (!taken.includes(p)) return p;
+  return null;
+}
+
+export interface LegTimes {
+  mode: string;
+  departsAt: Date;
+  arrivesAt: Date;
+}
+
+/**
+ * The legs of a programme's trip as the clash check sees them: the legs that leave before it
+ * starts take the member there (one journey from the programme before, if any); the legs that
+ * leave after it ends bring them back (a journey from it). Legs during it count for neither.
+ */
+export function legJourneys(p: { id: string; startsAt: Date; endsAt: Date }, previousId: string | null, legs: LegTimes[]) {
+  const out: { id: string; fromProgrammeId: string | null; toProgrammeId: string | null; departAt: Date; arriveAt: Date; travelMinutes: number; byRoad: boolean }[] = [];
+  const make = (id: string, from: string | null, to: string | null, part: LegTimes[]) => {
+    if (!part.length) return;
+    const departAt = new Date(Math.min(...part.map((l) => l.departsAt.getTime())));
+    const arriveAt = new Date(Math.max(...part.map((l) => l.arrivesAt.getTime())));
+    out.push({ id, fromProgrammeId: from, toProgrammeId: to, departAt, arriveAt, travelMinutes: Math.round((arriveAt.getTime() - departAt.getTime()) / 60_000), byRoad: part.every((l) => l.mode === "car" || l.mode === "bus") });
+  };
+  make(`legs-to:${p.id}`, previousId, p.id, legs.filter((l) => l.departsAt < p.startsAt));
+  make(`legs-back:${p.id}`, p.id, null, legs.filter((l) => l.departsAt >= p.endsAt));
+  return out;
+}

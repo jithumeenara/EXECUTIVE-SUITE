@@ -109,4 +109,136 @@
   .trip-fold .two + .field {
     margin-top: 10px;
   }
+  /* The long-trip page: one card per leg, oldest first. */
+  .leg-for {
+    display: grid;
+    gap: 2px;
+    margin: 4px 0 12px;
+  }
+  .leg-for b {
+    font-size: 18px;
+    font-weight: 700;
+    overflow-wrap: anywhere;
+  }
+  .leg-for small {
+    font-size: 14px;
+    color: var(--mute);
+  }
+  .leg-list {
+    display: grid;
+    gap: 10px;
+    margin: 0 0 14px;
+    padding: 0;
+    list-style: none;
+  }
+  .leg-card {
+    display: grid;
+    gap: 6px;
+    padding: 12px 16px;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    background: var(--bg);
+  }
+  .leg-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .leg-top b {
+    font-size: 16px;
+    font-weight: 700;
+    overflow-wrap: anywhere;
+  }
+  .leg-edit {
+    flex: none;
+    min-height: 44px;
+    padding: 6px 4px 6px 12px;
+    background: none;
+    border: 0;
+    color: var(--red);
+    font-weight: 600;
+    font-size: 15px;
+  }
+  .leg-times {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px 8px;
+    font-size: 15px;
+  }
+  .leg-times span {
+    overflow-wrap: anywhere;
+  }
+  .leg-more {
+    font-size: 15px;
+    overflow-wrap: anywhere;
+  }
+  .leg-more small {
+    color: var(--mute);
+    font-size: 14px;
+  }
+  .leg-more .inf-btn {
+    display: flex;
+    width: 100%;
+    gap: 8px;
+  }
+  .leg-ticket {
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0.02em;
+  }
+  .leg-note {
+    font-size: 14px;
+    color: var(--mute);
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+  }
+  .leg-add {
+    width: 100%;
+  }
+  .leg-remove {
+    margin-top: 12px;
+    gap: 10px;
+  }
+  .leg-remove .quick-form {
+    display: grid;
+  }
+  .leg-remove-yes {
+    background: var(--red);
+  }
+  /* Legs on the programme page, and the way to the long-trip page. */
+  .trip-legs {
+    display: grid;
+    gap: 6px;
+    margin: 4px 0 0;
+    padding: 0;
+    list-style: none;
+  }
+  .trip-legs li {
+    display: grid;
+    gap: 1px;
+    font-size: 14px;
+    color: var(--mute);
+    overflow-wrap: anywhere;
+  }
+  .trip-legs b {
+    color: var(--ink);
+    font-size: 15px;
+    font-weight: 600;
+  }
+  .trip-long {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    min-height: 44px;
+    margin-top: 6px;
+    color: var(--red);
+    font-weight: 600;
+    font-size: 15px;
+    transition: transform 140ms ease-out;
+  }
+  .trip-long:active {
+    transform: scale(0.98);
+  }
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkTrip, mayMark, nextStep, overlaps } from "@/lib/trip-rules";
+import { checkLeg, checkTrip, freePosition, legJourneys, MAX_LEGS, mayMark, nextStep, overlaps } from "@/lib/trip-rules";
 
 const A = "0193f6a0-0000-7000-8000-000000000001";
 const B = "0193f6a0-0000-7000-8000-000000000002";
@@ -65,5 +65,78 @@ describe("overlaps", () => {
   it("is true only when the spans share time", () => {
     expect(overlaps({ from: d(9), to: d(11) }, { from: d(10), to: d(12) })).toBe(true);
     expect(overlaps({ from: d(9), to: d(10) }, { from: d(10), to: d(12) })).toBe(false);
+  });
+});
+
+describe("checkLeg", () => {
+  const prog = { startsAt: new Date("2026-12-28T05:30:00Z"), endsAt: new Date("2026-12-28T07:30:00Z") };
+  const dep = new Date("2026-12-28T01:00:00Z");
+  const arr = new Date("2026-12-28T04:00:00Z");
+  const base = { mode: "flight", from: "  Thiruvananthapuram ", to: "Delhi", carrier: "AI 830", ticket: " PNR123 " };
+
+  it("reads a good leg and trims it", () => {
+    const r = checkLeg(base, dep, arr, prog);
+    expect(r.ok).toBe(true);
+    if (r.ok) {
+      expect(r.value.fromText).toBe("Thiruvananthapuram");
+      expect(r.value.ticket).toBe("PNR123");
+      expect(r.value.pickupPersonId).toBeNull();
+    }
+  });
+  it("refuses a mode that is not offered", () => {
+    expect(checkLeg({ ...base, mode: "rocket" }, dep, arr, prog)).toMatchObject({ ok: false, say: "invalid" });
+  });
+  it("needs from, to and both times", () => {
+    expect(checkLeg({ ...base, from: " " }, dep, arr, prog)).toMatchObject({ say: "legFromMissing" });
+    expect(checkLeg({ ...base, to: "" }, dep, arr, prog)).toMatchObject({ say: "legToMissing" });
+    expect(checkLeg(base, null, arr, prog)).toMatchObject({ say: "legTimesMissing", fields: ["departs"] });
+    expect(checkLeg(base, dep, null, prog)).toMatchObject({ say: "legTimesMissing", fields: ["arrives"] });
+  });
+  it("must arrive after it leaves, within 72 hours", () => {
+    expect(checkLeg(base, arr, dep, prog)).toMatchObject({ say: "legTimesOrder" });
+    expect(checkLeg(base, dep, dep, prog)).toMatchObject({ say: "legTimesOrder" });
+    expect(checkLeg(base, dep, new Date(dep.getTime() + 73 * 3_600_000), prog)).toMatchObject({ say: "legTooLong" });
+  });
+  it("refuses a leg days away from the programme", () => {
+    const far = new Date(prog.startsAt.getTime() - 5 * 86_400_000);
+    expect(checkLeg(base, far, new Date(far.getTime() + 3_600_000), prog)).toMatchObject({ say: "legFarFromProgramme" });
+  });
+  it("a pickup from the list drops the typed name and phone", () => {
+    const r = checkLeg({ ...base, pickupPerson: A, pickupName: "Someone", pickupPhone: "9876543210" }, dep, arr, prog);
+    expect(r.ok && r.value).toMatchObject({ pickupPersonId: A, pickupName: null, pickupPhone: null });
+  });
+  it("refuses a pickup id that is not an id, and a phone that is not a phone", () => {
+    expect(checkLeg({ ...base, pickupPerson: "1 OR 1=1" }, dep, arr, prog)).toMatchObject({ say: "invalid" });
+    expect(checkLeg({ ...base, pickupName: "Ravi", pickupPhone: "call me" }, dep, arr, prog)).toMatchObject({ say: "phoneInvalid" });
+    expect(checkLeg({ ...base, pickupName: "Ravi", pickupPhone: "+91 98765 43210" }, dep, arr, prog).ok).toBe(true);
+  });
+});
+
+describe("freePosition", () => {
+  it("takes the first gap", () => {
+    expect(freePosition([])).toBe(1);
+    expect(freePosition([1, 2, 4])).toBe(3);
+  });
+  it("is null when all are taken", () => {
+    expect(freePosition(Array.from({ length: MAX_LEGS }, (_, i) => i + 1))).toBeNull();
+  });
+});
+
+describe("legJourneys", () => {
+  const p = { id: "p", startsAt: new Date("2026-12-28T05:30:00Z"), endsAt: new Date("2026-12-28T07:30:00Z") };
+  const leg = (mode: string, a: string, b: string) => ({ mode, departsAt: new Date(a), arrivesAt: new Date(b) });
+
+  it("legs before the start go there, from the programme before", () => {
+    const j = legJourneys(p, "prev", [leg("car", "2026-12-28T00:00:00Z", "2026-12-28T01:00:00Z"), leg("flight", "2026-12-28T01:30:00Z", "2026-12-28T04:30:00Z")]);
+    expect(j).toHaveLength(1);
+    expect(j[0]).toMatchObject({ id: "legs-to:p", fromProgrammeId: "prev", toProgrammeId: "p", travelMinutes: 270, byRoad: false });
+  });
+  it("legs after the end come back; legs during it count for neither", () => {
+    const j = legJourneys(p, null, [leg("train", "2026-12-28T06:00:00Z", "2026-12-28T06:30:00Z"), leg("bus", "2026-12-28T08:00:00Z", "2026-12-28T10:00:00Z")]);
+    expect(j).toHaveLength(1);
+    expect(j[0]).toMatchObject({ id: "legs-back:p", fromProgrammeId: "p", toProgrammeId: null, byRoad: true });
+  });
+  it("no legs, no journeys", () => {
+    expect(legJourneys(p, "prev", [])).toEqual([]);
   });
 });
