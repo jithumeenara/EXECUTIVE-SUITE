@@ -66,7 +66,11 @@ export async function saveProgramme(_: ActionState, form: FormData): Promise<Act
     const locale = await getLocale();
 
     return prisma.$transaction(async (tx) => {
-      // One save of a day at a time, so a double tap or two people cannot add the same twice.
+      // The row first (as the other programme actions do, so two of them never wait on each other):
+      // two edits moving it to different days must not both pass the version check (security
+      // review 24 Dec 2026, item 8). Then one save of a day at a time, so a double tap or two people
+      // cannot add the same twice.
+      if (editing) await tx.$queryRaw`SELECT 1 FROM "programmes" WHERE "id" = ${id}::uuid FOR UPDATE`;
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${"programme-day:" + v.date}))`;
       const cur = editing ? await tx.programme.findUnique({ where: { id }, include: { place: { select: { name: true } }, _count: { select: { files: true } } } }) : null;
       if (editing && !cur) return refuse("gone");

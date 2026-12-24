@@ -6,7 +6,7 @@ import { nextCookies } from "better-auth/next-js";
 import { haveIBeenPwned, username } from "better-auth/plugins";
 import { prisma } from "@/lib/db";
 import { PASSWORD_MAX, PASSWORD_MIN } from "@/lib/login-name";
-import { clearFailedSignIns, lockedUntil, recordFailedSignIn } from "@/server/sign-in-guard";
+import { clearFailedSignIns, clientAddress, lockedUntil, recordFailedSignIn } from "@/server/sign-in-guard";
 
 const isProd = process.env.NODE_ENV === "production";
 
@@ -28,7 +28,8 @@ export const auth = betterAuth({
     expiresIn: 60 * 60 * 24 * 7, // 7 days
     updateAge: 60 * 60 * 24, // extended at most once a day
     freshAge: 60 * 15, // a password change needs a sign-in in the last 15 minutes
-    cookieCache: { enabled: true, maxAge: 60 }, // short, so a switched-off login ends quickly
+    // No cookie cache: a removed session or a switched-off login ends at once everywhere.
+    cookieCache: { enabled: false },
   },
 
   databaseHooks: {
@@ -55,15 +56,16 @@ export const auth = betterAuth({
 
   advanced: {
     useSecureCookies: isProd,
-    // Behind Nginx in production: trust only the header Nginx sets.
-    ipAddress: { ipAddressHeaders: ["x-real-ip", "x-forwarded-for"] },
+    // Behind Nginx in production: trust only the header Nginx sets (proxy_set_header X-Real-IP
+    // $remote_addr), never X-Forwarded-For, whose first value the client chooses.
+    ipAddress: { ipAddressHeaders: ["x-real-ip"] },
   },
 
   hooks: {
     // Lockout: refuse while the name is locked, before the password is checked.
     before: createAuthMiddleware(async (ctx) => {
       if (ctx.path !== "/sign-in/username") return;
-      const until = await lockedUntil(ctx.body?.username);
+      const until = await lockedUntil(ctx.body?.username, clientAddress(ctx.headers));
       if (until) throw new APIError("LOCKED", { code: "ACCOUNT_LOCKED", message: "Too many wrong passwords. Try again later." });
     }),
     // Count wrong passwords; clear the count after the right one.
@@ -73,10 +75,10 @@ export const auth = betterAuth({
       // Bookkeeping only: a failure here must not change the answer (that would show which names exist).
       try {
         if (isAPIError(returned)) {
-          if (returned.statusCode === 401) await recordFailedSignIn(ctx.body?.username);
+          if (returned.statusCode === 401) await recordFailedSignIn(ctx.body?.username, clientAddress(ctx.headers));
           return;
         }
-        await clearFailedSignIns(ctx.body?.username);
+        await clearFailedSignIns(ctx.body?.username, clientAddress(ctx.headers));
       } catch (err) {
         console.error("Sign-in bookkeeping failed:", err instanceof Error ? err.message : err);
       }

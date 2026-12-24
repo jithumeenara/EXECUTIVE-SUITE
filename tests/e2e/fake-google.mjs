@@ -1,8 +1,12 @@
 // The test server's Google: answers for Places and Routes inside the process, so no test ever calls
 // Google or uses a real key. Loaded before Next.js by scripts/e2e-env.mjs (NODE_OPTIONS --import).
 import https from "node:https";
+import { createHash } from "node:crypto";
 import { syncBuiltinESMExports } from "node:module";
 import { EventEmitter } from "node:events";
+
+// Only ever inside the test server: refuse to load beside any other database.
+if (!/\/executive_suite_mp_e2e$/.test(process.env.DATABASE_URL ?? "")) throw new Error("fake-google.mjs is for the e2e test server only");
 
 const HOSTS = ["places.googleapis.com", "routes.googleapis.com"];
 const PLACES = {
@@ -46,3 +50,23 @@ https.request = function request(target, options, onReply) {
   return req;
 };
 syncBuiltinESMExports();
+
+// Have I Been Pwned, the same way: the test server never sends even a hash prefix out. One fixed
+// test password counts as breached (BREACHED_TEST_PASSWORD in the tests), every other is clean.
+const BREACHED = "E2E-breached-pass-0001";
+const breachedHash = createHash("sha1").update(BREACHED).digest("hex").toUpperCase();
+const realFetch = globalThis.fetch;
+globalThis.fetch = function fetch(input) {
+  const href = typeof input === "string" ? input : input instanceof URL ? input.href : input?.url;
+  let url;
+  try {
+    url = new URL(String(href));
+  } catch {
+    return realFetch.apply(this, arguments);
+  }
+  if (url.hostname !== "api.pwnedpasswords.com") return realFetch.apply(this, arguments);
+  const prefix = url.pathname.split("/").pop()?.toUpperCase() ?? "";
+  const lines = ["0000000000000000000000000000000000A:0"];
+  if (prefix === breachedHash.slice(0, 5)) lines.push(`${breachedHash.slice(5)}:5`);
+  return Promise.resolve(new Response(lines.join("\r\n"), { status: 200, headers: { "content-type": "text/plain" } }));
+};

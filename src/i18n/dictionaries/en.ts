@@ -361,7 +361,9 @@ export const en = {
     limit: "At most, each kind",
     limitHint: "Empty: the free amount, {n} a day. A higher number is not used.",
     saveLimit: "Save",
-    usageLine: "{today} today of {limit} · {month} this month (free: {free})",
+    usageLine: "{today} today of {limit} · {month} this month of {stop}",
+    monthStopped: "The free amount of this month is used: Google is not asked again until next month.",
+    freeOnly: "Only Google's free amount is used: past it, this app stops asking Google. The free amount is shared by every app on the same Google billing account, so also set a daily quota in Google Cloud.",
     calls: { route: "Road distance", suggest: "Place suggestions", details: "Place details", search: "Place search" },
   },
   login: {
@@ -473,6 +475,7 @@ export const en = {
     saving: "Changing…",
   },
   refusals: {
+    locked: "Too many wrong passwords. Try again in 15 minutes.",
     legSaved: "Leg saved.",
     legRemoved: "Leg removed.",
     tooManyLegs: "At most 20 legs in one trip.",

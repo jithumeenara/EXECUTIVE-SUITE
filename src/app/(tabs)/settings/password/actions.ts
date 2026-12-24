@@ -9,6 +9,7 @@ import { prisma } from "@/lib/db";
 import { audit } from "@/server/audit";
 import { checkPassword } from "@/server/accounts";
 import { guarded } from "@/server/guarded";
+import { clientAddress, lockedUntil, recordFailedSignIn } from "@/server/sign-in-guard";
 
 /** Change one's own password; other devices are signed out. Any login. */
 export async function changeOwnPassword(_: ActionState, form: FormData): Promise<ActionResult> {
@@ -20,12 +21,19 @@ export async function changeOwnPassword(_: ActionState, form: FormData): Promise
     const bad = checkPassword(next);
     if (bad) return bad;
     if (next !== form.get("again")) return refuse("notSame", ["again"]);
+    // Wrong current passwords count like wrong sign-ins (security review 24 Dec 2026, item 5):
+    // somebody holding an unlocked phone cannot guess it without limit.
+    const address = clientAddress(await headers());
+    if (await lockedUntil(user.username, address)) return refuse("locked");
     try {
       await auth.api.changePassword({ body: { currentPassword: current, newPassword: next as string, revokeOtherSessions: true }, headers: await headers() });
     } catch (err) {
       if (!isAPIError(err)) throw err;
       const code = String((err.body as { code?: string } | undefined)?.code ?? "");
-      if (code === "INVALID_PASSWORD") return refuse("wrongPassword", ["current"]);
+      if (code === "INVALID_PASSWORD") {
+        await recordFailedSignIn(user.username, address);
+        return refuse("wrongPassword", ["current"]);
+      }
       if (code === "PASSWORD_COMPROMISED") return refuse("breached", ["password"]);
       if (code.includes("FRESH") || err.statusCode === 401) return refuse("freshNeeded");
       if (code === "PASSWORD_TOO_SHORT") return refuse("shortPassword", ["password"]);

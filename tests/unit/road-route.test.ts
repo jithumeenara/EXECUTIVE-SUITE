@@ -57,3 +57,14 @@ describe("estimateTravel with Google", () => {
     expect(estimateTravel({ from: kollam, to: sas })).toMatchObject({ source: "distance" });
   });
 });
+
+describe("free use only", () => {
+  it("the month stops below Google's free amount, and the days fit inside it", async () => {
+    const { FREE_A_DAY, FREE_A_MONTH, MAPS_CALLS, dayLimit, monthLimit } = await import("@/lib/google-maps");
+    for (const call of MAPS_CALLS) {
+      expect(monthLimit(call)).toBeLessThan(FREE_A_MONTH[call]);
+      expect(dayLimit(call, "99999")).toBe(FREE_A_DAY[call]);
+      expect(FREE_A_DAY[call] * 32).toBeLessThan(FREE_A_MONTH[call]);
+    }
+  });
+});

@@ -15,6 +15,13 @@ export const FREE_A_MONTH: Record<MapsCall, number> = { route: 10_000, suggest: 
  */
 export const FREE_A_DAY: Record<MapsCall, number> = { route: 300, suggest: 300, details: 300, search: 150 };
 
+/**
+ * The month's hard stop (owner, 24 Dec 2026: "when the free use is over, block; never go to
+ * payment"): 90% of the free amount, so Google's month (Pacific time) starting a few hours after
+ * the IST one, or a call counted late, still stays free. Nothing is asked past it until next month.
+ */
+export const monthLimit = (call: MapsCall) => Math.floor(FREE_A_MONTH[call] * 0.9);
+
 /** The office can set a lower number, never a higher one. Empty or wrong: the free amount. */
 export function dayLimit(call: MapsCall, setting: string | null): number {
   const n = setting === null || !/^\d{1,4}$/.test(setting.trim()) ? Infinity : Number(setting);

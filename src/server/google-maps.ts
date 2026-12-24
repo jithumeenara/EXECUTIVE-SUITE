@@ -2,7 +2,7 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import { cache } from "react";
 import { prisma } from "@/lib/db";
-import { FREE_A_MONTH, MAPS_CALLS, dayLimit, type MapsCall } from "@/lib/google-maps";
+import { FREE_A_MONTH, MAPS_CALLS, dayLimit, monthLimit, type MapsCall } from "@/lib/google-maps";
 import { todayKey } from "@/lib/time";
 import { getSecret, getSetting } from "@/server/system-settings";
 
@@ -31,22 +31,25 @@ const keyOf = (call: MapsCall, day: string) => `maps:${call}:${day}:`;
  */
 export async function claimMapsCall(call: MapsCall): Promise<{ ok: boolean; limit: number }> {
   const limit = dayLimit(call, await getSetting("maps.dailyLimit").catch(() => null));
-  const prefix = keyOf(call, todayKey());
+  const day = todayKey();
+  const prefix = keyOf(call, day);
   const ok = await prisma.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(724100002)`;
     if ((await tx.reminderLog.count({ where: { key: { startsWith: prefix } } })) >= limit) return false;
+    // The free amount of the month is never passed: Google is not asked again until next month.
+    if ((await tx.reminderLog.count({ where: { key: { startsWith: `maps:${call}:${day.slice(0, 8)}` } } })) >= monthLimit(call)) return false;
     await tx.reminderLog.create({ data: { key: `${prefix}${randomUUID()}` } });
     return true;
   });
   return { ok, limit };
 }
 
-/** Calls made today and this month (the log keeps 30 days), for the settings page. */
-export async function mapsUsage(): Promise<{ call: MapsCall; today: number; limit: number; month: number; free: number }[]> {
+/** Calls made today and this month (the log rows are never pruned, so the month is whole), for the settings page. */
+export async function mapsUsage(): Promise<{ call: MapsCall; today: number; limit: number; month: number; free: number; stop: number }[]> {
   const setting = await getSetting("maps.dailyLimit").catch(() => null);
   const day = todayKey();
   const count = (startsWith: string) => prisma.reminderLog.count({ where: { key: { startsWith } } });
   return Promise.all(
-    MAPS_CALLS.map(async (call) => ({ call, today: await count(keyOf(call, day)), limit: dayLimit(call, setting), month: await count(`maps:${call}:${day.slice(0, 8)}`), free: FREE_A_MONTH[call] })),
+    MAPS_CALLS.map(async (call) => ({ call, today: await count(keyOf(call, day)), limit: dayLimit(call, setting), month: await count(`maps:${call}:${day.slice(0, 8)}`), free: FREE_A_MONTH[call], stop: monthLimit(call) })),
   );
 }

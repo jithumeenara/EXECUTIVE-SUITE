@@ -235,7 +235,14 @@
     margin: 8px 0 0;
     padding: 0;
     display: grid;
-    gap: 8px;
+    gap: 0;
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    overflow: hidden;
+    max-width: 760px;
+  }
+  .todo-list > li + li {
+    border-top: 1px solid var(--line);
   }
   .todo-row {
     display: grid;
@@ -245,8 +252,8 @@
     width: 100%;
     text-align: left;
     padding: 12px 14px;
-    border: 1px solid var(--line);
-    border-radius: 16px;
+    border: 0;
+    border-radius: 0;
     background: var(--bg);
     color: var(--ink);
     min-height: 60px;

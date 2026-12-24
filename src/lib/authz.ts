@@ -20,7 +20,9 @@ export interface CurrentUser {
 
 /** The signed-in login for this request, or null. Read from the database on every request. */
 export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
-  const session = await auth.api.getSession({ headers: await headers() });
+  // Not from the cookie cache: a password reset or switch-off ends the session at once
+  // (security review 24 Dec 2026, item 2).
+  const session = await auth.api.getSession({ headers: await headers(), query: { disableCookieCache: true } });
   if (!session) return null;
   // The session cookie cache can lag up to a minute: role and switch-off are read fresh.
   const u = await prisma.user.findUnique({ where: { id: session.user.id }, select: { id: true, name: true, username: true, role: true, active: true, locale: true } });

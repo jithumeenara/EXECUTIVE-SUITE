@@ -111,7 +111,11 @@ wait for the owner's "yes" after each phase. These notes grow with every phase.
   `office` (everybody else; all office logins see the same). Powers in `src/lib/roles.ts`
   (`may(role, power)`; `alerts`, `accounts`, `system`, `history` are Global Admin only). Sign-in by
   user name (Better Auth username plugin, stored as `<name>@office.invalid`, `src/lib/login-name.ts`);
-  lockout in `src/server/sign-in-guard.ts`; only get-session, sign-in/username and sign-out are open
+  lockout in `src/server/sign-in-guard.ts` (5 wrong passwords lock a name from that address, 30 lock it
+  everywhere; the address is X-Real-IP only, set by Nginx; wrong current passwords on the password
+  change count too; counts in memory sit on `globalThis`); sessions are read without the cookie cache;
+  a password the Global Admin sets or gives is checked against Have I Been Pwned (`breachedPassword`,
+  fails open). Production sends a strict CSP (`next.config.ts`). Only get-session, sign-in/username and sign-out are open
   under `/api/auth` (`src/lib/auth-paths.ts`). Logins are made only by the Global Admin
   (`src/server/accounts.ts`), switched off rather than deleted.
 - Pages: `signedIn(Content, power?)` from `src/components/page-boundary.tsx` (Suspense +
@@ -162,4 +166,7 @@ App: `npm run dev` on port **3002**. End-to-end tests: port **3200**, database
   refused key rests 15 minutes. The clash check (`programme-plan.ts`) and `tripView` pass the kept
   answer to `estimateTravel` (`road`; own km/minutes still win). Settings → System
   (`/settings/system`, power `system`, also in `src/proxy.ts`): the server key (sealed), Google
-  on/off, calls a day. Tests never call Google: `tests/e2e/fake-google.mjs` answers 54.3 km, 85 min.
+  on/off, calls a day. Free use only: past 90 % of a call's free monthly amount (`monthLimit`)
+  `claimMapsCall` refuses until the next month, and the page says so; never paid use. Tests never call
+  Google or Have I Been Pwned: `tests/e2e/fake-google.mjs` answers 54.3 km, 85 min, and one breached
+  test password.

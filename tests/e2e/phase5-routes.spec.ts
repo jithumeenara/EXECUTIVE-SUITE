@@ -65,6 +65,24 @@ test("System: Google key saved and never shown; Google road km used for the trav
   await expect(page.locator(".inf.trip:visible .trip-sub")).toContainText("54 km");
   expect(await claims()).toBe(before);
 
+  // The month's free amount used (filled in with test rows): nothing more is asked, System says so.
+  const month = (await row<{ m: string }>(`SELECT to_char(now() AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM') AS "m"`))[0].m;
+  await row(`INSERT INTO "reminder_log" ("key") SELECT 'maps:route:' || $1 || '-00:e2e-' || $2 || '-' || g FROM generate_series(1, 9000) g`, [month, tag]);
+  try {
+    const full = await claims();
+    const d = { la: lat(), lo: 75 + Math.random() };
+    const fourth = await prog(`E2E Route fourth ${tag}`, `${day}T20:00:00+05:30`, `${day}T21:00:00+05:30`, await place(`E2E Route D ${tag}`, d.la, d.lo));
+    await page.goto(`/programmes/${fourth}`);
+    await expect(page.locator(".inf.trip:visible .trip-sub")).toBeVisible();
+    await page.waitForTimeout(2000);
+    expect(await claims()).toBe(full);
+    await page.goto("/settings/system");
+    await expect(page.getByText("The free amount of this month is used").first()).toBeVisible();
+  } finally {
+    // Only the rows this test made.
+    await row(`DELETE FROM "reminder_log" WHERE "key" LIKE $1`, [`maps:route:${month}-00:e2e-${tag}-%`]);
+  }
+
   // Google switched off: nothing is asked for a new pair.
   await page.goto("/settings/system");
   await page.getByRole("button", { name: "Switch Google off" }).click();

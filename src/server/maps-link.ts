@@ -351,7 +351,8 @@ export async function coordinatesFromMapsLink(text: string, opts: ResolveOptions
 }
 
 function dailyLimitMessage(limit: number) {
-  return `Today's Google look-ups for the office (${limit}) are used up. ${NEEDS_PIN}`;
+  // The day's cap or the month's free amount: the app never goes on to paid use.
+  return `The office's free Google look-ups (${limit} a day, and the month's free amount) are used up for now. ${NEEDS_PIN}`;
 }
 
 /** Great-circle distance in km. */

@@ -557,6 +557,7 @@
 
   /* ---- Filter chips (scroll sideways) ---- */
   .chips {
+    position: relative;
     display: flex;
     gap: 6px;
     overflow-x: auto;
@@ -895,6 +896,10 @@
       font-size: 15px;
       font-weight: 700;
       box-shadow: 0 2px 8px #c8102e40;
+    }
+    /* The place icon sits at the top right of the header: the add button stands beside it, not over it. */
+    .with-nav:has(.where-now) .fab {
+      right: max(92px, calc((100vw - var(--side) - 1120px) / 2 + 92px));
     }
     /* Lists of rows read best at a modest width; the side bar already lists കൂടുതൽ. */
     .page-body > .list-box,

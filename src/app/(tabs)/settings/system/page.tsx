@@ -38,12 +38,14 @@ export default signedIn(async function SystemPage() {
         </div>
 
         <SectionTitle>{w.limitTitle}</SectionTitle>
+        <Note>{w.freeOnly}</Note>
         <LimitForm limit={limit?.value ?? ""} free={FREE_A_DAY.route} was={limit ? limit.updatedAt.toISOString() : "none"} />
         <ul className="sys-usage">
           {usage.map((u) => (
             <li key={u.call}>
               <b>{w.calls[u.call]}</b>
-              <small>{fmt(w.usageLine, { today: u.today, limit: u.limit, month: u.month, free: u.free })}</small>
+              <small>{fmt(w.usageLine, { today: u.today, limit: u.limit, month: u.month, stop: u.stop })}</small>
+              {u.month >= u.stop ? <small className="sys-stop">{w.monthStopped}</small> : null}
             </li>
           ))}
         </ul>

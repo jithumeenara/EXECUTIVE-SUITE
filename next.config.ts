@@ -2,6 +2,8 @@ import type { NextConfig } from "next";
 
 // Security headers for every response. HSTS is added by Nginx in production so that local
 // http://localhost development is not affected.
+const isProd = process.env.NODE_ENV === "production";
+
 const securityHeaders = [
   { key: "X-Frame-Options", value: "DENY" },
   { key: "X-Content-Type-Options", value: "nosniff" },
@@ -10,7 +12,30 @@ const securityHeaders = [
   { key: "Cross-Origin-Opener-Policy", value: "same-origin" },
   {
     key: "Content-Security-Policy",
-    value: ["base-uri 'self'", "form-action 'self'", "frame-ancestors 'none'", "object-src 'none'", "img-src 'self' data: blob:"].join("; "),
+    value: [
+      "base-uri 'self'",
+      "form-action 'self'",
+      "frame-ancestors 'none'",
+      "object-src 'none'",
+      "img-src 'self' data: blob:",
+      // Production only (development needs eval for hot reload): scripts, styles, fetches, fonts
+      // and workers from this site alone, so an injected script cannot load more or send data away
+      // (security review 24 Dec 2026, item 3). Next.js streams inline scripts, hence 'unsafe-inline';
+      // the only frame is Google's map.
+      ...(isProd
+        ? [
+            "default-src 'self'",
+            "script-src 'self' 'unsafe-inline'",
+            "style-src 'self' 'unsafe-inline'",
+            "connect-src 'self'",
+            "font-src 'self' data:",
+            "worker-src 'self' blob:",
+            "manifest-src 'self'",
+            "media-src 'self'",
+            "frame-src https://www.google.com",
+          ]
+        : []),
+    ].join("; "),
   },
 ];
 
