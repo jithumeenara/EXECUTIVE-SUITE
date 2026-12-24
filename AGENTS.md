@@ -155,3 +155,11 @@ App: `npm run dev` on port **3002**. End-to-end tests: port **3200**, database
 `npm run dev` · `npm run typecheck` · `npm run lint` · `npm test` · `npm run db:start` / `db:stop` ·
 `npm run db:migrate` · `npm run db:e2e:create` (once) / `db:e2e:migrate` · `node scripts/e2e-db.mjs npx playwright test`
 (the test logins are made in the e2e database only, passwords in `.dev/e2e-logins.json`).
+
+- Google road km (DECISIONS 14): `road_routes` keeps Routes API answers per pair of points
+  (`src/lib/road-route.ts` pure, `src/server/road-routes.ts`); `keptRoads` only reads, `askRoadsLater`
+  asks through `after()` (never inside a page's answer), counted by `claimMapsCall("route")`; a
+  refused key rests 15 minutes. The clash check (`programme-plan.ts`) and `tripView` pass the kept
+  answer to `estimateTravel` (`road`; own km/minutes still win). Settings → System
+  (`/settings/system`, power `system`, also in `src/proxy.ts`): the server key (sealed), Google
+  on/off, calls a day. Tests never call Google: `tests/e2e/fake-google.mjs` answers 54.3 km, 85 min.

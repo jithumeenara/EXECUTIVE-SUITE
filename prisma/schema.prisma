@@ -216,6 +216,20 @@ model Place {
   @@map("places")
 }
 
+/// Google Routes API answer for a pair of map points ("lat,lng", 5 decimals; a <= b), asked once per
+/// pair. km/minutes null: no road found. The office's own km/minutes win over it.
+model RoadRoute {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  a         String   @db.VarChar(40)
+  b         String   @db.VarChar(40)
+  km        Float?
+  minutes   Int?
+  fetchedAt DateTime @default(now())
+
+  @@unique([a, b])
+  @@map("road_routes")
+}
+
 /// A programme, or an invitation that is not decided yet (invitation "open"). Rules:
 /// src/lib/programme-rules.ts. Kind, status and invitation are checked by the database.
 model Programme {

@@ -46,6 +46,7 @@ export default signedIn(async function SettingsPage({ user }) {
               <ListRow href="/settings/alerts" title={s.alerts} note={fmt(s.alertsCount, { n: ALERT_KEYS.length })} />
               <ListRow href="/settings/logins" title={s.logins} note={fmt(s.loginsCount, { n: logins })} />
               <ListRow href="/settings/history" title={s.history} note={s.historyNote} />
+              <ListRow href="/settings/system" title={t.system.row} note={t.system.rowNote} />
             </ListBox>
           </>
         ) : null}

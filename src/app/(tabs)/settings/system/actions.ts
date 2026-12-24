@@ -1,0 +1,126 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { z } from "zod";
+import { done, refuse, type ActionResult, type ActionState } from "@/lib/action-result";
+import { actorOf, authorize } from "@/lib/authz";
+import { prisma } from "@/lib/db";
+import { sealSecret } from "@/lib/secret-box";
+import { audit } from "@/server/audit";
+import { guarded } from "@/server/guarded";
+import { wakeRoads } from "@/server/road-routes";
+
+// System configuration, Google part (Global Admin only, checked here). The key is sealed with
+// SETTINGS_ENCRYPTION_KEY and never written to the audit log, a log or the browser. Every form
+// posts the time of the value it showed: a change made meanwhile is refused.
+
+const KEY = "maps.apiKey";
+const ON = "maps.enabled";
+const LIMIT = "maps.dailyLimit";
+/** Google API keys: "AIza" and 35 more, but any key of letters, digits, - and _ is taken. */
+const GOOGLE_KEY = /^[A-Za-z0-9_-]{30,80}$/;
+
+const shown = async (tx: Parameters<Parameters<typeof prisma.$transaction>[0]>[0], key: string) => {
+  // A row that is not there yet cannot be locked: two first saves wait for each other here.
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${"system:" + key}))`;
+  const [row] = await tx.$queryRaw<{ updatedAt: Date }[]>`SELECT "updatedAt" FROM "system_settings" WHERE "key" = ${key} FOR UPDATE`;
+  return row ? row.updatedAt.toISOString() : "none";
+};
+
+const KeyInput = z.object({ key: z.string().max(200).optional(), remove: z.enum(["1"]).optional(), was: z.string().max(40) });
+
+/** Saves (or with remove=1 takes away) the server's Google key: Places and Routes. */
+export async function saveGoogleKey(_: ActionState, form: FormData): Promise<ActionResult> {
+  const result = await guarded(async () => {
+    const user = await authorize("system");
+    const p = KeyInput.safeParse(Object.fromEntries(form));
+    if (!p.success) return refuse("invalid");
+    const remove = p.data.remove === "1";
+    const value = (p.data.key ?? "").trim();
+    if (!remove && !GOOGLE_KEY.test(value)) return refuse("keyWrong", ["key"]);
+    return prisma.$transaction(async (tx) => {
+      const was = await shown(tx, KEY);
+      if (was !== p.data.was) return refuse("stale");
+      const had = (await tx.systemSetting.findUnique({ where: { key: KEY }, select: { secret: true } }))?.secret ?? false;
+      if (remove) {
+        // Emptied, not deleted: getSecret reads a row that is not secret as "no key".
+        if (!had) return done("keyRemoved");
+        await tx.systemSetting.update({ where: { key: KEY }, data: { value: "", secret: false, updatedById: user.id } });
+      } else {
+        const sealed = sealSecret(value, KEY);
+        await tx.systemSetting.upsert({ where: { key: KEY }, create: { key: KEY, value: sealed, secret: true, updatedById: user.id }, update: { value: sealed, secret: true, updatedById: user.id } });
+      }
+      await audit(tx, actorOf(user), "app", {
+        action: remove ? "system.mapsKey.remove" : "system.mapsKey.save",
+        entityType: "setting",
+        entityId: KEY,
+        summary: remove ? "Google server key removed" : "Google server key saved",
+        before: { set: had },
+        after: { set: !remove },
+      });
+      return done(remove ? "keyRemoved" : "keySaved");
+    });
+  });
+  if (result.ok) {
+    wakeRoads();
+    revalidatePath("/settings", "layout");
+  }
+  return result;
+}
+
+const OnInput = z.object({ on: z.enum(["1", "0"]), was: z.enum(["1", "0"]) });
+
+/** Google on or off: off stops every call, the key stays saved. */
+export async function setGoogleOn(_: ActionState, form: FormData): Promise<ActionResult> {
+  const result = await guarded(async () => {
+    const user = await authorize("system");
+    const p = OnInput.safeParse(Object.fromEntries(form));
+    if (!p.success) return refuse("invalid");
+    const on = p.data.on === "1";
+    return prisma.$transaction(async (tx) => {
+      await shown(tx, ON);
+      const row = await tx.systemSetting.findUnique({ where: { key: ON }, select: { value: true } });
+      const now = row?.value !== "off";
+      if (now === on) return done(); // a second tap
+      if (now !== (p.data.was === "1")) return refuse("stale");
+      const value = on ? "on" : "off";
+      await tx.systemSetting.upsert({ where: { key: ON }, create: { key: ON, value, updatedById: user.id }, update: { value, updatedById: user.id } });
+      await audit(tx, actorOf(user), "app", { action: "system.maps.onoff", entityType: "setting", entityId: ON, summary: `Google ${value}`, before: { on: now }, after: { on } });
+      return done("saved");
+    });
+  });
+  if (result.ok) {
+    wakeRoads();
+    revalidatePath("/settings", "layout");
+  }
+  return result;
+}
+
+const LimitInput = z.object({ limit: z.string().max(10), was: z.string().max(40) });
+
+/** The office's own cap of Google calls a day (each kind); empty = the free amount. */
+export async function setDailyLimit(_: ActionState, form: FormData): Promise<ActionResult> {
+  const result = await guarded(async () => {
+    const user = await authorize("system");
+    const p = LimitInput.safeParse(Object.fromEntries(form));
+    if (!p.success) return refuse("invalid");
+    const text = p.data.limit.trim();
+    if (text && (!/^\d{1,4}$/.test(text) || Number(text) < 1 || Number(text) > 9999)) return refuse("limitWrong", ["limit"]);
+    return prisma.$transaction(async (tx) => {
+      const was = await shown(tx, LIMIT);
+      if (was !== p.data.was) return refuse("stale");
+      const before = (await tx.systemSetting.findUnique({ where: { key: LIMIT }, select: { value: true } }))?.value || null;
+      const after = text ? String(Number(text)) : null;
+      if (before === after) return done("saved");
+      // Empty means the free amount (dayLimit reads it so); the row stays.
+      await tx.systemSetting.upsert({ where: { key: LIMIT }, create: { key: LIMIT, value: after ?? "", updatedById: user.id }, update: { value: after ?? "", updatedById: user.id } });
+      await audit(tx, actorOf(user), "app", { action: "system.maps.limit", entityType: "setting", entityId: LIMIT, summary: `Google calls a day: ${after ?? "free amount"}`, before: { limit: before }, after: { limit: after } });
+      return done("saved");
+    });
+  });
+  if (result.ok) {
+    wakeRoads();
+    revalidatePath("/settings", "layout");
+  }
+  return result;
+}

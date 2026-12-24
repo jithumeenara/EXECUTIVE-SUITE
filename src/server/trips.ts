@@ -3,7 +3,9 @@ import { prisma } from "@/lib/db";
 import { FIELD, openField } from "@/lib/field-crypto";
 import type { GapStatus } from "@/lib/conflicts";
 import { istDateKey, istDayRange } from "@/lib/time";
+import { pairKey, routePair } from "@/lib/road-route";
 import { estimateTravel } from "@/lib/travel-estimate";
+import { askRoadsLater, keptRoads } from "@/server/road-routes";
 import { MARK_FROM_HOURS, MARK_UNTIL_HOURS, nextStep, overlaps, type PersonRole, type TripStep } from "@/lib/trip-rules";
 import { BUFFER_MIN, dayAnalysis } from "@/server/programme-plan";
 
@@ -108,7 +110,12 @@ export async function tripView(programmeId: string, now: Date): Promise<TripView
     leaveBy = gap.leaveBy;
     fromTitle = day.programmes.find((x) => x.id === gap.fromId)?.title ?? null;
   } else {
-    const e = estimateTravel({ from: point(t?.fromPlace), to: point(p.place), own: own ? { distanceKm: t!.ownKm, minutes: t!.ownMinutes } : null });
+    const from = point(t?.fromPlace);
+    const to = point(p.place);
+    const pair = from && to ? routePair(from, to) : null;
+    const kept = from && to && !own ? await keptRoads(prisma, [{ from, to }]) : null;
+    if (kept) askRoadsLater(kept.missing);
+    const e = estimateTravel({ from, to, own: own ? { distanceKm: t!.ownKm, minutes: t!.ownMinutes } : null, road: pair ? kept?.roads.get(pairKey(pair)) : null });
     minutes = e?.minutes ?? null;
     km = e?.roadKm ?? null;
     leaveBy = minutes !== null ? new Date(p.startsAt.getTime() - (minutes + BUFFER_MIN) * 60_000) : null;

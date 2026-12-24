@@ -2,6 +2,7 @@
 //
 // Free sources only, best first:
 //   0. own:      km and/or minutes the PA typed for these two places (src/lib/day-gap.ts); always wins
+//   0b. google:  road km and minutes from Google Routes API, kept per pair (src/server/road-routes.ts)
 //   1. history:  actual times of earlier trips between the same two venues (median of recent ones)
 //   2. plan:     travel times the PA entered for earlier journeys between the same venues
 //   3. distance: straight-line distance × road factor ÷ average speed
@@ -17,7 +18,7 @@ export const AVERAGE_SPEED_KMH = 40;
 /** Getting into the car, parking, walking in: never less than this between two different venues. */
 export const MIN_TRAVEL_MINUTES = 10;
 
-export type EstimateSource = "own" | "history" | "plan" | "distance";
+export type EstimateSource = "own" | "google" | "history" | "plan" | "distance";
 
 export interface TravelEstimate {
   minutes: number;
@@ -69,10 +70,15 @@ export function estimateTravel(input: {
   plannedMinutes?: number[];
   /** What the PA typed for these two places. */
   own?: { distanceKm: number | null; minutes: number | null } | null;
+  /** What Google Routes API said for these two points (no traffic). */
+  road?: { km: number; minutes: number } | null;
 }): TravelEstimate | null {
   const own = input.own;
   if (own && (own.minutes !== null || own.distanceKm !== null)) {
     return { minutes: own.minutes ?? minutesForKm(own.distanceKm!), source: "own", detail: own.distanceKm === null ? "entered by the office" : `${own.distanceKm} km, entered by the office`, roadKm: own.distanceKm, own: { distanceKm: own.distanceKm, minutes: own.minutes } };
+  }
+  if (input.road) {
+    return { minutes: Math.max(MIN_TRAVEL_MINUTES, input.road.minutes), source: "google", detail: `${input.road.km} km by road (Google)`, roadKm: Math.round(input.road.km) };
   }
   const roadKm = input.from && input.to ? Math.round(roadKmBetween(input.from, input.to)) : null;
   const actual = (input.actualMinutes ?? []).filter((m) => m > 0 && m < 24 * 60);

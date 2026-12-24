@@ -6,7 +6,9 @@ import { legJourneys } from "@/lib/trip-rules";
 import { issueText } from "@/lib/issue-text";
 import { planStatus } from "@/lib/programme-rules";
 import { istDateKey, istDayRange } from "@/lib/time";
-import { estimateTravel, type TravelEstimate } from "@/lib/travel-estimate";
+import { pairKey, routePair } from "@/lib/road-route";
+import { estimateTravel, type Point, type TravelEstimate } from "@/lib/travel-estimate";
+import { askRoadsLater, keptRoads, type RoadAnswers } from "@/server/road-routes";
 
 // The clash check of one IST day (src/lib/conflicts.ts). Travel between two places on the map is
 // an estimate by road; without a position the gap is "not known", never "fine". The check only
@@ -63,7 +65,29 @@ async function dayRows(db: Db, dateKey: string, without?: string): Promise<Row[]
   });
 }
 
-function analyse(rows: Row[]): DayAnalysis {
+const LIVE_OUT = new Set(["cancelled", "postponed", "missed"]);
+const ownOf = (r: Row) => (r.trip && (r.trip.ownKm !== null || r.trip.ownMinutes !== null) ? { distanceKm: r.trip.ownKm, minutes: r.trip.ownMinutes } : null);
+
+/** Consecutive live programmes in time order. */
+function liveSorted(rows: Row[]): Row[] {
+  return [...rows].sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime()).filter((r) => !LIVE_OUT.has(r.status));
+}
+
+/** Google road answers kept for the gaps of the day; the ones still missing are asked later. */
+async function roadsFor(db: Db, rows: Row[]): Promise<RoadAnswers> {
+  const live = liveSorted(rows);
+  const pairs: { from: Point; to: Point }[] = [];
+  for (let i = 1; i < live.length; i++) {
+    const from = point(live[i - 1]);
+    const to = point(live[i]);
+    if (from && to && !ownOf(live[i])) pairs.push({ from, to });
+  }
+  const { roads, missing } = await keptRoads(db, pairs);
+  askRoadsLater(missing);
+  return roads;
+}
+
+function analyse(rows: Row[], roads: RoadAnswers = new Map()): DayAnalysis {
   const sorted = [...rows].sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime());
   const plan: PlanProgramme[] = sorted.map((r) => ({
     id: r.id,
@@ -76,12 +100,14 @@ function analyse(rows: Row[]): DayAnalysis {
     status: planStatus(r.status),
   }));
   const estimates: Record<string, TravelEstimate> = {};
-  const live = sorted.filter((r) => r.status !== "cancelled" && r.status !== "postponed" && r.status !== "missed");
+  const live = liveSorted(rows);
   for (let i = 1; i < live.length; i++) {
     const a = live[i - 1];
     const b = live[i];
-    const own = b.trip && (b.trip.ownKm !== null || b.trip.ownMinutes !== null) ? { distanceKm: b.trip.ownKm, minutes: b.trip.ownMinutes } : null;
-    const e = estimateTravel({ from: point(a), to: point(b), own });
+    const from = point(a);
+    const to = point(b);
+    const pair = from && to ? routePair(from, to) : null;
+    const e = estimateTravel({ from, to, own: ownOf(b), road: pair ? roads.get(pairKey(pair)) : null });
     if (e) estimates[gapKey(a.id, b.id)] = e;
   }
   // Flight and train legs are planned journeys: their own times count, not an estimate.
@@ -95,7 +121,8 @@ function analyse(rows: Row[]): DayAnalysis {
 
 /** The day as it stands. */
 export async function dayAnalysis(db: Db, dateKey: string): Promise<DayAnalysis> {
-  return analyse(await dayRows(db, dateKey));
+  const rows = await dayRows(db, dateKey);
+  return analyse(rows, await roadsFor(db, rows));
 }
 
 /** Clashes a new or changed programme would make, as one-line titles in the person's language. */
@@ -104,7 +131,7 @@ export async function clashLines(db: Db, c: Candidate, locale: Locale): Promise<
   const place = c.placeId ? await db.place.findUnique({ where: { id: c.placeId }, select: { name: true, latitude: true, longitude: true } }) : null;
   const trip = await db.trip.findUnique({ where: { programmeId: c.id }, select: { ownKm: true, ownMinutes: true, legs: { select: { mode: true, departsAt: true, arrivesAt: true } } } });
   rows.push({ id: c.id, title: c.title, startsAt: c.startsAt, endsAt: c.endsAt, status: "planned", placeId: c.placeId, place, trip });
-  const day = analyse(rows);
+  const day = analyse(rows, await roadsFor(db, rows));
   const lines = day.issues.filter((i) => i.severity === "critical" && i.programmeIds.includes(c.id)).map((i) => issueText(i, locale).title);
   return [...new Set(lines)];
 }
@@ -115,7 +142,7 @@ export async function clashTitles(db: Db, c: Candidate): Promise<string[]> {
   const place = c.placeId ? await db.place.findUnique({ where: { id: c.placeId }, select: { name: true, latitude: true, longitude: true } }) : null;
   const trip = await db.trip.findUnique({ where: { programmeId: c.id }, select: { ownKm: true, ownMinutes: true, legs: { select: { mode: true, departsAt: true, arrivesAt: true } } } });
   rows.push({ id: c.id, title: c.title, startsAt: c.startsAt, endsAt: c.endsAt, status: "planned", placeId: c.placeId, place, trip });
-  const day = analyse(rows);
+  const day = analyse(rows, await roadsFor(db, rows));
   const others = new Set<string>();
   for (const i of day.issues) if (i.severity === "critical" && i.programmeIds.includes(c.id)) for (const id of i.programmeIds) if (id !== c.id) others.add(id);
   return rows.filter((r) => others.has(r.id)).map((r) => r.title);

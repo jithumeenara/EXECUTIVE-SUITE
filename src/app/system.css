@@ -1,0 +1,29 @@
+/* System configuration (Global Admin): the state of the Google key and the calls used. */
+@layer components {
+  .sys-state {
+    display: grid;
+    gap: 2px;
+    margin: 4px 0 12px;
+  }
+  .sys-state b {
+    font-size: 16px;
+    font-weight: 700;
+  }
+  .sys-state small,
+  .sys-usage small {
+    font-size: 14px;
+    color: var(--mute);
+  }
+  .sys-usage {
+    display: grid;
+    gap: 10px;
+    margin: 16px 0 0;
+    padding: 0;
+    list-style: none;
+  }
+  .sys-usage li {
+    display: grid;
+    gap: 2px;
+    overflow-wrap: anywhere;
+  }
+}

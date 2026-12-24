@@ -134,5 +134,11 @@ These add to `REBUILD.md`. Where they differ, this file wins.
       travel): flight, train, car or bus legs with times, the flight/train number, the PNR (kept
       locked, never on Telegram) and who picks the member up there (from the list, or a name and
       phone). The legs count in the clash check; a landing too close to the start is said in red.
+    - Road km from Google (owner's yes, 24 Dec; billing on): Routes API, Compute Routes Essentials
+      (driving, no traffic), asked once per pair of map points and kept in `road_routes` (180 days;
+      no road or no answer: tried again after a day). A page reads only what is kept and asks
+      after it has answered, so it never waits on Google. The office's own km/minutes win; without
+      a key or with Google off the straight-line estimate stays. The key is typed in Settings →
+      System (Global Admin), kept locked, never shown again; calls a day are capped (free amount).
     - Still to come: messages to the driver and people going along (phase 8). To ask the owner: the starting place of a day (the member's
       home?), a return trip with no programme after it, the tea break.
