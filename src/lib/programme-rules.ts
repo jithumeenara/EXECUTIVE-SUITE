@@ -8,8 +8,10 @@ import { istDayRange, parseDateKey, parseISTDateTime, toInputDateTime } from "@/
 type Say = keyof Dictionary["refusals"];
 
 export const KINDS = ["official", "wedding", "birthday", "function", "private"] as const;
-export type Kind = (typeof KINDS)[number];
-export const isKind = (v: unknown): v is Kind => typeof v === "string" && (KINDS as readonly string[]).includes(v);
+export type AppKind = (typeof KINDS)[number];
+export const isAppKind = (v: unknown): v is AppKind => typeof v === "string" && (KINDS as readonly string[]).includes(v);
+/** One of the app's own five, or the code of one the office added (src/lib/kinds.ts). */
+export type Kind = string;
 
 /** What is stored. "Over, not marked" is never stored: it comes from the clock. */
 export const STORED = ["planned", "attended", "missed", "cancelled", "postponed"] as const;
@@ -103,9 +105,10 @@ export function isPhone(v: string): boolean {
   return digits >= 6 && digits <= 15;
 }
 
-export function checkProgramme(input: Record<string, unknown>): ProgrammeCheck {
+/** `kinds`: the types that may be chosen now. */
+export function checkProgramme(input: Record<string, unknown>, kinds: readonly string[] = KINDS): ProgrammeCheck {
   const kind = input.kind;
-  if (!isKind(kind)) return { ok: false, say: "invalid", fields: ["kind"] };
+  if (typeof kind !== "string" || !kinds.includes(kind)) return { ok: false, say: "invalid", fields: ["kind"] };
   const title = text(input.title, 200);
   const date = text(input.date, 10);
   const start = text(input.start, 5);

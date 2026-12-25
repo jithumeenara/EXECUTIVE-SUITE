@@ -2,6 +2,7 @@
 // A text that starts with = + - @ tab or return gets a ' in front, so that no program can read it
 // as a formula even if the file is saved on as CSV. Numbers stay numbers. Money is whole rupees
 // (paise / 100), the amount over a limit in a column of its own, never a minus figure.
+import { kindName } from "@/lib/kinds";
 import type { Dictionary } from "@/i18n/dictionaries/en";
 import { fmt } from "@/i18n/format";
 import type { DaySheetData, FundLine, FundsReportData, AnswerStats, ProgrammesReportData } from "@/lib/report-data";
@@ -31,7 +32,7 @@ export function minutesWords(m: number | null, w: Pick<Words, "underMinute" | "m
 
 export function daySheetSheets(d: DaySheetData, w: Words, t: Dictionary): Sheet[] {
   const role = (r: string) => (t.trip.roles as Record<string, string>)[r] ?? r;
-  const kind = (k: string) => (t.prog.kinds as Record<string, string>)[k] ?? k;
+  const kind = (k: string) => kindName(t, k);
   const mode = (m: string) => (t.trip.modes as Record<string, string>)[m] ?? m;
   return [
     {
@@ -59,7 +60,7 @@ export function daySheetSheets(d: DaySheetData, w: Words, t: Dictionary): Sheet[
 }
 
 export function programmesSheets(r: ProgrammesReportData, w: Words, t: Dictionary): Sheet[] {
-  const kind = (k: string) => (t.prog.kinds as Record<string, string>)[k] ?? k;
+  const kind = (k: string) => kindName(t, k);
   const s = r.stats;
   return [
     {

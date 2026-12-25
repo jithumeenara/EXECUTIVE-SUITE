@@ -48,6 +48,7 @@ export default signedIn(async function SettingsPage({ user, searchParams }: Page
         <ListBox spaced>
           <ListRow href="/settings/member" icon="profile" tone="blue" title={s.memberRow} note={member ? `${t.member.titles[houseOf(member.post)]} · ${dmy(member.from)} – ${dmy(member.to)}` : s.notSet} />
           <ListRow href="/settings/bases" icon="home" tone="blue" title={t.stay.basesRow} note={bases?.list.length ? bases.list.map((b) => b.label || t.stay.kinds[b.kind]).join(" · ") : s.notSet} />
+          <ListRow href="/settings/kinds" icon="sparkle" tone="blue" title={t.kindSet.title} note={t.kindSet.rowNote} />
           <ListRow href="/settings/election" icon="ballot" tone="blue" title={f.election} note={election ? `${dmy(key(election.fromDay))} – ${dmy(key(election.toDay))}` : f.electionNone} />
         </ListBox>
 

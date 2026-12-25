@@ -15,6 +15,9 @@ import { getLocale } from "@/i18n/server";
 import { audit } from "@/server/audit";
 import { prepareUpload, removeStoredFile, storeFile, UploadRejected, type PreparedFile } from "@/server/files";
 import { inheritCrew } from "@/server/day-crew";
+import { kindByName, kindRows } from "@/server/kinds";
+import { cleanText } from "@/lib/fund-input";
+import { KIND_NAME_MAX, NEW_KIND, toChoose } from "@/lib/kinds";
 import { guarded } from "@/server/guarded";
 import { readNamedPlace, placeRow } from "@/server/places";
 import { clashLines } from "@/server/programme-plan";
@@ -45,7 +48,11 @@ export async function saveProgramme(_: ActionState, form: FormData): Promise<Act
   let stored: string | null = null;
   const result = await guarded(async () => {
     const user = await authorize();
-    const c = checkProgramme(Object.fromEntries(form));
+    const newKind = str(form, "kind") === NEW_KIND ? cleanText(form.get("newKind"), KIND_NAME_MAX) : null;
+    if (newKind === "") return refuse("kindName", ["newKind"]);
+    // One taken off the list stays only with a programme that has it already (checked below).
+    const rows = await kindRows();
+    const c = checkProgramme(Object.fromEntries(form), [...rows.map((k) => k.code), NEW_KIND]);
     if (!c.ok) return refuse(c.say, c.fields);
     const v = c.value;
     const id = str(form, "id");
@@ -64,6 +71,12 @@ export async function saveProgramme(_: ActionState, form: FormData): Promise<Act
 
     const file = await fileFrom(form);
     if (!file.ok) return file.result;
+    // Everything else is in order: only now a new type is added to the list.
+    if (newKind) {
+      const made = await kindByName(user, newKind);
+      if (!made.ok) return made.result;
+      v.kind = made.code;
+    }
     if (file.file) stored = await storeFile(file.file);
     const locale = await getLocale();
 
@@ -77,6 +90,7 @@ export async function saveProgramme(_: ActionState, form: FormData): Promise<Act
       const cur = editing ? await tx.programme.findUnique({ where: { id }, include: { place: { select: { name: true } }, _count: { select: { files: true } } } }) : null;
       if (editing && !cur) return refuse("gone");
       if (cur && String(cur.version) !== str(form, "version")) return refuse("stale");
+      if (!newKind && !toChoose(rows, cur?.kind).includes(v.kind)) return refuse("kindFirst", ["kind"]);
       if (cur && file.file && cur._count.files >= ATTACHMENTS_PER_PROGRAMME) return refuse("fileRefused", ["file"]);
 
       const placeId = keepPlace ? cur!.placeId : await placeRow(tx, place.found, user.id, v.kind === "private");

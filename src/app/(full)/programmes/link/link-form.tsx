@@ -5,11 +5,12 @@ import { useActionState, useState } from "react";
 import { Answer, Field } from "@/components/form";
 import { useT } from "@/i18n/client";
 import { fmt } from "@/i18n/format";
-import { FIRST_VALID, ORGANISER_KINDS, untilText, VALID_FOR } from "@/lib/organiser-link";
+import { FIRST_VALID, untilText, VALID_FOR } from "@/lib/organiser-link";
+import { kindName } from "@/lib/kinds";
 import { createOrganiserLink } from "./actions";
 
 /** Chooses how long the link works, makes it, and shows it once to copy or to send by WhatsApp. */
-export function LinkForm({ id, member }: { id: string; member: string | null }) {
+export function LinkForm({ id, member, kinds }: { id: string; member: string | null; kinds: string[] }) {
   const t = useT();
   const w = t.organiser;
   const [answer, run, pending] = useActionState(createOrganiserLink, null);
@@ -58,10 +59,10 @@ export function LinkForm({ id, member }: { id: string; member: string | null }) 
       <input type="hidden" name="id" value={id} />
       <fieldset className="kind-chips">
         <legend>{w.kindFor}</legend>
-        {ORGANISER_KINDS.map((k) => (
+        {kinds.map((k) => (
           <label key={k} className="kind-chip">
             <input type="radio" name="kind" value={k} required />
-            {t.prog.kinds[k]}
+            {kindName(t, k)}
           </label>
         ))}
       </fieldset>

@@ -1,5 +1,6 @@
 "use client";
 
+import { kindName as nameOfKind } from "@/lib/kinds";
 import Link from "next/link";
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { ActionForm, Field, TextInput } from "@/components/form";
@@ -103,7 +104,7 @@ export function MapScreen({ places, problem: first, list: asked }: { places: Map
   );
 }
 
-const kindName = (t: Dictionary, k: string) => (t.prog.kinds as Record<string, string>)[k] ?? k;
+const kindName = (t: Dictionary, k: string) => nameOfKind(t, k);
 
 /** "3 times attended · 1 upcoming · 2 works", or "Not visited yet". */
 function countsText(t: Dictionary, p: MapPlace): string {

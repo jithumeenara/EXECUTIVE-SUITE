@@ -7,7 +7,8 @@ import { prisma } from "@/lib/db";
 import { FIELD, openField } from "@/lib/field-crypto";
 import { isUuid } from "@/lib/ids";
 import { linkValue } from "@/lib/maps-link";
-import { isKind } from "@/lib/programme-rules";
+import { toChoose } from "@/lib/kinds";
+import { kindRows } from "@/server/kinds";
 import { toInputDateTime } from "@/lib/time";
 import { ProgrammeForm } from "../../programme-form";
 
@@ -24,10 +25,11 @@ export default signedIn(async function EditProgramme({ params }: PageProps<"/pro
       <PageHeader title={t.prog.edit} leading={<BackLink href={`/programmes/${p.id}`} label={t.prog.letterClose} close />} />
       <PageBody>
         <ProgrammeForm
+          kinds={toChoose(await kindRows(), p.kind)}
           values={{
             id: p.id,
             version: p.version,
-            kind: isKind(p.kind) ? p.kind : "official",
+            kind: p.kind,
             title: p.title,
             date: s.slice(0, 10),
             start: s.slice(11, 16),

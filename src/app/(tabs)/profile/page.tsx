@@ -1,3 +1,4 @@
+import { kindName as nameOfKind } from "@/lib/kinds";
 import { io } from "next/cache";
 import Link from "next/link";
 import "@/app/profile.css";
@@ -76,7 +77,7 @@ export default signedIn(async function ProfilePage({ searchParams }: PageProps<"
   const kinds = new Map<string, number>();
   for (const r of rows) kinds.set(r.kind, (kinds.get(r.kind) ?? 0) + 1);
   const places = new Set(rows.flatMap((r) => (r.placeId ? [r.placeId] : []))).size;
-  const kindName = (k: string) => (t.prog.kinds as Record<string, string>)[k] ?? k;
+  const kindName = (k: string) => nameOfKind(t, k);
 
   const left = termLeft(member.to, today);
   const f: FundTotals = tab === "year" ? totals.year : totals.term;

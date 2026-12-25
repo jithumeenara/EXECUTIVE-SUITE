@@ -6,6 +6,8 @@ import { fmt } from "@/i18n/format";
 import { getDictionary } from "@/i18n/server";
 import { prisma } from "@/lib/db";
 import { parseDateKey, todayKey } from "@/lib/time";
+import { toChoose } from "@/lib/kinds";
+import { kindRows } from "@/server/kinds";
 import { ProgrammeForm } from "../programme-form";
 
 const BACK = /^\/(calendar(\/\d{4}-\d{2}-\d{2})?|programmes|)$/;
@@ -13,7 +15,8 @@ const BACK = /^\/(calendar(\/\d{4}-\d{2}-\d{2})?|programmes|)$/;
 /** Add a programme, or an invitation (?invitation=1). A day can be given: ?date=YYYY-MM-DD. */
 export default signedIn(async function NewProgramme({ searchParams }: PageProps<"/programmes/new">) {
   await io();
-  const t = await getDictionary();
+  const [t, rows] = await Promise.all([getDictionary(), kindRows()]);
+  const kinds = toChoose(rows);
   const q = await searchParams;
   const one = (v: string | string[] | undefined) => (typeof v === "string" ? v : undefined);
   const asked = one(q.date);
@@ -28,7 +31,7 @@ export default signedIn(async function NewProgramme({ searchParams }: PageProps<
     <>
       <PageHeader title={invitation ? t.prog.addInvitation : t.prog.add} leading={<BackLink href={back} label={t.prog.letterClose} close />} />
       <PageBody>
-        <ProgrammeForm invitation={invitation} values={{ kind: "official", title: work ? fmt(t.today.inauguration, { work: work.name }).slice(0, 200) : "", date, start: "10:00", reach: "", place: work?.place ?? "", contactName: "", contactPhone: "", description: "", files: [] }} />
+        <ProgrammeForm kinds={kinds} invitation={invitation} values={{ kind: kinds.includes("official") ? "official" : kinds[0], title: work ? fmt(t.today.inauguration, { work: work.name }).slice(0, 200) : "", date, start: "10:00", reach: "", place: work?.place ?? "", contactName: "", contactPhone: "", description: "", files: [] }} />
       </PageBody>
     </>
   );

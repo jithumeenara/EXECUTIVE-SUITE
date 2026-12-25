@@ -1,3 +1,4 @@
+import { kindName } from "@/lib/kinds";
 import type { ReactNode } from "react";
 import { StatusDot, type Status } from "@/components/ui/status";
 import type { Dictionary } from "@/i18n/dictionaries/en";
@@ -40,7 +41,7 @@ const weekday = (key: string, days: readonly string[]) => days[new Date(`${key}T
 export function DaySheetView({ d, t }: { d: DaySheetData; t: Dictionary }) {
   const w = t.reports;
   const role = (r: string) => (t.trip.roles as Record<string, string>)[r] ?? r;
-  const kind = (k: string) => (t.prog.kinds as Record<string, string>)[k] ?? k;
+  const kind = (k: string) => kindName(t, k);
   const mode = (m: string) => (t.trip.modes as Record<string, string>)[m] ?? m;
   return (
     <>
@@ -137,7 +138,7 @@ export function DaySheetView({ d, t }: { d: DaySheetData; t: Dictionary }) {
 export function ProgrammesView({ r, t, cap }: { r: ProgrammesReportData; t: Dictionary; cap: number }) {
   const w = t.reports;
   const s = r.stats;
-  const kind = (k: string) => (t.prog.kinds as Record<string, string>)[k] ?? k;
+  const kind = (k: string) => kindName(t, k);
   if (s.total === 0) return <p className="rep-empty">{w.empty}</p>;
   return (
     <>

@@ -35,6 +35,9 @@
     flex-basis: 100%;
     margin-top: 6px;
   }
+  .kind-new {
+    flex-basis: 100%;
+  }
   .kind-chips legend {
     font-size: 15px;
     font-weight: 700;

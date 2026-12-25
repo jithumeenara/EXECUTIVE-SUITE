@@ -1,18 +1,19 @@
 "use client";
 
+import { useState } from "react";
 import { FilePick, withFile } from "@/components/file-pick";
 import { ActionForm, Field, TextInput, useInvalid } from "@/components/form";
 import { TimeField } from "@/components/time-field";
 import { HereButton } from "@/components/here-button";
 import { useT } from "@/i18n/client";
 import { ATTACHMENT_ACCEPT } from "@/lib/attachment-rules";
-import { KINDS, type Kind } from "@/lib/programme-rules";
+import { KIND_NAME_MAX, kindName, NEW_KIND } from "@/lib/kinds";
 import { saveProgramme } from "./actions";
 
 export interface FormValues {
   id?: string;
   version?: number;
-  kind: Kind;
+  kind: string;
   title: string;
   date: string;
   start: string;
@@ -27,18 +28,29 @@ export interface FormValues {
   files: string[];
 }
 
-function Kinds({ value }: { value: Kind }) {
+/** The office's own types, and one typed here for the first time. */
+function Kinds({ value, kinds }: { value: string; kinds: string[] }) {
   const t = useT();
   const bad = useInvalid("kind");
+  const [now, setNow] = useState(value);
   return (
     <fieldset className="kind-chips" aria-invalid={bad || undefined}>
       <legend>{t.prog.kind}</legend>
-      {KINDS.map((k) => (
+      {kinds.map((k) => (
         <label key={k} className="kind-chip">
-          <input type="radio" name="kind" value={k} defaultChecked={k === value} />
-          {t.prog.kinds[k]}
+          <input type="radio" name="kind" value={k} checked={k === now} onChange={() => setNow(k)} />
+          {kindName(t, k)}
         </label>
       ))}
+      <label className="kind-chip">
+        <input type="radio" name="kind" value={NEW_KIND} checked={now === NEW_KIND} onChange={() => setNow(NEW_KIND)} />
+        + {t.kindSet.add}
+      </label>
+      {now === NEW_KIND ? (
+        <div className="kind-new">
+          <TextInput name="newKind" aria-label={t.kindSet.name} placeholder={t.kindSet.name} maxLength={KIND_NAME_MAX} autoComplete="off" autoFocus required />
+        </div>
+      ) : null}
     </fieldset>
   );
 }
@@ -51,7 +63,7 @@ function Description({ value }: { value: string }) {
 const send = withFile(saveProgramme);
 
 /** The programme form (cal-07): kind, name, date, official start and the asked time, place, contact, description, file. */
-export function ProgrammeForm({ values, invitation = false }: { values: FormValues; invitation?: boolean }) {
+export function ProgrammeForm({ values, kinds, invitation = false }: { values: FormValues; kinds: string[]; invitation?: boolean }) {
   const t = useT();
   const w = t.prog;
   const editing = !!values.id;
@@ -74,7 +86,7 @@ export function ProgrammeForm({ values, invitation = false }: { values: FormValu
         </>
       ) : null}
       {invitation ? <input type="hidden" name="mode" value="invitation" /> : null}
-      <Kinds value={values.kind} />
+      <Kinds value={values.kind} kinds={kinds} />
       <Field label={w.title} htmlFor="title">
         <TextInput name="title" defaultValue={values.title} autoComplete="off" maxLength={200} required />
       </Field>

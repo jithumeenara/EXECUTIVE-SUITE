@@ -5,10 +5,12 @@ import { actorOf, type CurrentUser } from "@/lib/authz";
 import { prisma } from "@/lib/db";
 import { FIELD, sealField } from "@/lib/field-crypto";
 import { isUuid } from "@/lib/ids";
-import { isOrganiserKind, isToken, isValidFor, linkState, MAP_TRIES, OPEN_LINKS, plainText, TRIES, type LinkState, type OrganiserKind } from "@/lib/organiser-link";
+import { isToken, isValidFor, linkState, MAP_TRIES, OPEN_LINKS, plainText, TRIES, type LinkState } from "@/lib/organiser-link";
 import { parseMapsLink } from "@/lib/maps-link";
 import { checkProgramme } from "@/lib/programme-rules";
 import { appAudit, audit } from "@/server/audit";
+import { PRIVATE, toChoose } from "@/lib/kinds";
+import { kindRows } from "@/server/kinds";
 import { placeRow, readNamedPlace } from "@/server/places";
 
 // The one-time link for an organiser (DECISIONS 20). The token is the only key: 24 random bytes, kept
@@ -22,7 +24,7 @@ const DAY = 86_400_000;
 export async function makeLink(input: { id: string; minutes: number; kind: string; forWhom: string }, user: CurrentUser): Promise<{ ok: true; token: string; expiresAt: Date } | { ok: false; result: ActionResult }> {
   if (!isUuid(input.id) || !isValidFor(input.minutes)) return { ok: false, result: refuse("invalid") };
   const kind = input.kind;
-  if (!isOrganiserKind(kind)) return { ok: false, result: refuse("kindFirst", ["kind"]) };
+  if (kind === PRIVATE || !toChoose(await kindRows()).includes(kind)) return { ok: false, result: refuse("kindFirst", ["kind"]) };
   const token = randomBytes(24).toString("base64url");
   const forWhom = plainText(input.forWhom).trim().replace(/\s+/g, " ").slice(0, 120) || null;
   return prisma.$transaction(async (tx) => {
@@ -54,7 +56,7 @@ export async function endLink(id: string, user: CurrentUser): Promise<ActionResu
 
 export interface LinkRow {
   id: string;
-  kind: OrganiserKind;
+  kind: string;
   forWhom: string | null;
   byId: string | null;
   by: string | null;
@@ -72,13 +74,13 @@ export async function recentLinks(now: Date): Promise<LinkRow[]> {
     take: 30,
     select: { id: true, kind: true, forWhom: true, expiresAt: true, usedAt: true, endedAt: true, createdById: true, createdBy: { select: { name: true } }, programme: { select: { id: true, title: true } } },
   });
-  return rows.map((r) => ({ id: r.id, kind: isOrganiserKind(r.kind) ? r.kind : "function", forWhom: r.forWhom, byId: r.createdById, by: r.createdBy?.name ?? null, state: linkState(r, now), expiresAt: r.expiresAt, usedAt: r.usedAt, programme: r.programme }));
+  return rows.map((r) => ({ id: r.id, kind: r.kind, forWhom: r.forWhom, byId: r.createdById, by: r.createdBy?.name ?? null, state: linkState(r, now), expiresAt: r.expiresAt, usedAt: r.usedAt, programme: r.programme }));
 }
 
 /** What the organiser's page needs. An unknown token reads as "over": nobody learns which ones exist. */
-export async function linkByToken(token: string, now: Date): Promise<{ state: LinkState; expiresAt: Date | null; kind: OrganiserKind }> {
+export async function linkByToken(token: string, now: Date): Promise<{ state: LinkState; expiresAt: Date | null; kind: string }> {
   const l = isToken(token) ? await prisma.organiserLink.findUnique({ where: { tokenHash: hashOf(token) }, select: { usedAt: true, endedAt: true, expiresAt: true, kind: true } }) : null;
-  return l ? { state: linkState(l, now), expiresAt: l.expiresAt, kind: isOrganiserKind(l.kind) ? l.kind : "function" } : { state: "over", expiresAt: null, kind: "function" };
+  return l ? { state: linkState(l, now), expiresAt: l.expiresAt, kind: l.kind } : { state: "over", expiresAt: null, kind: "function" };
 }
 
 /** The organiser sends the programme: it becomes one invitation to decide, and the link is used up. */
@@ -94,7 +96,7 @@ export async function sendByLink(token: string, input: Record<string, unknown>):
   // The kind is the one the office chose, whatever the form says.
   const clean: Record<string, string> = Object.fromEntries(["title", "date", "start", "reach", "place", "contactName", "contactPhone", "description"].map((k) => [k, plainText(input[k])]));
   clean.kind = link.kind;
-  const c = checkProgramme(clean);
+  const c = checkProgramme(clean, [link.kind]);
   if (!c.ok) return refuse(c.say, c.fields);
   const v = c.value;
   if (v.startsAt.getTime() <= now.getTime()) return refuse("dayOver", ["date", "start"]);

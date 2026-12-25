@@ -4,11 +4,10 @@ import { ActionForm, Field, TextInput } from "@/components/form";
 import { HereButton } from "@/components/here-button";
 import { TimeField } from "@/components/time-field";
 import { useT } from "@/i18n/client";
-import type { OrganiserKind } from "@/lib/organiser-link";
 import { sendProgramme } from "./actions";
 
 /** The programme as the organiser writes it. The answer never says whether the time is free. */
-export function OrganiserForm({ token, kind, today }: { token: string; kind: OrganiserKind; today: string }) {
+export function OrganiserForm({ token, kind, today }: { token: string; kind: string; today: string }) {
   const t = useT();
   const w = t.prog;
   const o = t.organiser;
@@ -17,7 +16,7 @@ export function OrganiserForm({ token, kind, today }: { token: string; kind: Org
       <input type="hidden" name="token" value={token} />
       {/* Chosen by the office when it made the link. */}
       <p className="add-kind">
-        {w.kind}: <b>{w.kinds[kind]}</b>
+        {w.kind}: <b>{kind}</b>
       </p>
       <Field label={w.title} htmlFor="title">
         <TextInput name="title" autoComplete="off" maxLength={200} required />

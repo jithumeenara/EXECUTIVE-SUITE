@@ -671,6 +671,21 @@ model FundYear {
 
 /// A category the office names itself. Its amount is optional and covers a financial year (each),
 /// the whole term, or its own dates.
+/// The office's own types of programme. programmes.kind and organiser_links.kind point here (foreign
+/// keys in the migration). name null: the app's own word.
+model ProgrammeKind {
+  code        String   @id
+  name        String?
+  position    Int      @default(0)
+  active      Boolean  @default(true)
+  version     Int      @default(1)
+  createdById String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @default(now()) @updatedAt
+
+  @@map("programme_kinds")
+}
+
 model FundCategory {
   id          String               @id @default(uuid(7)) @db.Uuid
   fundId      String               @db.Uuid

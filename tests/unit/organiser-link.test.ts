@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isToken, isValidFor, linkState, ORGANISER_KINDS, plainText } from "@/lib/organiser-link";
+import { isToken, isValidFor, linkState, plainText } from "@/lib/organiser-link";
 
 describe("the organiser's link", () => {
   const now = new Date("2027-01-10T06:00:00Z");
@@ -10,10 +10,9 @@ describe("the organiser's link", () => {
     expect(linkState({ usedAt: null, endedAt: at(-1), expiresAt: at(9) }, now)).toBe("over");
     expect(linkState({ usedAt: at(-1), endedAt: null, expiresAt: at(9) }, now)).toBe("used");
   });
-  it("takes only the offered lengths and kinds", () => {
+  it("takes only the offered lengths", () => {
     expect([15, 20, 60, 1440].every(isValidFor)).toBe(true);
     for (const n of [0, -15, 16, 999999, NaN]) expect(isValidFor(n)).toBe(false);
-    expect(ORGANISER_KINDS).not.toContain("private");
   });
   it("knows a token by its shape and takes hidden signs out of what is typed", () => {
     expect(isToken("a".repeat(32))).toBe(true);

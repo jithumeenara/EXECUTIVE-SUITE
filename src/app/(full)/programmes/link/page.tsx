@@ -11,6 +11,8 @@ import { toInputDateTime } from "@/lib/time";
 import { getMember } from "@/server/member";
 import type { CurrentUser } from "@/lib/authz";
 import { nameFor } from "@/server/hidden-admin";
+import { kindName, PRIVATE, toChoose } from "@/lib/kinds";
+import { kindRows } from "@/server/kinds";
 import { recentLinks, type LinkRow } from "@/server/organiser-links";
 import { endOrganiserLink } from "./actions";
 import { LinkForm } from "./link-form";
@@ -19,7 +21,7 @@ import { LinkForm } from "./link-form";
 export default signedIn(async function OrganiserLinks({ user }: { user: CurrentUser }) {
   const shown = await nameFor(user);
   await io();
-  const [t, links, member] = await Promise.all([getDictionary(), recentLinks(new Date()), getMember()]);
+  const [t, links, member, kinds] = await Promise.all([getDictionary(), recentLinks(new Date()), getMember(), kindRows()]);
   const w = t.organiser;
   const at = (d: Date) => {
     const [day, time] = toInputDateTime(d).split("T");
@@ -31,7 +33,7 @@ export default signedIn(async function OrganiserLinks({ user }: { user: CurrentU
       <PageHeader title={w.pageTitle} leading={<BackLink href="/programmes?f=invitations" label={t.common.back} />} />
       <PageBody>
         <p className="note">{w.pageLead}</p>
-        <LinkForm id={randomUUID()} member={member?.name ?? null} />
+        <LinkForm id={randomUUID()} member={member?.name ?? null} kinds={toChoose(kinds).filter((k) => k !== PRIVATE)} />
         {links.length ? (
           <>
             <SectionTitle>{w.recent}</SectionTitle>
@@ -41,7 +43,7 @@ export default signedIn(async function OrganiserLinks({ user }: { user: CurrentU
                   <Link key={l.id} href={`/programmes/${l.programme.id}`} className="list-row">
                     <span>
                       {l.programme.title}
-                      <small>{[t.prog.kinds[l.kind], l.forWhom, says(l)].filter(Boolean).join(" · ")}</small>
+                      <small>{[kindName(t, l.kind), l.forWhom, says(l)].filter(Boolean).join(" · ")}</small>
                     </span>
                     <Arrow />
                   </Link>
@@ -49,7 +51,7 @@ export default signedIn(async function OrganiserLinks({ user }: { user: CurrentU
                   <div key={l.id} className="list-row">
                     <span>
                       {l.forWhom ?? w.noName}
-                      <small>{[t.prog.kinds[l.kind], says(l), shown(l.byId, l.by)].filter(Boolean).join(" · ")}</small>
+                      <small>{[kindName(t, l.kind), says(l), shown(l.byId, l.by)].filter(Boolean).join(" · ")}</small>
                     </span>
                     {l.state === "open" ? (
                       <AskForm action={endOrganiserLink} ask={t.ask.end} about={l.forWhom ?? w.noName} values={{ id: l.id }} className="link-end press">

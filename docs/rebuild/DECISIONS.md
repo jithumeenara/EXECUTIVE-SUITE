@@ -384,3 +384,13 @@ These add to `REBUILD.md`. Where they differ, this file wins.
     the bridge", then a pasted Google Maps link or the phone's position. The link is kept as pasted (Google's own
     https hosts only, `places.link`) and a tap opens it; no "fetch" button. It is read for the position while
     the programme is saved; when it does not tell, the link is kept all the same. The organiser's form has both too.
+53. **Times have AM and PM, in both languages (owner, 25 Dec 2026):** on every page, in messages and in reports
+    ("6:05 PM", `clockWords`); this replaces "രാവിലെ / വൈകിട്ട്" beside a time. A time field (`TimeField`) opens
+    hours, minutes and AM / PM with the time chosen before already marked; it can be typed too. "Be there by" has
+    a "=" button: the same time as the official start, and it follows when the start is changed. Left empty it is
+    the same as well.
+54. **The types of a programme are the office's own list (owner, 25 Dec 2026):** Settings → "Types of programme",
+    and "Add a type" right in the programme form. Added, renamed and taken off by every office login
+    (`programme_kinds`, `src/server/kinds.ts`). One taken off is no longer offered; programmes that have it keep
+    it, and the same name typed again brings it back. "Private" cannot be renamed or taken off: it hides the
+    programme, and an organiser is never offered it. A name typed by the office is the same in both languages.

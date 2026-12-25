@@ -11,6 +11,8 @@ import { dictionaryFor } from "@/i18n/server";
 import { untilText } from "@/lib/organiser-link";
 import { todayKey } from "@/lib/time";
 import { getMember } from "@/server/member";
+import { kindName, withKinds } from "@/lib/kinds";
+import { kindRows } from "@/server/kinds";
 import { linkByToken } from "@/server/organiser-links";
 import { OrganiserForm } from "./organiser-form";
 
@@ -43,7 +45,7 @@ export default suspended(async function OrganiserPage({ params, searchParams }: 
           <>
             <h1>{member ? fmt(o.titleFor, { member: member.name }) : o.title}</h1>
             <p className="note">{fmt(o.lead, { time: untilText(link.expiresAt, new Date()) })}</p>
-            <OrganiserForm token={token} kind={link.kind} today={todayKey()} />
+            <OrganiserForm token={token} kind={kindName(withKinds(t, await kindRows()), link.kind)} today={todayKey()} />
           </>
         ) : (
           <>

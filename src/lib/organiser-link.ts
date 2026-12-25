@@ -1,6 +1,5 @@
 // The one-time link for an organiser (DECISIONS 20). Pure: rules shared by the pages and the server.
 import { clockWords, dmy } from "@/i18n/format";
-import { KINDS, type Kind } from "@/lib/programme-rules";
 import { istDateKey, toInputDateTime } from "@/lib/time";
 
 /** How long a link may work, in minutes. */
@@ -14,10 +13,6 @@ export const TRIES = 30;
 export const MAP_TRIES = 6;
 /** Links one login can have open at the same time. */
 export const OPEN_LINKS = 20;
-/** An organiser never sends a private programme. */
-export const ORGANISER_KINDS = KINDS.filter((k): k is Exclude<Kind, "private"> => k !== "private");
-export type OrganiserKind = (typeof ORGANISER_KINDS)[number];
-export const isOrganiserKind = (v: unknown): v is OrganiserKind => (ORGANISER_KINDS as readonly unknown[]).includes(v);
 
 /** base64url of 24 random bytes. */
 export const isToken = (v: unknown): v is string => typeof v === "string" && /^[A-Za-z0-9_-]{32}$/.test(v);
