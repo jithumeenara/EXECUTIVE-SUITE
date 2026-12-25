@@ -204,7 +204,11 @@
     white-space: pre-line;
   }
   .prog-history {
-    margin-top: 16px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 44px;
+    margin-top: 12px;
     font-size: 13px;
     color: var(--mute);
   }

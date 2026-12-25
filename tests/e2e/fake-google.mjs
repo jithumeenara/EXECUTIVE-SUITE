@@ -4,7 +4,7 @@ import https from "node:https";
 import { createHash } from "node:crypto";
 import { syncBuiltinESMExports } from "node:module";
 import { EventEmitter } from "node:events";
-import { appendFileSync, existsSync, readFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, rmSync } from "node:fs";
 
 // Only ever inside the test server: refuse to load beside any other database.
 if (!/\/executive_suite_mp_e2e$/.test(process.env.DATABASE_URL ?? "")) throw new Error("fake-google.mjs is for the e2e test server only");
@@ -108,6 +108,13 @@ globalThis.fetch = function fetch(input, init) {
   // Telegram cannot be reached while this file is there (tests/e2e/telegram.ts, telegramDown).
   if (existsSync(`${TG_DIR}/down`)) return Promise.reject(new TypeError("fetch failed"));
   if (m[2] === "getMe") return m[1].includes("wrong") ? no(401, "Unauthorized") : reply({ id: 1, is_bot: true, username: "es_test_bot" });
+  // Another program's address is on the bot while this file is there (tests/e2e/telegram.ts, webhookLeft).
+  if (m[2] === "getUpdates" && existsSync(`${TG_DIR}/webhook`)) return no(409, "Conflict: can't use getUpdates method while webhook is active; use deleteWebhook to delete the webhook first");
+  if (m[2] === "deleteWebhook") {
+    rmSync(`${TG_DIR}/webhook`, { force: true });
+    appendFileSync(`${TG_DIR}/sent.jsonl`, `${JSON.stringify({ method: m[2], ...params })}\n`);
+    return reply(true);
+  }
   if (m[2] === "getUpdates") {
     const inbox = existsSync(`${TG_DIR}/inbox.json`) ? JSON.parse(readFileSync(`${TG_DIR}/inbox.json`, "utf8")) : [];
     return reply(inbox.filter((u) => u.update_id >= (params.offset ?? 0)));

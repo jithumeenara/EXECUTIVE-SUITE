@@ -6,7 +6,7 @@ import { query, signedInPage } from "./helpers";
 // field under 16 px (the iPhone would zoom), no button text cut off, no console error.
 
 const WIDTHS = [360, 390, 412] as const;
-const GA = ["/settings/alerts", "/settings/history", "/settings/system", "/settings/security"];
+const GA = ["/settings/alerts", "/settings/history", "/settings/system", "/settings/privacy", "/settings/security"];
 
 async function paths(): Promise<string[]> {
   const id = async (sql: string) => (await query<{ id: string }>(sql))[0]?.id;

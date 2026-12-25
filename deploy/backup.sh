@@ -19,14 +19,32 @@ NAME="es-$(date -u +%Y%m%dT%H%M%SZ).dump.gpg"
 OUT="$DIR/$NAME"
 # gpg wants a home it can write to; the service sees every other folder read-only.
 export GNUPGHOME="$(mktemp -d)"
-trap 'rm -f "$OUT.part"; rm -rf "$GNUPGHOME"' EXIT
+
+# The System page shows the last backup: "backup" with its size, or "backup-failed". Only this one
+# row is written, and a database that cannot be reached never spoils the copy itself.
+tell() {
+  psql -X -q -v ON_ERROR_STOP=1 -v name="$1" -v detail="$2" --dbname="$DB" >/dev/null 2>&1 <<'SQL' || true
+INSERT INTO worker_heartbeats ("name", "startedAt", "beatAt", "detail")
+VALUES (:'name', now() AT TIME ZONE 'utc', now() AT TIME ZONE 'utc', :'detail')
+ON CONFLICT ("name") DO UPDATE SET "startedAt" = EXCLUDED."startedAt", "beatAt" = EXCLUDED."beatAt", "detail" = EXCLUDED."detail";
+SQL
+}
+finish() {
+  local code=$?
+  rm -f "$OUT.part"
+  rm -rf "$GNUPGHOME"
+  [[ $code -eq 0 ]] || tell backup-failed "$code"
+}
+trap finish EXIT
 
 pg_dump --format=custom --no-owner --dbname="$DB" \
   | gpg --batch --yes --quiet --pinentry-mode loopback --symmetric --cipher-algo AES256 \
         --passphrase-file "$KEY" -o "$OUT.part"
-# Proof that it opens and holds a table list, before it counts as a backup.
-gpg --batch --quiet --pinentry-mode loopback --passphrase-file "$KEY" -d "$OUT.part" | pg_restore -l >/dev/null
+# Proof that it opens to the end and holds a table list, before it counts as a backup (pg_restore
+# stops after the list: the rest is read too, or gpg would report a broken pipe).
+gpg --batch --quiet --pinentry-mode loopback --passphrase-file "$KEY" -d "$OUT.part" | { pg_restore -l >/dev/null && cat >/dev/null; }
 mv "$OUT.part" "$OUT"
+tell backup "$(stat -c %s "$OUT")"
 echo "Backup written: $NAME ($(stat -c %s "$OUT") bytes)"
 
 # Old ones: older than KEEP_DAYS, but the newest KEEP_MIN always stay.

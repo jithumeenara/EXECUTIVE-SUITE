@@ -1395,7 +1395,14 @@
     background: var(--noT);
     color: var(--noI);
   }
+  .history-list {
+    list-style: none;
+  }
+  .history-list > li + li > .history-row {
+    border-top: 1px solid var(--line);
+  }
   .history-row {
+    overflow-wrap: anywhere;
     padding: 10px 14px;
   }
   .history-row + .history-row {

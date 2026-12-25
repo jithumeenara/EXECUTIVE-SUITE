@@ -5,12 +5,12 @@ import { may, type Role } from "@/lib/roles";
 // with every page, so the ones of the Global Admin's own pages are left out for everybody else.
 
 /** Whole parts that only the Global Admin's pages use in the browser. */
-const PARTS = ["system", "history", "logins", "alertsPage"] as const;
+const PARTS = ["system", "history", "logins", "alertsPage", "privacy"] as const;
 /** Single words of parts that everybody uses. */
 const WORDS = {
-  settings: ["gaOnly", "gaNote", "adminNote", "alerts", "alertsCount", "history", "historyNote"],
+  settings: ["gaOnly", "gaNote", "adminNote", "alerts", "alertsCount", "history", "historyNote", "privacy", "privacyNote"],
   security: ["twoStep", "twoStepNote", "twoStepIsOn", "setUp", "scan", "qr", "orType", "spare", "turnOn", "turnOff", "codeOrSpare", "guessed"],
-  refusals: ["notGa", "twoStepOn", "twoStepOff"],
+  refusals: ["notGa", "twoStepOn", "twoStepOff", "botOk", "botNoWorker", "botElsewhere", "monthsAsk", "lookShort"],
   people: ["needsLogin", "needsLoginHint", "otherLogins", "deleteHintLogin", "offNoteLogin"],
 } as const;
 

@@ -366,3 +366,17 @@ These add to `REBUILD.md`. Where they differ, this file wins.
     never by the address (`member_bases`, `src/server/bases.ts`). This replaces the one home and one office of
     points 28 and 35. One that a coming night or trip uses is not taken off, nor the usual one until another is chosen for that; old days keep its name. At most
     12 altogether.
+48. **Telegram says when it is connected (owner, 25 Dec 2026).** While the link is open the page asks every 3
+    seconds and turns to "Connected" by itself, then offers the test message. An address another program left on
+    the bot (as the old app did) keeps the messages away: the worker takes it off, with the waiting messages kept
+    (`getUpdates` in `src/server/telegram/api.ts`). System has "Check the bot".
+49. **Every change of a programme and of a work can be read (owner, 25 Dec 2026)** by every office login: a tap on
+    the last-change line of a programme, or "All changes" under a work's details. In the reader's language, with
+    old and new values (`src/lib/history-lines.ts`); ids are never shown, a phone number is only "changed", the
+    Global Admin reads "The office". A new `action` or field gets its word in `itemHistory`.
+50. **Personal data page (owner, 25 Dec 2026)**, Global Admin only (`/settings/privacy`, REBUILD 15a): after how
+    many months the phone numbers of finished programmes go (contact and pickup; the names stay; nothing goes
+    until months are chosen, and it asks first with the number of programmes), one person's data to look up,
+    correct and download, who answers questions, and what to do after a leak. What was looked up is not logged.
+51. **The nightly backup is shown on System (owner, 25 Dec 2026):** when, how big, red when it failed or is older
+    than 26 hours. `deploy/backup.sh` writes the rows `backup` and `backup-failed` in `worker_heartbeats`.

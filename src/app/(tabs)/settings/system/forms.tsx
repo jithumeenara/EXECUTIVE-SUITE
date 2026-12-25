@@ -4,7 +4,7 @@ import { Icon } from "@/components/ui/icons";
 import { ActionForm, Field, AskForm, QuickForm, TextInput } from "@/components/form";
 import { useT } from "@/i18n/client";
 import { fmt } from "@/i18n/format";
-import { saveBot, saveGoogleKey, setDailyLimit, setGoogleOn } from "./actions";
+import { checkBot, saveBot, saveGoogleKey, setDailyLimit, setGoogleOn } from "./actions";
 
 /** A Google key: typed once, never shown again. */
 export function KeyForm({ which, set, was }: { which: "server" | "browser"; set: boolean; was: string }) {
@@ -48,6 +48,16 @@ export function LimitForm({ limit, free, was }: { limit: string; free: number; w
       <Field label={w.limit} hint={fmt(w.limitHint, { n: free })} htmlFor="limit">
         <TextInput name="limit" inputMode="numeric" maxLength={4} defaultValue={limit} hint />
       </Field>
+    </ActionForm>
+  );
+}
+
+/** Asks Telegram and the worker whether the bot works now. */
+export function CheckBot() {
+  const w = useT().system;
+  return (
+    <ActionForm action={checkBot} submit={w.checkBot} working={w.checking} className="sys-check">
+      {null}
     </ActionForm>
   );
 }

@@ -32,6 +32,8 @@ vi.mock("@/lib/db", () => ({
 
 const { setRecipient } = await import("@/app/(tabs)/settings/alerts/actions");
 const { saveLimits } = await import("@/app/(tabs)/settings/alerts/actions");
+const { findPerson, saveContact, saveMonths } = await import("@/app/(tabs)/settings/privacy/actions");
+const { checkBot } = await import("@/app/(tabs)/settings/system/actions");
 const { saveBot } = await import("@/app/(tabs)/settings/system/actions");
 const { addLoginTo, submitPerson } = await import("@/app/(tabs)/settings/people/actions");
 const { labelLogin, switchLogin, newPassword, renameLogin, untilLogin, removeLogin } = await import("@/app/(tabs)/settings/logins/actions");
@@ -47,6 +49,10 @@ const CALLS = [
   ["setRecipient", () => setRecipient(null, form({ alert: "fileStuck", who: "driver", on: "1", was: "0" }))],
   ["saveLimits", () => saveLimits(null, form({ decisionDays: "30", completionDays: "", noPaymentDays: "", leadMinutes: "" }))],
   ["saveBot", () => saveBot(null, form({ remove: "1", was: "none" }))],
+  ["checkBot", () => checkBot()],
+  ["saveContact", () => saveContact(null, form({ contact: "X", was: "" }))],
+  ["saveMonths", () => saveMonths(null, form({ months: "12", was: "" }))],
+  ["findPerson", async () => (await findPerson(null, form({ who: "Somebody" })))?.result],
   ["labelLogin", () => labelLogin(null, form({ id: "u2", label: "executive", was: "pa" }))],
   ["addLoginTo", () => addLoginTo(null, form({ id: ID, username: "x_one", password: "long-enough-pw", label: "pa" }))],
   // Adding a person is everybody's; with a login it is the Global Admin's.

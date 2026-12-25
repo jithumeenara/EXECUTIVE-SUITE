@@ -9,7 +9,7 @@ import "dotenv/config";
 import { prisma } from "@/lib/db";
 import { runAlertJobs } from "@/server/alert-jobs";
 import { showAnswers } from "@/server/alert-send";
-import { botToken, telegramCall, TelegramError } from "@/server/telegram/api";
+import { botToken, getUpdates, telegramCall, TelegramError } from "@/server/telegram/api";
 import { handleUpdate } from "@/server/telegram/bot";
 import { beat } from "@/server/worker-status";
 
@@ -23,7 +23,7 @@ const log = (...args: unknown[]) => console.log(new Date().toISOString(), ...arg
 const says = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
 async function read(token: string, offset: number, timeout: number): Promise<number> {
-  const updates = await telegramCall<{ update_id: number }[]>("getUpdates", { offset, timeout, allowed_updates: ["message", "callback_query"] }, { token, timeoutMs: (timeout + 10) * 1000 });
+  const updates = await getUpdates<{ update_id: number }>(token, offset, timeout);
   telegram = "polling";
   for (const u of updates) {
     offset = u.update_id + 1;

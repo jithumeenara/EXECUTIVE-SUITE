@@ -11,6 +11,7 @@ import { guarded } from "@/server/guarded";
 import { telegramCall, TelegramError } from "@/server/telegram/api";
 import { BOT_NAME } from "@/server/telegram/settings";
 import { wakeRoads } from "@/server/road-routes";
+import { workerStatus } from "@/server/worker-status";
 import { getSecret } from "@/server/system-settings";
 
 // System configuration, Google part (Global Admin only, checked here). The key is sealed with
@@ -137,6 +138,25 @@ export async function setDailyLimit(_: ActionState, form: FormData): Promise<Act
 const BOT = "telegram.botToken";
 const BOT_TOKEN = /^\d{5,15}:[A-Za-z0-9_-]{30,80}$/;
 const BotInput = z.object({ token: z.string().max(200).optional(), remove: z.enum(["1"]).optional(), was: z.string().max(40) });
+
+/** Does the bot work now? Telegram knows the token, and the worker reads its messages. */
+export async function checkBot(): Promise<ActionResult> {
+  const result = await guarded(async () => {
+    await authorize("system");
+    const token = await getSecret(BOT);
+    if (!token) return refuse("telegramOff");
+    try {
+      await telegramCall("getMe", {}, { token });
+    } catch (err) {
+      const code = err instanceof TelegramError ? err.code : 0;
+      return refuse(code === 401 || code === 404 ? "botWrong" : "botNoReach");
+    }
+    const worker = await workerStatus(new Date());
+    return worker.telegram === "polling" ? done("botOk") : refuse(worker.running ? "botElsewhere" : "botNoWorker");
+  });
+  revalidatePath("/settings/system");
+  return result;
+}
 
 /** Saves (or with remove=1 takes away) the Telegram bot; Telegram is asked for its name first. */
 export async function saveBot(_: ActionState, form: FormData): Promise<ActionResult> {

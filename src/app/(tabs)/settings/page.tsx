@@ -98,6 +98,7 @@ export default signedIn(async function SettingsPage({ user, searchParams }: Page
             <ListBox spaced>
               <ListRow href="/settings/alerts" icon="bell" tone="red" title={s.alerts} note={fmt(s.alertsCount, { n: ALERT_KEYS.length })} />
               <ListRow href="/settings/history" icon="history" tone="violet" title={s.history} note={s.historyNote} />
+              <ListRow href="/settings/privacy" icon="lock" tone="green" title={s.privacy} note={s.privacyNote} />
               <ListRow href="/settings/system" icon="system" tone="grey" title={t.system.row} note={t.system.rowNote} />
             </ListBox>
     </>

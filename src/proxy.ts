@@ -21,4 +21,4 @@ export async function proxy(request: NextRequest) {
 
 // The Global Admin pages (keep in step with the pages that call signedIn(..., power)). Written out:
 // Next.js reads this list when it builds.
-export const config = { matcher: ["/settings/alerts", "/settings/logins", "/settings/logins/:path*", "/settings/history", "/settings/system"] };
+export const config = { matcher: ["/settings/alerts", "/settings/logins", "/settings/logins/:path*", "/settings/history", "/settings/system", "/settings/privacy"] };

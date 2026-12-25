@@ -14,17 +14,34 @@ export function LinkForm() {
   const [state, run, pending] = useActionState(startLink, null);
   const router = useRouter();
   const waiting = !!state?.url;
-  // Back from Telegram: show whether it is linked now.
+  const [over, setOver] = useState(false);
+  // While the link is open: asked every 3 seconds whether Start was pressed, and at once when the
+  // person comes back from Telegram. The page itself then shows "Connected".
   useEffect(() => {
     if (!waiting) return;
-    const back = () => document.visibilityState === "visible" && router.refresh();
-    document.addEventListener("visibilitychange", back);
-    return () => document.removeEventListener("visibilitychange", back);
+    const look = () => document.visibilityState === "visible" && router.refresh();
+    const every = setInterval(look, 3_000);
+    const end = setTimeout(() => {
+      clearInterval(every);
+      setOver(true);
+    }, 10 * 60_000);
+    document.addEventListener("visibilitychange", look);
+    return () => {
+      clearInterval(every);
+      clearTimeout(end);
+      document.removeEventListener("visibilitychange", look);
+    };
   }, [waiting, router]);
   if (state?.url)
     return (
       <div className="tg-link" role="status">
         <p>{w.linkReady}</p>
+        <p className={over ? "sys-stop" : "tg-wait"}>{over ? w.linkOver : w.waiting}</p>
+        {over ? (
+          <button type="button" className="btn-big btn-sec" onClick={() => location.reload()}>
+            {w.again}
+          </button>
+        ) : null}
         <a className="btn-big btn-pri" href={state.url} target="_blank" rel="noopener noreferrer">
           {w.openTelegram}
         </a>
@@ -59,7 +76,7 @@ export function LinkedButtons() {
   const w = t.myAlerts;
   return (
     <>
-      <ActionForm action={testTelegram} submit={w.test} working={w.working}>
+      <ActionForm action={testTelegram} className="tg-test" submit={w.test} working={w.working}>
         {null}
       </ActionForm>
       <AskForm action={endLink} ask={t.ask.end} about={w.end} values={{}} className="prog-delete press">

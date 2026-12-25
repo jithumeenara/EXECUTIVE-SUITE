@@ -195,7 +195,7 @@ export default signedIn(async function ProgrammePage({ params, searchParams, use
             </div>
           ) : null}
 
-          {p.last ? <p className="prog-history">{fmt(p.last.name ? w.history : w.historyApp, { name: shown(p.last.byId, p.last.name) ?? "", when: `${formatDate(p.last.at)}, ${formatTime(p.last.at)}` })}</p> : null}
+          {p.last ? <Link href={`/programmes/${p.id}/history`} className="prog-history press"><Icon name="history" /><span>{fmt(p.last.name ? w.history : w.historyApp, { name: shown(p.last.byId, p.last.name) ?? "", when: `${formatDate(p.last.at)}, ${formatTime(p.last.at)}` })}</span><Arrow /></Link> : null}
           {trip ? null : nearHere}
     </>
   );
