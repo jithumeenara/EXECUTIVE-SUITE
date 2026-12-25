@@ -14,6 +14,24 @@ import { getSecret, getSetting } from "@/server/system-settings";
 /** Switched off in System configuration: every Google call stops, the keys stay saved. */
 const mapsOff = cache(async () => (await getSetting("maps.enabled").catch(() => null)) === "off");
 
+export const mapsSwitchedOff = mapsOff;
+
+/** The key of the map page (Maps JavaScript API). A browser has to have it: in Google Cloud it is limited to this site's address. Given out only by /api/map-frame. */
+export const browserKey = cache(async (): Promise<string | null> => {
+  if (await mapsOff()) return null;
+  const key = await getSecret("maps.browserKey").catch(() => null);
+  // It is written into a page: letters, digits, - and _ only.
+  return key && /^[A-Za-z0-9_-]{30,80}$/.test(key) ? key : null;
+});
+
+/** Is anything left of today's and this month's free amount? Takes nothing. */
+export async function mapCallsLeft(call: MapsCall): Promise<boolean> {
+  const day = todayKey();
+  const count = (startsWith: string) => prisma.reminderLog.count({ where: { key: { startsWith } } });
+  const [today, month] = await Promise.all([count(keyOf(call, day)), count(`maps:${call}:${day.slice(0, 8)}`)]);
+  return today < dayLimit(call, await getSetting("maps.dailyLimit").catch(() => null)) && month < monthLimit(call);
+}
+
 export async function mapsKey(): Promise<string | null> {
   if (await mapsOff()) return null;
   return (await getSecret("maps.apiKey").catch(() => null)) || process.env.GOOGLE_MAPS_API_KEY?.trim() || null;

@@ -203,3 +203,14 @@ These add to `REBUILD.md`. Where they differ, this file wins.
       near its place: three stand open, the rest with one tap.
     - Not built: a message at the moment the member comes near, which needs Telegram live location.
     - When a page fails, it says so in one line with "Try again"; the rest of the app stays.
+19. **Map and places (phase 11, 25 Dec 2026).**
+    - Google's script runs only inside a frame of its own (`/api/map-frame`) with its own policy; the
+      app's pages keep theirs. It needs a second key, the map key: limited in Google Cloud to the
+      site's address and to the Maps JavaScript API. The Global Admin saves it under System.
+    - Free use only: at most 9,000 openings a month and 300 a day (Google's free amount is 10,000).
+      Past that, without a key, switched off or when Google fails, the same places are in a list with
+      one line that says why. Changing a filter opens no new map.
+    - Attended and coming programmes only; private, cancelled and not attended ones are never there.
+    - "Use where I am now" (owner, 25 Dec 2026): on the programme, work and place forms. One tap, one
+      reading of the phone's position, written into the field as "name @ position"; nothing is sent
+      or kept until the form is saved. A reading less exact than 200 m is refused.

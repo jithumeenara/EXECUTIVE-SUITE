@@ -190,3 +190,8 @@ App: `npm run dev` on port **3002**. End-to-end tests: port **3200**, database
   straight lines only, never a Google call. `dueOnTheWay` makes the one message of a travel day
   (key `onTheWay:<day>`); private programmes stay out of the way. The lists on the day and programme
   pages are `NearWorks`. `error.tsx` in `(tabs)` and `(full)` shows `PageError`.
+- Map (DECISIONS 19): `/map` (`src/server/map-data.ts`, rules pure in `src/lib/map-places.ts`) talks to the
+  frame `/api/map-frame` + `public/map-frame.js` by postMessage only. `browserKey()` leaves the server only
+  through that route, after `claimMapsCall("map")`. Private programmes never reach either.
+- "Use where I am now": `HereButton` writes `withPosition(name, lat, lng)` into a field; the server reads
+  it back with `namedSpot` (`src/lib/maps-link.ts`), no Google call.

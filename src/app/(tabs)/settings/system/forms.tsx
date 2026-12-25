@@ -6,22 +6,23 @@ import { useT } from "@/i18n/client";
 import { fmt } from "@/i18n/format";
 import { saveBot, saveGoogleKey, setDailyLimit, setGoogleOn } from "./actions";
 
-/** The server key: typed once, never shown again. */
-export function KeyForm({ set, was }: { set: boolean; was: string }) {
+/** A Google key: typed once, never shown again. */
+export function KeyForm({ which, set, was }: { which: "server" | "browser"; set: boolean; was: string }) {
   const t = useT();
   const w = t.system;
   // Two forms side by side, never one inside the other.
   return (
     <>
-      <ActionForm action={saveGoogleKey} submit={set ? w.replaceKey : w.saveKey} working={w.saving}>
+      <ActionForm action={saveGoogleKey} submit={which === "server" ? (set ? w.replaceKey : w.saveKey) : set ? w.replaceMapKey : w.saveMapKey} working={w.saving}>
+        <input type="hidden" name="which" value={which} />
         <input type="hidden" name="was" value={was} />
-        <Field label={w.serverKey} hint={w.serverKeyHint} htmlFor="key">
-          <TextInput name="key" type="password" autoComplete="off" spellCheck={false} maxLength={200} hint placeholder={set ? w.keyKept : ""} />
+        <Field label={which === "server" ? w.serverKey : w.mapKey} hint={which === "server" ? w.serverKeyHint : w.mapKeyHint} htmlFor={`key-${which}`}>
+          <TextInput id={`key-${which}`} aria-describedby={`key-${which}-hint`} name="key" type="password" autoComplete="off" spellCheck={false} maxLength={200} hint placeholder={set ? w.keyKept : ""} />
         </Field>
       </ActionForm>
       {set ? (
-        <QuickForm action={saveGoogleKey} values={{ remove: "1", was }} className="prog-delete press">
-          <Icon name="remove" /> {w.removeKey}
+        <QuickForm action={saveGoogleKey} values={{ which, remove: "1", was }} className="prog-delete press">
+          <Icon name="remove" /> {which === "server" ? w.removeKey : w.removeMapKey}
         </QuickForm>
       ) : null}
     </>

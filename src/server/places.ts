@@ -1,6 +1,6 @@
 import "server-only";
 import type { Prisma } from "@/generated/prisma/client";
-import { coordsFromPlainText, parseMapsLink, placeNameFromMapsText } from "@/lib/maps-link";
+import { coordsFromPlainText, namedSpot, parseMapsLink, placeNameFromMapsText } from "@/lib/maps-link";
 import { allowLookup, coordinatesFromMapsLink } from "@/server/maps-link";
 
 // The place of a programme, from what was typed: a name, a Google Maps link or coordinates.
@@ -20,6 +20,8 @@ const NEAR = 0.0005; // about 50 m: the same pin
 /** Looks the link up before the transaction (it may take a few seconds). */
 export async function readPlace(text: string | null, userId: string): Promise<{ ok: true; found: Found | null } | { ok: false; say: Extract<PlaceAnswer, { ok: false }>["say"] }> {
   if (!text) return { ok: true, found: null };
+  const named = namedSpot(text);
+  if (named) return { ok: true, found: { name: clean(named.name).slice(0, 300), latitude: named.spot.lat, longitude: named.spot.lng, googlePlaceId: null, address: null } };
   const isLink = parseMapsLink(text) !== null || coordsFromPlainText(text) !== null;
   if (!isLink) return { ok: true, found: { name: clean(text).slice(0, 300), latitude: null, longitude: null, googlePlaceId: null, address: null } };
   if (!allowLookup(userId)) return { ok: false, say: "placeLookupBusy" };

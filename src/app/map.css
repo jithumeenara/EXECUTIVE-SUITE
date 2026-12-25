@@ -1,0 +1,167 @@
+@layer components {
+  /* മാപ്പ്: the map fills what the header and the bar leave (app-06 to app-08). */
+  .map-tools {
+    position: static;
+  }
+  .map-tools .chips {
+    margin-top: 0;
+  }
+  .chips > select {
+    flex: none;
+    min-height: 44px;
+    max-width: 160px;
+    padding: 0 10px;
+    border-radius: 22px;
+    border: 1px solid var(--line);
+    background: var(--bg);
+    color: var(--mute);
+    font-size: 16px;
+    font-weight: 600;
+  }
+  .map-dot-work {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: var(--blue);
+  }
+  .map-area {
+    position: relative;
+    height: calc(100dvh - 61px - 55px - var(--bh) - env(safe-area-inset-top, 0px));
+    min-height: 320px;
+    overflow: hidden;
+    background: light-dark(#eef1ec, #1b2126);
+  }
+  .map-frame {
+    display: block;
+    width: 100%;
+    height: 100%;
+    border: 0;
+  }
+  .map-wait,
+  .map-none {
+    position: absolute;
+    left: 50%;
+    top: 40%;
+    transform: translateX(-50%);
+    width: max-content;
+    max-width: calc(100% - 32px);
+    padding: 10px 16px;
+    border-radius: 12px;
+    background: var(--bg);
+    color: var(--mute);
+    font-size: 15px;
+    text-align: center;
+  }
+  .map-none {
+    top: 12px;
+    pointer-events: none;
+  }
+  .map-card {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    max-height: 72%;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 16px 16px 14px;
+    border-radius: 20px 20px 0 0;
+    background: var(--bg);
+    box-shadow: 0 -4px 18px #0003;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .map-card {
+      animation: sheet-up 0.26s cubic-bezier(0.2, 0.8, 0.2, 1);
+    }
+  }
+  .place-card h2 {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 20px;
+    font-weight: 700;
+    text-align: left;
+  }
+  .place-card h2 span {
+    flex: 1;
+    overflow-wrap: anywhere;
+  }
+  .place-card > p {
+    margin: 0 0 12px;
+    font-size: 14px;
+    color: var(--mute);
+    text-align: left;
+  }
+  .place-items {
+    text-align: left;
+  }
+  .place-items time {
+    flex: none;
+    min-width: 52px;
+    padding: 4px 8px;
+    border-radius: 8px;
+    background: var(--t, var(--del));
+    color: var(--k, var(--delI));
+    font-size: 13px;
+    font-weight: 700;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+  }
+  .place-card .btn-sec {
+    margin-top: 12px;
+    gap: 8px;
+  }
+  .map-problem {
+    margin-bottom: 12px;
+    padding: 12px 14px;
+    border-radius: 12px;
+    background: var(--nextT);
+    color: var(--nextI);
+    font-size: 15px;
+  }
+  .place-list {
+    margin-top: 12px;
+  }
+  .place-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding-right: 8px;
+  }
+  .place-row + .place-row {
+    border-top: 1px solid var(--line);
+  }
+  .place-row > .list-row {
+    flex: 1;
+    min-width: 0;
+    border-top: 0;
+  }
+  .place-row > .list-row span {
+    overflow-wrap: anywhere;
+  }
+  .place-link {
+    flex: none;
+    min-height: 44px;
+    max-width: 46%;
+    padding: 4px 12px;
+    border-radius: 22px;
+    background: color-mix(in srgb, var(--del) 40%, var(--bg));
+    color: var(--delI);
+    font-size: 14px;
+    font-weight: 600;
+  }
+  @media (min-width: 820px) {
+    .map-area {
+      height: calc(100dvh - 190px);
+      margin: 12px 8px 0;
+      border-radius: 16px;
+    }
+    .map-card {
+      left: auto;
+      right: 16px;
+      bottom: 16px;
+      width: 380px;
+      border-radius: 18px;
+    }
+  }
+}

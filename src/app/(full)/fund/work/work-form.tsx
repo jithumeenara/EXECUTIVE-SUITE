@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { ActionForm, Field, TextInput } from "@/components/form";
+import { HereButton } from "@/components/here-button";
 import { useT } from "@/i18n/client";
 import { submitWork } from "./actions";
 
@@ -93,6 +94,7 @@ export function WorkForm({
       )}
       <Field label={w.place} htmlFor="place">
         <TextInput name="place" defaultValue={work?.place} placeholder={w.placeHint} maxLength={500} autoComplete="off" />
+        <HereButton field="place" />
       </Field>
       {work ? null : (
         <>

@@ -16,7 +16,8 @@ import { wakeRoads } from "@/server/road-routes";
 // SETTINGS_ENCRYPTION_KEY and never written to the audit log, a log or the browser. Every form
 // posts the time of the value it showed: a change made meanwhile is refused.
 
-const KEY = "maps.apiKey";
+/** The server's key, and the one of the map page. */
+const KEYS = { server: "maps.apiKey", browser: "maps.browserKey" } as const;
 const ON = "maps.enabled";
 const LIMIT = "maps.dailyLimit";
 /** Google API keys: "AIza" and 35 more, but any key of letters, digits, - and _ is taken. */
@@ -29,14 +30,16 @@ const shown = async (tx: Parameters<Parameters<typeof prisma.$transaction>[0]>[0
   return row ? row.updatedAt.toISOString() : "none";
 };
 
-const KeyInput = z.object({ key: z.string().max(200).optional(), remove: z.enum(["1"]).optional(), was: z.string().max(40) });
+const KeyInput = z.object({ which: z.enum(["server", "browser"]), key: z.string().max(200).optional(), remove: z.enum(["1"]).optional(), was: z.string().max(40) });
 
-/** Saves (or with remove=1 takes away) the server's Google key: Places and Routes. */
+/** Saves (or with remove=1 takes away) a Google key: the server's (Places and Routes) or the map page's. */
 export async function saveGoogleKey(_: ActionState, form: FormData): Promise<ActionResult> {
   const result = await guarded(async () => {
     const user = await authorize("system");
     const p = KeyInput.safeParse(Object.fromEntries(form));
     if (!p.success) return refuse("invalid");
+    const { which } = p.data;
+    const KEY = KEYS[which];
     const remove = p.data.remove === "1";
     const value = (p.data.key ?? "").trim();
     if (!remove && !GOOGLE_KEY.test(value)) return refuse("keyWrong", ["key"]);
@@ -53,10 +56,10 @@ export async function saveGoogleKey(_: ActionState, form: FormData): Promise<Act
         await tx.systemSetting.upsert({ where: { key: KEY }, create: { key: KEY, value: sealed, secret: true, updatedById: user.id }, update: { value: sealed, secret: true, updatedById: user.id } });
       }
       await audit(tx, actorOf(user), "app", {
-        action: remove ? "system.mapsKey.remove" : "system.mapsKey.save",
+        action: `system.${which === "server" ? "mapsKey" : "mapKey"}.${remove ? "remove" : "save"}`,
         entityType: "setting",
         entityId: KEY,
-        summary: remove ? "Google server key removed" : "Google server key saved",
+        summary: `Google ${which} key ${remove ? "removed" : "saved"}`,
         before: { set: had },
         after: { set: !remove },
       });

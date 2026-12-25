@@ -8,7 +8,8 @@ const securityHeaders = [
   { key: "X-Frame-Options", value: "DENY" },
   { key: "X-Content-Type-Options", value: "nosniff" },
   { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
-  { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=(), payment=(), usb=()" },
+  // geolocation: "Use where I am now" (HereButton) reads it once, after a tap.
+  { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=(self), payment=(), usb=()" },
   { key: "Cross-Origin-Opener-Policy", value: "same-origin" },
   {
     key: "Content-Security-Policy",
@@ -32,7 +33,7 @@ const securityHeaders = [
             "worker-src 'self' blob:",
             "manifest-src 'self'",
             "media-src 'self'",
-            "frame-src https://www.google.com",
+            "frame-src 'self' https://www.google.com",
           ]
         : []),
     ].join("; "),
@@ -58,7 +59,8 @@ const nextConfig: NextConfig = {
     },
   },
   async headers() {
-    return [{ source: "/:path*", headers: securityHeaders }];
+    // The map's frame sets its own: Google's script runs only in there (src/app/api/map-frame).
+    return [{ source: "/((?!api/map-frame$).*)", headers: securityHeaders }];
   },
 };
 

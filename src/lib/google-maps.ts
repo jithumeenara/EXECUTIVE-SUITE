@@ -3,17 +3,17 @@
 // https://developers.google.com/maps/billing-and-pricing/pricing (the world list; India's is higher).
 
 /** What the app asks Google for. Each is counted on its own, as Google does. */
-export type MapsCall = "route" | "suggest" | "details" | "search";
-export const MAPS_CALLS: MapsCall[] = ["route", "suggest", "details", "search"];
+export type MapsCall = "route" | "suggest" | "details" | "search" | "map";
+export const MAPS_CALLS: MapsCall[] = ["route", "suggest", "details", "search", "map"];
 
-/** Calls a month that cost nothing: Routes Essentials, Autocomplete, Place Details Essentials, Text Search Pro. */
-export const FREE_A_MONTH: Record<MapsCall, number> = { route: 10_000, suggest: 10_000, details: 10_000, search: 5_000 };
+/** Calls a month that cost nothing: Routes Essentials, Autocomplete, Place Details Essentials, Text Search Pro, Dynamic Maps (one opening of the map page). */
+export const FREE_A_MONTH: Record<MapsCall, number> = { route: 10_000, suggest: 10_000, details: 10_000, search: 5_000, map: 10_000 };
 
 /**
  * The app stops here each day (IST), whatever the settings say. Even a month in which every day is
  * used up stays below the free amount (32 days: Google's month and the IST day do not start together).
  */
-export const FREE_A_DAY: Record<MapsCall, number> = { route: 300, suggest: 300, details: 300, search: 150 };
+export const FREE_A_DAY: Record<MapsCall, number> = { route: 300, suggest: 300, details: 300, search: 150, map: 300 };
 
 /**
  * The month's hard stop (owner, 24 Dec 2026: "when the free use is over, block; never go to

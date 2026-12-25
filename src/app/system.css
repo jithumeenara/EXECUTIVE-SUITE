@@ -5,6 +5,10 @@
     gap: 2px;
     margin: 4px 0 12px;
   }
+  .quick-form + .sys-state,
+  .form + .sys-state {
+    margin-top: 28px;
+  }
   .sys-state b {
     font-size: 16px;
     font-weight: 700;

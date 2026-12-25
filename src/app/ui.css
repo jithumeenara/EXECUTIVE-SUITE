@@ -1129,6 +1129,30 @@
     font-size: 13px;
     color: var(--mute);
   }
+  .field-hint.is-bad {
+    color: var(--red);
+  }
+  .field-hint:empty {
+    display: none;
+  }
+  .here-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    align-self: flex-start;
+    min-height: 44px;
+    padding: 0 4px;
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--blue);
+  }
+  .sheet .form {
+    text-align: left;
+  }
+  .here-btn svg {
+    width: 20px;
+    height: 20px;
+  }
   .two {
     display: grid;
     grid-template-columns: 1fr 1fr;

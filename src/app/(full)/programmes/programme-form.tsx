@@ -1,6 +1,7 @@
 "use client";
 
 import { ActionForm, Field, TextInput, useInvalid } from "@/components/form";
+import { HereButton } from "@/components/here-button";
 import { useT } from "@/i18n/client";
 import { ATTACHMENT_ACCEPT } from "@/lib/attachment-rules";
 import { KINDS, type Kind } from "@/lib/programme-rules";
@@ -84,6 +85,7 @@ export function ProgrammeForm({ values, invitation = false }: { values: FormValu
       </div>
       <Field label={w.place} htmlFor="place">
         <TextInput name="place" defaultValue={values.place} autoComplete="off" maxLength={2000} placeholder={w.placeHint} />
+        <HereButton field="place" />
       </Field>
       <Field label={w.contactName} htmlFor="contactName">
         <TextInput name="contactName" defaultValue={values.contactName} autoComplete="off" maxLength={120} />

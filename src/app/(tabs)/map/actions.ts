@@ -1,0 +1,64 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { z } from "zod";
+import { done, refuse, type ActionResult, type ActionState } from "@/lib/action-result";
+import { actorOf, authorize } from "@/lib/authz";
+import { prisma } from "@/lib/db";
+import { coordsFromPlainText, parseMapsLink } from "@/lib/maps-link";
+import { audit } from "@/server/audit";
+import { guarded } from "@/server/guarded";
+import { readPlace } from "@/server/places";
+
+const Rows = z.array(z.object({ id: z.uuid(), updatedAt: z.iso.datetime() })).min(1).max(50);
+const Input = z.object({ rows: z.string().max(5000), name: z.string().trim().min(1).max(300), link: z.string().trim().max(2000) });
+
+/**
+ * The name of a place and, from a pasted Google Maps link, its position: every programme there
+ * follows at once. When the link does not say the place for certain, nothing is saved.
+ */
+export async function savePlace(_: ActionState, form: FormData): Promise<ActionResult> {
+  const result = await guarded(async () => {
+    const user = await authorize();
+    const p = Input.safeParse(Object.fromEntries(form));
+    if (!p.success) return refuse("invalid", ["name"]);
+    let shown: z.infer<typeof Rows>;
+    try {
+      shown = Rows.parse(JSON.parse(p.data.rows));
+    } catch {
+      return refuse("invalid");
+    }
+    const { name, link } = p.data;
+    let spot: { latitude: number; longitude: number; googlePlaceId: string | null; address: string | null } | null = null;
+    if (link) {
+      if (parseMapsLink(link) === null && coordsFromPlainText(link) === null) return refuse("placeUnsure", ["link"]);
+      const r = await readPlace(link, user.id);
+      if (!r.ok) return refuse(r.say, ["link"]);
+      if (!r.found || r.found.latitude === null || r.found.longitude === null) return refuse("placeUnsure", ["link"]);
+      spot = { latitude: r.found.latitude, longitude: r.found.longitude, googlePlaceId: r.found.googlePlaceId, address: r.found.address };
+    }
+    const ids = [...new Set(shown.map((x) => x.id))];
+    return prisma.$transaction(async (tx) => {
+      const rows = await tx.$queryRaw<{ id: string; name: string; latitude: number | null; longitude: number | null; updatedAt: Date }[]>`SELECT "id", "name", "latitude", "longitude", "updatedAt" FROM "places" WHERE "id" = ANY(${ids}::uuid[]) ORDER BY "id" FOR UPDATE`;
+      if (rows.length !== ids.length || rows.some((r) => !shown.some((x) => x.id === r.id && x.updatedAt === r.updatedAt.toISOString()))) return refuse("stale");
+      // Only what was changed: the records of one spot may have several names. The first is the one shown.
+      const first = rows.find((r) => r.id === shown[0].id)!;
+      for (const r of rows) {
+        const data = { ...(r.id === first.id && r.name !== name ? { name } : {}), ...(spot && (r.latitude !== spot.latitude || r.longitude !== spot.longitude) ? spot : {}) };
+        if (!Object.keys(data).length) continue;
+        await tx.place.update({ where: { id: r.id }, data: { ...data, updatedById: user.id } });
+        await audit(tx, actorOf(user), "app", {
+          action: "place.save",
+          entityType: "place",
+          entityId: r.id,
+          summary: `Place ${"name" in data ? `${r.name} is now ${name}` : r.name}${"latitude" in data ? ", position set" : ""}`,
+          before: { name: r.name, latitude: r.latitude, longitude: r.longitude },
+          after: { name: "name" in data ? name : r.name, latitude: spot?.latitude ?? r.latitude, longitude: spot?.longitude ?? r.longitude },
+        });
+      }
+      return done("saved");
+    });
+  });
+  if (result.ok) revalidatePath("/", "layout");
+  return result;
+}

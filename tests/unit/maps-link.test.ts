@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { consentTarget, coordsFromMapsText, coordsFromPlainText, inIndia, isFollowableHost, parseMapsLink, placeIdFromMapsText, placeNameFromMapsText, placeQueryFromMapsText } from "@/lib/maps-link";
+import { consentTarget, coordsFromMapsText, coordsFromPlainText, inIndia, namedSpot, withPosition, isFollowableHost, parseMapsLink, placeIdFromMapsText, placeNameFromMapsText, placeQueryFromMapsText } from "@/lib/maps-link";
 
 describe("Google Maps links", () => {
   it("accepts Google Maps and Google short links only", () => {
@@ -84,6 +84,17 @@ describe("Google Maps links", () => {
     expect(coordsFromPlainText(`76°42'58.7"E, 8°44'16.4"N`)).toMatchObject({ lat: expect.closeTo(8.73789, 4) });
     expect(coordsFromPlainText(`33°51'54.5"S 151°12'35.6"E`)).toMatchObject({ lat: expect.closeTo(-33.8651, 3) });
     for (const bad of ["8.7379", "near 8.7, 76.7", "91, 76", `8°74'16"N 76°42'58"E`, `8°44'16"N 9°42'58"N`, "1".repeat(100)]) expect(coordsFromPlainText(bad), bad).toBeNull();
+  });
+
+  it("keeps the typed name with the position the phone gave", () => {
+    const at = withPosition("School ground", 8.7379, 76.7163);
+    expect(at).toBe("School ground @ 8.737900, 76.716300");
+    expect(namedSpot(at)).toMatchObject({ name: "School ground", spot: { lat: 8.7379, lng: 76.7163 } });
+    // Again somewhere else, over a link, over a position, in an empty field.
+    expect(withPosition(at, 9, 76)).toBe("School ground @ 9.000000, 76.000000");
+    for (const x of ["https://maps.app.goo.gl/abc", "8.1, 76.1", "  "]) expect(withPosition(x, 9, 76), x).toBe("9.000000, 76.000000");
+    expect(namedSpot(withPosition("x".repeat(400), 9, 76))?.name).toHaveLength(250);
+    for (const bad of ["Hall @ Kollam", "Hall @ 95.1, 76.1", "https://www.google.com/maps/ @ 8.1, 76.1", "8.1, 76.1"]) expect(namedSpot(bad), bad).toBeNull();
   });
 
   it("says which kind of position a link holds", () => {

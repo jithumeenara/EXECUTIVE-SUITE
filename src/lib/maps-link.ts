@@ -144,6 +144,22 @@ export function coordsFromPlainText(text: string): FoundPosition | null {
   return valid(lat.v, lng.v, "query");
 }
 
+/** "School ground @ 8.73790, 76.71630": a typed name with the position the phone gave (HereButton). */
+export function namedSpot(text: string): { name: string; spot: FoundPosition } | null {
+  const m = /^(.+?)\s+@\s+(-?\d{1,3}\.\d+, -?\d{1,3}\.\d+)$/.exec(text.trim());
+  if (!m || m[1].includes("://")) return null;
+  const spot = coordsFromPlainText(m[2]);
+  return spot ? { name: m[1], spot } : null;
+}
+
+/** What stands in the place field once the phone gave its position: a typed name stays, a link or older position goes. */
+export function withPosition(typed: string, lat: number, lng: number): string {
+  const at = `${lat.toFixed(6)}, ${lng.toFixed(6)}`;
+  const name = (namedSpot(typed)?.name ?? typed).trim().slice(0, 250);
+  const keep = name && !name.includes("://") && parseMapsLink(name) === null && coordsFromPlainText(name) === null;
+  return keep ? `${name} @ ${at}` : at;
+}
+
 const CONSENT_HOSTS = new Set(["consent.google.com", "consent.google.co.in"]);
 
 /** The maps link a Google consent page carries in its "continue" part (read only, never opened). */

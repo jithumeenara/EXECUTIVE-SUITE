@@ -17,10 +17,11 @@ export default signedIn(async function SystemPage() {
   await io();
   const t = await getDictionary();
   const w = t.system;
-  const rows = await prisma.systemSetting.findMany({ where: { key: { in: ["maps.apiKey", "maps.enabled", "maps.dailyLimit", "telegram.botToken", "telegram.botName"] } }, select: { key: true, value: true, secret: true, updatedAt: true } });
+  const rows = await prisma.systemSetting.findMany({ where: { key: { in: ["maps.apiKey", "maps.browserKey", "maps.enabled", "maps.dailyLimit", "telegram.botToken", "telegram.botName"] } }, select: { key: true, value: true, secret: true, updatedAt: true } });
   const row = (k: string) => rows.find((r) => r.key === k);
   const key = row("maps.apiKey");
   const set = !!key?.secret;
+  const mapKey = row("maps.browserKey");
   const on = row("maps.enabled")?.value !== "off";
   const limit = row("maps.dailyLimit");
   const bot = row("telegram.botToken");
@@ -44,7 +45,11 @@ export default signedIn(async function SystemPage() {
           <b>{set ? w.keySet : w.keyNone}</b>
           <small>{on ? w.googleOn : w.googleOff}</small>
         </p>
-        <KeyForm set={set} was={key ? key.updatedAt.toISOString() : "none"} />
+        <KeyForm which="server" set={set} was={key ? key.updatedAt.toISOString() : "none"} />
+        <p className="sys-state">
+          <b>{mapKey?.secret ? w.mapKeySet : w.mapKeyNone}</b>
+        </p>
+        <KeyForm which="browser" set={!!mapKey?.secret} was={mapKey ? mapKey.updatedAt.toISOString() : "none"} />
         <div className="mt-[12px]">
           <OnSwitch on={on} />
         </div>
