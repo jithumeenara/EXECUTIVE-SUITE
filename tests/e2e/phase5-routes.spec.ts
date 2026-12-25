@@ -112,6 +112,7 @@ test("System: Google key saved and never shown; Google road km used for the trav
   // Clean up: the key is removed (emptied), so later tests run without one.
   await page.goto("/settings/system");
   await page.getByRole("button", { name: "Remove the key" }).click();
+  await page.getByRole("alertdialog", { name: "Remove this?" }).getByRole("button", { name: "OK" }).click();
   await expect(page.getByText("No server key yet")).toBeVisible();
   clean();
 });

@@ -5,6 +5,7 @@ import { ActionForm, Field, TextInput } from "@/components/form";
 import { HereButton } from "@/components/here-button";
 import { useT } from "@/i18n/client";
 import { submitWork } from "./actions";
+import { FromTodo, type TodoChoice } from "./from-todo";
 
 type Option = { id: string; name: string };
 
@@ -40,6 +41,7 @@ export function WorkForm({
   categoryId,
   election,
   esakshi,
+  todos = [],
 }: {
   work?: WorkFormValues;
   categories: Option[];
@@ -53,10 +55,13 @@ export function WorkForm({
   categoryId: string;
   election: boolean;
   esakshi: boolean;
+  /** Promises a new work can be made from. */
+  todos?: TodoChoice[];
 }) {
   const t = useT();
   const w = t.work;
   const [cat, setCat] = useState(work?.categoryId ?? categoryId);
+  const [name, setName] = useState(work?.name ?? "");
   const [stage, setStage] = useState(stages[0]?.id ?? "");
   const ids = stageLists?.[cat];
   const choices = ids ? ids.flatMap((id) => stages.find((s) => s.id === id) ?? []) : stages;
@@ -72,6 +77,7 @@ export function WorkForm({
         </>
       ) : null}
       {election && !work ? <p className="fund-warn">{w.electionWarn}</p> : null}
+      {work ? null : <FromTodo choices={todos} onPick={(text) => setName(text.slice(0, 200))} />}
       <Field label={w.category} htmlFor="categoryId">
         <select id="categoryId" name="categoryId" value={cat} onChange={(e) => setCat(e.target.value)} required>
           {categories.map((c) => (
@@ -82,7 +88,7 @@ export function WorkForm({
         </select>
       </Field>
       <Field label={w.name} htmlFor="name">
-        <TextInput name="name" defaultValue={work?.name} maxLength={200} autoComplete="off" required />
+        <TextInput name="name" value={name} onChange={(e) => setName(e.target.value)} maxLength={200} autoComplete="off" required />
       </Field>
       <Field label={w.amountRupees} htmlFor="sanctioned">
         <TextInput name="sanctioned" defaultValue={work?.sanctioned} inputMode="numeric" maxLength={20} autoComplete="off" required />

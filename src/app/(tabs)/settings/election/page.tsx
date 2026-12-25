@@ -16,7 +16,7 @@ export default signedIn(async function ElectionPage() {
   const key = (d: Date) => d.toISOString().slice(0, 10);
   return (
     <>
-      <PageHeader title={f.electionTitle} leading={<BackLink href="/settings" label={t.common.back} />} />
+      <PageHeader title={f.electionTitle} leading={<BackLink href="/settings?tab=office" label={t.common.back} />} />
       <PageBody>
         <Note>{f.electionNote}</Note>
         <SectionTitle>{f.electionList}</SectionTitle>

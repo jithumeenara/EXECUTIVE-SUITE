@@ -8,10 +8,13 @@ export function ListBox({ children, small = false, spaced = false, className = "
   return <div className={`list-box${small ? " small-rows" : ""}${spaced ? " spaced" : ""} ${className}`}>{children}</div>;
 }
 
-export function ListRow({ href, icon, tone, dot, title, note }: { href: string; icon?: IconName; /** With a tone the icon stands on a light tile. */ tone?: Tone; dot?: Status; title: ReactNode; note?: ReactNode }) {
+export function ListRow({ href, icon, tone, photo, dot, title, note }: { /** Shown in place of the icon. */ photo?: string | null; href: string; icon?: IconName; /** With a tone the icon stands on a light tile. */ tone?: Tone; dot?: Status; title: ReactNode; note?: ReactNode }) {
   return (
     <Link href={href} className="list-row">
-      {icon ? tone ? <IconTile name={icon} tone={tone} /> : <Icon name={icon} /> : null}
+      {photo ? (
+        // eslint-disable-next-line @next/next/no-img-element -- served by our own signed-in route, not optimised
+        <img src={photo} alt="" className="row-face" loading="lazy" />
+      ) : icon ? tone ? <IconTile name={icon} tone={tone} /> : <Icon name={icon} /> : null}
       {dot ? <StatusDot status={dot} /> : null}
       <span>
         {title}

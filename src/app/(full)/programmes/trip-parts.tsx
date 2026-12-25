@@ -8,6 +8,7 @@ import { QuickForm } from "@/components/form";
 import { Sheet } from "@/components/ui/sheet";
 import { useT } from "@/i18n/client";
 import { fmt } from "@/i18n/format";
+import type { BaseKind } from "@/lib/stay-rules";
 import type { PersonRole } from "@/lib/trip-rules";
 import { markTrip, saveTrip, undoTripMark } from "./trip-actions";
 
@@ -16,6 +17,9 @@ interface Person {
   name: string;
   role: PersonRole;
 }
+
+/** "stay", "other", or the id of a home or office. */
+type Start = string;
 
 export interface TripCardProps {
   programmeId: string;
@@ -27,8 +31,15 @@ export interface TripCardProps {
   ownKm: number | null;
   ownMinutes: number | null;
   fromPlace: string | null;
-  /** Where the day starts when no place is written here. */
-  start: string | null;
+  /** Where the night before was spent, in words; null when it is not known. */
+  stay: string | null;
+  /** That place, when it is a home or office. */
+  stayBase: string | null;
+  /** The answer saved now to "where does the day start". */
+  start: Start;
+  bases: { id: string; kind: BaseKind; label: string }[];
+  /** How many programmes later that day follow a change here. */
+  later: number;
   /** The card's two lines, worded on the server. */
   head: string;
   sub: string;
@@ -49,6 +60,7 @@ export function TripCard(props: TripCardProps) {
   const [driver, setDriver] = useState(props.driverId ?? "");
   const [vehicle, setVehicle] = useState(props.vehicleId ?? "");
   const [along, setAlong] = useState<string[]>(props.people);
+  const [start, setStart] = useState<Start>(props.start);
   const empty = props.choices.drivers.length === 0 && props.choices.vehicles.length === 0 && props.choices.people.length === 0;
 
   // Open again with what is saved now, not with what was ticked last time.
@@ -56,6 +68,7 @@ export function TripCard(props: TripCardProps) {
     setDriver(props.driverId ?? "");
     setVehicle(props.vehicleId ?? "");
     setAlong(props.people);
+    setStart(props.start);
     setOpen(true);
   };
   const onSubmit = (e: FormEvent<HTMLFormElement>) => {
@@ -70,6 +83,14 @@ export function TripCard(props: TripCardProps) {
     const usual = props.choices.vehicles.find((v) => v.id === id)?.driverId;
     if (!driver && usual && props.choices.drivers.some((d) => d.id === usual)) setDriver(usual);
   };
+  // The night's place first; then the homes and offices, but not that one again.
+  const starts: [Start, string][] = [
+    ["stay", props.stay ? fmt(w.startStay, { place: props.stay }) : w.startStayUnknown],
+    ...props.bases.filter((b) => b.id !== props.stayBase).map((b): [Start, string] => [b.id, b.label || t.stay.kinds[b.kind]]),
+    ["other", w.startOther],
+  ];
+  // Home was chosen here and the night was at home too: the same answer.
+  const startNow: Start = starts.some(([k]) => k === start) ? start : "stay";
   const alongChoices = props.choices.people.filter((p) => p.id !== driver);
 
   return (
@@ -102,6 +123,27 @@ export function TripCard(props: TripCardProps) {
           <input type="hidden" name="programmeId" value={props.programmeId} />
           <input type="hidden" name="version" value={props.version} />
           <input type="hidden" name="fromWas" value={props.fromPlace ?? ""} />
+
+          {props.first ? (
+            <fieldset className="kind-chips trip-chips">
+              <legend>{w.startAsk}</legend>
+              {starts.map(([k, label]) => (
+                <label key={k} className="kind-chip">
+                  <input type="radio" name="start" value={k} checked={startNow === k} onChange={() => setStart(k)} />
+                  {label}
+                </label>
+              ))}
+              {startNow === "other" ? (
+                <div className="field trip-start">
+                  <label htmlFor="trip-from">{w.from}</label>
+                  <input id="trip-from" name="from" className="input" maxLength={300} defaultValue={props.fromPlace ?? ""} aria-describedby="trip-from-hint" aria-invalid={(!state?.ok && state?.fields?.includes("from")) || undefined} />
+                  <small className="field-hint" id="trip-from-hint">
+                    {w.fromHint}
+                  </small>
+                </div>
+              ) : null}
+            </fieldset>
+          ) : null}
 
           <fieldset className="kind-chips trip-chips">
             <legend>{w.driver}</legend>
@@ -162,18 +204,17 @@ export function TripCard(props: TripCardProps) {
                 <input id="trip-min" name="minutes" className="input" inputMode="numeric" pattern="[0-9]*" maxLength={4} defaultValue={props.ownMinutes ?? ""} aria-invalid={(!state?.ok && state?.fields?.includes("minutes")) || undefined} />
               </div>
             </div>
-            {props.first ? (
-              <div className="field">
-                <label htmlFor="trip-from">{w.from}</label>
-                <input id="trip-from" name="from" className="input" maxLength={300} defaultValue={props.fromPlace ?? ""} placeholder={props.start ?? undefined} aria-describedby="trip-from-hint" aria-invalid={(!state?.ok && state?.fields?.includes("from")) || undefined} />
-                <small className="field-hint" id="trip-from-hint">
-                  {w.fromHint}
-                </small>
-              </div>
-            ) : (
-              <input type="hidden" name="from" value={props.fromPlace ?? ""} />
-            )}
           </details>
+
+          {props.later > 0 ? (
+            <label className="fs-check">
+              <input type="checkbox" name="only" value="1" />
+              <span>
+                {w.onlyThis}
+                <small>{fmt(w.onlyThisHint, { n: props.later })}</small>
+              </span>
+            </label>
+          ) : null}
 
           {state && !state.ok ? (
             <p className="form-answer is-error" role="alert">

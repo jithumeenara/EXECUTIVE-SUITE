@@ -1,8 +1,8 @@
-// The nine alerts and who receives them (REBUILD.md section 7). Pure.
+// The ten alerts and who receives them (REBUILD.md section 7). Pure.
 // Only the Global Admin changes the recipients. "Executive" and "PA" are delivery labels on a
 // person, never extra rights.
 
-export const ALERT_KEYS = ["fileStuck", "fileStill", "lastDate", "fundUsed", "yearEnd", "workDone", "weekly", "onTheWay", "leftYet"] as const;
+export const ALERT_KEYS = ["fileStuck", "fileStill", "lastDate", "fundUsed", "yearEnd", "workDone", "weekly", "onTheWay", "leftYet", "taskDone"] as const;
 export type AlertKey = (typeof ALERT_KEYS)[number];
 
 export const AUDIENCES = ["executive", "pa", "along", "driver"] as const;
@@ -21,6 +21,7 @@ export const DEFAULT_RECIPIENTS: Record<AlertKey, Recipients> = {
   weekly: BOTH,
   onTheWay: BOTH,
   leftYet: { executive: true, pa: true, along: true, driver: true },
+  taskDone: BOTH,
 };
 
 export const isAlertKey = (v: unknown): v is AlertKey => typeof v === "string" && (ALERT_KEYS as readonly string[]).includes(v);
@@ -33,13 +34,13 @@ export function recipientsFor(key: AlertKey, saved?: Recipients | null): Recipie
 
 // ---- What is sent (phase 8) ----
 
-/** The nine alerts, and two reminders that go to one person or the PAs. */
+/** The ten alerts, and two reminders that go to one person or the PAs. */
 export const SENT_KINDS = [...ALERT_KEYS, "followUp", "promise"] as const;
 export type SentKind = (typeof SENT_KINDS)[number];
 export const isSentKind = (v: unknown): v is SentKind => typeof v === "string" && (SENT_KINDS as readonly string[]).includes(v);
 
 /** Sent at once; the rest join the one morning message. */
-export const AT_ONCE: ReadonlySet<SentKind> = new Set(["fileStuck", "lastDate", "fundUsed", "leftYet", "promise"]);
+export const AT_ONCE: ReadonlySet<SentKind> = new Set(["fileStuck", "lastDate", "fundUsed", "leftYet", "promise", "taskDone"]);
 /** Also sent as the app's own web push. */
 export const PUSHED: ReadonlySet<SentKind> = new Set(["fileStuck", "lastDate", "leftYet"]);
 /** The morning message, and the first time of a day that anything counted in days is sent (IST). */

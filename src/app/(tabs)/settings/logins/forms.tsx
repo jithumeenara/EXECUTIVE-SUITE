@@ -1,24 +1,78 @@
 "use client";
 
+import { useState } from "react";
 import { ActionForm, Field, QuickForm, TextInput } from "@/components/form";
 import { useT } from "@/i18n/client";
-import { addLogin, labelLogin, newPassword, renameLogin, switchLogin } from "./actions";
+import { fmt } from "@/i18n/format";
+import { DeleteAsk } from "../people/delete-ask";
+import { labelLogin, newPassword, removeLogin, renameLogin, switchLogin, untilLogin } from "./actions";
 
-export function AddLoginForm() {
-  const t = useT();
-  const w = t.logins;
+const LABELS = ["pa", "executive", "none"] as const;
+
+/** The fields of a new login, inside a person's form. */
+export function LoginFields({ today, executiveTaken }: { today: string; executiveTaken: boolean }) {
+  const w = useT().logins;
+  const [temporary, setTemporary] = useState(false);
   return (
-    <ActionForm action={addLogin} submit={w.create} working={w.creating} className="form-card">
-      <Field label={w.name} htmlFor="name">
-        <TextInput name="name" maxLength={120} autoComplete="off" required />
-      </Field>
+    <div className="fs-cat">
+      <h3>{w.one}</h3>
       <Field label={w.username} htmlFor="username" hint={w.usernameHint}>
         <TextInput name="username" maxLength={30} autoComplete="off" autoCapitalize="none" spellCheck={false} required hint />
       </Field>
       <Field label={w.password} htmlFor="password" hint={w.passwordHint}>
         <TextInput name="password" type="password" minLength={10} maxLength={128} autoComplete="new-password" required hint />
       </Field>
+      <Field label={w.label} htmlFor="label" hint={w.labelNote}>
+        <select id="label" name="label" defaultValue="pa" aria-describedby="label-hint">
+          {LABELS.filter((k) => k !== "executive" || !executiveTaken).map((k) => (
+            <option key={k} value={k}>
+              {w.labels[k]}
+            </option>
+          ))}
+        </select>
+      </Field>
+      <label className="fs-check">
+        <input type="checkbox" checked={temporary} onChange={(e) => setTemporary(e.target.checked)} />
+        <span>
+          {w.temporary}
+          <small>{w.temporaryHint}</small>
+        </span>
+      </label>
+      {temporary ? (
+        <Field label={w.until} htmlFor="loginUntil">
+          <TextInput name="loginUntil" type="date" min={today} required />
+        </Field>
+      ) : null}
+    </div>
+  );
+}
+
+/** The last day of a login that is there already; empty = it does not end. */
+export function UntilForm({ id, until, today }: { id: string; until: string; today: string }) {
+  const t = useT();
+  return (
+    <ActionForm action={untilLogin} submit={t.people.save} working={t.member.saving} className="form-card">
+      <input type="hidden" name="id" value={id} />
+      <input type="hidden" name="was" value={until} />
+      <Field label={t.logins.until} htmlFor="loginUntil" hint={t.logins.untilHint}>
+        <TextInput key={until} name="loginUntil" type="date" min={today} defaultValue={until} hint />
+      </Field>
     </ActionForm>
+  );
+}
+
+/** `back`: a login without a person has a page of its own, which goes away with it. */
+export function DeleteLogin({ id, name, back }: { id: string; name: string; back?: boolean }) {
+  const t = useT();
+  return (
+    <DeleteAsk open={t.logins.deleteTitle} title={fmt(t.logins.deleteAsk, { name })} hint={t.logins.deleteHint}>
+      {(close) => (
+        <ActionForm action={removeLogin} submit={t.people.deleteYes} working={t.people.deleting} className="delete-form" secondary={close}>
+          <input type="hidden" name="id" value={id} />
+          {back ? <input type="hidden" name="back" value="1" /> : null}
+        </ActionForm>
+      )}
+    </DeleteAsk>
   );
 }
 

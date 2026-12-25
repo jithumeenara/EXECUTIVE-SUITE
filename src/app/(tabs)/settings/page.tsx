@@ -1,9 +1,9 @@
+import { SettingsMenus, type SettingsMenu } from "./menus";
 import { signedIn } from "@/components/page-boundary";
 import Link from "next/link";
 import { Icon } from "@/components/ui/icons";
 import { ListBox, ListRow } from "@/components/ui/list-box";
-import { Panels } from "@/components/ui/panels";
-import { BackLink, PageBody, PageHeader, SectionTitle } from "@/components/ui/page";
+import { BackLink, Note, PageBody, PageHeader, SectionTitle } from "@/components/ui/page";
 import { dmy, fmt } from "@/i18n/format";
 import { getDictionary } from "@/i18n/server";
 import type { CurrentUser } from "@/lib/authz";
@@ -16,6 +16,7 @@ import { todayKey } from "@/lib/time";
 import { getMember } from "@/server/member";
 import { getBases } from "@/server/stays";
 import { SignOutButton } from "./sign-out-button";
+import { ThemePicker } from "./theme-picker";
 import { fundList } from "./funds/summary";
 import "@/app/fund-settings.css";
 
@@ -28,7 +29,6 @@ export default signedIn(async function SettingsPage({ user, searchParams }: Page
   const linked = await prisma.telegramLink.count({ where: { userId: user.id } });
   const [member, bases] = await Promise.all([getMember(), getBases()]);
   const ga = may(user.role, "accounts");
-  const logins = ga ? await prisma.user.count() : 0;
   const today = todayKey();
   const [peopleN, vehiclesN, funds, election, categoriesN, stagesN, officersN] = await Promise.all([
     prisma.person.count({ where: { active: true } }),
@@ -45,16 +45,10 @@ export default signedIn(async function SettingsPage({ user, searchParams }: Page
   const categoriesHref = activeFunds.length === 1 ? `/settings/funds/${activeFunds[0].id}/categories` : "/settings/funds";
   const office = (
     <>
-        <SectionTitle>{s.member}</SectionTitle>
         <ListBox spaced>
           <ListRow href="/settings/member" icon="profile" tone="blue" title={s.memberRow} note={member ? `${t.member.titles[houseOf(member.post)]} · ${dmy(member.from)} – ${dmy(member.to)}` : s.notSet} />
-          <ListRow href="/settings/bases" icon="home" tone="blue" title={t.stay.basesRow} note={bases?.home || bases?.office ? [bases.home?.name, bases.office?.name].filter(Boolean).join(" · ") : s.notSet} />
+          <ListRow href="/settings/bases" icon="home" tone="blue" title={t.stay.basesRow} note={bases?.list.length ? bases.list.map((b) => b.label || t.stay.kinds[b.kind]).join(" · ") : s.notSet} />
           <ListRow href="/settings/election" icon="ballot" tone="blue" title={f.election} note={election ? `${dmy(key(election.fromDay))} – ${dmy(key(election.toDay))}` : f.electionNone} />
-        </ListBox>
-
-        <SectionTitle>{s.people}</SectionTitle>
-        <ListBox spaced>
-          <ListRow href="/settings/people" icon="people" tone="violet" title={s.people} note={fmt(s.peopleCount, { n: peopleN, m: vehiclesN })} />
         </ListBox>
 
     </>
@@ -96,34 +90,53 @@ export default signedIn(async function SettingsPage({ user, searchParams }: Page
         <ListBox spaced>
           <ListRow href="/settings/telegram" icon="telegram" tone="blue" title={t.myAlerts.title} note={linked ? s.telegramOn : s.telegramNone} />
           <ListRow href="/settings/security" icon="shield" tone="green" title={t.security.title} note={t.security.rowNote} />
-          <SignOutButton />
         </ListBox>
   );
   const admin = (
     <>
-    <SectionTitle>{s.gaOnly}</SectionTitle>
+    <Note>{s.gaNote}</Note>
             <ListBox spaced>
               <ListRow href="/settings/alerts" icon="bell" tone="red" title={s.alerts} note={fmt(s.alertsCount, { n: ALERT_KEYS.length })} />
-              <ListRow href="/settings/logins" icon="key" tone="yellow" title={s.logins} note={fmt(s.loginsCount, { n: logins })} />
               <ListRow href="/settings/history" icon="history" tone="violet" title={s.history} note={s.historyNote} />
               <ListRow href="/settings/system" icon="system" tone="grey" title={t.system.row} note={t.system.rowNote} />
             </ListBox>
     </>
   );
+  const parts = {
+    office: { title: s.member, content: office },
+    funds: { title: s.tabFunds, content: money },
+    mine: { title: s.mine, content: mine },
+    ...(ga ? { admin: { title: s.gaOnly, content: admin } } : {}),
+  };
+  const part = typeof tab === "string" && Object.hasOwn(parts, tab) ? parts[tab as keyof typeof parts] : undefined;
+  if (part)
+    return (
+      <>
+        <PageHeader title={part.title} leading={<BackLink href="/settings" label={t.common.back} />}>
+          <SettingsMenus t={t} current={tab as SettingsMenu} ga={ga} />
+        </PageHeader>
+        <PageBody>{part.content}</PageBody>
+      </>
+    );
   return (
     <>
       <PageHeader title={s.title} leading={<BackLink href="/more" label={t.common.back} />} />
       <PageBody>
-        <Panels
-          label={s.title}
-          first={typeof tab === "string" ? tab : undefined}
-          panels={[
-            { key: "office", label: s.tabOffice, content: office },
-            { key: "funds", label: s.tabFunds, content: money },
-            { key: "mine", label: s.tabMine, content: mine },
-            ...(ga ? [{ key: "admin", label: s.tabAdmin, content: admin }] : []),
-          ]}
-        />
+        <ListBox spaced>
+          <ListRow href="/settings?tab=office" icon="profile" tone="blue" title={s.member} note={s.memberNote} />
+          <ListRow href="/settings?tab=funds" icon="fund" tone="green" title={s.tabFunds} note={s.fundsNote} />
+          <ListRow href="/settings/people" icon="people" tone="violet" title={s.people} note={fmt(s.peopleCount, { n: peopleN, m: vehiclesN })} />
+          <ListRow href="/settings?tab=mine" icon="shield" tone="blue" title={s.mine} note={s.mineNote} />
+          {ga ? <ListRow href="/settings?tab=admin" icon="key" tone="yellow" title={s.gaOnly} note={s.adminNote} /> : null}
+        </ListBox>
+        <SectionTitle>{s.theme}</SectionTitle>
+        <ThemePicker />
+        <Note>{s.themeNote}</Note>
+        <div className="set-out">
+          <ListBox spaced>
+            <SignOutButton />
+          </ListBox>
+        </div>
       </PageBody>
     </>
   );

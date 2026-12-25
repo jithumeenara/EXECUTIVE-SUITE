@@ -2,99 +2,273 @@ import "server-only";
 import { refuse, done, type ActionResult } from "@/lib/action-result";
 import { actorOf, type CurrentUser } from "@/lib/current-user";
 import { prisma } from "@/lib/db";
+import type { Prisma } from "@/generated/prisma/client";
+import { changes } from "@/lib/changes";
 import { FIELD, sealField } from "@/lib/field-crypto";
-import { PHONE_RE, cleanPersonName, cleanVehicleNumber, isPersonRole } from "@/lib/people";
-import { audit } from "@/server/audit";
+import { DESIGNATION_MAX, PHONE_RE, cleanDesignation, cleanPersonName, cleanVehicleName, cleanVehicleNumber, dayDate, readUntil } from "@/lib/people";
+import { may } from "@/lib/roles";
+import { istDateKey, todayKey } from "@/lib/time";
+import { deleteLoginIn, insertLogin, readLogin, switchLoginIn, type LoginInput, type ReadyLogin } from "@/server/accounts";
+import { audit, type Actor } from "@/server/audit";
+import { removeStoredFile } from "@/server/files";
+import { storePhoto } from "@/server/uploads";
 import { dropLink } from "@/server/telegram/links";
 
-// People and vehicles that have no login (driver, gunman, PA, photographer, staff, other).
-// Never deleted: switched off, so old trips keep their names. A phone is sealed and never goes into
-// the history ("phone changed" only).
+type Tx = Prisma.TransactionClient;
+
+// One list of people, with or without a login, and the vehicles (DECISIONS 36, 37). Every office
+// login adds and changes people; everything about a login (making one, and the name, last day,
+// switching off or deleting of somebody who has one) is the Global Admin's. A deleted person leaves
+// the lists and the trips still to come; the name stays on old trips and in the history. A phone is
+// sealed and never goes into the history ("phone changed" only).
 
 const isUnique = (err: unknown) => {
   const e = err as { code?: string; meta?: { driverAdapterError?: { cause?: { kind?: string } } }; message?: string };
   return e?.code === "P2002" || e?.meta?.driverAdapterError?.cause?.kind === "UniqueConstraintViolation" || /unique|23505/i.test(e?.message ?? "");
 };
 
+/** Everything the database said about it, to tell two unique indexes apart. */
+const uniqueOf = (err: unknown) => {
+  const e = err as { meta?: unknown; message?: string };
+  return `${e?.message ?? ""} ${JSON.stringify(e?.meta ?? {})}`;
+};
+
 export interface PersonInput {
   id?: unknown;
   name: unknown;
-  role: unknown;
   phone: unknown;
   phoneWas?: unknown;
+  /** Drives the office's vehicles: offered as a driver. */
+  drives: boolean;
+  /** The member's own staff; everybody else is the PA's staff. */
+  ownStaff: boolean;
+  designation: unknown;
+  /** Stands in for somebody on leave, until a day if one is given. */
+  standIn: boolean;
+  until: unknown;
   version?: unknown;
+  /** A new photo; empty = as it is. */
+  photo?: unknown;
+  /** Only when adding: a login made at the same time. */
+  login?: LoginInput;
 }
+
+type Row = { name: string; role: string; version: number; userId: string | null; active: boolean; ownStaff: boolean; designation: string | null; standIn: boolean; until: string | null; photoKey: string | null; photoType: string | null; photoAt: Date | null };
+const lockPerson = async (tx: Tx, id: string) =>
+  (await tx.$queryRaw<Row[]>`SELECT "name", "role", "version", "userId", "active", "ownStaff", "designation", "standIn", "untilDay"::text AS "until", "photoKey", "photoType", "photoAt" FROM "people" WHERE "id" = ${id}::uuid AND "deletedAt" IS NULL FOR UPDATE`)[0];
+const forGa = (by: CurrentUser) => may(by.role, "accounts");
 
 export async function savePerson(by: CurrentUser, input: PersonInput): Promise<ActionResult> {
   const name = cleanPersonName(input.name);
   if (!name) return refuse("nameMissing", ["name"]);
   if (name.length > 120) return refuse("invalid", ["name"]);
-  if (!isPersonRole(input.role)) return refuse("invalid", ["role"]);
   const phone = typeof input.phone === "string" ? input.phone.trim() : "";
   if (phone && !PHONE_RE.test(phone)) return refuse("badPhone", ["phone"]);
-  const role = input.role;
+  const designation = input.ownStaff ? cleanDesignation(input.designation) || null : null;
+  if (designation && designation.length > DESIGNATION_MAX) return refuse("invalid", ["designation"]);
+  const id = typeof input.id === "string" ? input.id : "";
+  const until = input.standIn ? readUntil(input.until) : null;
+  let login: ReadyLogin | null = null;
+  if (!id) {
+    if (until === "bad") return refuse("untilWrong", ["until"]);
+    if (input.login) {
+      if (!forGa(by)) return refuse("notAllowed");
+      const l = await readLogin(input.login);
+      if (!l.ok) return l.r;
+      // Somebody who stands in until a day: the login ends with them.
+      login = { ...l.login, until: l.login.until ?? until };
+    }
+  }
+  let photo: { photoKey: string; photoType: string; photoAt: Date } | null = null;
+  if (input.photo instanceof File && input.photo.size > 0) {
+    const s = await storePhoto(input.photo);
+    if (!s.ok) return s.r;
+    photo = { ...s.photo, photoAt: new Date() };
+  }
+  // The new file when nothing was saved, else the one it takes the place of.
+  let drop = photo?.photoKey ?? null;
+  let old: string | null = null;
   try {
-    return await prisma.$transaction(async (tx) => {
-      if (typeof input.id !== "string" || !input.id) {
-        const p = await tx.person.create({ data: { name, role, phoneSealed: sealField(phone, FIELD.personPhone), createdById: by.id, updatedById: by.id }, select: { id: true } });
-        await audit(tx, actorOf(by), "app", { action: "person.create", entityType: "person", entityId: p.id, summary: `Person added: ${name} (${role})${phone ? ", phone added" : ""}`, after: { name, role } });
+    const r = await prisma.$transaction(async (tx) => {
+      if (!id) {
+        let userId: string | null = null;
+        if (login) {
+          if (await tx.person.findFirst({ where: { name: { equals: name, mode: "insensitive" }, deletedAt: null }, select: { id: true } })) return refuse("personNameTaken", ["name"]);
+          const made = await insertLogin(tx, by, name, login);
+          if ("no" in made) return made.no;
+          userId = made.id;
+          if (photo) await tx.user.update({ where: { id: userId }, data: photo });
+        }
+        const role = input.drives ? "driver" : "staff";
+        const p = await tx.person.create({
+          data: { name, role, phoneSealed: sealField(phone, FIELD.personPhone), ownStaff: input.ownStaff, designation, standIn: input.standIn, untilDay: until && until !== "bad" ? dayDate(until) : null, userId, ...(userId ? {} : photo), createdById: by.id, updatedById: by.id },
+          select: { id: true },
+        });
+        await audit(tx, actorOf(by), "app", {
+          action: "person.create",
+          entityType: "person",
+          entityId: p.id,
+          summary: `Person added: ${name}${input.drives ? " (driver)" : ""}${input.standIn ? ", stands in" : ""}${phone ? ", phone added" : ""}${photo ? ", photo added" : ""}${userId ? ", with a login" : ""}`,
+          after: { name, role, ownStaff: input.ownStaff, designation, standIn: input.standIn, until },
+        });
         return done("personAdded");
       }
-      const [cur] = await tx.$queryRaw<{ name: string; role: string; version: number; phoneSealed: string | null }[]>`SELECT "name", "role", "version", "phoneSealed" FROM "people" WHERE "id" = ${input.id}::uuid FOR UPDATE`;
+      const cur = await lockPerson(tx, id);
       if (!cur) return refuse("gone");
       if (String(cur.version) !== String(input.version)) return refuse("stale");
-      const phoneChanged = (phone || "") !== (typeof input.phoneWas === "string" ? input.phoneWas : "");
-      const changes: Record<string, string> = {};
-      const was: Record<string, string> = {};
-      if (cur.name !== name) { was.name = cur.name; changes.name = name; }
-      if (cur.role !== role) { was.role = cur.role; changes.role = role; }
-      if (!phoneChanged && cur.name === name && cur.role === role) return done("saved");
-      await tx.person.update({
-        where: { id: input.id },
-        data: { name, role, ...(phoneChanged ? { phoneSealed: sealField(phone, FIELD.personPhone) } : {}), version: { increment: 1 }, updatedById: by.id },
-      });
+      // A last day that was not changed may have passed already.
+      if (until === "bad" && String(input.until) !== cur.until) return refuse("untilWrong", ["until"]);
+      const day = until === "bad" ? cur.until : until;
+      // The kind of work noted before the owner's change (gunman, PA…) stays until it is a driver.
+      const role = input.drives ? "driver" : cur.role === "driver" ? "staff" : cur.role;
+      const now = { name, role, ownStaff: input.ownStaff, designation, standIn: input.standIn, until: day };
+      const { userId } = cur;
+      const diff = changes({ name: cur.name, role: cur.role, ownStaff: cur.ownStaff, designation: cur.designation, standIn: cur.standIn, until: cur.until }, now);
+      if (userId && !forGa(by) && (photo || cur.name !== name || cur.until !== day)) return refuse("loginFixed");
+      const phoneChanged = phone !== (typeof input.phoneWas === "string" ? input.phoneWas : "");
+      if (diff.changed.length === 0 && !phoneChanged && !photo) return done("saved");
+      await tx.person.update({ where: { id }, data: { name, role, ownStaff: input.ownStaff, designation, standIn: input.standIn, untilDay: day ? dayDate(day) : null, ...(phoneChanged ? { phoneSealed: sealField(phone, FIELD.personPhone) } : {}), ...(userId ? {} : photo), version: { increment: 1 }, updatedById: by.id } });
+      if (photo) {
+        old = userId ? ((await tx.$queryRaw<{ photoKey: string | null }[]>`SELECT "photoKey" FROM "user" WHERE "id" = ${userId} FOR UPDATE`)[0]?.photoKey ?? null) : cur.photoKey;
+        if (userId) await tx.user.update({ where: { id: userId }, data: photo });
+      }
+      if (userId && cur.name !== name) await tx.user.update({ where: { id: userId }, data: { name } });
+      // The login ended on the same day: it goes along.
+      if (userId && cur.until !== day) await tx.user.updateMany({ where: { id: userId, untilDay: cur.until ? dayDate(cur.until) : null }, data: { untilDay: day ? dayDate(day) : null } });
       // The chat was linked by the old number.
-      if (phoneChanged) await dropLink(tx, { personId: input.id }, actorOf(by), "app", "phone changed");
-      // A driver who is no longer a driver is no longer anybody's usual driver.
-      if (role !== "driver") await tx.vehicle.updateMany({ where: { defaultDriverId: input.id }, data: { defaultDriverId: null, version: { increment: 1 } } });
-      await audit(tx, actorOf(by), "app", {
-        action: "person.update",
-        entityType: "person",
-        entityId: input.id,
-        summary: `Person changed: ${name}${phoneChanged ? ", phone changed" : ""}`,
-        before: was,
-        after: changes,
-      });
+      if (phoneChanged) await dropLink(tx, { personId: id }, actorOf(by), "app", "phone changed");
+      // Who no longer drives is no longer anybody's usual driver.
+      if (role !== "driver") await tx.vehicle.updateMany({ where: { defaultDriverId: id }, data: { defaultDriverId: null, version: { increment: 1 } } });
+      await audit(tx, actorOf(by), "app", { action: "person.update", entityType: "person", entityId: id, summary: `Person changed: ${name}${phoneChanged ? ", phone changed" : ""}${photo ? ", photo changed" : ""}`, before: diff.before as never, after: diff.after as never });
       return done("saved");
     });
+    if (r.ok && photo) drop = old;
+    return r;
   } catch (err) {
-    if (isUnique(err)) return refuse("personNameTaken", ["name"]);
+    if (isUnique(err)) return /one_executive_login|alertLabel/.test(uniqueOf(err)) ? refuse("executiveTaken", ["label"]) : refuse("personNameTaken", ["name"]);
     throw err;
+  } finally {
+    if (drop) await removeStoredFile(drop);
   }
 }
 
+/** A login for somebody who is in the list already (Global Admin). */
+export async function addPersonLogin(by: CurrentUser, id: string, input: LoginInput): Promise<ActionResult> {
+  if (!forGa(by)) return refuse("notAllowed");
+  const l = await readLogin(input);
+  if (!l.ok) return l.r;
+  return prisma
+    .$transaction(async (tx) => {
+    const cur = await lockPerson(tx, id);
+    if (!cur || !cur.active) return refuse("gone");
+    if (cur.userId) return refuse("stale");
+    const made = await insertLogin(tx, by, cur.name, { ...l.login, until: l.login.until ?? cur.until });
+    if ("no" in made) return made.no;
+    // From now on Telegram is linked from the login, with its password.
+    await dropLink(tx, { personId: id }, actorOf(by), "app", "has a login now");
+    // One photo of each person: from now on it is the login's.
+    if (cur.photoKey) await tx.user.update({ where: { id: made.id }, data: { photoKey: cur.photoKey, photoType: cur.photoType, photoAt: cur.photoAt } });
+    await tx.person.update({ where: { id }, data: { userId: made.id, photoKey: null, photoType: null, photoAt: null, version: { increment: 1 }, updatedById: by.id } });
+    return done("loginAdded");
+  })
+    .catch((err: unknown) => {
+      if (isUnique(err)) return refuse("executiveTaken", ["label"]);
+      throw err;
+    });
+}
+
+/** Switches a person off or on, with their login. */
 export async function switchPerson(by: CurrentUser, id: string, active: boolean): Promise<ActionResult> {
   return prisma.$transaction(async (tx) => {
-    const [cur] = await tx.$queryRaw<{ name: string; active: boolean }[]>`SELECT "name", "active" FROM "people" WHERE "id" = ${id}::uuid FOR UPDATE`;
+    const cur = await lockPerson(tx, id);
     if (!cur) return refuse("gone");
-    if (cur.active === active) return done(active ? "switchedOn" : "switchedOff");
-    await tx.person.update({ where: { id }, data: { active, version: { increment: 1 }, updatedById: by.id } });
-    let cleared = 0;
-    if (!active) {
-      await dropLink(tx, { personId: id }, actorOf(by), "app", "switched off");
-      const r = await tx.vehicle.updateMany({ where: { defaultDriverId: id }, data: { defaultDriverId: null, version: { increment: 1 } } });
-      cleared = r.count;
+    if (cur.userId === by.id) return refuse("notSelf");
+    if (cur.userId && !forGa(by)) return refuse("loginFixed");
+    if (cur.userId) {
+      const r = await switchLoginIn(tx, actorOf(by), cur.userId, active);
+      if (!r.ok) return r;
     }
-    await audit(tx, actorOf(by), "app", {
-      action: active ? "person.on" : "person.off",
-      entityType: "person",
-      entityId: id,
-      summary: `${cur.name}: ${active ? "switched on" : "switched off"}${cleared ? `; no longer usual driver of ${cleared} vehicle(s)` : ""}`,
-      before: { active: cur.active },
-      after: { active },
-    });
-    return done(active ? "switchedOn" : "switchedOff");
+    return switchIn(tx, actorOf(by), id, cur, active);
   });
+}
+
+async function switchIn(tx: Tx, by: Actor, id: string, cur: Row, active: boolean, why = active ? "switched on" : "switched off"): Promise<ActionResult> {
+  if (cur.active === active) return done(active ? "switchedOn" : "switchedOff");
+  // On again after the last day: nobody ends it by itself any more.
+  const over = active && cur.until !== null && cur.until < todayKey();
+  await tx.person.update({ where: { id }, data: { active, version: { increment: 1 }, updatedById: by.kind === "user" ? by.id : null, ...(over ? { untilDay: null } : {}) } });
+  let cleared = 0;
+  if (!active) {
+    await dropLink(tx, { personId: id }, by, "app", why);
+    cleared = (await tx.vehicle.updateMany({ where: { defaultDriverId: id }, data: { defaultDriverId: null, version: { increment: 1 } } })).count;
+  }
+  await audit(tx, by, "app", {
+    action: active ? "person.on" : "person.off",
+    entityType: "person",
+    entityId: id,
+    summary: `${cur.name}: ${why}${cleared ? `; no longer usual driver of ${cleared} vehicle(s)` : ""}`,
+    before: { active: cur.active },
+    after: { active },
+  });
+  return done(active ? (over ? "switchedOnNoEnd" : "switchedOn") : "switchedOff");
+}
+
+/**
+ * Deletes a person, with their login: gone from every list and from the trips that have not left
+ * yet; the phone is removed. The name stays on old trips and in the history, and can be used again.
+ */
+export async function deletePerson(by: CurrentUser, id: string, version: string): Promise<ActionResult> {
+  const { r, photo } = await prisma.$transaction(async (tx): Promise<{ r: ActionResult; photo?: string | null }> => {
+    const cur = await lockPerson(tx, id);
+    if (!cur) return { r: refuse("gone") };
+    if (cur.userId === by.id) return { r: refuse("notSelf") };
+    if (cur.userId && !forGa(by)) return { r: refuse("loginFixed") };
+    if (String(cur.version) !== version) return { r: refuse("stale") };
+    let photo: string | null | undefined = cur.photoKey;
+    if (cur.userId) {
+      const d = await deleteLoginIn(tx, by, cur.userId);
+      if (!d.r.ok) return d;
+      photo = d.photo ?? photo;
+    }
+    await dropLink(tx, { personId: id }, actorOf(by), "app", "deleted");
+    await tx.vehicle.updateMany({ where: { defaultDriverId: id }, data: { defaultDriverId: null, version: { increment: 1 } } });
+    const ahead = { departedAt: null, programme: { endsAt: { gt: new Date() } } };
+    const drove = await tx.trip.updateMany({ where: { driverId: id, ...ahead }, data: { driverId: null, version: { increment: 1 } } });
+    const along = await tx.tripPerson.deleteMany({ where: { personId: id, trip: ahead } });
+    // Pickups keep the name they show; the number went with the person.
+    await tx.tripLeg.updateMany({ where: { pickupPersonId: id }, data: { pickupPersonId: null, pickupName: cur.name } });
+    await tx.person.update({ where: { id }, data: { active: false, deletedAt: new Date(), phoneSealed: null, photoKey: null, photoType: null, photoAt: null, userId: null, untilDay: null, version: { increment: 1 }, updatedById: by.id } });
+    await audit(tx, actorOf(by), "app", { action: "person.delete", entityType: "person", entityId: id, summary: `Person deleted: ${cur.name}${drove.count + along.count ? `; taken off ${drove.count + along.count} trip(s) still to come` : ""}` });
+    return { r: done("personDeleted"), photo };
+  });
+  if (photo) await removeStoredFile(photo);
+  return r;
+}
+
+/** The worker, each minute: temporary logins and stand-ins whose last day is over are switched off. */
+export async function endTemporary(now: Date): Promise<number> {
+  const before = dayDate(istDateKey(now));
+  const [people, logins] = await Promise.all([
+    prisma.person.findMany({ where: { active: true, untilDay: { lt: before } }, select: { id: true } }),
+    prisma.user.findMany({ where: { active: true, untilDay: { lt: before }, role: "office" }, select: { id: true } }),
+  ]);
+  const why = "the last day is over";
+  // One that fails is tried again the next minute; it does not hold up the others.
+  const each = (run: (tx: Tx) => Promise<void>) => prisma.$transaction(run).catch((err: unknown) => console.error("Ending a temporary person or login failed", err instanceof Error ? err.name : ""));
+  for (const { id } of people)
+    await each(async (tx) => {
+      const cur = await lockPerson(tx, id);
+      // Changed a moment ago: read again under the lock.
+      if (!cur?.active || !cur.until || cur.until >= istDateKey(now)) return;
+      if (cur.userId) await switchLoginIn(tx, { kind: "app" }, cur.userId, false, why);
+      await switchIn(tx, { kind: "app" }, id, cur, false, why);
+    });
+  for (const { id } of logins)
+    await each(async (tx) => {
+      const [u] = await tx.$queryRaw<{ over: boolean }[]>`SELECT coalesce("untilDay" < ${before}::date, false) AS "over" FROM "user" WHERE "id" = ${id} FOR UPDATE`;
+      if (u?.over) await switchLoginIn(tx, { kind: "app" }, id, false, why);
+    });
+  return people.length + logins.length;
 }
 
 export interface VehicleInput {
@@ -106,7 +280,7 @@ export interface VehicleInput {
 }
 
 export async function saveVehicle(by: CurrentUser, input: VehicleInput): Promise<ActionResult> {
-  const name = cleanPersonName(input.name);
+  const name = cleanVehicleName(input.name);
   if (!name) return refuse("nameMissing", ["name"]);
   if (name.length > 120) return refuse("invalid", ["name"]);
   const number = cleanVehicleNumber(input.number);

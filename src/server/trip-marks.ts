@@ -14,7 +14,7 @@ type Tx = Prisma.TransactionClient;
 export async function lockedProgramme(tx: Tx, id: string) {
   const rows = await tx.$queryRaw<{ id: string }[]>`SELECT "id" FROM "programmes" WHERE "id" = ${id}::uuid FOR UPDATE`;
   if (!rows[0]) return null;
-  return tx.programme.findUniqueOrThrow({ where: { id }, select: { id: true, title: true, startsAt: true, reachAt: true, endsAt: true, status: true, invitation: true } });
+  return tx.programme.findUniqueOrThrow({ where: { id }, select: { id: true, title: true, kind: true, startsAt: true, reachAt: true, endsAt: true, status: true, invitation: true } });
 }
 
 export const liveProgramme = (p: { status: string; invitation: string | null }) => onSchedule(p) && p.status !== "cancelled" && p.status !== "postponed";

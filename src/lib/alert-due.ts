@@ -174,10 +174,29 @@ export function dueForTrip(t: DueTrip, now: Date, leadMinutes: number): Due | nu
   };
 }
 
-export function dueForPromise(p: { id: string; text: string; dueOn: string }, today: string, now: Date): Due | null {
+/** The programme a promise was made at. */
+export interface PromisedAt {
+  id: string;
+  title: string;
+  private: boolean;
+  /** Its IST day. */
+  on: string;
+}
+/** For the words and the button; the name of a private programme never leaves the app. */
+const promisedAt = (p?: PromisedAt | null): Facts => (p ? { programmeId: p.id, private: p.private, at: p.private ? null : p.title, on: p.on } : { programmeId: null, private: false, at: null, on: null });
+
+/** How long "done" is still worth telling. */
+export const DONE_FOR_MS = 24 * 3_600_000;
+
+export function dueForPromise(p: { id: string; text: string; dueOn: string; programme?: PromisedAt | null }, today: string, now: Date): Due | null {
   const evening = at(addDays(p.dueOn, -1), EVENING);
   if (now < evening || today > p.dueOn) return null;
-  return { key: `promise:${p.id}:${p.dueOn}`, kind: "promise", todoId: p.id, facts: { text: p.text, due: p.dueOn }, sendFrom: evening, expiresAt: at(p.dueOn, "12:00"), fresh: now < at(p.dueOn, "12:00") };
+  return { key: `promise:${p.id}:${p.dueOn}`, kind: "promise", todoId: p.id, facts: { text: p.text, due: p.dueOn, ...promisedAt(p.programme) }, sendFrom: evening, expiresAt: at(p.dueOn, "12:00"), fresh: now < at(p.dueOn, "12:00") };
+}
+
+/** Something on To do was ticked done: told at once, for a day at most. Ticked back, it is no longer true. */
+export function dueForDone(p: { id: string; text: string; doneAt: Date; by: string | null; programme?: PromisedAt | null }): Due {
+  return { key: `taskDone:${p.id}:${p.doneAt.toISOString()}`, kind: "taskDone", todoId: p.id, facts: { text: p.text, by: p.by, ...promisedAt(p.programme) }, sendFrom: p.doneAt, expiresAt: new Date(p.doneAt.getTime() + DONE_FOR_MS), fresh: true };
 }
 
 /** Mondays: the week in short. `day` is today, `monday` whether it is one. */

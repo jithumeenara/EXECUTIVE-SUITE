@@ -6,8 +6,8 @@ import { istDateKey, istDayRange } from "@/lib/time";
 import { firstWay } from "@/server/day-ways";
 import { markFrom, MARK_UNTIL_HOURS, nextStep, overlaps, type PersonRole, type TripStep } from "@/lib/trip-rules";
 import { dueAt, fromAt } from "@/lib/programme-rules";
-import type { StayKind } from "@/lib/stay-rules";
-import { startOf } from "@/server/stays";
+import type { BaseKind, StayKind } from "@/lib/stay-rules";
+import { getBases, startOf } from "@/server/stays";
 import { BUFFER_MIN, dayAnalysis } from "@/server/programme-plan";
 
 // What the programme page shows under "യാത്ര" (app-18), and the choices of the sheet (app-19).
@@ -40,8 +40,16 @@ export interface TripView {
   /** The programme before it is private: neither its name nor how far it is (DECISIONS 31). */
   fromPrivate: boolean;
   fromPlace: string | null;
-  /** The first of its day without a starting place of its own: where the night before was spent. */
-  start: { kind: StayKind; name: string } | null;
+  /** Where the night before was spent (the first of its day), when that place is known. */
+  start: { kind: StayKind; name: string | null; baseId: string | null } | null;
+  /** The answer to "where does the day start": the night's place ("stay"), the id of a home or office, or another place ("other"). */
+  startChoice: string;
+  /** The homes and offices that can be chosen; `label` "" = just that word. */
+  bases: { id: string; kind: BaseKind; label: string }[];
+  /** The one chosen. */
+  startBase: { kind: BaseKind; label: string } | null;
+  /** Programmes later that day which have not left: they follow a change here. */
+  laterToday: number;
   minutes: number | null;
   km: number | null;
   /** The office typed the km or minutes. */
@@ -78,6 +86,7 @@ export async function tripView(programmeId: string, now: Date): Promise<TripView
     where: { id: programmeId },
     select: {
       id: true,
+      kind: true,
       startsAt: true,
       reachAt: true,
       endsAt: true,
@@ -88,7 +97,7 @@ export async function tripView(programmeId: string, now: Date): Promise<TripView
         include: {
           driver: { select: { id: true, name: true, role: true } },
           vehicle: { select: { id: true, name: true, number: true } },
-          fromPlace: { select: { name: true, latitude: true, longitude: true } },
+          fromPlace: { select: { id: true, name: true, latitude: true, longitude: true } },
           people: { include: { person: { select: { id: true, name: true, role: true } } }, orderBy: { createdAt: "asc" } },
           legs: { select: { id: true, mode: true, fromText: true, toText: true, departsAt: true, arrivesAt: true, carrier: true }, orderBy: [{ departsAt: "asc" }, { position: "asc" }] },
         },
@@ -109,7 +118,12 @@ export async function tripView(programmeId: string, now: Date): Promise<TripView
   let leaveBy: Date | null = null;
   let fromTitle: string | null = null;
   let fromPrivate = false;
-  const start = !gap && !t?.fromPlace ? await startOf(dateKey) : null;
+  const [start, bases] = gap ? [null, null] : await Promise.all([startOf(dateKey), getBases()]);
+  const fromId = t?.fromPlace?.id;
+  // Homes and offices are said by that word or by the name given to them, never by their address.
+  const startBase = fromId ? (bases?.all.find((b) => b.place.id === fromId) ?? null) : null;
+  const startChoice = !fromId ? "stay" : (startBase?.id ?? "other");
+  const laterToday = p.kind === "private" ? 0 : await prisma.programme.count({ where: { startsAt: { gt: p.startsAt, lt: istDayRange(dateKey).end }, endsAt: { gt: new Date() }, kind: { not: "private" }, status: LIVE, AND: [{ OR: SCHEDULED }, { OR: [{ trip: null }, { trip: { departedAt: null } }] }] } });
   if (gap) {
     minutes = gap.travelMinutes;
     km = gap.estimate?.roadKm ?? null;
@@ -126,7 +140,8 @@ export async function tripView(programmeId: string, now: Date): Promise<TripView
     prisma.person.findMany({ where: { OR: [{ active: true, role: "driver" }, ...(t?.driverId ? [{ id: t.driverId }] : [])] }, select: { id: true, name: true, role: true }, orderBy: { name: "asc" } }),
     prisma.vehicle.findMany({ where: { OR: [{ active: true }, ...(t?.vehicleId ? [{ id: t.vehicleId }] : [])] }, select: { id: true, name: true, defaultDriverId: true }, orderBy: { name: "asc" } }),
     prisma.person.findMany({
-      where: { OR: [{ active: true }, ...(t && t.people.length ? [{ id: { in: t.people.map((x) => x.personId) } }] : [])] },
+      // The member's own login is not somebody who goes along.
+      where: { NOT: { user: { is: { alertLabel: "executive" } } }, OR: [{ active: true }, ...(t && t.people.length ? [{ id: { in: t.people.map((x) => x.personId) } }] : [])] },
       select: { id: true, name: true, role: true },
       orderBy: [{ role: "asc" }, { name: "asc" }],
     }),
@@ -154,8 +169,12 @@ export async function tripView(programmeId: string, now: Date): Promise<TripView
     first: !gap,
     fromTitle,
     fromPrivate,
-    fromPlace: gap ? null : (t?.fromPlace?.name ?? null),
-    start: start ? { kind: start.kind, name: start.place.name } : null,
+    fromPlace: gap || startChoice !== "other" ? null : (t?.fromPlace?.name ?? null),
+    startChoice,
+    startBase: startBase && { kind: startBase.kind, label: startBase.label },
+    bases: (bases?.all ?? []).filter((b) => !b.ended || b.id === startBase?.id).map(({ id, kind, label }) => ({ id, kind, label })),
+    laterToday,
+    start: start ? { kind: start.kind, name: start.name, baseId: start.base?.id ?? null } : null,
     minutes,
     km,
     own,

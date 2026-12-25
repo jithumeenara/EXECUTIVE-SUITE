@@ -33,7 +33,8 @@ vi.mock("@/lib/db", () => ({
 const { setRecipient } = await import("@/app/(tabs)/settings/alerts/actions");
 const { saveLimits } = await import("@/app/(tabs)/settings/alerts/actions");
 const { saveBot } = await import("@/app/(tabs)/settings/system/actions");
-const { addLogin, labelLogin, switchLogin, newPassword, renameLogin } = await import("@/app/(tabs)/settings/logins/actions");
+const { addLoginTo, submitPerson } = await import("@/app/(tabs)/settings/people/actions");
+const { labelLogin, switchLogin, newPassword, renameLogin, untilLogin, removeLogin } = await import("@/app/(tabs)/settings/logins/actions");
 
 const form = (v: Record<string, string>) => {
   const f = new FormData();
@@ -41,12 +42,17 @@ const form = (v: Record<string, string>) => {
   return f;
 };
 
+const ID = "0190a0a0-0000-7000-8000-000000000001";
 const CALLS = [
   ["setRecipient", () => setRecipient(null, form({ alert: "fileStuck", who: "driver", on: "1", was: "0" }))],
   ["saveLimits", () => saveLimits(null, form({ decisionDays: "30", completionDays: "", noPaymentDays: "", leadMinutes: "" }))],
   ["saveBot", () => saveBot(null, form({ remove: "1", was: "none" }))],
   ["labelLogin", () => labelLogin(null, form({ id: "u2", label: "executive", was: "pa" }))],
-  ["addLogin", () => addLogin(null, form({ name: "X", username: "x_one", password: "long-enough-pw" }))],
+  ["addLoginTo", () => addLoginTo(null, form({ id: ID, username: "x_one", password: "long-enough-pw", label: "pa" }))],
+  // Adding a person is everybody's; with a login it is the Global Admin's.
+  ["submitPerson with a login", () => submitPerson(null, form({ name: "X", login: "1", username: "x_one", password: "long-enough-pw", label: "pa" }))],
+  ["untilLogin", () => untilLogin(null, form({ id: "u2", loginUntil: "", was: "" }))],
+  ["removeLogin", () => removeLogin(null, form({ id: "u2", back: "1" }))],
   ["switchLogin", () => switchLogin(null, form({ id: "u2", on: "0" }))],
   ["newPassword", () => newPassword(null, form({ id: "u2", password: "long-enough-pw" }))],
   ["renameLogin", () => renameLogin(null, form({ id: "u2", name: "Y", was: "X" }))],

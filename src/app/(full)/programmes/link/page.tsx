@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { io } from "next/cache";
 import Link from "next/link";
-import { QuickForm } from "@/components/form";
+import { AskForm } from "@/components/form";
 import { signedIn } from "@/components/page-boundary";
 import { Arrow } from "@/components/ui/icons";
 import { BackLink, PageBody, PageHeader, SectionTitle } from "@/components/ui/page";
@@ -9,12 +9,15 @@ import { clockWords, dmy, fmt } from "@/i18n/format";
 import { getDictionary, getLocale } from "@/i18n/server";
 import { toInputDateTime } from "@/lib/time";
 import { getMember } from "@/server/member";
+import type { CurrentUser } from "@/lib/authz";
+import { nameFor } from "@/server/hidden-admin";
 import { recentLinks, type LinkRow } from "@/server/organiser-links";
 import { endOrganiserLink } from "./actions";
 import { LinkForm } from "./link-form";
 
 /** A link for an organiser: they fill in the programme themselves, and it comes as an invitation. */
-export default signedIn(async function OrganiserLinks() {
+export default signedIn(async function OrganiserLinks({ user }: { user: CurrentUser }) {
+  const shown = await nameFor(user);
   await io();
   const [t, locale, links, member] = await Promise.all([getDictionary(), getLocale(), recentLinks(new Date()), getMember()]);
   const w = t.organiser;
@@ -46,12 +49,12 @@ export default signedIn(async function OrganiserLinks() {
                   <div key={l.id} className="list-row">
                     <span>
                       {l.forWhom ?? w.noName}
-                      <small>{[t.prog.kinds[l.kind], says(l), l.by].filter(Boolean).join(" · ")}</small>
+                      <small>{[t.prog.kinds[l.kind], says(l), shown(l.byId, l.by)].filter(Boolean).join(" · ")}</small>
                     </span>
                     {l.state === "open" ? (
-                      <QuickForm action={endOrganiserLink} values={{ id: l.id }} className="link-end press">
+                      <AskForm action={endOrganiserLink} ask={t.ask.end} about={l.forWhom ?? w.noName} values={{ id: l.id }} className="link-end press">
                         {w.end}
-                      </QuickForm>
+                      </AskForm>
                     ) : null}
                   </div>
                 ),

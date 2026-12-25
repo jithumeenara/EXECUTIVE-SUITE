@@ -5,39 +5,47 @@ import { ListBox, ListRow } from "@/components/ui/list-box";
 import { BackLink, Empty, PageBody, PageHeader, SectionTitle } from "@/components/ui/page";
 import { getDictionary } from "@/i18n/server";
 import { prisma } from "@/lib/db";
-import { PERSON_ROLES, isPersonRole } from "@/lib/people";
+import type { CurrentUser } from "@/lib/authz";
+import { photoUrl } from "@/lib/people";
+import { personNote } from "@/lib/person-note";
+import { may } from "@/lib/roles";
+import { SettingsMenus } from "../menus";
 import "@/app/people.css";
 
-// People and vehicles without a login: every office login. Never deleted, only switched off.
-export default signedIn(async function PeoplePage() {
+// One list of people, with or without a login, and the vehicles: every office login. The Global Admin
+// also sees the logins that belong to nobody in the list (their own, and ones made before).
+export default signedIn(async function PeoplePage({ user }: { user: CurrentUser }) {
   const t = await getDictionary();
   const w = t.people;
-  const [people, vehicles] = await Promise.all([
-    prisma.person.findMany({ select: { id: true, name: true, role: true, active: true } }),
+  const ga = may(user.role, "accounts");
+  const [people, vehicles, logins] = await Promise.all([
+    prisma.person.findMany({ where: { deletedAt: null }, orderBy: [{ active: "desc" }, { name: "asc" }], select: { id: true, name: true, role: true, active: true, ownStaff: true, designation: true, standIn: true, untilDay: true, userId: true, photoKey: true, photoAt: true, user: { select: { photoKey: true, photoAt: true } } } }),
     prisma.vehicle.findMany({ orderBy: [{ active: "desc" }, { name: "asc" }], select: { id: true, name: true, number: true, active: true, defaultDriver: { select: { name: true } } } }),
+    ga ? prisma.user.findMany({ where: { deletedAt: null, person: null }, orderBy: [{ active: "desc" }, { name: "asc" }], select: { id: true, name: true, username: true, role: true, active: true } }) : [],
   ]);
-  const order = (r: string) => PERSON_ROLES.indexOf(isPersonRole(r) ? r : "other");
-  const sorted = [...people].sort((a, b) => Number(b.active) - Number(a.active) || order(a.role) - order(b.role) || a.name.localeCompare(b.name));
   return (
     <>
-      <PageHeader title={w.title} leading={<BackLink href="/settings" label={t.common.back} />} />
+      <PageHeader title={w.title} leading={<BackLink href="/settings" label={t.common.back} />}>
+        <SettingsMenus t={t} current="people" ga={ga} />
+      </PageHeader>
       <PageBody>
         <SectionTitle>{w.people}</SectionTitle>
-        {sorted.length === 0 ? (
+        {people.length === 0 ? (
           <Empty>{w.noPeople}</Empty>
         ) : (
           <ListBox spaced>
-            {sorted.map((p) => (
+            {people.map((p) => (
               <ListRow
                 key={p.id}
-                href={`/settings/people/${p.id}`} icon={p.role === "driver" ? "car" : "profile"} tone="violet"
+                href={`/settings/people/${p.id}`} photo={photoUrl(p)} icon={p.role === "driver" ? "car" : "profile"} tone="violet"
                 title={
                   <>
                     {p.name}
+                    {p.userId ? <span className="tag">{w.hasLogin}</span> : null}
                     {p.active ? null : <span className="tag tag-off">{w.off}</span>}
                   </>
                 }
-                note={isPersonRole(p.role) ? w.roles[p.role] : p.role}
+                note={personNote(w, { ...p, until: p.untilDay?.toISOString().slice(0, 10) ?? null })}
               />
             ))}
           </ListBox>
@@ -45,6 +53,28 @@ export default signedIn(async function PeoplePage() {
         <Link href="/settings/people/new?kind=person" className="btn-big btn-sec people-add">
           <Icon name="add" /> {w.addPerson}
         </Link>
+
+        {logins.length ? (
+          <>
+            <SectionTitle>{w.otherLogins}</SectionTitle>
+            <ListBox spaced>
+              {logins.map((p) => (
+                <ListRow
+                  key={p.id}
+                  href={p.id === user.id ? "/settings/password" : `/settings/logins/${p.id}`} icon="key" tone="yellow"
+                  title={
+                    <>
+                      {p.name}
+                      {p.role === "superadmin" ? <span className="tag tag-key">{t.logins.ga}</span> : null}
+                      {p.active ? null : <span className="tag tag-off">{w.off}</span>}
+                    </>
+                  }
+                  note={p.id === user.id ? `${p.username} · ${t.logins.you}` : p.username}
+                />
+              ))}
+            </ListBox>
+          </>
+        ) : null}
 
         <SectionTitle>{w.vehicles}</SectionTitle>
         {vehicles.length === 0 ? (

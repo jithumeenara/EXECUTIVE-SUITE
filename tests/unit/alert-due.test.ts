@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { nextRound, truthOf, mayAnswer } from "@/lib/alerts";
-import { at, dueForFund, dueForPromise, dueForTrip, dueForWork, dueWeekly, truths, type DueWork } from "@/lib/alert-due";
+import { at, dueForDone, dueForFund, dueForPromise, dueForTrip, dueForWork, dueWeekly, truths, type DueWork } from "@/lib/alert-due";
 import type { Move } from "@/lib/work-rules";
 
 const NONE = { decisionDays: null, completionDays: null, noPaymentDays: null };
@@ -95,4 +95,15 @@ it("rounds and answers", () => {
   expect(mayAnswer("leftYet", { type: "later", value: 720 })).toBe(true);
   expect(mayAnswer("weekly", { type: "later", value: 1 })).toBe(false);
   expect(mayAnswer("workDone", { type: "later", value: 0 })).toBe(false);
+});
+
+it("ticked done: told once for each tick, for a day, without the name of a private programme", () => {
+  const doneAt = at("2026-12-14", "10:00");
+  const p = { id: "t", text: "Books", doneAt, by: "Biju", programme: { id: "p", title: "Family matter", private: false, on: "2026-12-10" } };
+  const d = dueForDone(p);
+  expect(d).toMatchObject({ kind: "taskDone", todoId: "t", sendFrom: doneAt, facts: { at: "Family matter", on: "2026-12-10", by: "Biju" } });
+  expect(d.programmeId).toBeUndefined();
+  expect(d.expiresAt).toEqual(at("2026-12-15", "10:00"));
+  expect(dueForDone({ ...p, doneAt: at("2026-12-14", "11:00") }).key).not.toBe(d.key);
+  expect(JSON.stringify(dueForDone({ ...p, programme: { ...p.programme, private: true } }))).not.toContain("Family matter");
 });

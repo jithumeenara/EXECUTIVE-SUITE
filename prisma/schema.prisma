@@ -51,6 +51,11 @@ model User {
   /// Switched off: no sign-in, no session, no alerts. Switched on again by the Global Admin.
   active           Boolean   @default(true)
   switchedOffAt    DateTime?
+  /// The last day (IST) of a temporary login; null = not temporary.
+  untilDay         DateTime? @db.Date
+  /// Deleted: nothing to sign in with is left, only the name for the history.
+  deletedAt        DateTime?
+  person           Person?   @relation("PersonLogin")
   /// Language of the app, Telegram and alerts: "en" or "ml".
   locale           String    @default("en") @db.VarChar(5)
   // 5 wrong passwords in a row lock sign-in for 15 minutes (src/server/sign-in-guard.ts).
@@ -62,7 +67,7 @@ model User {
   /// Quiet hours, minutes from midnight in IST; both or none. "Left yet?" is not held back.
   quietFrom        Int?
   quietUntil       Int?
-  /// The login's own photo (profile), kept and served like the member's; only its owner sees it.
+  /// The login's own photo (profile), kept and served like the member's. The office sees it in the people's list.
   photoKey         String?
   photoType        String?
   photoAt          DateTime?
@@ -78,6 +83,7 @@ model User {
   whereMarks        WhereMark[]
   delhiDays         DelhiDay[]
   nightStays        NightStay[]
+  memberBases       MemberBase[]
   organiserLinks    OrganiserLink[]
   telegramLink      TelegramLink?
   telegramCode      TelegramCode?
@@ -193,47 +199,74 @@ model AuditLog {
 // The MP or MLA of this installation: one row only (id = 1). The term dates drive every term sum.
 
 model Member {
-  id            Int       @id @default(1)
+  id            Int         @id @default(1)
   name          String
   /// "MLA", "LS" (Lok Sabha MP) or "RS" (Rajya Sabha MP), src/lib/term.ts.
   post          String
   /// How messages address the member: "sir" or "madam" (DECISIONS.md 11).
-  honorific     String    @default("sir")
+  honorific     String      @default("sir")
   /// Free text, such as "Minister" or "Speaker".
   designation   String?
   /// Constituency, or the state for a Rajya Sabha MP.
   seat          String
-  termFrom      DateTime  @db.Date
-  termTo        DateTime  @db.Date
+  termFrom      DateTime    @db.Date
+  termTo        DateTime    @db.Date
   /// The member's photo: a random file name under UPLOAD_DIR (re-encoded, no metadata), served
   /// only after sign-in by /api/member-photo.
   photoKey      String?
   photoType     String?
   photoAt       DateTime?
-  /// Home and office, and from which a day usually starts: "home" or "office" (DECISIONS.md 28).
-  homePlaceId   String?   @db.Uuid
-  homePlace     Place?    @relation("MemberHome", fields: [homePlaceId], references: [id], onDelete: SetNull)
-  officePlaceId String?   @db.Uuid
-  officePlace   Place?    @relation("MemberOffice", fields: [officePlaceId], references: [id], onDelete: SetNull)
-  dayStart      String    @default("home")
-  updatedAt     DateTime  @updatedAt
+  /// Where a day usually starts, and its kind ("home" or "office"); DECISIONS.md 28 and 47.
+  startBaseId   String?     @db.Uuid
+  startBase     MemberBase? @relation(fields: [startBaseId], references: [id], onDelete: SetNull)
+  /// Not read any more: the one home and office before there was a list (MemberBase).
+  homePlaceId   String?     @db.Uuid
+  homePlace     Place?      @relation("MemberHome", fields: [homePlaceId], references: [id], onDelete: SetNull)
+  officePlaceId String?     @db.Uuid
+  officePlace   Place?      @relation("MemberOffice", fields: [officePlaceId], references: [id], onDelete: SetNull)
+  dayStart      String      @default("home")
+  updatedAt     DateTime    @updatedAt
   updatedById   String?
-  updatedBy     User?     @relation(fields: [updatedById], references: [id], onDelete: SetNull)
+  updatedBy     User?       @relation(fields: [updatedById], references: [id], onDelete: SetNull)
 
   @@map("member")
+}
+
+/// A home or office of the member: one or more of each (DECISIONS.md 47). Its place is a row of its own.
+model MemberBase {
+  id          String      @id @default(uuid(7)) @db.Uuid
+  /// "home" or "office" (check constraint).
+  kind        String
+  /// Such as "Delhi flat"; empty = just Home or Office. Unique per kind while on the list.
+  label       String      @default("") @db.VarChar(60)
+  placeId     String      @unique @db.Uuid
+  place       Place       @relation(fields: [placeId], references: [id], onDelete: Restrict)
+  /// Taken off the list, kept for old nights and trips.
+  endedAt     DateTime?
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @default(now()) @updatedAt
+  updatedById String?
+  updatedBy   User?       @relation(fields: [updatedById], references: [id], onDelete: SetNull)
+  startOf     Member[]
+  nights      NightStay[]
+
+  @@map("member_bases")
 }
 
 /// Where the member sleeps a night when it is not as usual: the next day starts there. "home",
 /// "office" or "away" (then the place). src/lib/stay-rules.ts.
 model NightStay {
-  night     DateTime @id @db.Date
+  night     DateTime    @id @db.Date
   kind      String
-  placeId   String?  @db.Uuid
-  place     Place?   @relation(fields: [placeId], references: [id], onDelete: SetNull)
-  note      String?  @db.VarChar(200)
+  placeId   String?     @db.Uuid
+  place     Place?      @relation(fields: [placeId], references: [id], onDelete: SetNull)
+  /// The home or office of that night.
+  baseId    String?     @db.Uuid
+  base      MemberBase? @relation(fields: [baseId], references: [id], onDelete: SetNull)
+  note      String?     @db.VarChar(200)
   byId      String?
-  by        User?    @relation(fields: [byId], references: [id], onDelete: SetNull)
-  updatedAt DateTime @default(now())
+  by        User?       @relation(fields: [byId], references: [id], onDelete: SetNull)
+  updatedAt DateTime    @default(now())
 
   @@map("night_stays")
 }
@@ -298,6 +331,7 @@ model Place {
   homeOf        Member[]    @relation("MemberHome")
   officeOf      Member[]    @relation("MemberOffice")
   nights        NightStay[]
+  base          MemberBase?
 
   @@index([name])
   @@map("places")
@@ -445,7 +479,20 @@ model Person {
   /// Sealed with FIELD.personPhone (src/lib/field-crypto.ts). Never logged.
   phoneSealed     String?
   userId          String?         @unique
+  user            User?           @relation("PersonLogin", fields: [userId], references: [id], onDelete: SetNull)
   active          Boolean         @default(true)
+  /// The member's own staff; everybody else is the PA's staff.
+  ownStaff        Boolean         @default(false)
+  designation     String?         @db.VarChar(80)
+  /// Stands in for somebody on leave; switched off by the worker after untilDay (IST), if given.
+  standIn         Boolean         @default(false)
+  untilDay        DateTime?       @db.Date
+  /// Only without a login: with one the photo is on the login (user.photoKey), one for each person.
+  photoKey        String?
+  photoType       String?
+  photoAt         DateTime?
+  /// Deleted by the office: only the name stays, for old trips and the history.
+  deletedAt       DateTime?
   /// Language of Telegram for somebody without a login: "ml" or "en".
   locale          String          @default("ml") @db.VarChar(5)
   version         Int             @default(1)

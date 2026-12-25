@@ -112,18 +112,20 @@ test("a breached password is refused when the Global Admin sets one or adds a lo
   const before = (await query<{ password: string }>(`SELECT "password" FROM "account" WHERE "userId" = $1`, [l.id]))[0].password;
   const ga = await signedInPage(browser, "ga");
   await ga.goto(`/settings/logins/${l.id}`);
+  await ga.locator("summary:visible", { hasText: "New password" }).click();
   const form = ga.locator("form:visible").filter({ has: ga.getByRole("button", { name: "Set new password" }) });
   await form.getByLabel("New password").fill(BREACHED);
   await form.getByRole("button", { name: "Set new password" }).click();
   await expect(ga.locator(".form-answer:visible")).toHaveText("This password has appeared in a data breach. Choose a different one.");
   expect((await query<{ password: string }>(`SELECT "password" FROM "account" WHERE "userId" = $1`, [l.id]))[0].password).toBe(before);
 
-  await ga.goto("/settings/logins");
-  const add = ga.locator("form:visible").filter({ has: ga.getByRole("button", { name: "Add login" }) });
+  await ga.goto("/settings/people/new?kind=person");
+  const add = ga.locator("form:visible").filter({ has: ga.getByRole("button", { name: "Add a person" }) });
+  await add.getByLabel("Needs a login").check();
   await add.getByLabel("Name", { exact: true }).fill(`E2E br new ${tag}`);
-  await add.getByLabel("User name").fill(`e2e_brn_${tag}`);
+  await add.getByLabel("User name", { exact: true }).fill(`e2e_brn_${tag}`);
   await add.getByLabel("Password", { exact: true }).fill(BREACHED);
-  await add.getByRole("button", { name: "Add login" }).click();
+  await add.getByRole("button", { name: "Add a person" }).click();
   await expect(ga.locator(".form-answer:visible")).toHaveText("This password has appeared in a data breach. Choose a different one.");
   expect(await query(`SELECT 1 FROM "user" WHERE "username" = $1`, [`e2e_brn_${tag}`])).toHaveLength(0);
 });

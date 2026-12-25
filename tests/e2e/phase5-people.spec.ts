@@ -22,7 +22,7 @@ test("people and vehicles: add, edit, once, refuse, phone sealed, switch off", a
   // 1. Add a person with a phone; a double tap makes one row.
   await page.goto("/settings/people/new?kind=person");
   await page.getByLabel("Name", { exact: true }).fill(driver);
-  await page.getByLabel("Work").selectOption("driver");
+  await page.getByLabel("Drives a vehicle").check();
   await page.getByLabel("Phone").fill("+91 98470 12345");
   await page.getByRole("button", { name: "Add a person" }).dblclick();
   await page.waitForURL(/\/settings\/people$/, { timeout: 45_000 });

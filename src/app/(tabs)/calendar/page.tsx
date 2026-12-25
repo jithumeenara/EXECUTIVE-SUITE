@@ -1,6 +1,7 @@
 import { io } from "next/cache";
 import Link from "next/link";
 import { signedIn } from "@/components/page-boundary";
+import { DayStrip } from "@/components/day-strip";
 import { AddButton } from "@/components/ui/add-button";
 import { Arrow, Icon } from "@/components/ui/icons";
 import { PageHeader } from "@/components/ui/page";
@@ -16,8 +17,11 @@ import { cardsBetween, nextProgramme, type ProgrammeCard } from "@/server/progra
 import { delhiDays } from "@/server/where";
 
 const MORE_AFTER = 4;
+/** Dates waiting on each side of the seven of the week view. */
+const AROUND = 14;
 
-// കലണ്ടർ (cal-01 month, cal-03 week). A tap on a date opens the full-screen day.
+// കലണ്ടർ (cal-01 month, cal-03 week). The week opens on its Sunday and moves date by date with a
+// sideways scroll (DayStrip), so ?w= is any date: the first of the seven shown. A tap on a date opens the full-screen day.
 export default signedIn(async function CalendarPage({ searchParams }: PageProps<"/calendar">) {
   await io();
   const q = await searchParams;
@@ -27,9 +31,9 @@ export default signedIn(async function CalendarPage({ searchParams }: PageProps<
   const now = new Date();
   const view = q.v === "w" ? "w" : "m";
   const month = isMonth(q.m) ? q.m : monthOf(today);
-  const askedWeek = typeof q.w === "string" && parseDateKey(q.w) ? weekStart(q.w) : weekStart(today);
+  const askedWeek = typeof q.w === "string" && isMonth(q.w.slice(0, 7)) && parseDateKey(q.w) ? q.w : weekStart(today);
 
-  const days = view === "m" ? monthGrid(month).flat().filter((d): d is string => d !== null) : weekDays(askedWeek);
+  const days = view === "m" ? monthGrid(month).flat().filter((d): d is string => d !== null) : Array.from({ length: 7 + 2 * AROUND }, (_, i) => addDaysKey(askedWeek, i - AROUND));
   const from = istDayRange(days[0]).start;
   const to = istDayRange(days[days.length - 1]).end;
   const [cards, delhi, next] = await Promise.all([cardsBetween(from, to, now), delhiDays(days[0], days[days.length - 1]), nextProgramme(now)]);
@@ -56,7 +60,10 @@ export default signedIn(async function CalendarPage({ searchParams }: PageProps<
   const prev = view === "m" ? `/calendar?m=${addMonths(month, -1)}` : `/calendar?v=w&w=${addDaysKey(askedWeek, -7)}`;
   const nextHref = view === "m" ? `/calendar?m=${addMonths(month, 1)}` : `/calendar?v=w&w=${addDaysKey(askedWeek, 7)}`;
   const countText = (n: number) => (n === 1 ? w.countOne : fmt(w.count, { n }));
+  const week = weekDays(askedWeek);
+  const weekCount = week.some((k) => byDay.has(k));
   const cell = (key: string, inWeek = false) => {
+    const aside = inWeek && !week.includes(key);
     const list = byDay.get(key) ?? [];
     const d = Number(key.slice(8));
     return (
@@ -67,7 +74,11 @@ export default signedIn(async function CalendarPage({ searchParams }: PageProps<
         aria-label={fmt(w.dayLabel, { date: dmy(key), weekday: t.days[weekday(key)], n: list.length ? countText(list.length) : t.common.none }) + (delhi.has(key) ? `, ${t.where.delhiDay}` : "")}
         aria-current={key === today ? "date" : undefined}
         data-week={inWeek || undefined}
+        // Beside the seven shown: reached by scrolling or the arrows, not by Tab.
+        tabIndex={aside ? -1 : undefined}
+        aria-hidden={aside || undefined}
       >
+        {inWeek ? <small>{t.daysShort[weekday(key)]}</small> : null}
         <b>{d}</b>
         {delhi.has(key) ? <Parliament className="cal-delhi" /> : null}
         <span className="cal-dots" aria-hidden="true">
@@ -91,10 +102,10 @@ export default signedIn(async function CalendarPage({ searchParams }: PageProps<
               {w.week}
             </Link>
           </nav>
-          <Link href={prev} className="head-btn press cal-nav" aria-label={view === "m" ? w.prevMonth : w.prevWeek}>
+          <Link href={prev} className="head-btn press cal-nav" aria-label={view === "m" ? w.prevMonth : w.prevWeek} data-swipe-prev>
             <Icon name="prev" />
           </Link>
-          <Link href={nextHref} className="head-btn press cal-nav" aria-label={view === "m" ? w.nextMonth : w.nextWeek}>
+          <Link href={nextHref} className="head-btn press cal-nav" aria-label={view === "m" ? w.nextMonth : w.nextWeek} data-swipe-next>
             <Icon name="next" />
           </Link>
         </div>
@@ -143,17 +154,9 @@ export default signedIn(async function CalendarPage({ searchParams }: PageProps<
             ) : null}
           </>
         ) : (
-          <>
-            <div className="cal-strip">
-              <div className="cal-wk" aria-hidden="true">
-                {t.daysShort.map((d) => (
-                  <span key={d}>{d}</span>
-                ))}
-              </div>
-              <div className="cal-row">{weekDays(askedWeek).map((k) => cell(k, true))}</div>
-            </div>
-            {cards.length === 0 ? <div className="empty">{w.noWeek}</div> : null}
-            {weekDays(askedWeek)
+          <DayStrip days={days} start={askedWeek} label={w.week} cells={days.map((k) => cell(k, true))}>
+            {weekCount ? null : <div className="empty">{w.noWeek}</div>}
+            {week
               .filter((k) => byDay.has(k))
               .map((k) => {
                 const list = byDay.get(k)!;
@@ -186,7 +189,7 @@ export default signedIn(async function CalendarPage({ searchParams }: PageProps<
                   </section>
                 );
               })}
-          </>
+          </DayStrip>
         )}
       </div>
       <AddButton href={`/programmes/new?back=/calendar`} label={t.common.addProgramme} />

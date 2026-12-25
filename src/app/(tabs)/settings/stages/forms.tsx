@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { Icon } from "@/components/ui/icons";
-import { ActionForm, Field, QuickForm, TextInput } from "@/components/form";
+import { ActionForm, Field, AskForm, QuickForm, TextInput } from "@/components/form";
 import { useT } from "@/i18n/client";
 import { STAGE_MARKS } from "@/lib/work-rules";
 import { deleteStage, startStages, submitStage, toggleStage } from "./actions";
@@ -68,8 +68,8 @@ export function StartNine() {
 export function RemoveStage({ id, version }: { id: string; version: number }) {
   const t = useT();
   return (
-    <QuickForm action={deleteStage} values={{ id, version: String(version) }} className="btn-big btn-sec btn-remove">
+    <AskForm action={deleteStage} ask={t.ask.remove} values={{ id, version: String(version) }} className="btn-big btn-sec btn-remove">
       <Icon name="remove" /> {t.fundSet.stageRemove}
-    </QuickForm>
+    </AskForm>
   );
 }

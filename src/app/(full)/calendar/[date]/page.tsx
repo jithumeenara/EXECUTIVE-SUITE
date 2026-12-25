@@ -42,7 +42,7 @@ export default signedIn(async function DayPage({ params }: PageProps<"/calendar/
           <Link href={`/calendar?m=${monthOf(date)}`} className="head-btn head-back press" aria-label={w.toCalendar}>
             <Icon name="back" />
           </Link>
-          <Link href={`/calendar/${addDaysKey(date, -1)}`} className="head-btn press" aria-label={w.prevDay}>
+          <Link href={`/calendar/${addDaysKey(date, -1)}`} className="head-btn press" aria-label={w.prevDay} data-swipe-prev>
             <Icon name="prev" />
           </Link>
           <h1 className="day-title" aria-live="polite">
@@ -52,7 +52,7 @@ export default signedIn(async function DayPage({ params }: PageProps<"/calendar/
               {date === today ? ` · ${w.today}` : ""}
             </span>
           </h1>
-          <Link href={`/calendar/${addDaysKey(date, 1)}`} className="head-btn press" aria-label={w.nextDay}>
+          <Link href={`/calendar/${addDaysKey(date, 1)}`} className="head-btn press" aria-label={w.nextDay} data-swipe-next>
             <Icon name="next" />
           </Link>
           <WhereSlot />

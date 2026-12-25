@@ -32,7 +32,7 @@ export function Panels({ label, panels, first }: { label: string; panels: Panel[
   };
   return (
     <Go value={go}>
-      <div ref={bar} className="panel-tabs" role="tablist" aria-label={label} onKeyDown={keys}>
+      <div ref={bar} className="panel-tabs" data-swipe="tabs" role="tablist" aria-label={label} onKeyDown={keys}>
         {panels.map((p) => (
           <button key={p.key} type="button" role="tab" id={`tab-${p.key}`} aria-controls={`panel-${p.key}`} aria-selected={p.key === on} tabIndex={p.key === on ? 0 : -1} onClick={() => setChosen(p.key)}>
             {p.label}

@@ -169,6 +169,7 @@ test("stages: to the office and back, own lists, dates and instalments", async (
   const spareId = String((await row(`INSERT INTO "work_stages" ("id","name","position","usual","updatedAt") VALUES (gen_random_uuid(), $1, 99, false, now()) RETURNING "id"`, [spare]))[0].id);
   await page.goto(`/settings/stages/${spareId}`);
   await page.getByRole("button", { name: "Remove this stage" }).click();
+  await page.getByRole("alertdialog", { name: "Remove this?" }).getByRole("button", { name: "OK" }).click();
   await page.waitForURL(/\/settings\/stages$/);
   expect(await row(`SELECT 1 FROM "work_stages" WHERE "id" = $1::uuid`, [spareId])).toHaveLength(0);
   expect(await row(`SELECT 1 FROM "audit_logs" WHERE "action" = 'stage.remove' AND "entityId" = $1`, [spareId])).toHaveLength(1);

@@ -17,7 +17,8 @@ const FACTS: Record<SentKind, Facts> = {
   onTheWay: { day: "2026-12-18", more: 2, w0: ID, n0: evil, p0: evil, k0: 12.4, a0: true, m0: 50000000, x0: 100000, s0: evil, o0: evil, w1: ID, n1: "Road", p1: null, k1: 3, a1: false, m1: 100, x1: 0, s1: null, o1: null },
   leftYet: { title: evil, private: false, place: evil, startsAt: "2026-12-18T05:30:00.000Z", leaveBy: "2026-12-18T04:30:00.000Z", late: false, leg: null },
   followUp: { work: evil },
-  promise: { text: evil },
+  promise: { text: evil, at: evil, on: "2026-12-10", programmeId: ID, private: false },
+  taskDone: { text: evil, by: evil, at: evil, on: "2026-12-10", programmeId: ID, private: false },
 };
 const reader = (x: Partial<Reader> = {}): Reader => ({ honorific: null, name: evil, locale: "en", outside: false, ...x });
 const today = "2026-12-18";
@@ -47,6 +48,14 @@ describe("messages", () => {
     expect(alertText("leftYet", f, reader({ name: "Anu" }), today)).not.toContain("Family matter");
     expect(alertText("leftYet", f, reader({ name: "Anu", outside: true }), today)).not.toContain("Clinic");
     expect(alertTitle("leftYet", f, { locale: "ml", outside: false })).not.toContain("Family matter");
+  });
+
+  it("task done: which programme, who, and a button to it; no name when the office did it", () => {
+    const f = { text: "Books", by: "Biju", at: "Library day", on: "2026-12-10", programmeId: ID, private: false };
+    const text = alertText("taskDone", f, reader({ name: "Anu" }), today);
+    for (const x of ["Done: Books", "Library day, 10/12/2026", "Biju"]) expect(text).toContain(x);
+    expect(alertText("taskDone", { ...f, by: null }, reader(), today)).toContain("The office");
+    expect(JSON.stringify(alertButtons("taskDone", ID, { workId: null, fundId: null, facts: f }, reader(), "https://a.example"))).toContain(`/programmes/${ID}`);
   });
 
   it("no link into the app for somebody without a login, nor over plain http", () => {

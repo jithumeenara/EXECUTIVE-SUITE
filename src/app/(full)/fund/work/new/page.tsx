@@ -3,9 +3,11 @@ import Link from "next/link";
 import type { Route } from "next";
 import { signedIn } from "@/components/page-boundary";
 import { BackLink, Note, PageBody, PageHeader } from "@/components/ui/page";
+import { dmy } from "@/i18n/format";
 import { getDictionary } from "@/i18n/server";
 import { todayKey } from "@/lib/time";
 import { getMember } from "@/server/member";
+import { todosForWork } from "@/server/programmes";
 import { workFormData } from "../form-data";
 import { WorkForm } from "../work-form";
 import "@/app/fund.css";
@@ -42,7 +44,8 @@ export default signedIn(async function NewWorkPage({ searchParams }: PageProps<"
       </>
     );
   }
-  const d = await workFormData(member, today);
+  const [d, open] = await Promise.all([workFormData(member, today), todosForWork()]);
+  const todos = open.map((x) => ({ id: x.id, text: x.text, at: x.programme ? `${x.programme.kind === "private" ? t.prog.privateBusy : x.programme.title} · ${dmy(x.programme.date)}` : "" }));
   if (d.categories.length === 0) {
     return (
       <>
@@ -67,7 +70,7 @@ export default signedIn(async function NewWorkPage({ searchParams }: PageProps<"
             <Link href={"/settings/stages" as Route}>{w.noStages}</Link>
           </Note>
         ) : null}
-        <WorkForm categories={d.categories} stages={d.stages} stageLists={d.stageLists} officers={d.officers} people={d.people} years={d.years} fy={d.fy} categoryId={categoryId} election={d.election} esakshi={d.esakshi} />
+        <WorkForm categories={d.categories} stages={d.stages} stageLists={d.stageLists} officers={d.officers} people={d.people} years={d.years} fy={d.fy} categoryId={categoryId} election={d.election} esakshi={d.esakshi} todos={todos} />
       </PageBody>
     </>
   );

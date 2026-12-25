@@ -17,7 +17,7 @@ export function FilterChips({ label, chips, current }: { label: string; chips: C
     row.scrollLeft = Math.max(0, on.offsetLeft - (row.clientWidth - on.offsetWidth) / 2);
   }, [current]);
   return (
-    <nav className="chips" aria-label={label} ref={nav}>
+    <nav className="chips" data-swipe="chips" aria-label={label} ref={nav}>
       {chips.map((c) => (
         <Link key={c.key} href={c.href} replace scroll={false} aria-current={c.key === current ? "true" : undefined}>
           {c.dot ? <StatusDot status={c.dot} /> : null}

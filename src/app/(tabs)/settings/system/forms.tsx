@@ -1,7 +1,7 @@
 "use client";
 
 import { Icon } from "@/components/ui/icons";
-import { ActionForm, Field, QuickForm, TextInput } from "@/components/form";
+import { ActionForm, Field, AskForm, QuickForm, TextInput } from "@/components/form";
 import { useT } from "@/i18n/client";
 import { fmt } from "@/i18n/format";
 import { saveBot, saveGoogleKey, setDailyLimit, setGoogleOn } from "./actions";
@@ -21,9 +21,9 @@ export function KeyForm({ which, set, was }: { which: "server" | "browser"; set:
         </Field>
       </ActionForm>
       {set ? (
-        <QuickForm action={saveGoogleKey} values={{ which, remove: "1", was }} className="prog-delete press">
+        <AskForm action={saveGoogleKey} ask={t.ask.remove} about={which === "server" ? w.removeKey : w.removeMapKey} values={{ which, remove: "1", was }} className="prog-delete press">
           <Icon name="remove" /> {which === "server" ? w.removeKey : w.removeMapKey}
-        </QuickForm>
+        </AskForm>
       ) : null}
     </>
   );
@@ -54,7 +54,8 @@ export function LimitForm({ limit, free, was }: { limit: string; free: number; w
 
 /** The Telegram bot's token: typed once, never shown again. */
 export function BotForm({ set, was }: { set: boolean; was: string }) {
-  const w = useT().system;
+  const t = useT();
+  const w = t.system;
   return (
     <>
       <ActionForm action={saveBot} submit={set ? w.replaceBot : w.saveBot} working={w.saving}>
@@ -64,9 +65,9 @@ export function BotForm({ set, was }: { set: boolean; was: string }) {
         </Field>
       </ActionForm>
       {set ? (
-        <QuickForm action={saveBot} values={{ remove: "1", was }} className="prog-delete press">
+        <AskForm action={saveBot} ask={t.ask.remove} about={w.removeBot} values={{ remove: "1", was }} className="prog-delete press">
           <Icon name="remove" /> {w.removeBot}
-        </QuickForm>
+        </AskForm>
       ) : null}
     </>
   );

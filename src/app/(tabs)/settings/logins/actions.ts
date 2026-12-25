@@ -1,23 +1,42 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
 import { z } from "zod";
 import { refuse, type ActionResult, type ActionState } from "@/lib/action-result";
 import { authorize } from "@/lib/authz";
-import { createLogin, rename, setActive, setAlertLabel, setPassword } from "@/server/accounts";
+import { deleteLogin, rename, setActive, setAlertLabel, setPassword, setUntil } from "@/server/accounts";
 import { guarded } from "@/server/guarded";
 
 // Logins: Global Admin only, checked here (authorize("accounts")), never only by hiding buttons.
 
 const Id = z.string().min(1).max(64);
 
-export async function addLogin(_: ActionState, form: FormData): Promise<ActionResult> {
+/** The last day of a temporary login. */
+export async function untilLogin(_: ActionState, form: FormData): Promise<ActionResult> {
   return guarded(async () => {
     const user = await authorize("accounts");
-    const r = await createLogin(user, { name: form.get("name"), username: form.get("username"), password: form.get("password") });
+    const id = Id.safeParse(form.get("id"));
+    if (!id.success) return refuse("invalid");
+    const r = await setUntil(user, id.data, form.get("loginUntil"), form.get("was"));
+    revalidatePath("/settings", "layout");
+    return r;
+  });
+}
+
+/** Deletes a login; the person, if there is one, stays in the list. */
+export async function removeLogin(_: ActionState, form: FormData): Promise<ActionResult> {
+  const back = form.get("back");
+  const r = await guarded(async () => {
+    const user = await authorize("accounts");
+    const id = Id.safeParse(form.get("id"));
+    if (!id.success) return refuse("invalid");
+    const r = await deleteLogin(user, id.data);
     if (r.ok) revalidatePath("/", "layout");
     return r;
   });
+  if (r.ok && back === "1") redirect("/settings/people");
+  return r;
 }
 
 export async function switchLogin(_: ActionState, form: FormData): Promise<ActionResult> {

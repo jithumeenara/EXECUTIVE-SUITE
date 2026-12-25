@@ -7,7 +7,7 @@ import { done, refuse, type ActionResult, type ActionState } from "@/lib/action-
 import { actorOf, authorize } from "@/lib/authz";
 import { prisma } from "@/lib/db";
 import { guarded } from "@/server/guarded";
-import { savePerson, saveVehicle, switchPerson, switchVehicle } from "@/server/people";
+import { addPersonLogin, deletePerson, savePerson, saveVehicle, switchPerson, switchVehicle } from "@/server/people";
 import { dropLink } from "@/server/telegram/links";
 
 // People and vehicles: every office login (authorize() with no power: signed in, active, known role).
@@ -18,17 +18,59 @@ const str = (f: FormData, k: string) => {
   return typeof v === "string" ? v : "";
 };
 
+const loginOf = (f: FormData) => ({ username: str(f, "username"), password: f.get("password"), label: str(f, "label"), until: str(f, "loginUntil") });
+
 export async function submitPerson(_: ActionState, form: FormData): Promise<ActionResult> {
   const r = await guarded(async () => {
     const user = await authorize();
     const id = str(form, "id");
     if (id && !Uuid.safeParse(id).success) return refuse("invalid");
-    const r = await savePerson(user, { id: id || undefined, name: str(form, "name"), role: str(form, "role"), phone: str(form, "phone"), phoneWas: str(form, "phoneWas"), version: str(form, "version") });
+    const on = (k: string) => form.get(k) === "1";
+    const r = await savePerson(user, {
+      id: id || undefined,
+      name: str(form, "name"),
+      phone: str(form, "phone"),
+      phoneWas: str(form, "phoneWas"),
+      drives: on("drives"),
+      ownStaff: on("ownStaff"),
+      designation: str(form, "designation"),
+      standIn: on("standIn"),
+      until: str(form, "until"),
+      version: str(form, "version"),
+      photo: form.get("file"),
+      login: !id && on("login") ? loginOf(form) : undefined,
+    });
     if (r.ok) revalidatePath("/", "layout");
     return r;
   });
   // A new one goes back to the list; the list shows it without a reload.
   if (r.ok && !str(form, "id") && r.say === "personAdded") redirect("/settings/people");
+  return r;
+}
+
+/** A login for somebody in the list: the Global Admin only, checked here. */
+export async function addLoginTo(_: ActionState, form: FormData): Promise<ActionResult> {
+  return guarded(async () => {
+    const user = await authorize("accounts");
+    const id = Uuid.safeParse(form.get("id"));
+    if (!id.success) return refuse("invalid");
+    const r = await addPersonLogin(user, id.data, loginOf(form));
+    if (r.ok) revalidatePath("/", "layout");
+    return r;
+  });
+}
+
+/** Deletes a person (somebody with a login: only the Global Admin, checked in deletePerson). */
+export async function removePerson(_: ActionState, form: FormData): Promise<ActionResult> {
+  const r = await guarded(async () => {
+    const user = await authorize();
+    const id = Uuid.safeParse(form.get("id"));
+    if (!id.success) return refuse("invalid");
+    const r = await deletePerson(user, id.data, str(form, "version"));
+    if (r.ok) revalidatePath("/", "layout");
+    return r;
+  });
+  if (r.ok) redirect("/settings/people");
   return r;
 }
 

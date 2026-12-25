@@ -33,13 +33,28 @@ async function add(page: Page, title: string, day: string, start: string, place 
   await page.getByRole("button", { name: "Add", exact: true }).click();
 }
 
+const BASE = /\/settings\/bases\/[0-9a-f-]{36}$/;
+const baseRow = (page: Page, name: string) => page.locator(".list-row:visible").filter({ hasText: new RegExp(`^${name}`) });
+/** Settings: one more home or office, saved with an impatient double click. */
+async function addBase(page: Page, kind: "home" | "office", label: string, place: string, usual = false) {
+  await page.goto(`/settings/bases/new?kind=${kind}`);
+  await page.locator("#label:visible").fill(label);
+  await page.locator("#place:visible").fill(place);
+  if (usual) await page.getByLabel("A day usually starts here").filter({ visible: true }).check();
+  await page.getByRole("button", { name: "Save", exact: true }).filter({ visible: true }).dblclick();
+  await page.waitForURL(/\/settings\/bases$/);
+}
+
 // The other tests know no home: what was there before is put back.
-let before: { homePlaceId: string | null; officePlaceId: string | null; dayStart: string }[] = [];
+let before: { startBaseId: string | null; dayStart: string }[] = [];
+let bases: string[] = [];
 test.beforeAll(async () => {
-  before = await query(`SELECT "homePlaceId", "officePlaceId", "dayStart" FROM "member" WHERE "id" = 1`);
+  before = await query(`SELECT "startBaseId", "dayStart" FROM "member" WHERE "id" = 1`);
+  bases = (await query<{ id: string }>(`SELECT "id" FROM "member_bases"`)).map((b) => b.id);
 });
 test.afterAll(async () => {
-  if (before[0]) await query(`UPDATE "member" SET "homePlaceId" = $1::uuid, "officePlaceId" = $2::uuid, "dayStart" = $3 WHERE "id" = 1`, [before[0].homePlaceId, before[0].officePlaceId, before[0].dayStart]);
+  if (before[0]) await query(`UPDATE "member" SET "startBaseId" = $1::uuid, "dayStart" = $2 WHERE "id" = 1`, [before[0].startBaseId, before[0].dayStart]);
+  await query(`DELETE FROM "member_bases" WHERE NOT ("id" = ANY($1::uuid[]))`, [bases]);
 });
 
 test("home and office, a stay on a programme: the next days start there with the km", async ({ browser }) => {
@@ -49,21 +64,22 @@ test("home and office, a stay on a programme: the next days start there with the
   const off = await freeDays(5);
   const home = `E2E Home ${tag} @ 8.8932, 76.6141`;
 
-  // Settings: home and office.
+  // Settings: a home and an office.
   await page.goto("/settings");
-  await page.getByRole("link", { name: /Home and office/ }).filter({ visible: true }).click();
+  await page.getByRole("link", { name: /^Member/ }).filter({ visible: true }).click();
+  await page.getByRole("link", { name: /Homes and offices/ }).filter({ visible: true }).click();
   await page.waitForURL(/\/settings\/bases$/);
-  await page.locator("#home:visible").fill(home);
-  await page.locator("#office:visible").fill(`E2E Office ${tag}`);
-  await page.getByRole("button", { name: "Save", exact: true }).filter({ visible: true }).dblclick();
-  await expect(page.getByText("On the map.").filter({ visible: true })).toHaveCount(1);
-  await expect(page.getByText("Not on the map yet").filter({ visible: true })).toHaveCount(1);
+  await addBase(page, "home", "", home);
+  await addBase(page, "office", "", `E2E Office ${tag}`);
+  await expect(baseRow(page, "Home")).toContainText("Usual start");
+  await expect(baseRow(page, "Home")).not.toContainText("Not on the map yet");
+  await expect(baseRow(page, "Office")).toContainText("Not on the map yet");
   expect(await query(`SELECT 1 FROM "places" WHERE "name" LIKE $1`, [`E2E Home ${tag}%`])).toHaveLength(1);
   // The history never says where the home is.
-  const said = await query<{ a: string }>(`SELECT row_to_json(l)::text a FROM "audit_logs" l WHERE "action" = 'member.bases' ORDER BY "id" DESC LIMIT 1`);
-  expect(said).toHaveLength(1);
-  expect(said[0].a).not.toContain(tag);
-  expect(said[0].a).not.toContain("8.8932");
+  const said = await query<{ a: string }>(`SELECT row_to_json(l)::text a FROM "audit_logs" l WHERE "action" = 'member.bases' ORDER BY "id" DESC LIMIT 2`);
+  expect(said).toHaveLength(2);
+  expect(said[0].a + said[1].a).not.toContain(tag);
+  expect(said[0].a + said[1].a).not.toContain("8.8932");
 
   // The first programme of a day is worked out from home.
   const first = `E2E Stay one ${tag}`;
@@ -138,7 +154,7 @@ test("home and office, a stay on a programme: the next days start there with the
   await page.getByLabel("Place").fill(home);
   await page.getByRole("button", { name: "Add", exact: true }).click();
   await page.waitForURL(PAGE);
-  expect(await query(`SELECT 1 FROM "programmes" p JOIN "member" m ON m."homePlaceId" = p."placeId" WHERE p."title" = $1`, [`E2E Secret ${tag}`])).toHaveLength(0);
+  expect(await query(`SELECT 1 FROM "programmes" p JOIN "member_bases" m ON m."placeId" = p."placeId" WHERE p."title" = $1`, [`E2E Secret ${tag}`])).toHaveLength(0);
   await add(page, `E2E After ${tag}`, ist(off + 4), "15:00", `E2E Hall ${tag} @ 9.9312, 76.2673`);
   await page.waitForURL(PAGE);
   await expect(page.locator(".inf-go:visible")).toContainText("From a private programme");
@@ -160,13 +176,111 @@ test("home and office, a stay on a programme: the next days start there with the
   await expect(late.locator(".sheet[open] .form-answer.is-error")).toContainText("Somebody changed this");
   await old.close();
 
-  // Another home: the old address does not stay behind (the private programme has its own row).
+  // Another home: the old address does not stay behind (the private programme has its own row),
+  // not even on a trip that was told to start at home.
+  const [fromHome] = await query<{ id: string }>(`INSERT INTO "trips" ("id","programmeId","fromPlaceId","updatedAt") SELECT uuidv7(), p."id", (SELECT "placeId" FROM "member_bases" WHERE "kind" = 'home' AND "endedAt" IS NULL), now() FROM "programmes" p WHERE p."title" = $1 ON CONFLICT ("programmeId") DO UPDATE SET "fromPlaceId" = excluded."fromPlaceId" RETURNING "id"`, [first]);
   await page.goto("/settings/bases");
-  await page.locator("#home:visible").fill(`E2E New home ${tag} @ 8.9, 76.7`);
+  await baseRow(page, "Home").click();
+  await page.waitForURL(BASE);
+  await page.locator("#place:visible").fill(`E2E New home ${tag} @ 8.9, 76.7`);
   await page.getByRole("button", { name: "Save", exact: true }).filter({ visible: true }).click();
-  await expect.poll(async () => (await query(`SELECT 1 FROM "places" l JOIN "member" m ON m."homePlaceId" = l."id" WHERE l."name" = $1`, [`E2E New home ${tag}`])).length).toBe(1);
+  await expect.poll(async () => (await query(`SELECT 1 FROM "places" l JOIN "member_bases" m ON m."placeId" = l."id" WHERE l."name" = $1`, [`E2E New home ${tag}`])).length).toBe(1);
   expect(await query(`SELECT 1 FROM "places" l WHERE l."name" = $1 AND NOT EXISTS (SELECT 1 FROM "programmes" p WHERE p."placeId" = l."id")`, [`E2E Home ${tag}`])).toHaveLength(0);
+  expect((await query(`SELECT 1 FROM "trips" t JOIN "member_bases" m ON m."placeId" = t."fromPlaceId" WHERE t."id" = $1::uuid`, [fromHome.id])).length).toBe(1);
   await query(`DELETE FROM "night_stays" WHERE "night" BETWEEN $1::date AND $2::date`, [ist(off - 1), ist(off + 5)]);
+  clean();
+});
+
+test("several homes and offices: a night, a day's start, and taking one off", async ({ browser }) => {
+  test.setTimeout(240_000);
+  const page = await signedInPage(browser, "one");
+  const clean = noConsoleErrors(page);
+  const off = await freeDays(3);
+  const flat = `Flat ${tag}`;
+  const delhi = `Delhi ${tag}`;
+  await page.goto("/settings/bases");
+  if (!(await baseRow(page, "Home").count())) await addBase(page, "home", "", `E2E First ${tag} @ 8.9, 76.7`);
+
+  // A second one of a kind needs a name, and its own.
+  await page.goto("/settings/bases/new?kind=home");
+  await page.locator("#place:visible").fill(`E2E Secret street ${tag} @ 9.98, 76.28`);
+  await page.getByRole("button", { name: "Save", exact: true }).filter({ visible: true }).click();
+  await expect(page.locator(".form-answer.is-error:visible")).toContainText("Give it a name");
+  await page.locator("#label:visible").fill(flat);
+  await page.getByRole("button", { name: "Save", exact: true }).filter({ visible: true }).dblclick();
+  await page.waitForURL(/\/settings\/bases$/);
+  await addBase(page, "office", delhi, `E2E Rafi Marg ${tag} @ 28.6187, 77.2130`);
+  expect(await query(`SELECT 1 FROM "member_bases" WHERE "label" IN ($1, $2)`, [flat, delhi])).toHaveLength(2);
+  await page.goto("/settings/bases/new?kind=home");
+  await page.locator("#label:visible").fill(flat.toUpperCase());
+  await page.locator("#place:visible").fill("Anywhere @ 9, 76");
+  await page.getByRole("button", { name: "Save", exact: true }).filter({ visible: true }).click();
+  await expect(page.locator(".form-answer.is-error:visible")).toContainText("already");
+
+  // The night is spent in the flat: the next day starts there, by its name and never its address.
+  await page.goto(`/calendar/${ist(off)}`);
+  await row(page, "Stay for the night").getByRole("button").click();
+  const sheet = page.locator(".sheet[open]");
+  await sheet.getByText(flat, { exact: true }).click();
+  await sheet.getByRole("button", { name: "Save", exact: true }).dblclick();
+  await expect(row(page, "Stay for the night")).toContainText(flat);
+  await add(page, `E2E Bases ${tag}`, ist(off + 1), "10:00", `E2E Hall ${tag} @ 9.9312, 76.2673`);
+  await page.waitForURL(PAGE);
+  await expect(page.locator(".inf-go")).toContainText(new RegExp(`From ${flat}`));
+  expect(await page.content()).not.toContain("Secret street");
+
+  // That day alone starts at the Delhi office instead.
+  await page.locator(".inf-go").click();
+  await page.locator(".trip-card:visible").click();
+  await sheet.getByText(delhi, { exact: true }).click();
+  await sheet.getByRole("button", { name: "OK", exact: true }).click();
+  await expect(page.locator(".trip-sub")).toContainText(`From ${delhi}`);
+  expect(await page.content()).not.toContain("Rafi Marg");
+  await page.goto(`/calendar/${ist(off + 1)}`);
+  await expect(page.locator(".tl-way:visible").first()).toContainText(`From ${delhi}`);
+  expect(await page.content()).not.toContain("Rafi Marg");
+
+  // One that a coming day uses is not taken off; afterwards it is, with the question.
+  const takeOff = async (name: string) => {
+    await page.goto("/settings/bases");
+    await baseRow(page, name).click();
+    await page.waitForURL(BASE);
+    await page.getByRole("button", { name: "Remove", exact: true }).filter({ visible: true }).click();
+    await page.getByRole("alertdialog").getByRole("button", { name: "OK" }).click();
+  };
+  for (const name of [flat, delhi]) {
+    await takeOff(name);
+    await expect(page.getByRole("alertdialog")).toContainText("A coming night or trip uses it");
+  }
+  await query(`DELETE FROM "programmes" WHERE "title" = $1`, [`E2E Bases ${tag}`]);
+  await query(`DELETE FROM "night_stays" WHERE "night" = $1::date`, [ist(off)]);
+  await takeOff(delhi);
+  await page.waitForURL(/\/settings\/bases$/);
+  await expect(baseRow(page, delhi)).toHaveCount(0);
+  expect(await query(`SELECT 1 FROM "places" WHERE "name" LIKE $1`, [`E2E Rafi Marg ${tag}%`])).toHaveLength(0);
+
+  // The flat becomes the usual one; every day without a stay starts there. It is
+  // taken off only after another one is chosen for that.
+  await baseRow(page, flat).click();
+  await page.waitForURL(BASE);
+  await page.getByLabel("A day usually starts here").filter({ visible: true }).check();
+  await page.getByRole("button", { name: "Save", exact: true }).filter({ visible: true }).click();
+  await page.waitForURL(/\/settings\/bases$/);
+  await expect(baseRow(page, flat)).toContainText("Usual start");
+  await page.goto(`/calendar/${ist(off)}`);
+  await expect(row(page, "The day starts from")).toContainText(flat);
+  await takeOff(flat);
+  await expect(page.getByRole("alertdialog")).toContainText("Days usually start here");
+  await page.goto("/settings/bases");
+  await baseRow(page, "Home").click();
+  await page.waitForURL(BASE);
+  await page.getByLabel("A day usually starts here").filter({ visible: true }).check();
+  await page.getByRole("button", { name: "Save", exact: true }).filter({ visible: true }).click();
+  await page.waitForURL(/\/settings\/bases$/);
+  await expect(baseRow(page, "Home")).toContainText("Usual start");
+  await takeOff(flat);
+  await page.waitForURL(/\/settings\/bases$/);
+  await expect(baseRow(page, flat)).toHaveCount(0);
   clean();
 });
 

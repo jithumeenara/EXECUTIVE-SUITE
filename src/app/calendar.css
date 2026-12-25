@@ -162,6 +162,37 @@
     padding: 12px 16px 2px;
     border-bottom: 1px solid var(--line);
   }
+  /* Seven dates are seen; the rest wait on both sides and stop date by date. */
+  .cal-days {
+    display: flex;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scroll-snap-type: x mandatory;
+    scrollbar-width: none;
+    overflow-anchor: none;
+  }
+  .cal-days::-webkit-scrollbar {
+    display: none;
+  }
+  .cal-days .cal-cell {
+    flex: 0 0 calc(100% / 7);
+    height: auto;
+    min-height: 74px;
+    scroll-snap-align: start;
+  }
+  .cal-days small {
+    font-size: 13px;
+    color: var(--mute);
+  }
+  .cal-days .cal-delhi {
+    top: 20px;
+  }
+  .cal-week {
+    transition: opacity 160ms ease;
+  }
+  .cal-week[aria-busy="true"] {
+    opacity: 0.6;
+  }
   .wk-day {
     padding-top: 14px;
   }

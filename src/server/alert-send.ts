@@ -140,7 +140,7 @@ export async function showAnswers(token: string, alertId?: string): Promise<numb
       continue;
     }
     const reader = await readerOf(r);
-    const a = answeredOf(r.alert);
+    const a = await answeredOf(r.alert);
     const kind = r.alert.kind as SentKind;
     const own = a.state === "answered" && ((!!r.userId && r.userId === r.alert.answeredById) || (!!r.personId && r.personId === r.alert.answeredByPersonId));
     const text = `${alertText(kind, a.facts, reader, istDateKey(r.sentAt ?? new Date()))}\n\n${own ? thanksLine(a, reader.locale) : answeredLine(a, reader.locale)}`;

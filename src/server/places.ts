@@ -54,8 +54,8 @@ const OURS = { updatedById: { not: null } };
 /** And one known from something that is not private: a private programme's place name must not appear on another one. */
 const NOT_SECRET = { OR: [{ programmes: { some: { kind: { not: "private" } } } }, { tripsFrom: { some: { programme: { kind: { not: "private" } } } } }] };
 
-/** The home and the office are rows of their own: a programme never shares them, or the address would travel with it. */
-const NOT_HOME = { homeOf: { none: {} }, officeOf: { none: {} } };
+/** The homes and offices are rows of their own: a programme never shares them, or the address would travel with it. */
+const NOT_HOME = { base: { is: null } };
 /** A room booked for a night is not taken for a private programme either, unless it is known already. */
 const NOT_A_STAY = { OR: [{ nights: { none: {} } }, ...NOT_SECRET.OR] };
 
@@ -80,7 +80,7 @@ export async function placeRow(tx: Tx, found: Found | null, userId: string | nul
   } else {
     const rows = await tx.$queryRaw<{ id: string }[]>`SELECT "id" FROM "places" WHERE lower("name") = lower(${found.name})
       AND "updatedById" IS NOT NULL
-      AND NOT EXISTS (SELECT 1 FROM "member" m WHERE m."homePlaceId" = "places"."id" OR m."officePlaceId" = "places"."id")
+      AND NOT EXISTS (SELECT 1 FROM "member_bases" b WHERE b."placeId" = "places"."id")
       AND ((${forPrivate} AND NOT EXISTS (SELECT 1 FROM "night_stays" n WHERE n."placeId" = "places"."id")) OR EXISTS (SELECT 1 FROM "programmes" g WHERE g."placeId" = "places"."id" AND g."kind" <> 'private')
         OR EXISTS (SELECT 1 FROM "trips" t JOIN "programmes" g ON g."id" = t."programmeId" WHERE t."fromPlaceId" = "places"."id" AND g."kind" <> 'private'))
       ORDER BY ("latitude" IS NULL), "createdAt" LIMIT 1`;

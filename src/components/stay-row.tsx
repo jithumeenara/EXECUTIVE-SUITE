@@ -9,29 +9,33 @@ import { Icon, IconTile, type IconName } from "@/components/ui/icons";
 import { Sheet } from "@/components/ui/sheet";
 import { useT } from "@/i18n/client";
 import { dmy, fmt } from "@/i18n/format";
-import { STAY_KINDS, type StayKind } from "@/lib/stay-rules";
+import type { BaseKind, StayKind } from "@/lib/stay-rules";
 
 export interface StayProps {
   night: string;
   kind: StayKind;
   name: string | null;
+  /** What is chosen now: the id of a home or office, or a kind. */
+  value: string;
   note: string | null;
   noPosition: boolean;
   version: string;
+  /** The homes and offices; the value is a kind while none of that kind is filled in. */
+  choices: { value: string; kind: BaseKind; label: string }[];
 }
 
 const ICON: Record<StayKind, IconName> = { home: "home", office: "office", away: "bed" };
 
-function KindChoice({ value, onChange }: { value: StayKind; onChange: (k: StayKind) => void }) {
+function KindChoice({ value, choices, onChange }: { value: string; choices: StayProps["choices"]; onChange: (k: string) => void }) {
   const w = useT().stay;
   const bad = useInvalid("kind");
   return (
     <fieldset className="kind-chips" aria-invalid={bad || undefined}>
       <legend>{w.where}</legend>
-      {STAY_KINDS.map((k) => (
-        <label key={k} className="kind-chip">
-          <input type="radio" name="kind" value={k} checked={value === k} onChange={() => onChange(k)} />
-          {w.kinds[k]}
+      {[...choices, { value: "away", kind: "away" as const, label: "" }].map((c) => (
+        <label key={c.value} className="kind-chip">
+          <input type="radio" name="kind" value={c.value} checked={value === c.value} onChange={() => onChange(c.value)} />
+          {c.label || w.kinds[c.kind]}
         </label>
       ))}
     </fieldset>
@@ -46,8 +50,8 @@ export function StayRow({ stay, as }: { stay: StayProps; as: "stay" | "start" })
   const t = useT();
   const w = t.stay;
   const [open, setOpen] = useState(false);
-  const [kind, setKind] = useState<StayKind>(stay.kind);
-  const label = stay.kind === "away" ? (stay.name ?? w.kinds.away) : w.kinds[stay.kind];
+  const [kind, setKind] = useState(stay.value);
+  const label = stay.name ?? w.kinds[stay.kind];
   const title = as === "start" ? w.startsFrom : w.tonight;
   const place = stay.kind === "away" ? (stay.name ?? "") : "";
   return (
@@ -58,7 +62,7 @@ export function StayRow({ stay, as }: { stay: StayProps; as: "stay" | "start" })
           <small>{title}</small>
           <b>{label}</b>
           {stay.note ? <small>{stay.note}</small> : null}
-          {stay.noPosition ? stay.kind === "away" ? <small className="stay-warn">{w.noPosition}</small> : <Link href="/settings/bases">{fmt(w.fillIn, { place: w.kinds[stay.kind] })}</Link> : null}
+          {stay.noPosition ? stay.kind === "away" ? <small className="stay-warn">{w.noPosition}</small> : <Link href="/settings/bases">{fmt(w.fillIn, { place: label })}</Link> : null}
         </span>
         <button
           type="button"
@@ -66,7 +70,7 @@ export function StayRow({ stay, as }: { stay: StayProps; as: "stay" | "start" })
           aria-label={`${w.change}: ${title}`}
           title={w.change}
           onClick={() => {
-            setKind(stay.kind);
+            setKind(stay.value);
             setOpen(true);
           }}
         >
@@ -83,7 +87,7 @@ export function StayRow({ stay, as }: { stay: StayProps; as: "stay" | "start" })
             <p className="note" style={{ marginTop: 0 }}>
               {fmt(w.nightOf, { date: dmy(stay.night) })}
             </p>
-            <KindChoice value={kind} onChange={setKind} />
+            <KindChoice value={kind} choices={stay.choices} onChange={setKind} />
             {kind === "away" ? (
               <>
                 <Field label={w.place} htmlFor="stay-place">

@@ -14,9 +14,9 @@ export default signedIn(async function MemberPage({ searchParams }: PageProps<"/
   const member = await getMember();
   return (
     <>
-      <PageHeader title={t.member.title} leading={<BackLink href={first ? "/setup" : "/settings"} label={t.common.back} />} />
+      <PageHeader title={t.member.title} leading={<BackLink href={first ? "/setup" : "/settings?tab=office"} label={t.common.back} />} />
       <PageBody>
-        <MemberForm member={member} today={todayKey()} next={first ? "/" : "/settings"} />
+        <MemberForm member={member} today={todayKey()} next={first ? "/" : "/settings?tab=office"} />
       </PageBody>
     </>
   );

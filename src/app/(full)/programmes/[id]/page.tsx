@@ -2,6 +2,7 @@ import { io } from "next/cache";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Arrow, Icon, IconTile } from "@/components/ui/icons";
+import { TodoWorkLink } from "@/components/todo-work";
 import { PanelLink, Panels } from "@/components/ui/panels";
 import { fromWords, sizeWords } from "@/lib/way-words";
 import { NearWorks } from "@/components/near-works";
@@ -17,6 +18,8 @@ import { CallLink, WhatsAppLink } from "@/components/ui/contact";
 import { telDigits } from "@/lib/tel";
 import { isUuid } from "@/lib/ids";
 import { formatDate, formatTime, todayKey } from "@/lib/time";
+import type { CurrentUser } from "@/lib/authz";
+import { nameFor } from "@/server/hidden-admin";
 import { getMember } from "@/server/member";
 import { programmeFull } from "@/server/programmes";
 import { orNone, worksNearPlace } from "@/server/on-the-way";
@@ -42,13 +45,14 @@ function mapsLink(p: { place: string | null; latitude: number | null; longitude:
 }
 
 /** One programme (cal-05, cal-06): the invitation first, then the details, then what happened. */
-export default signedIn(async function ProgrammePage({ params, searchParams }: PageProps<"/programmes/[id]">) {
+export default signedIn(async function ProgrammePage({ params, searchParams, user }: PageProps<"/programmes/[id]"> & { user: CurrentUser }) {
   await io();
   const [{ id }, { tab }] = await Promise.all([params, searchParams]);
   if (!isUuid(id)) notFound();
   const now = new Date();
   const p = await programmeFull(id, now);
   if (!p) notFound();
+  const shown = await nameFor(user);
   const [stay, t, locale, member, trip, near] = await Promise.all([p.onSchedule ? stayOf(p.date) : null, getDictionary(), getLocale(), getMember(), p.onSchedule ? tripView(p.id, now) : null, p.stored === "planned" && p.date >= todayKey() ? orNone(worksNearPlace(p)) : null]);
   const w = t.prog;
   const clock = (hhmm: string) => clockWords(hhmm, locale, { am: w.am, pm: w.pm, parts: t.dayPart });
@@ -90,7 +94,7 @@ export default signedIn(async function ProgrammePage({ params, searchParams }: P
   const travel = trip
     ? (() => {
         const size = sizeWords(t, trip);
-        const from = trip.fromTitle || trip.fromPrivate ? fromWords(t, "programme", trip.fromTitle) : trip.fromPlace ? fromWords(t, "place", trip.fromPlace) : trip.start ? fromWords(t, trip.start.kind, trip.start.name) : null;
+        const from = trip.fromTitle || trip.fromPrivate ? fromWords(t, "programme", trip.fromTitle) : trip.startBase ? fromWords(t, trip.startBase.kind, trip.startBase.label || null) : trip.fromPlace ? fromWords(t, "place", trip.fromPlace) : trip.start ? fromWords(t, trip.start.kind, trip.start.name) : null;
         const head = trip.departedAt && trip.arrivedAt ? fmt(tw.leftArrived, { a: at(trip.departedAt), b: at(trip.arrivedAt) }) : trip.departedAt ? fmt(tw.leftAt, { time: at(trip.departedAt) }) : trip.leaveBy ? fmt(tw.leaveAt, { time: at(trip.leaveBy) }) : null;
         const card = [trip.driver?.name ?? tw.noDriver, trip.vehicle?.name].filter(Boolean).join(", ");
         const along = trip.people.length ? fmt(tw.along, { names: trip.people.map((x) => x.name).join(", ") }) : tw.nobody;
@@ -191,7 +195,7 @@ export default signedIn(async function ProgrammePage({ params, searchParams }: P
             </div>
           ) : null}
 
-          {p.last ? <p className="prog-history">{fmt(p.last.name ? w.history : w.historyApp, { name: p.last.name ?? "", when: `${formatDate(p.last.at)}, ${formatTime(p.last.at)}` })}</p> : null}
+          {p.last ? <p className="prog-history">{fmt(p.last.name ? w.history : w.historyApp, { name: shown(p.last.byId, p.last.name) ?? "", when: `${formatDate(p.last.at)}, ${formatTime(p.last.at)}` })}</p> : null}
           {trip ? null : nearHere}
     </>
   );
@@ -229,7 +233,11 @@ export default signedIn(async function ProgrammePage({ params, searchParams }: P
                 ownKm={trip.ownKm}
                 ownMinutes={trip.ownMinutes}
                 fromPlace={trip.fromPlace}
-                start={trip.start ? (trip.start.kind === "away" ? trip.start.name : t.stay.kinds[trip.start.kind]) : null}
+                stay={trip.start ? (trip.start.name ?? t.stay.kinds[trip.start.kind]) : null}
+                stayBase={trip.start?.baseId ?? null}
+                start={trip.startChoice}
+                bases={trip.bases}
+                later={trip.laterToday}
                 head={travel.card}
                 sub={travel.along}
                 choices={trip.choices}
@@ -271,6 +279,7 @@ export default signedIn(async function ProgrammePage({ params, searchParams }: P
                 {p.todos.map((d) => (
                   <li key={d.id}>
                     <TodoTick id={d.id} done={d.done} text={d.text} due={d.dueOn ? dmy(d.dueOn).slice(0, 5) : null} late={!d.done && !!d.dueOn && d.dueOn < todayKey()} />
+                    {d.work ? <TodoWorkLink t={t} work={d.work} /> : null}
                   </li>
                 ))}
               </ul>

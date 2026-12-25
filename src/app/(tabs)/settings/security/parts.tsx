@@ -1,25 +1,27 @@
 "use client";
 
 import { useActionState } from "react";
-import { ActionForm, Answer, Field, QuickForm, TextInput } from "@/components/form";
+import { ActionForm, Answer, Field, AskForm, TextInput } from "@/components/form";
 import { useT } from "@/i18n/client";
 import { confirmTwoStep, endDevice, endOtherDevices, startTwoStep, stopTwoStep } from "./actions";
 
 export function EndDevice({ id, label }: { id: string; label: string }) {
-  const w = useT().security;
+  const t = useT();
+  const w = t.security;
   return (
-    <QuickForm action={endDevice} values={{ id }} className="tg-off press" label={`${w.signOut}: ${label}`}>
+    <AskForm action={endDevice} ask={t.ask.signOut} about={label} values={{ id }} className="tg-off press" label={`${w.signOut}: ${label}`}>
       {w.signOut}
-    </QuickForm>
+    </AskForm>
   );
 }
 
 export function EndOthers() {
-  const w = useT().security;
+  const t = useT();
+  const w = t.security;
   return (
-    <QuickForm action={endOtherDevices} values={{}} className="prog-delete press">
+    <AskForm action={endOtherDevices} ask={t.ask.signOut} about={w.signOutOthers} values={{}} className="prog-delete press">
       {w.signOutOthers}
-    </QuickForm>
+    </AskForm>
   );
 }
 

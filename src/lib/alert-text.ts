@@ -65,6 +65,8 @@ export function alertTitle(kind: SentKind, f: Facts, r: Pick<Reader, "locale" | 
       return w.weekly.title;
     case "promise":
       return plain(w.promise.title, { text: f.text });
+    case "taskDone":
+      return plain(w.taskDone.title, { text: f.text });
     case "leftYet":
       return plain(w.leftYet.title, { time: timeWords(date(f.startsAt), r.locale), what: f.private ? w.leftYet.private : f.title });
     case "onTheWay": {
@@ -80,6 +82,8 @@ function alertBody(kind: SentKind, f: Facts, r: Reader, today: string): string {
   const w = alertWords(r.locale);
   const to = calledAs(r);
   const where = f.officer ? fmt(w.withOfficer, { officer: line(f.officer), stage: line(f.stage) }) : fmt(w.atStage, { stage: line(f.stage) });
+  // The programme a promise was made at, when it has a name that may be told.
+  const promisedAt = f.at ? [say(w.promise.at, { at: f.at, date: dmy(String(f.on)) })] : [];
   switch (kind) {
     case "fileStuck":
     case "fileStill":
@@ -98,7 +102,9 @@ function alertBody(kind: SentKind, f: Facts, r: Reader, today: string): string {
     case "followUp":
       return say(w[kind].body, { to, work: f.work });
     case "promise":
-      return say(w.promise.body, { to, text: f.text });
+      return [say(w.promise.body, { to, text: f.text }), ...promisedAt].join("\n");
+    case "taskDone":
+      return [say(w.taskDone.body, { to }), ...promisedAt, say(w.taskDone.by, { by: f.by ?? w.theOffice })].join("\n");
     case "weekly":
       return [
         say(w.weekly.body, { to }),
@@ -188,7 +194,10 @@ export function alertButtons(kind: SentKind, deliveryId: string, s: Subject, r: 
     const works = readWayFacts((s.facts ?? {}) as Facts);
     rows.push(works.length === 1 ? go(w.buttons.work, `/fund/work/${works[0].id}`) : go(w.buttons.works, `/calendar/${String((s.facts as Facts | undefined)?.day ?? "")}`));
   }
-  if (kind === "promise") rows.push(go(w.buttons.todo, "/todo"));
+  if (kind === "promise" || kind === "taskDone") {
+    const at = (s.facts as Facts | undefined)?.programmeId;
+    rows.push([...(at ? go(w.buttons.programme, `/programmes/${String(at)}`) : []), ...go(w.buttons.todo, "/todo")]);
+  }
   const quick = QUICK[kind];
   if (quick) {
     const words = quick.values.map((n) => btn(quick.unit === "minutes" ? minutesWords(n, w) : daysWords(n, w), `T${n}`));
@@ -234,7 +243,7 @@ function answerValues(a: Answered, locale: Locale) {
   const w = alertWords(locale);
   const n = a.value ?? 0;
   return {
-    name: a.name ?? "",
+    name: a.name ?? w.theOffice,
     stage: a.facts.movedTo ?? "",
     n: a.unit === "minutes" ? minutesWords(n, w) : daysWords(n, w),
     time: timeWords(a.answer === "left" ? (a.at ?? new Date()) : againAt(a), locale),

@@ -144,6 +144,40 @@ export function QuickForm({
   );
 }
 
+/** A button that takes something away or ends it: a popup asks first, and only OK sends. A refusal is shown there. */
+export function AskForm({ action, values, children, className, label, ask, about }: { action: Action; values: Record<string, string>; children: ReactNode; className?: string; label?: string; ask: string; about?: string }) {
+  const t = useT();
+  const [state, run, pending] = useActionState(action, null);
+  // The answer there was when it was asked: a new one that is fine ends the question.
+  const [asked, setAsked] = useState<{ was: ActionState } | null>(null);
+  const answer = asked && asked.was !== state ? state : null;
+  const open = asked !== null && !answer?.ok;
+  return (
+    <>
+      <button type="button" className={className} aria-label={label} title={label} aria-haspopup="dialog" onClick={() => setAsked({ was: state })}>
+        {children}
+      </button>
+      <Popup open={open} onClose={() => setAsked(null)} label={ask}>
+        <IconTile name="warn" tone="red" />
+        <h2 className="popup-ask">{ask}</h2>
+        {about ? <p className="note">{about}</p> : null}
+        <form action={run} className="popup-btns" aria-busy={pending || undefined}>
+          {Object.entries(values).map(([k, v]) => (
+            <input key={k} type="hidden" name={k} value={v} />
+          ))}
+          {answer && !answer.ok ? <Answer state={answer} /> : null}
+          <button type="submit" className="btn-big btn-pri" disabled={pending}>
+            {pending ? t.ask.working : t.common.ok}
+          </button>
+          <button type="button" className="btn-big btn-sec" data-first onClick={() => setAsked(null)}>
+            {t.ask.cancel}
+          </button>
+        </form>
+      </Popup>
+    </>
+  );
+}
+
 /** A labelled field; the input inside reads `useInvalid`. */
 export function Field({ label, hint, htmlFor, children }: { label: string; hint?: string; htmlFor: string; children: ReactNode }) {
   return (

@@ -71,6 +71,7 @@ test("signed-in devices: one's own only, and a signed-out one is out at once", a
 
   await page.reload();
   await page.getByRole("button", { name: "Sign out all other devices" }).click();
+  await page.getByRole("alertdialog", { name: "Sign out there?" }).getByRole("button", { name: "OK" }).click();
   await expect(list.getByRole("listitem")).toHaveCount(1);
   await other.goto("/settings");
   await expect(other).toHaveURL(/\/login/);

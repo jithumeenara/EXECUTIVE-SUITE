@@ -1,15 +1,56 @@
 "use client";
 
-import { ActionForm, Field, QuickForm, TextInput } from "@/components/form";
+import { useState } from "react";
+import { ActionForm, Field, AskForm, QuickForm, TextInput } from "@/components/form";
+import { FilePick, withFile } from "@/components/file-pick";
 import { useT } from "@/i18n/client";
-import { PERSON_ROLES } from "@/lib/people";
-import { endPersonLink, submitPerson, submitVehicle, togglePerson, toggleVehicle } from "./actions";
+import { fmt } from "@/i18n/format";
+import { LoginFields } from "../logins/forms";
+import { addLoginTo, endPersonLink, removePerson, submitPerson, submitVehicle, togglePerson, toggleVehicle } from "./actions";
+import { DeleteAsk } from "./delete-ask";
 
-export function PersonForm({ person }: { person?: { id: string; name: string; role: string; phone: string; version: number } }) {
+export interface PersonValues {
+  id: string;
+  name: string;
+  phone: string;
+  /** Where the photo is served, or null. */
+  photo: string | null;
+  /** The photo of somebody with a login is changed by the Global Admin (or by themself). */
+  mayPhoto: boolean;
+  drives: boolean;
+  ownStaff: boolean;
+  designation: string;
+  standIn: boolean;
+  until: string;
+  version: number;
+}
+
+// A big phone photo is made smaller in the browser first.
+const sendPerson = withFile(submitPerson);
+
+function Tick({ name, label, hint, checked, onChange }: { name: string; label: string; hint?: string; checked: boolean; onChange: (on: boolean) => void }) {
+  return (
+    <label className="fs-check">
+      <input type="checkbox" name={name} value="1" checked={checked} onChange={(e) => onChange(e.target.checked)} />
+      <span>
+        {label}
+        {hint ? <small>{hint}</small> : null}
+      </span>
+    </label>
+  );
+}
+
+/** One form for everybody (DECISIONS 36): what is ticked opens its own fields. `mayLogin`: the Global Admin, when adding. */
+export function PersonForm({ person, mayLogin = false, executiveTaken = false, today }: { person?: PersonValues; mayLogin?: boolean; executiveTaken?: boolean; today: string }) {
   const t = useT();
   const w = t.people;
+  const photoOf = t.profile.photoLater;
+  const [drives, setDrives] = useState(person?.drives ?? false);
+  const [own, setOwn] = useState(person?.ownStaff ?? false);
+  const [standIn, setStandIn] = useState(person?.standIn ?? false);
+  const [login, setLogin] = useState(false);
   return (
-    <ActionForm action={submitPerson} submit={person ? w.save : w.addPerson} working={w.saving} className="form-card" keep>
+    <ActionForm action={sendPerson} submit={person ? w.save : w.addPerson} working={w.saving} className="form-card" keep>
       {person ? (
         <>
           <input type="hidden" name="id" value={person.id} />
@@ -20,19 +61,59 @@ export function PersonForm({ person }: { person?: { id: string; name: string; ro
       <Field label={w.name} htmlFor="name">
         <TextInput name="name" defaultValue={person?.name} maxLength={120} autoComplete="off" required />
       </Field>
-      <Field label={w.role} htmlFor="role">
-        <select id="role" name="role" defaultValue={person?.role ?? "driver"}>
-          {PERSON_ROLES.map((r) => (
-            <option key={r} value={r}>
-              {w.roles[r]}
-            </option>
-          ))}
-        </select>
-      </Field>
       <Field label={w.phone} htmlFor="phone" hint={w.phoneHint}>
         <TextInput name="phone" type="tel" inputMode="tel" defaultValue={person?.phone} maxLength={20} autoComplete="off" hint />
       </Field>
+      {person?.photo ? (
+        // eslint-disable-next-line @next/next/no-img-element -- served by our own signed-in route, not optimised
+        <img src={person.photo} alt={fmt(photoOf, { name: person.name })} className="person-face" width={96} height={96} />
+      ) : null}
+      {!person || person.mayPhoto ? (
+        <Field label={w.photo} htmlFor="file" hint={w.photoHint}>
+          <FilePick prompt={person?.photo ? w.changePhoto : w.addPhoto} accept="image/jpeg,image/png,image/webp" describedBy="file-hint" />
+        </Field>
+      ) : null}
+      <Tick name="drives" label={w.drives} hint={w.drivesHint} checked={drives} onChange={setDrives} />
+      <Tick name="ownStaff" label={w.ownStaff} hint={w.ownStaffHint} checked={own} onChange={setOwn} />
+      {own ? (
+        <Field label={w.designation} htmlFor="designation" hint={w.designationHint}>
+          <TextInput name="designation" defaultValue={person?.designation} maxLength={80} autoComplete="off" hint />
+        </Field>
+      ) : null}
+      <Tick name="standIn" label={w.standIn} hint={w.standInHint} checked={standIn} onChange={setStandIn} />
+      {standIn ? (
+        <Field label={w.until} htmlFor="until" hint={w.untilHint}>
+          <TextInput name="until" type="date" min={today} defaultValue={person?.until} hint />
+        </Field>
+      ) : null}
+      {mayLogin ? <Tick name="login" label={w.needsLogin} hint={w.needsLoginHint} checked={login} onChange={setLogin} /> : null}
+      {mayLogin && login ? <LoginFields today={today} executiveTaken={executiveTaken} /> : null}
     </ActionForm>
+  );
+}
+
+/** A login for somebody already in the list (Global Admin). */
+export function AddLoginTo({ id, today, executiveTaken }: { id: string; today: string; executiveTaken: boolean }) {
+  const w = useT().logins;
+  return (
+    <ActionForm action={addLoginTo} submit={w.create} working={w.creating} className="form-card" keep>
+      <input type="hidden" name="id" value={id} />
+      <LoginFields today={today} executiveTaken={executiveTaken} />
+    </ActionForm>
+  );
+}
+
+export function DeletePerson({ id, name, version, login }: { id: string; name: string; version: number; login: boolean }) {
+  const w = useT().people;
+  return (
+    <DeleteAsk open={w.delete} title={fmt(w.deleteAsk, { name })} hint={login ? w.deleteHintLogin : w.deleteHint}>
+      {(close) => (
+        <ActionForm action={removePerson} submit={w.deleteYes} working={w.deleting} className="delete-form" secondary={close}>
+          <input type="hidden" name="id" value={id} />
+          <input type="hidden" name="version" value={version} />
+        </ActionForm>
+      )}
+    </DeleteAsk>
   );
 }
 
@@ -79,10 +160,11 @@ export function SwitchButton({ kind, id, active }: { kind: "person" | "vehicle";
 }
 
 export function EndLinkButton({ id }: { id: string }) {
-  const w = useT().people;
+  const t = useT();
+  const w = t.people;
   return (
-    <QuickForm action={endPersonLink} values={{ id }} className="prog-delete press">
+    <AskForm action={endPersonLink} ask={t.ask.end} about={w.telegramEnd} values={{ id }} className="prog-delete press">
       {w.telegramEnd}
-    </QuickForm>
+    </AskForm>
   );
 }

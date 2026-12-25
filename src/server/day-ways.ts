@@ -6,13 +6,13 @@ import type { StayKind } from "@/lib/stay-rules";
 import { estimateTravel, type Point } from "@/lib/travel-estimate";
 import { BUFFER_MIN, dayAnalysis } from "@/server/programme-plan";
 import { askRoadsLater, keptRoads } from "@/server/road-routes";
-import { startOf } from "@/server/stays";
+import { getBases, startOf } from "@/server/stays";
 
 // The way to every programme of a day (DECISIONS 31): from where, when to leave, how far. The same
 // figures as on the programme's own page and in the clash check.
 
 export interface Way {
-  /** From another programme (`name` = its title, null = a private one), a place, or home or office. */
+  /** From another programme (`name` = its title, null = a private one), a place, or a home or office (`name` = the one given to it). */
   from: "programme" | "place" | StayKind;
   name: string | null;
   leaveBy: Date | null;
@@ -37,7 +37,7 @@ export async function firstWay(from: Spot, to: Spot, due: Date, trip: { ownKm: n
   return { minutes, km: e?.roadKm ?? null, leaveBy: minutes !== null ? new Date(due.getTime() - (minutes + BUFFER_MIN) * 60_000) : null };
 }
 
-const spot = { select: { name: true, latitude: true, longitude: true } } as const;
+const spot = { select: { id: true, name: true, latitude: true, longitude: true } } as const;
 
 /** By programme id. One with a flight or train has its own times, and a private one says nothing: both are left out. */
 export async function dayWays(date: string): Promise<Map<string, Way>> {
@@ -47,7 +47,7 @@ export async function dayWays(date: string): Promise<Map<string, Way>> {
     select: { id: true, title: true, kind: true, startsAt: true, reachAt: true, place: spot, trip: { select: { ownKm: true, ownMinutes: true, fromPlace: spot, legs: { select: { id: true }, take: 1 } } } },
   });
   const byId = new Map(rows.map((r) => [r.id, r]));
-  const start = await startOf(date);
+  const [start, bases] = await Promise.all([startOf(date), getBases()]);
   const out = new Map<string, Way>();
   for (const p of day.programmes) {
     const r = byId.get(p.id);
@@ -63,7 +63,11 @@ export async function dayWays(date: string): Promise<Map<string, Way>> {
     const at = r.trip?.fromPlace ?? start?.place;
     if (!at && !own) continue;
     const w = await firstWay(at, r.place, dueAt(r), r.trip);
-    out.set(p.id, { from: r.trip?.fromPlace ? "place" : (start?.kind ?? "place"), name: at?.name ?? null, own, ...w });
+    const chosen = r.trip?.fromPlace;
+    const base = chosen ? bases?.all.find((b) => b.place.id === chosen.id) : null;
+    const from = !chosen ? (start?.kind ?? "place") : (base?.kind ?? "place");
+    const name = !chosen ? (start?.name ?? null) : base ? base.label || null : chosen.name;
+    out.set(p.id, { from, name, own, ...w });
   }
   return out;
 }

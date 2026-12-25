@@ -131,6 +131,7 @@ test("over, ended, made up or tried too often: nothing gets in, and the page tel
   await fill(guest, "ended one");
   await office.goto("/programmes/link");
   await office.locator(".list-row", { hasText: name("ended") }).getByRole("button", { name: "End" }).click();
+  await office.getByRole("alertdialog", { name: "End this?" }).getByRole("button", { name: "OK" }).click();
   await expect(office.locator(".list-row", { hasText: name("ended") }).getByRole("button", { name: "End" })).toHaveCount(0);
   await send(guest).click();
   await expect(guest.getByText("This link does not work any more.", { exact: false }).first()).toBeVisible();

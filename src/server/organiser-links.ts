@@ -56,6 +56,7 @@ export interface LinkRow {
   id: string;
   kind: OrganiserKind;
   forWhom: string | null;
+  byId: string | null;
   by: string | null;
   state: LinkState;
   expiresAt: Date;
@@ -69,9 +70,9 @@ export async function recentLinks(now: Date): Promise<LinkRow[]> {
     where: { createdAt: { gt: new Date(now.getTime() - 7 * DAY) } },
     orderBy: { createdAt: "desc" },
     take: 30,
-    select: { id: true, kind: true, forWhom: true, expiresAt: true, usedAt: true, endedAt: true, createdBy: { select: { name: true } }, programme: { select: { id: true, title: true } } },
+    select: { id: true, kind: true, forWhom: true, expiresAt: true, usedAt: true, endedAt: true, createdById: true, createdBy: { select: { name: true } }, programme: { select: { id: true, title: true } } },
   });
-  return rows.map((r) => ({ id: r.id, kind: isOrganiserKind(r.kind) ? r.kind : "function", forWhom: r.forWhom, by: r.createdBy?.name ?? null, state: linkState(r, now), expiresAt: r.expiresAt, usedAt: r.usedAt, programme: r.programme }));
+  return rows.map((r) => ({ id: r.id, kind: isOrganiserKind(r.kind) ? r.kind : "function", forWhom: r.forWhom, byId: r.createdById, by: r.createdBy?.name ?? null, state: linkState(r, now), expiresAt: r.expiresAt, usedAt: r.usedAt, programme: r.programme }));
 }
 
 /** What the organiser's page needs. An unknown token reads as "over": nobody learns which ones exist. */

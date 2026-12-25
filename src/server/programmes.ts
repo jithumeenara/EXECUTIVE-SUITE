@@ -1,4 +1,5 @@
 import "server-only";
+import type { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/db";
 import { FIELD, openField } from "@/lib/field-crypto";
 import { onSchedule, shownStatus, dueAt, nextByDue } from "@/lib/programme-rules";
@@ -168,8 +169,8 @@ export interface ProgrammeFull extends ProgrammeCard {
   movedFrom: { id: string; date: string } | null;
   movedToId: string | null;
   files: { id: string; fileName: string; contentType: string; sizeBytes: number }[];
-  todos: { id: string; text: string; dueOn: string | null; done: boolean }[];
-  last: { name: string | null; at: Date } | null;
+  todos: { id: string; text: string; dueOn: string | null; done: boolean; work: TodoWork | null }[];
+  last: { byId: string | null; name: string | null; at: Date } | null;
   onSchedule: boolean;
   clashes: string[];
 }
@@ -188,11 +189,11 @@ export async function programmeFull(id: string, now: Date): Promise<ProgrammeFul
       postponedFrom: { select: { id: true, startsAt: true } },
       postponedTo: { select: { id: true, startsAt: true } },
       files: { select: { id: true, fileName: true, contentType: true, sizeBytes: true }, orderBy: { createdAt: "asc" } },
-      todos: { select: { id: true, text: true, dueOn: true, doneAt: true }, orderBy: [{ doneAt: { sort: "asc", nulls: "first" } }, { createdAt: "asc" }] },
+      todos: { select: { id: true, text: true, dueOn: true, doneAt: true, work: todoWork }, orderBy: [{ doneAt: { sort: "asc", nulls: "first" } }, { createdAt: "asc" }] },
     },
   });
   if (!p) return null;
-  const last = await prisma.auditLog.findFirst({ where: { entityType: "programme", entityId: id }, orderBy: { createdAt: "desc" }, select: { actorName: true, createdAt: true } });
+  const last = await prisma.auditLog.findFirst({ where: { entityType: "programme", entityId: id }, orderBy: { createdAt: "desc" }, select: { actorId: true, actorName: true, createdAt: true } });
   return {
     ...toCard(p, now),
     description: p.description,
@@ -204,8 +205,8 @@ export async function programmeFull(id: string, now: Date): Promise<ProgrammeFul
     movedFrom: p.postponedFrom ? { id: p.postponedFrom.id, date: istDateKey(p.postponedFrom.startsAt) } : null,
     movedToId: p.postponedTo?.id ?? null,
     files: p.files,
-    todos: p.todos.map((t) => ({ id: t.id, text: t.text, dueOn: t.dueOn ? t.dueOn.toISOString().slice(0, 10) : null, done: t.doneAt !== null })),
-    last: last ? { name: last.actorName, at: last.createdAt } : null,
+    todos: p.todos.map((t) => ({ id: t.id, text: t.text, dueOn: t.dueOn ? t.dueOn.toISOString().slice(0, 10) : null, done: t.doneAt !== null, work: toTodoWork(t.work) })),
+    last: last ? { byId: last.actorId, name: last.actorName, at: last.createdAt } : null,
     onSchedule: onSchedule(p),
     clashes: p.invitation === "open" ? await clashTitles(prisma, { id: p.id, title: p.title, startsAt: p.startsAt, reachAt: p.reachAt, endsAt: p.endsAt, placeId: p.placeId }) : [],
   };
@@ -228,21 +229,44 @@ export interface TodoRow {
   text: string;
   dueOn: string | null;
   done: boolean;
-  programme: { id: string; title: string; kind: string } | null;
+  /** Where it was promised. */
+  programme: { id: string; title: string; kind: string; date: string } | null;
+  work: TodoWork | null;
 }
 
-const todoSelect = { id: true, text: true, dueOn: true, doneAt: true, programme: { select: { id: true, title: true, kind: true } } } as const;
-const toTodo = (t: { id: string; text: string; dueOn: Date | null; doneAt: Date | null; programme: { id: string; title: string; kind: string } | null }): TodoRow => ({
+/** The work made from a promise, and how far its file is. */
+export interface TodoWork {
+  id: string;
+  name: string;
+  stage: string | null;
+  since: string | null;
+  finished: boolean;
+}
+type WorkRow = { id: string; name: string; removedAt: Date | null; moves: { onDay: Date; stage: { name: string; mark: string | null } }[] } | null;
+const todoWork = { select: { id: true, name: true, removedAt: true, moves: { orderBy: [{ onDay: "desc" }, { createdAt: "desc" }], take: 1, select: { onDay: true, stage: { select: { name: true, mark: true } } } } } } as const satisfies Prisma.WorkDefaultArgs;
+/** A work that was taken off is no longer shown: the promise is open for another one. */
+const toTodoWork = (w: WorkRow): TodoWork | null =>
+  !w || w.removedAt ? null : { id: w.id, name: w.name, stage: w.moves[0]?.stage.name ?? null, since: w.moves[0]?.onDay.toISOString().slice(0, 10) ?? null, finished: w.moves[0]?.stage.mark === "finished" || w.moves[0]?.stage.mark === "billPassed" };
+
+const todoSelect = { id: true, text: true, dueOn: true, doneAt: true, programme: { select: { id: true, title: true, kind: true, startsAt: true } }, work: todoWork } as const;
+const toTodo = (t: { id: string; text: string; dueOn: Date | null; doneAt: Date | null; programme: { id: string; title: string; kind: string; startsAt: Date } | null; work: WorkRow }): TodoRow => ({
   id: t.id,
   text: t.text,
   dueOn: t.dueOn ? t.dueOn.toISOString().slice(0, 10) : null,
   done: t.doneAt !== null,
-  programme: t.programme,
+  programme: t.programme ? { id: t.programme.id, title: t.programme.title, kind: t.programme.kind, date: istDateKey(t.programme.startsAt) } : null,
+  work: toTodoWork(t.work),
 });
 
 /** Not done yet: the earliest day first, those without a day last. */
 export async function openTodos(take = 300): Promise<TodoRow[]> {
   const rows = await prisma.todo.findMany({ where: { doneAt: null }, select: todoSelect, orderBy: [{ dueOn: { sort: "asc", nulls: "last" } }, { createdAt: "asc" }], take });
+  return rows.map(toTodo);
+}
+
+/** Not done yet and without a work: what a new work can be made from. */
+export async function todosForWork(): Promise<TodoRow[]> {
+  const rows = await prisma.todo.findMany({ where: { doneAt: null, OR: [{ workId: null }, { work: { removedAt: { not: null } } }] }, select: todoSelect, orderBy: { createdAt: "desc" }, take: 200 });
   return rows.map(toTodo);
 }
 

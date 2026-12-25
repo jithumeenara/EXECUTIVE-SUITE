@@ -126,7 +126,7 @@ test("linking: password and a one-time code for a login, the shared phone for a 
   await page.goto("/settings/people/new");
   const phone = `98${randomInt(10_000_000, 99_999_999)}`;
   await page.getByLabel("Name", { exact: true }).fill(`E2E Alert driver ${tag}`);
-  await page.getByLabel("Work", { exact: true }).selectOption("driver");
+  await page.getByLabel("Drives a vehicle").check();
   await page.getByLabel("Phone").fill(phone);
   await page.getByRole("button", { name: "Add a person" }).click();
   await page.waitForURL(/\/settings\/people$/);
@@ -303,6 +303,14 @@ test("a stuck file: another time in words, then answered on the Today page", asy
   expect(done[0]).toMatchObject({ answer: "call", answeredVia: "app" });
   work([{ do: "answers" }]);
   expect(String(sent(TWO, "editMessageText").at(-1)!.text)).toContain("will call about it");
+  // Answered by the Global Admin: nobody else reads that name, whatever is stored (DECISIONS 41).
+  const boss = (await row(`SELECT "id", "name" FROM "user" WHERE "username" = $1`, [login("ga").username]))[0];
+  await row(`UPDATE "alerts" SET "answeredById" = $2, "answeredByPersonId" = NULL, "answeredName" = $3 WHERE "id" = $1::uuid`, [done[0].id, boss.id, boss.name]);
+  await row(`UPDATE "alert_deliveries" SET "shownState" = 'open' WHERE "alertId" = $1::uuid`, [done[0].id]);
+  work([{ do: "answers" }]);
+  const shown = String(sent(TWO, "editMessageText").at(-1)!.text);
+  expect(shown).toContain("The office will call about it");
+  expect(shown).not.toContain(String(boss.name));
 });
 
 test("many at once become one list; a blocked chat is remembered and shown", async ({ browser }) => {
@@ -383,9 +391,11 @@ test("quiet hours, phone alerts and the end of a link", async ({ browser }) => {
   await expect(two.getByRole("button", { name: /^Switch off/ })).toHaveCount(0);
   await page.reload();
   await page.getByRole("button", { name: /^Switch off/ }).click();
+  await page.getByRole("alertdialog", { name: "Remove this?" }).getByRole("button", { name: "OK" }).click();
   await expect.poll(async () => (await row(`SELECT 1 FROM "push_subscriptions" WHERE "userId" = $1`, [me])).length).toBe(0);
 
   await page.getByRole("button", { name: "End the Telegram link" }).click();
+  await page.getByRole("alertdialog", { name: "End this?" }).getByRole("button", { name: "OK" }).click();
   await expect(page.getByLabel("Your password")).toBeVisible();
   expect(await row(`SELECT 1 FROM "telegram_links" WHERE "userId" = $1`, [me])).toHaveLength(0);
   clearSent();

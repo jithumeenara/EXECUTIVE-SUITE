@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useActionState, useEffect, useState, useSyncExternalStore } from "react";
-import { ActionForm, Field, QuickForm, TextInput } from "@/components/form";
+import { ActionForm, Field, AskForm, TextInput } from "@/components/form";
 import { useT } from "@/i18n/client";
 import type { ActionResult } from "@/lib/action-result";
 import { addBrowser, endLink, pushKey, removeBrowser, saveQuiet, startLink, testTelegram } from "./actions";
@@ -55,15 +55,16 @@ export function LinkForm() {
 }
 
 export function LinkedButtons() {
-  const w = useT().myAlerts;
+  const t = useT();
+  const w = t.myAlerts;
   return (
     <>
       <ActionForm action={testTelegram} submit={w.test} working={w.working}>
         {null}
       </ActionForm>
-      <QuickForm action={endLink} values={{}} className="prog-delete press">
+      <AskForm action={endLink} ask={t.ask.end} about={w.end} values={{}} className="prog-delete press">
         {w.end}
-      </QuickForm>
+      </AskForm>
     </>
   );
 }
@@ -128,10 +129,11 @@ export function PushButton() {
 }
 
 export function RemoveBrowser({ id, label }: { id: string; label: string }) {
-  const w = useT().myAlerts;
+  const t = useT();
+  const w = t.myAlerts;
   return (
-    <QuickForm action={removeBrowser} values={{ id }} className="tg-off press" label={`${w.pushOff}: ${label}`}>
+    <AskForm action={removeBrowser} ask={t.ask.remove} about={label} values={{ id }} className="tg-off press" label={`${w.pushOff}: ${label}`}>
       {w.pushOff}
-    </QuickForm>
+    </AskForm>
   );
 }

@@ -50,6 +50,8 @@ export interface WorkInput {
   followUpOn: unknown;
   responsibleId: unknown;
   note: unknown;
+  /** The promise on To do this new work is made from. */
+  todoId?: string;
 }
 
 /** Adds or changes a work; a new one answers with its id. */
@@ -127,7 +129,15 @@ export async function saveWork(by: CurrentUser, input: WorkInput): Promise<{ r: 
       // The same work sent twice within two minutes (a second tap, a retry) is added once.
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${"work-add:" + fields.categoryId + ":" + name.toLowerCase()}))`;
       const twin = await tx.work.findFirst({ where: { categoryId: fields.categoryId, name: { equals: name, mode: "insensitive" }, createdById: by.id, removedAt: null, createdAt: { gte: new Date(Date.now() - 120_000) } }, select: { id: true } });
-      if (twin) return { r: done("workAdded"), id: twin.id };
+      if (twin && !input.todoId) return { r: done("workAdded"), id: twin.id };
+      if (input.todoId) {
+        // Locked, so two people cannot make two works from one promise.
+        await tx.$queryRaw`SELECT "id" FROM "todos" WHERE "id" = ${input.todoId}::uuid FOR UPDATE`;
+        const d = await tx.todo.findUnique({ where: { id: input.todoId }, select: { doneAt: true, workId: true, work: { select: { removedAt: true } } } });
+        // The second tap finds the promise tied to the work of the first; another work of that name is another one.
+        if (twin && d?.workId === twin.id) return { r: done("workAdded"), id: twin.id };
+        if (!d || d.doneAt || (d.work && !d.work.removedAt)) return { r: refuse("todoTaken", ["todoId"]) };
+      }
       const w = await tx.work.create({
         data: {
           ...fields,
@@ -148,6 +158,10 @@ export async function saveWork(by: CurrentUser, input: WorkInput): Promise<{ r: 
         summary: `Work added to ${cat.fundName} · ${cat.name}: ${name}, ${rupees(sanctioned)}`.slice(0, 500),
         after: { name, sanctioned: rupees(sanctioned), spent: rupees(spentTyped ?? 0), fy, since, area, esakshi, place: found?.name ?? null },
       });
+      if (input.todoId) {
+        const d = await tx.todo.update({ where: { id: input.todoId }, data: { workId: w.id }, select: { text: true } });
+        await audit(tx, actorOf(by), "app", { action: "todo.work", entityType: "todo", entityId: input.todoId, summary: `Work made from “${d.text}”: ${name}`.slice(0, 500), after: { workId: w.id } });
+      }
       return { r: done("workAdded"), id: w.id };
     }
 

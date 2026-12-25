@@ -18,4 +18,5 @@ export const ALERT_ICONS: Record<SentKind, IconName> = {
   leftYet: "car",
   followUp: "history",
   promise: "todo",
+  taskDone: "check",
 };

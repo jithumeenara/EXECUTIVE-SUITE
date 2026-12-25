@@ -7,3 +7,58 @@
   min-height: 48px;
   text-decoration: none;
 }
+/* A part that is opened when it is needed (a login for somebody). */
+.people-fold {
+  margin-top: 20px;
+}
+.people-fold summary {
+  display: flex;
+  align-items: center;
+  min-height: 48px;
+  padding: 0 16px;
+  border-radius: 16px;
+  background: var(--btn);
+  color: var(--btnI);
+  font-weight: 700;
+  cursor: pointer;
+  justify-content: space-between;
+  list-style: none;
+}
+.people-fold[open] summary {
+  margin-bottom: 14px;
+}
+.people-fold summary .ic {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  transform: rotate(90deg);
+  transition: transform 160ms ease-out;
+}
+.people-fold[open] summary .ic {
+  transform: rotate(-90deg);
+}
+.people-fold summary:focus-visible {
+  outline: 2px solid var(--red);
+  outline-offset: 2px;
+}
+.people-folds .people-fold {
+  margin-top: 12px;
+}
+.people-off {
+  margin-left: 0;
+}
+.people-switch {
+  margin-top: 12px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .people-fold summary .ic {
+    transition: none;
+  }
+}
+.person-face {
+  width: 96px;
+  height: 96px;
+  border-radius: 50%;
+  object-fit: cover;
+  background: var(--soft);
+}

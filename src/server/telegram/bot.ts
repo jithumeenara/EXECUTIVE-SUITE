@@ -131,7 +131,7 @@ async function onMessage(m: Message, token: string) {
 const resultLine = (r: AnswerResult, locale: Locale): string => {
   const w = alertWords(locale);
   if (r.ok) return thanksLine(r.answered, locale);
-  return r.why === "answered" ? esc(fmt(w.already, { name: r.name ?? "" })) : r.why === "tooLate" ? w.tooLate : w.settled;
+  return r.why === "answered" ? esc(fmt(w.already, { name: r.name ?? w.theOffice })) : r.why === "tooLate" ? w.tooLate : w.settled;
 };
 
 /** The delivery this button belongs to, if it was sent to this person and still would be. */
@@ -187,7 +187,7 @@ async function tapped(q: Tap, owner: Owner, chatId: string, locale: Locale, toke
   const reader = await readerOf(owner);
   if (d.alert.state !== "open") {
     await showAnswers(token, d.alertId);
-    return d.alert.state === "answered" ? answeredLine(answeredOf(d.alert), locale) : w.settled;
+    return d.alert.state === "answered" ? answeredLine(await answeredOf(d.alert), locale) : w.settled;
   }
 
   const file = kind === "fileStuck" || kind === "fileStill";

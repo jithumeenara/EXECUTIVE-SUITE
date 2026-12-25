@@ -20,6 +20,14 @@ async function prepared(file: unknown): Promise<{ ok: true; file: PreparedFile }
   }
 }
 
+/** A photo put on disk before the save it belongs to; the caller removes it when that save fails. */
+export async function storePhoto(file: unknown): Promise<{ ok: true; photo: { photoKey: string; photoType: string } } | { ok: false; r: ActionResult }> {
+  const p = await prepared(file);
+  if (!p.ok) return p;
+  if (p.file.contentType === "application/pdf") return { ok: false, r: refuse("photoOnly", ["file"]) };
+  return { ok: true, photo: { photoKey: await storeFile(p.file), photoType: p.file.contentType } };
+}
+
 /** A new photo of the member: images only. The old file is removed once the new one is saved. */
 export async function setMemberPhoto(by: CurrentUser, file: unknown): Promise<ActionResult> {
   const p = await prepared(file);
@@ -65,7 +73,7 @@ export async function setOwnPhoto(by: CurrentUser, file: unknown): Promise<Actio
   let drop: string | null = key;
   try {
     const r = await prisma.$transaction(async (tx) => {
-      const [u] = await tx.$queryRaw<{ photoKey: string | null }[]>`SELECT "photoKey" FROM "user" WHERE "id" = ${by.id} FOR UPDATE`;
+      const [u] = await tx.$queryRaw<{ photoKey: string | null }[]>`SELECT "photoKey" FROM "user" WHERE "id" = ${by.id} AND "deletedAt" IS NULL FOR UPDATE`;
       if (!u) return { r: refuse("gone"), drop: key };
       // The same photo sent again (a second tap) changes nothing.
       const before = u.photoKey ? await readStoredFile(u.photoKey) : null;

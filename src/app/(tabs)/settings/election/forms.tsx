@@ -1,7 +1,7 @@
 "use client";
 
 import { Icon } from "@/components/ui/icons";
-import { ActionForm, Field, QuickForm, TextInput } from "@/components/form";
+import { ActionForm, Field, AskForm, TextInput } from "@/components/form";
 import { useT } from "@/i18n/client";
 import { deleteElection, submitElection } from "../funds/actions";
 
@@ -25,8 +25,8 @@ export function ElectionForm() {
 export function RemoveElection({ id, label }: { id: string; label: string }) {
   const t = useT();
   return (
-    <QuickForm action={deleteElection} values={{ id }} className="icon-btn is-remove press" label={`${t.fundSet.remove}: ${label}`}>
+    <AskForm action={deleteElection} ask={t.ask.remove} about={label} values={{ id }} className="icon-btn is-remove press" label={`${t.fundSet.remove}: ${label}`}>
       <Icon name="remove" />
-    </QuickForm>
+    </AskForm>
   );
 }

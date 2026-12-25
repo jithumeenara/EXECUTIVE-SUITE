@@ -1,10 +1,12 @@
 import { Suspense, type ReactNode } from "react";
 import { MainNav } from "@/components/shell/main-nav";
+import { SwipeTabs } from "@/components/shell/swipe-tabs";
 import { TapOrigin } from "@/components/shell/tap-origin";
 import { LanguageToggle } from "@/components/shell/language-toggle";
 import { LanguageProvider } from "@/i18n/client";
 import { dictionaryFor, getLocale } from "@/i18n/server";
 import { getCurrentUser } from "@/lib/authz";
+import { clientWords } from "@/lib/client-words";
 import { houseOf } from "@/lib/term";
 import { getMember } from "@/server/member";
 
@@ -21,11 +23,12 @@ export function AppShell({ children, full = false }: { children: ReactNode; full
 }
 
 async function Shell({ children, full }: { children: ReactNode; full: boolean }) {
-  const locale = await getLocale();
+  const [locale, user] = await Promise.all([getLocale(), getCurrentUser()]);
   return (
-    <LanguageProvider locale={locale} t={dictionaryFor(locale)}>
+    <LanguageProvider locale={locale} t={clientWords(dictionaryFor(locale), user?.role ?? null)}>
       <div lang={locale} className={full ? "with-nav is-full" : "with-nav"}>
         <TapOrigin />
+        <SwipeTabs />
         <main className="page-frame">{children}</main>
         <MainNav
           brand={

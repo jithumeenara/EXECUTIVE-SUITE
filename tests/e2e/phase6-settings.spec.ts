@@ -127,6 +127,7 @@ test("funds, categories, stages, officers, election period, earlier spending", a
   await page.getByRole("button", { name: "Add an election period" }).click();
   await expect(page.getByText("01/01/2099 – 10/01/2099")).toBeVisible();
   await page.getByRole("button", { name: "Remove: 01/01/2099 – 10/01/2099" }).click();
+  await page.getByRole("alertdialog", { name: "Remove this?" }).getByRole("button", { name: "OK" }).click();
   await expect(page.getByText("01/01/2099 – 10/01/2099")).toHaveCount(0);
 
   clean();

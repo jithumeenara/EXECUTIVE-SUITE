@@ -2,13 +2,14 @@
 
 import { WhatsAppLink } from "@/components/ui/contact";
 import { useActionState, useState } from "react";
-import { Icon } from "@/components/ui/icons";
-import { ActionForm, Field, QuickForm, TextInput } from "@/components/form";
+import { Icon, IconTile } from "@/components/ui/icons";
+import { Popup } from "@/components/ui/popup";
+import { ActionForm, AskForm, Field, TextInput } from "@/components/form";
 import { Sheet } from "@/components/ui/sheet";
 import { StatusIcon, statusClass } from "@/components/ui/status";
 import { useT } from "@/i18n/client";
 import { fmt } from "@/i18n/format";
-import { acceptInvitation, addTodo, declineInvitation, deleteProgramme, markProgramme, postponeProgramme, setTodoDone } from "./actions";
+import { acceptInvitation, addTodo, declineInvitation, deleteProgramme, deleteTodo, markProgramme, postponeProgramme, setTodoDone } from "./actions";
 
 /** പങ്കെടുത്തു · മാറ്റിവെച്ചു · പങ്കെടുത്തില്ല. A pressed one, tapped again, goes back to not marked. */
 export function MarkButtons({ id, version, stored, date }: { id: string; version: number; stored: string; date: string }) {
@@ -121,28 +122,55 @@ export function DeclineSheet({ id, version, text, wa }: { id: string; version: n
   );
 }
 
-/** A promise: tap the circle to tick it done (or back). */
-export function TodoTick({ id, done, text, due, late, note }: { id: string; done: boolean; text: string; due: string | null; late: boolean; note?: string }) {
+/** A promise: a tap on it asks first, so a touch by mistake changes nothing; OK ticks it done (or back). */
+export function TodoTick({ id, done, text, due, late }: { id: string; done: boolean; text: string; due: string | null; late: boolean }) {
+  const t = useT();
+  // What it was when asked: once the server has changed it, the question is over.
+  const [asked, setAsked] = useState<boolean | null>(null);
+  if (asked !== null && asked !== done) setAsked(null);
+  const question = done ? t.todo.undoAsk : t.todo.doneAsk;
   return (
-    <QuickForm action={setTodoDone} values={{ id, done: done ? "0" : "1" }} className={`todo-row${done ? " is-done" : ""}`} pressed={done}>
-      <span className="todo-tick" aria-hidden="true">
-        {done ? (
-          <svg viewBox="0 0 16 16">
-            <path d="M3 8.5l3.2 3L13 4.5" />
-          </svg>
-        ) : null}
-      </span>
-      <span className="todo-text">
-        <b>{text}</b>
-        {due || note ? (
-          <small>
-            {due ? <span className={late ? "is-late" : undefined}>{due}</span> : null}
-            {due && note ? " · " : null}
-            {note}
-          </small>
-        ) : null}
-      </span>
-    </QuickForm>
+    <div className="todo-line">
+      <button type="button" className={`todo-row${done ? " is-done" : ""}`} aria-pressed={done} aria-haspopup="dialog" onClick={() => setAsked(done)}>
+        <span className="todo-tick" aria-hidden="true">
+          {done ? (
+            <svg viewBox="0 0 16 16">
+              <path d="M3 8.5l3.2 3L13 4.5" />
+            </svg>
+          ) : null}
+        </span>
+        <span className="todo-text">
+          <b>{text}</b>
+          {due ? (
+            <small>
+              <span className={late ? "is-late" : undefined}>{due}</span>
+            </small>
+          ) : null}
+        </span>
+      </button>
+      <Popup open={asked === done} onClose={() => setAsked(null)} label={question}>
+        <IconTile name={done ? "history" : "check"} tone={done ? "yellow" : "green"} />
+        <h2 className="popup-ask">{question}</h2>
+        <p className="note">{text}</p>
+        <ActionForm
+          action={setTodoDone}
+          submit={t.common.ok}
+          working={t.prog.saving}
+          className="popup-btns"
+          secondary={
+            <button type="button" className="btn-big btn-sec" data-first onClick={() => setAsked(null)}>
+              {t.ask.cancel}
+            </button>
+          }
+        >
+          <input type="hidden" name="id" value={id} />
+          <input type="hidden" name="done" value={done ? "0" : "1"} />
+        </ActionForm>
+      </Popup>
+      <AskForm action={deleteTodo} values={{ id }} ask={t.ask.delete} about={text} label={`${t.todo.delete}: ${text}`} className="icon-btn is-remove press">
+        <Icon name="remove" />
+      </AskForm>
+    </div>
   );
 }
 

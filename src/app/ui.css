@@ -179,6 +179,27 @@
     width: 19px;
     height: 19px;
   }
+  .fs-check {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    font-size: 15px;
+    font-weight: 700;
+    min-height: 44px;
+  }
+  .fs-check input {
+    width: 24px;
+    height: 24px;
+    flex: none;
+    margin-top: 1px;
+    accent-color: var(--red);
+  }
+  .fs-check small {
+    display: block;
+    font-weight: 500;
+    color: var(--mute);
+    font-size: 13px;
+  }
   .btn-remove,
   .prog-delete:has(.ic) {
     display: flex;
@@ -1017,7 +1038,7 @@
     }
     /* The place icon sits at the top right of the header: the add button stands beside it, not over it. */
     .with-nav:has(.where-now) .fab {
-      right: max(92px, calc((100vw - var(--side) - 1120px) / 2 + 92px));
+      right: max(140px, calc((100vw - var(--side) - 1120px) / 2 + 140px));
     }
     /* Lists of rows read best at a modest width; the side bar already lists കൂടുതൽ. */
     .page-body > .list-box,
@@ -1366,7 +1387,7 @@
     margin-left: 6px;
     vertical-align: 1px;
   }
-  .tag-ga {
+  .tag-key {
     background: var(--delI);
     color: var(--bg);
   }
@@ -1517,7 +1538,6 @@
     display: grid;
     place-items: center;
     flex: none;
-    margin-right: -6px;
     color: var(--ink);
     -webkit-tap-highlight-color: transparent;
   }
@@ -1556,6 +1576,81 @@
     transform-box: fill-box;
     transform-origin: left center;
     animation: wn-wave 3s ease-in-out infinite;
+  }
+  /* The person signed in, beside it. */
+  .me-btn {
+    width: 44px;
+    height: 44px;
+    display: grid;
+    place-items: center;
+    flex: none;
+    margin-right: -6px;
+  }
+  .me-face {
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    object-fit: cover;
+    background: var(--btn);
+    color: var(--btnI);
+    font-size: 13px;
+    font-weight: 700;
+  }
+  .me-face.is-big {
+    width: 88px;
+    height: 88px;
+    margin: 0 auto 10px;
+    font-size: 30px;
+  }
+  .me-sheet {
+    text-align: center;
+  }
+  .me-sheet .list-box {
+    margin-top: 16px;
+    text-align: left;
+  }
+  .row-face {
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+    object-fit: cover;
+    flex: none;
+    background: var(--soft);
+  }
+  /* Settings: system, light or dark. */
+  .theme-pick {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 4px;
+    padding: 4px;
+    max-width: 560px;
+    border-radius: 16px;
+    background: var(--soft);
+  }
+  .theme-pick button {
+    min-height: 48px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    border-radius: 12px;
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--mute);
+  }
+  .theme-pick .ic {
+    width: 18px;
+    height: 18px;
+  }
+  .theme-pick [aria-pressed="true"] {
+    background: var(--bg);
+    color: var(--ink);
+    box-shadow: 0 1px 4px #0000001f;
+  }
+  .set-out {
+    margin-top: 24px;
   }
   .wn-sheet .wn-big {
     display: block;

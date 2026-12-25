@@ -14,6 +14,7 @@ import { ATTACHMENTS_PER_PROGRAMME } from "@/lib/attachment-rules";
 import { getLocale } from "@/i18n/server";
 import { audit } from "@/server/audit";
 import { prepareUpload, removeStoredFile, storeFile, UploadRejected, type PreparedFile } from "@/server/files";
+import { inheritCrew } from "@/server/day-crew";
 import { guarded } from "@/server/guarded";
 import { readPlace, placeRow } from "@/server/places";
 import { clashLines } from "@/server/programme-plan";
@@ -152,6 +153,7 @@ export async function saveProgramme(_: ActionState, form: FormData): Promise<Act
           select: { id: true },
         });
         rowId = row.id;
+        if (!asInvitation) await inheritCrew(tx, user, { id: row.id, title: v.title, kind: v.kind, startsAt: v.startsAt });
         await audit(tx, actorOf(user), "app", {
           action: asInvitation ? "invitation.create" : "programme.create",
           entityType: "programme",
@@ -279,7 +281,7 @@ export async function postponeProgramme(_: ActionState, form: FormData): Promise
             people: { create: trip.people.map((x) => ({ personId: x.personId })) },
           },
         });
-      }
+      } else await inheritCrew(tx, user, { id: fresh.id, title: p.title, kind: p.kind, startsAt: to.startsAt });
       await tx.programme.update({ where: { id }, data: { status: "postponed", statusAt: new Date(), statusById: user.id, version: { increment: 1 }, updatedById: user.id } });
       await audit(tx, actorOf(user), "app", {
         action: "programme.postpone",
@@ -319,6 +321,7 @@ export async function acceptInvitation(_: ActionState, form: FormData): Promise<
         if (lines.length > 0) return askAnyway(lines);
       }
       await tx.programme.update({ where: { id }, data: { invitation: "accepted", declineReply: null, version: { increment: 1 }, updatedById: user.id } });
+      await inheritCrew(tx, user, p);
       await audit(tx, actorOf(user), "app", {
         action: "invitation.accept",
         entityType: "programme",
@@ -404,6 +407,34 @@ export async function setTodoDone(_: ActionState, form: FormData): Promise<Actio
       if (changed.count === 0) return { ok: true as const };
       await audit(tx, actorOf(user), "app", { action: done === "1" ? "todo.done" : "todo.undone", entityType: "todo", entityId: id, summary: `${done === "1" ? "Done" : "Not done"}: ${t.text}` });
       return { ok: true as const, say: done === "1" ? ("done" as const) : undefined };
+    });
+  });
+  if (result.ok) revalidatePath("/", "layout");
+  return result;
+}
+
+/** Deletes something on To do after it was asked about. A second tap finds nothing and says so without harm. */
+export async function deleteTodo(_: ActionState, form: FormData): Promise<ActionResult> {
+  const result = await guarded(async () => {
+    const user = await authorize();
+    const id = str(form, "id");
+    if (!isUuid(id)) return refuse("gone");
+    return prisma.$transaction(async (tx) => {
+      const rows = await tx.$queryRaw<{ id: string }[]>`SELECT "id" FROM "todos" WHERE "id" = ${id}::uuid FOR UPDATE`;
+      if (!rows[0]) return { ok: true as const, say: "deleted" as const };
+      const d = await tx.todo.findUniqueOrThrow({ where: { id }, select: { text: true, dueOn: true, doneAt: true, programmeId: true, programme: { select: { title: true, kind: true } } } });
+      // As with a deleted programme: reports still know that these were about a private one.
+      if (d.programme?.kind === "private") await tx.alert.updateMany({ where: { todoId: id, programmeId: null }, data: { programmeId: d.programmeId } });
+      await tx.alert.updateMany({ where: { todoId: id, state: "open" }, data: { state: "closed", answeredAt: new Date() } });
+      await tx.todo.delete({ where: { id } });
+      await audit(tx, actorOf(user), "app", {
+        action: "todo.delete",
+        entityType: "todo",
+        entityId: id,
+        summary: `Deleted from To do: ${d.text}`,
+        before: { text: d.text, dueOn: d.dueOn?.toISOString().slice(0, 10) ?? null, done: d.doneAt !== null, programme: d.programme?.title ?? null },
+      });
+      return { ok: true as const, say: "deleted" as const };
     });
   });
   if (result.ok) revalidatePath("/", "layout");

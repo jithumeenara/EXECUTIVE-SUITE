@@ -299,3 +299,70 @@ These add to `REBUILD.md`. Where they differ, this file wins.
     (and Admin). `Panels` (`src/components/ui/panels.tsx`) is the pattern for other long pages.
 33. **Second buttons are light blue (owner, 25 Dec 2026)**, in place of grey: `--btn` with `--btnI`. The one main
     button of a page stays red. Status colours and the green call button are not changed.
+34. **Driver, vehicle and people for the whole day (owner, 25 Dec 2026).** What is chosen on a programme's
+    travel goes on to the later programmes of that day, until the evening.
+    - Changed half-way: from that programme on. Somebody who joins goes along from there; somebody taken off
+      goes from there. Earlier programmes stay.
+    - "Only for this programme" keeps the rest of the day as it was. A driver or vehicle chosen for one
+      programme alone stays when an earlier one is changed.
+    - A programme added later takes over from the one before it (else the one after it).
+    - Never past the day, never on a trip that has left. Each trip keeps its own copy (`src/server/day-crew.ts`),
+      and the history says which trip followed which.
+35. **Where the day starts is asked (owner, 25 Dec 2026)** in the same sheet, on the day's first programme: last
+    night's place (chosen beforehand), home, the office, or another place. It replaces the field under
+    "Distance and time". Home and office are said by that word, never by the address.
+36. **One list of people (owner, 25 Dec 2026).** There is no separate list of logins. One form: name, phone, and
+    ticks that open their own fields: drives a vehicle; the executive's staff, with a designation; guest who
+    stands in for somebody on leave, until a day; needs a login.
+    - Nobody chooses "PA" or "driver" as a kind any more. Without the tick a person is the PA's staff. The kinds
+      noted before (gunman, photographer) stay shown.
+    - Every office login adds, changes, switches off and deletes people without a login. Giving a login, and
+      the name, last day, switching off and deleting of somebody who has one, is the Global Admin's. A person and
+      their login are switched off together.
+    - A temporary login has a last day. After it the login opens nothing any more, at once, and the worker
+      switches it off. The same for a guest with a last day.
+37. **People and logins can be deleted (owner, 25 Dec 2026)**; this replaces "never deleted". Gone: the phone
+    number, everything to sign in with, Telegram, phone alerts, own photo, the place on trips still to come. The row stays
+    with the name only, for old trips and the history, and the name can be used again.
+38. **Settings opens with its main menus only (owner, 25 Dec 2026)**: Member, Funds, People and vehicles, My
+    login (and Global Admin only). Each opens its own menus (`/settings?tab=…`). This replaces the tabs of
+    Settings in point 32.
+39. **Photo of everybody, and the menu at the top right (owner, 25 Dec 2026).** A photo can be added with a
+    person or later. Somebody with a login has the same photo there: one photo of each person, kept on the
+    login when there is one. The office sees it in the people's list; without a login every office login
+    changes it, with a login the Global Admin or they themself. At the far right of every page, beside the
+    place picture, stands the photo (or the first letters) of who is signed in; a tap opens the executive's
+    profile, one's own profile, and sign out.
+40. **Settings has the theme and sign out on its first page (owner, 25 Dec 2026)**: system, light or dark, for
+    that browser only.
+41. **Nobody else learns that there is a Global Admin (owner, 25 Dec 2026).** For every other login: no word of it
+    on a screen, in a message or in the words sent to the browser (`src/lib/client-words.ts`); what the Global
+    Admin did reads "The office" (`src/server/hidden-admin.ts`); the login is in no list; its pages answer
+    "not found". New pages that show who did something use `nameFor`.
+42. **A promise says where it was made, is asked about before it is ticked, and "done" is told (owner, 25 Dec
+    2026).** On To do each promise shows its programme and day; a tap opens that programme (a private one reads
+    "Busy", as in every list). Ticking, and ticking back, asks in a popup first; only OK counts. When something
+    is done, a tenth alert, `taskDone`, goes to Telegram at once: the executive and the PAs, changed by the
+    Global Admin like the others. It says what, at which programme and who ticked it, never the name of a
+    private programme, and for a private one only to people with a login. The reminder the evening before names
+    the programme too.
+43. **The week moves date by date (owner, 25 Dec 2026).** The dates of the week view scroll sideways and stop at
+    any date: the first of the seven shown. A swipe over the list moves one day, the arrows a week.
+44. **Nothing is taken away without being asked (owner, 25 Dec 2026).** Every delete, remove, end of a link and
+    sign-out of another device asks in a popup or sheet first (`AskForm` in `src/components/form.tsx`, or the
+    page's own sheet); the harmless button has the focus. New delete buttons use it. A to-do can be deleted.
+45. **On a phone a finger moves between tabs (owner, 25 Dec 2026)** (`SwipeTabs` in the shell): the tabs of Today,
+    Fund, Profile, a programme and a work, rows of filters, the menus of Settings (now in one row on each of
+    them), the day and the month. Not from the edge of the screen, a field being written in, a row that scrolls itself, or while a
+    popup is open.
+46. **A work can be made from a promise (owner, 25 Dec 2026).** Add a work → "Take from To do" lists the promises not
+    done yet and without a work; the chosen one gives the name and is linked (`todos.workId`). To do and the
+    programme then show the work and the stage its file is at, and the work shows where it was promised. One
+    promise has one work; when the work is taken off, the promise is free again. Finishing the work does not tick
+    the promise: a person does.
+47. **More than one home and more than one office (owner, 25 Dec 2026).** Settings → "Homes and offices" is a list:
+    each has a place and, when there is more than one of its kind, a name of its own ("Delhi flat"). One is
+    where a day usually starts. The night's stay and "Where does the day start?" offer each of them by name,
+    never by the address (`member_bases`, `src/server/bases.ts`). This replaces the one home and one office of
+    points 28 and 35. One that a coming night or trip uses is not taken off, nor the usual one until another is chosen for that; old days keep its name. At most
+    12 altogether.

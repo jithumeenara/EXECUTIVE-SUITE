@@ -1,7 +1,8 @@
 import "@/app/profile.css";
 import { signedIn } from "@/components/page-boundary";
 import { ProfileCover } from "@/components/profile-cover";
-import { initials, ProfileTabs } from "@/components/profile-tabs";
+import { ProfileTabs } from "@/components/profile-tabs";
+import { initials } from "@/lib/initials";
 import { ListBox, ListRow } from "@/components/ui/list-box";
 import { BackLink, PageBody, PageHeader, SectionTitle } from "@/components/ui/page";
 import { UploadSheet } from "@/components/upload-sheet";

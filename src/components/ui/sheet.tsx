@@ -11,7 +11,11 @@ export function Sheet({ open, onClose, label, children }: { open: boolean; onClo
   useEffect(() => {
     const d = ref.current;
     if (!d) return;
-    if (open && !d.open) d.showModal();
+    if (open && !d.open) {
+      d.showModal();
+      // Where a tap by mistake would lose something, the harmless button has the focus first.
+      d.querySelector<HTMLElement>("[data-first]")?.focus();
+    }
     if (!open && d.open) d.close();
   }, [open]);
   return (

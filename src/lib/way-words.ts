@@ -5,8 +5,9 @@ type From = "programme" | "place" | "home" | "office" | "away";
 
 /** "From home", "From Library day", "From a private programme". */
 export function fromWords(t: Dictionary, from: From, name: string | null): string | null {
-  if (from === "home") return t.trip.fromHome;
-  if (from === "office") return t.trip.fromOffice;
+  // A home or office with a name of its own is said by that name, never by its address.
+  if (from === "home" && !name) return t.trip.fromHome;
+  if (from === "office" && !name) return t.trip.fromOffice;
   if (from === "programme") return fmt(t.trip.fromProgramme, { title: name ?? t.trip.privateOne });
   return name ? fmt(t.trip.fromPlace, { place: name }) : null;
 }

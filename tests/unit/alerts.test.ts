@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { ALERT_KEYS, AUDIENCES, recipientsFor } from "@/lib/alerts";
 
-// The nine alerts and who gets them by default (REBUILD.md section 7).
+// The ten alerts and who gets them by default (REBUILD.md section 7).
 describe("alert recipients", () => {
-  it("has the nine alerts in the order of the brief", () => {
-    expect([...ALERT_KEYS]).toEqual(["fileStuck", "fileStill", "lastDate", "fundUsed", "yearEnd", "workDone", "weekly", "onTheWay", "leftYet"]);
+  it("has the nine alerts of the brief in their order, and task done", () => {
+    expect([...ALERT_KEYS]).toEqual(["fileStuck", "fileStill", "lastDate", "fundUsed", "yearEnd", "workDone", "weekly", "onTheWay", "leftYet", "taskDone"]);
   });
 
   it("has four switches", () => {
@@ -12,7 +12,7 @@ describe("alert recipients", () => {
   });
 
   it("sends to the executive and the PA by default", () => {
-    for (const k of ["fileStuck", "fileStill", "fundUsed", "yearEnd", "workDone", "weekly", "onTheWay"] as const) {
+    for (const k of ["fileStuck", "fileStill", "fundUsed", "yearEnd", "workDone", "weekly", "onTheWay", "taskDone"] as const) {
       expect(recipientsFor(k)).toEqual({ executive: true, pa: true, along: false, driver: false });
     }
   });

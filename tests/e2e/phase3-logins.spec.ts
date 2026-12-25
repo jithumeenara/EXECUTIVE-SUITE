@@ -22,11 +22,11 @@ test.beforeAll(async ({ browser }: { browser: Browser }) => {
 
 test("sign-in gives the same answer for a wrong password and an unknown name", async ({ page }) => {
   await page.goto("/login");
-  await page.getByLabel("User name").fill(login("one").username);
+  await page.getByLabel("User name", { exact: true }).fill(login("one").username);
   await page.getByLabel("Password").fill("not-the-password-1");
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page.locator(".form-answer[role=alert]")).toHaveText("Wrong user name or password.");
-  await page.getByLabel("User name").fill("nobody_here_e2e");
+  await page.getByLabel("User name", { exact: true }).fill("nobody_here_e2e");
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page.locator(".form-answer[role=alert]")).toHaveText("Wrong user name or password.");
   await expect(page).toHaveURL(/\/login/);
@@ -57,7 +57,7 @@ test("an office login fills in the member and the term; the other office login s
   await expect(one.getByText("“Madam, ready to leave?”")).toBeVisible();
   await expect(one.getByText(/5 years · .* left/)).toBeVisible();
   await one.getByRole("button", { name: "Save" }).click();
-  await expect(one).toHaveURL(/\/settings$/);
+  await expect(one).toHaveURL(/\/settings\?tab=office$/);
   await expect(one.getByRole("link", { name: /Member and term.*Member of Legislative Assembly · 03\/04\/2026 – 02\/04\/2031/ })).toBeVisible();
   // Never "MP" or "MLA" (owner, DECISIONS 12); the side bar names the house of the post.
   for (const path of ["/settings", "/more", "/setup"]) {
@@ -84,7 +84,7 @@ test("a stale member form is refused, not saved over a newer change", async () =
   await two.goto("/settings/member");
   await two.getByLabel("Designation").fill(`Minister ${Date.now()}`);
   await two.getByRole("button", { name: "Save" }).click();
-  await expect(two).toHaveURL(/\/settings$/);
+  await expect(two).toHaveURL(/\/settings\?tab=office$/);
   await one.getByLabel("Designation").fill("Speaker");
   await one.getByRole("button", { name: "Save" }).click();
   await expect(one.locator(".form-answer[role=alert]")).toHaveText("Somebody changed this meanwhile. Look again and retry.");
@@ -97,13 +97,15 @@ test("two office logins see the same pages; only the Global Admin sees the Globa
     // Pages stream in: wait until both show their list.
     await expect(one.locator("main .list-box").first()).toBeVisible();
     await expect(two.locator("main .list-box").first()).toBeVisible();
+    // The photo or first letters at the top right are each person's own.
+    for (const p of [one, two]) await p.addStyleTag({ content: ".me-btn { display: none !important }" });
     const a = await one.locator("main").innerText();
     const b = await two.locator("main").innerText();
     expect(a).toEqual(b);
-    expect(a).not.toContain("Global Admin only");
+    expect(a).not.toContain("Global Admin");
   }
   await ga.goto("/settings?tab=admin");
-  await expect(ga.getByText("Global Admin only")).toBeVisible();
+  await expect(ga.getByRole("heading", { level: 1, name: "Global Admin only" })).toBeVisible();
   await expect(ga.getByRole("link", { name: /Who gets which alert/ })).toBeVisible();
 });
 
@@ -112,6 +114,10 @@ test("an office login is refused the Global Admin pages", async () => {
     const res = await two.goto(path);
     expect(res?.status(), path).toBe(404);
   }
+  // The part of the settings that is only theirs is not opened by its address either.
+  await two.goto("/settings?tab=admin");
+  await expect(two.getByRole("link", { name: /People and vehicles/ })).toBeVisible();
+  await expect(two.locator("body")).not.toContainText("Global Admin");
 });
 
 test("an office login is refused the alert switch on the server, even with the Global Admin's own request", async ({ playwright }) => {
@@ -160,12 +166,15 @@ test("the Global Admin adds a login and switches it off; it can then no longer s
   const stamp = Date.now().toString(36);
   const username = `e2e_t${stamp}`;
   const password = `pw-${stamp}-Zq7!x`;
-  await ga.goto("/settings/logins");
+  // One form adds a person; the tick opens the login's fields (DECISIONS 36).
+  await ga.goto("/settings/people/new?kind=person");
+  await expect(ga.getByLabel("User name", { exact: true })).toHaveCount(0);
+  await ga.getByLabel("Needs a login").check();
   await ga.getByLabel("Name", { exact: true }).fill(`E2E Temp ${stamp}`);
-  await ga.getByLabel("User name").fill(username);
-  await ga.getByLabel("Password").fill(password);
-  await ga.getByRole("button", { name: "Add login" }).click();
-  await expect(ga.locator(".form-answer[role=status]")).toHaveText("Login added.");
+  await ga.getByLabel("User name", { exact: true }).fill(username);
+  await ga.getByLabel("Password", { exact: true }).fill(password);
+  await ga.getByRole("button", { name: "Add a person" }).click();
+  await ga.waitForURL(/\/settings\/people$/);
   await ga.getByRole("link", { name: new RegExp(`E2E Temp ${stamp}`) }).click();
   // A link for an organiser that this login made stops with it.
   await query(`INSERT INTO "organiser_links" ("id","tokenHash","createdById","expiresAt") SELECT gen_random_uuid(), md5($1) || md5($1), "id", (now() AT TIME ZONE 'UTC') + interval '1 hour' FROM "user" WHERE "username" = $1`, [username]);
@@ -178,9 +187,9 @@ test("the Global Admin adds a login and switches it off; it can then no longer s
   const ctx = await browser.newContext();
   const page = await ctx.newPage();
   await page.goto("/login");
-  await page.getByLabel("User name").fill(username);
+  await page.getByLabel("User name", { exact: true }).fill(username);
   await page.getByLabel("Password").fill(password);
   await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page.locator(".form-answer[role=alert]")).toHaveText("This login is switched off. Ask the Global Admin.");
+  await expect(page.locator(".form-answer[role=alert]")).toHaveText("This login is switched off. Ask the office.");
   await ctx.close();
 });

@@ -12,7 +12,7 @@ export function OwnPasswordForm() {
       <Field label={w.current} htmlFor="current">
         <TextInput name="current" type="password" autoComplete="current-password" maxLength={128} required />
       </Field>
-      <Field label={w.next} htmlFor="password" hint={t.logins.passwordHint.split(".")[0] + "."}>
+      <Field label={w.next} htmlFor="password" hint={w.rule}>
         <TextInput name="password" type="password" autoComplete="new-password" minLength={10} maxLength={128} required hint />
       </Field>
       <Field label={w.again} htmlFor="again">

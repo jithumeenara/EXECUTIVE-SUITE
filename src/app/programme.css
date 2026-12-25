@@ -31,6 +31,10 @@
     flex-wrap: wrap;
     gap: 8px;
   }
+  .kind-chips .trip-start {
+    flex-basis: 100%;
+    margin-top: 6px;
+  }
   .kind-chips legend {
     font-size: 15px;
     font-weight: 700;
@@ -302,6 +306,12 @@
   .todo-list > li + li {
     border-top: 1px solid var(--line);
   }
+  .todo-line {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    padding-right: 6px;
+  }
   .todo-row {
     display: grid;
     grid-template-columns: 26px minmax(0, 1fr);
@@ -354,6 +364,73 @@
   .todo-text .is-late {
     color: var(--noI);
     font-weight: 600;
+  }
+  /* Where it was promised: under the words, in line with them. */
+  .todo-at {
+    display: grid;
+    grid-template-columns: 20px minmax(0, 1fr) auto;
+    gap: 10px;
+    align-items: center;
+    min-height: 48px;
+    margin: 0 14px 12px;
+    padding: 8px 12px;
+    border-radius: 12px;
+    background: var(--soft);
+    color: var(--ink);
+    font-size: 14px;
+    line-height: 1.35;
+  }
+  .todo-at > svg {
+    width: 20px;
+    height: 20px;
+    color: var(--mute);
+  }
+  .todo-at b {
+    display: block;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+  }
+  .todo-at small {
+    color: var(--mute);
+    font-size: 13px;
+  }
+  .todo-at.is-work {
+    background: var(--btn);
+  }
+  .todo-at.is-work.is-done {
+    background: var(--doneT);
+  }
+  .todo-at + .todo-at {
+    margin-top: -4px;
+  }
+  .todo-at em {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    font-style: normal;
+    font-weight: 600;
+    color: var(--btnI);
+    white-space: nowrap;
+  }
+  .todo-at em svg {
+    width: 16px;
+    height: 16px;
+  }
+  @media (min-width: 600px) {
+    .todo-at {
+      margin-left: 54px;
+    }
+  }
+  .popup-ask {
+    font-size: 19px;
+    font-weight: 700;
+    line-height: 1.35;
+    text-align: center;
+  }
+  .popup > .note {
+    text-align: center;
+    margin: 6px 0 14px;
+    overflow-wrap: anywhere;
   }
   .todo-add {
     display: grid;

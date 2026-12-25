@@ -2,7 +2,7 @@ import "server-only";
 import type { Prisma } from "@/generated/prisma/client";
 import type { Locale } from "@/i18n/locale";
 import { AT_ONCE, MORNING, QUICK, isSentKind, mayAnswer, nextRound, recipientsFor, truthOf, type AlertAnswer, type AlertKey, type SentKind } from "@/lib/alerts";
-import { at, dueForFund, dueForPromise, dueForTrip, dueForWork, dueWeekly, truths, type Due, type DueWork, type Facts, type Limits } from "@/lib/alert-due";
+import { at, dueForDone, dueForFund, dueForPromise, dueForTrip, dueForWork, dueWeekly, truths, DONE_FOR_MS, type Due, type DueWork, type Facts, type Limits } from "@/lib/alert-due";
 import type { Answered, Reader } from "@/lib/alert-text";
 import { prisma } from "@/lib/db";
 import { DEFAULT_RADIUS_KM } from "@/lib/on-the-way";
@@ -48,6 +48,9 @@ export async function alertLimits(post: string): Promise<Limits & { lead: number
     lead: whole(lead, LEAD_DEFAULT, 5, 180) ?? LEAD_DEFAULT,
   };
 }
+
+const promisedAt = { select: { id: true, title: true, kind: true, startsAt: true } } as const;
+const toPromisedAt = (p: { id: string; title: string; kind: string; startsAt: Date } | null) => (p ? { id: p.id, title: p.title, private: p.kind === "private", on: istDateKey(p.startsAt) } : null);
 
 /** Every alert that is true now; null before the member is filled in. */
 export async function dueNow(now: Date): Promise<Due[] | null> {
@@ -127,11 +130,16 @@ export async function dueNow(now: Date): Promise<Due[] | null> {
     if (d) out.push(d);
   }
 
-  const promises = await prisma.todo.findMany({ where: { doneAt: null, dueOn: { gte: new Date(`${today}T00:00:00Z`), lte: new Date(`${addDaysKey(today, 1)}T00:00:00Z`) } }, select: { id: true, text: true, dueOn: true } });
+  const promises = await prisma.todo.findMany({ where: { doneAt: null, dueOn: { gte: new Date(`${today}T00:00:00Z`), lte: new Date(`${addDaysKey(today, 1)}T00:00:00Z`) } }, select: { id: true, text: true, dueOn: true, programme: promisedAt } });
   for (const p of promises) {
-    const d = dueForPromise({ id: p.id, text: p.text, dueOn: p.dueOn!.toISOString().slice(0, 10) }, today, now);
+    const d = dueForPromise({ id: p.id, text: p.text, dueOn: p.dueOn!.toISOString().slice(0, 10), programme: toPromisedAt(p.programme) }, today, now);
     if (d) out.push(d);
   }
+
+  // Ticked done in the last day. Nobody reads the Global Admin's name (DECISIONS 41): then "The office".
+  const done = await prisma.todo.findMany({ where: { doneAt: { gt: new Date(now.getTime() - DONE_FOR_MS) } }, select: { id: true, text: true, doneAt: true, doneById: true, programme: promisedAt }, orderBy: { doneAt: "desc" }, take: 100 });
+  const names = new Map((await prisma.user.findMany({ where: { id: { in: done.flatMap((p) => (p.doneById ? [p.doneById] : [])) }, role: { not: "superadmin" } }, select: { id: true, name: true } })).map((u) => [u.id, u.name]));
+  for (const p of done) out.push(dueForDone({ id: p.id, text: p.text, doneAt: p.doneAt!, by: names.get(p.doneById ?? "") ?? null, programme: toPromisedAt(p.programme) }));
   return out;
 }
 
@@ -192,6 +200,7 @@ interface AlertRow {
   kind: string;
   programmeId: string | null;
   workId: string | null;
+  todoId: string | null;
   sendFrom: Date;
 }
 
@@ -251,12 +260,18 @@ export async function recipientsOf(db: Tx, a: AlertRow): Promise<Recipient[]> {
       for (const p of await people({ active: true, OR: roles })) addPerson(p);
     }
   }
+  // A promise made at a private programme, or at one that is deleted now (it may have been private),
+  // is told to logins only.
+  if (a.kind === "taskDone") {
+    const p = a.todoId ? (await db.todo.findUnique({ where: { id: a.todoId }, select: { programme: { select: { kind: true } } } }))?.programme : null;
+    if (!p || p.kind === "private") return [...out.values()].filter((r) => r.userId);
+  }
   return [...out.values()];
 }
 
 /** One delivery for each person of every alert that may go out now; people taken off are dropped. */
 export async function addDeliveries(now: Date): Promise<void> {
-  const due = await prisma.alert.findMany({ where: { state: "open", sendFrom: { lte: now }, expiresAt: { gt: now } }, select: { id: true, kind: true, programmeId: true, workId: true, sendFrom: true, deliveries: { select: { id: true, userId: true, personId: true, sentAt: true, pushedAt: true } } } });
+  const due = await prisma.alert.findMany({ where: { state: "open", sendFrom: { lte: now }, expiresAt: { gt: now } }, select: { id: true, kind: true, programmeId: true, workId: true, todoId: true, sendFrom: true, deliveries: { select: { id: true, userId: true, personId: true, sentAt: true, pushedAt: true } } } });
   for (const a of due) {
     const want = await recipientsOf(prisma, a);
     const has = (r: Recipient) => a.deliveries.some((d) => d.userId === r.userId && d.personId === r.personId);
@@ -279,7 +294,11 @@ export type AnswerResult = { ok: true; answered: Answered } | { ok: false; why: 
 
 const unitOf = (kind: string) => (isSentKind(kind) ? (QUICK[kind]?.unit ?? "days") : "days");
 
-export const answeredOf = (a: { kind: string; state: string; answer: string | null; answerValue: number | null; answeredAt: Date | null; answeredName: string | null; facts: unknown }): Answered => ({ state: a.state, answer: a.answer, value: a.answerValue, at: a.answeredAt, name: a.answeredName, facts: factsOf(a.facts), unit: unitOf(a.kind) });
+/** Nobody reads the Global Admin's name (DECISIONS 41): without a name the message says "The office". Read again each time, so what is stored already is covered too. */
+const answeredBy = async (a: { answeredById: string | null; answeredName: string | null }) =>
+  a.answeredById && (await prisma.user.findUnique({ where: { id: a.answeredById }, select: { role: true } }))?.role === "superadmin" ? null : a.answeredName;
+
+export const answeredOf = async (a: { kind: string; answeredById: string | null; state: string; answer: string | null; answerValue: number | null; answeredAt: Date | null; answeredName: string | null; facts: unknown }): Promise<Answered> => ({ state: a.state, answer: a.answer, value: a.answerValue, at: a.answeredAt, name: await answeredBy(a), facts: factsOf(a.facts), unit: unitOf(a.kind) });
 
 /** Days until "I will call" or "the PA will see to it" is asked about again. */
 const CALL_AGAIN_DAYS = 3;
@@ -351,14 +370,14 @@ export async function answerAlert(d: Doer, alertId: string, answer: AlertAnswer,
 
   const a = await prisma.alert.findUnique({ where: { id: alertId } });
   if (!a) return { ok: false, why: "gone", name: null };
-  if (ok === true) return { ok: true, answered: answeredOf(a) };
-  if (a.state === "answered") return { ok: false, why: "answered", name: a.answeredName };
+  if (ok === true) return { ok: true, answered: await answeredOf(a) };
+  if (a.state === "answered") return { ok: false, why: "answered", name: await answeredBy(a) };
   return { ok: false, why: ok === "tooLate" ? "tooLate" : "settled", name: null };
 }
 
 /** The open alerts for ഇന്ന് (every login sees the same). */
 export async function openAlerts(now: Date) {
-  const rows = await prisma.alert.findMany({ where: { state: "open", sendFrom: { lte: now }, expiresAt: { gt: now }, kind: { notIn: ["weekly", "promise"] } }, orderBy: { sendFrom: "asc" }, take: 30, select: { id: true, kind: true, programmeId: true, workId: true, fundId: true, facts: true } });
+  const rows = await prisma.alert.findMany({ where: { state: "open", sendFrom: { lte: now }, expiresAt: { gt: now }, kind: { notIn: ["weekly", "promise", "taskDone"] } }, orderBy: { sendFrom: "asc" }, take: 30, select: { id: true, kind: true, programmeId: true, workId: true, fundId: true, facts: true } });
   const known = rows.flatMap((r) => (isSentKind(r.kind) ? [{ ...r, kind: r.kind as SentKind, facts: factsOf(r.facts) }] : []));
   // What cannot wait stands first.
   return known.sort((a, b) => Number(b.kind === "leftYet") - Number(a.kind === "leftYet") || Number(AT_ONCE.has(b.kind)) - Number(AT_ONCE.has(a.kind)));

@@ -11,14 +11,14 @@ import { en } from "@/i18n/dictionaries/en";
 import { audit } from "@/server/audit";
 import { guarded } from "@/server/guarded";
 
-const NEXT = new Set(["/settings", "/"]);
+const NEXT = new Set(["/settings?tab=office", "/"]);
 
 /**
  * Saves the member and the term. Any login may (it is not a Global Admin power). The form posts
  * the version it showed: a change somebody else saved meanwhile is refused, not overwritten.
  */
 export async function saveMember(_: ActionState, form: FormData): Promise<ActionResult> {
-  let next = "/settings";
+  let next = "/settings?tab=office";
   const result = await guarded(async () => {
     const user = await authorize();
     const c = checkMember(Object.fromEntries(form));

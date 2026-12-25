@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { Icon } from "@/components/ui/icons";
-import { ActionForm, Field, QuickForm, TextInput } from "@/components/form";
+import { ActionForm, Field, AskForm, TextInput } from "@/components/form";
 import { useT } from "@/i18n/client";
 import type { SpanYears } from "@/lib/fund-sums";
 import { deleteCategory, submitCategory } from "../../actions";
@@ -68,8 +68,8 @@ export function CategoryForm({ fundId, span, category }: { fundId: string; /** W
 export function RemoveCategory({ id, fundId }: { id: string; fundId: string }) {
   const t = useT();
   return (
-    <QuickForm action={deleteCategory} values={{ id, fundId }} className="btn-big btn-sec btn-remove">
+    <AskForm action={deleteCategory} ask={t.ask.remove} values={{ id, fundId }} className="btn-big btn-sec btn-remove">
       <Icon name="remove" /> {t.fundSet.remove}
-    </QuickForm>
+    </AskForm>
   );
 }

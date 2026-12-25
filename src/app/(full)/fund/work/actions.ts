@@ -24,7 +24,7 @@ export async function submitWork(_: ActionState, form: FormData): Promise<Action
   const r = await guarded(async () => {
     const user = await authorize();
     const id = str(form, "id");
-    const ids = [id, str(form, "categoryId"), str(form, "stageId"), str(form, "officerId"), str(form, "responsibleId")];
+    const ids = [id, str(form, "categoryId"), str(form, "stageId"), str(form, "officerId"), str(form, "responsibleId"), str(form, "todoId")];
     if (!ids.every(idOrEmpty)) return refuse("invalid");
     const out = await saveWork(user, {
       id: id || undefined,
@@ -44,6 +44,7 @@ export async function submitWork(_: ActionState, form: FormData): Promise<Action
       followUpOn: str(form, "followUpOn"),
       responsibleId: str(form, "responsibleId"),
       note: str(form, "note"),
+      todoId: str(form, "todoId") || undefined,
     });
     if (out.r.ok) {
       revalidatePath("/", "layout");

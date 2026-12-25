@@ -1,17 +1,35 @@
 import { io } from "next/cache";
+import Link from "next/link";
 import { signedIn } from "@/components/page-boundary";
+import { kindIcon } from "@/components/ui/icon-map";
+import { Icon } from "@/components/ui/icons";
 import { BackLink, Empty, Note, PageBody, PageHeader, SectionTitle } from "@/components/ui/page";
 import { getDictionary } from "@/i18n/server";
 import { dmy, fmt } from "@/i18n/format";
 import { todayKey } from "@/lib/time";
 import { doneTodos, openTodos, type TodoRow } from "@/server/programmes";
 import type { Dictionary } from "@/i18n/dictionaries/en";
+import { TodoWorkLink } from "@/components/todo-work";
 import { TodoTick } from "@/app/(full)/programmes/programme-parts";
 
-function note(t: Dictionary, d: TodoRow, today: string) {
-  const day = d.dueOn ? (d.dueOn < today && !d.done ? fmt(t.todo.past, { date: dmy(d.dueOn).slice(0, 5) }) : dmy(d.dueOn).slice(0, 5)) : null;
-  const where = d.programme ? (d.programme.kind === "private" ? t.prog.privateBusy : d.programme.title) : null;
-  return { due: day, where };
+const dueWords = (t: Dictionary, d: TodoRow, today: string) => (!d.dueOn ? null : d.dueOn < today && !d.done ? fmt(t.todo.past, { date: dmy(d.dueOn).slice(0, 5) }) : dmy(d.dueOn).slice(0, 5));
+
+/** The programme it was promised at; a tap opens it. */
+function PromisedAt({ t, p }: { t: Dictionary; p: NonNullable<TodoRow["programme"]> }) {
+  const title = p.kind === "private" ? t.prog.privateBusy : p.title;
+  return (
+    <Link href={`/programmes/${p.id}`} className="todo-at press" aria-label={`${fmt(t.todo.at, { title })}, ${dmy(p.date)}. ${t.todo.more}`}>
+      <Icon name={kindIcon(p.kind)} />
+      <span>
+        <b>{title}</b>
+        <small>{fmt(t.todo.on, { date: dmy(p.date) })}</small>
+      </span>
+      <em>
+        {t.todo.more}
+        <Icon name="next" />
+      </em>
+    </Link>
+  );
 }
 
 // ചെയ്യാനുള്ളവ (app-13): promises not done yet, the late ones marked; ticked ones stay a while below.
@@ -23,10 +41,11 @@ export default signedIn(async function TodoPage() {
   const list = (rows: TodoRow[]) => (
     <ul className="todo-list">
       {rows.map((d) => {
-        const n = note(t, d, today);
         return (
           <li key={d.id}>
-            <TodoTick id={d.id} done={d.done} text={d.text} due={n.due} late={!d.done && !!d.dueOn && d.dueOn < today} note={n.where ?? undefined} />
+            <TodoTick id={d.id} done={d.done} text={d.text} due={dueWords(t, d, today)} late={!d.done && !!d.dueOn && d.dueOn < today} />
+            {d.programme ? <PromisedAt t={t} p={d.programme} /> : null}
+            {d.work ? <TodoWorkLink t={t} work={d.work} /> : null}
           </li>
         );
       })}

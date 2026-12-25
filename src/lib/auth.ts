@@ -5,6 +5,7 @@ import { APIError, createAuthMiddleware, isAPIError } from "better-auth/api";
 import { nextCookies } from "better-auth/next-js";
 import { haveIBeenPwned, twoFactor, username } from "better-auth/plugins";
 import { prisma } from "@/lib/db";
+import { isOver } from "@/lib/people";
 import { PASSWORD_MAX, PASSWORD_MIN } from "@/lib/login-name";
 import { noteCodeLock } from "@/server/two-step-guard";
 import { clearFailedSignIns, clientAddress, lockedUntil, recordFailedSignIn } from "@/server/sign-in-guard";
@@ -38,8 +39,8 @@ export const auth = betterAuth({
       create: {
         // A switched-off login gets no session. Said only after the right password.
         before: async (session) => {
-          const user = await prisma.user.findUnique({ where: { id: session.userId }, select: { active: true } });
-          if (!user?.active) throw new APIError("FORBIDDEN", { code: "SWITCHED_OFF", message: "This login is switched off." });
+          const user = await prisma.user.findUnique({ where: { id: session.userId }, select: { active: true, untilDay: true } });
+          if (!user?.active || isOver(user.untilDay)) throw new APIError("FORBIDDEN", { code: "SWITCHED_OFF", message: "This login is switched off." });
         },
       },
     },

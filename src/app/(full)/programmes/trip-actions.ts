@@ -10,6 +10,7 @@ import { parseISTDateTime } from "@/lib/time";
 import { checkLeg, checkTrip, freePosition, type TripStep } from "@/lib/trip-rules";
 import { askAgain, inApp } from "@/server/alert-settle";
 import { audit } from "@/server/audit";
+import { carryCrew } from "@/server/day-crew";
 import { guarded } from "@/server/guarded";
 import { placeRow, readPlace } from "@/server/places";
 import { liveProgramme, lockedProgramme, markTripIn } from "@/server/trip-marks";
@@ -33,8 +34,13 @@ export async function saveTrip(_: ActionState, form: FormData): Promise<ActionRe
     const c = checkTrip({ driver: str(form, "driver"), vehicle: str(form, "vehicle"), people: form.getAll("people").map(String), km: str(form, "km"), minutes: str(form, "minutes"), from: str(form, "from") });
     if (!c.ok) return refuse(c.say, c.fields);
     const v = c.value;
+    // Where the day starts, asked on its first programme (DECISIONS 35): where the night was spent,
+    // one of the homes or offices (its id), or another place. Without the question (a later programme) nothing changes.
+    const start = str(form, "start");
+    if (start && !["stay", "other"].includes(start) && !isUuid(start)) return refuse("invalid");
+    if (start === "other" && !v.from) return refuse("placeMissing", ["from"]);
     // A starting place that was not changed is kept without a new look-up.
-    const fromChanged = (v.from ?? "") !== str(form, "fromWas").trim();
+    const fromChanged = start === "other" && v.from !== str(form, "fromWas").trim();
     const place = fromChanged ? await readPlace(v.from, user.id) : ({ ok: true, found: null } as const);
     if (!place.ok) return refuse(place.say, ["from"]);
 
@@ -46,20 +52,30 @@ export async function saveTrip(_: ActionState, form: FormData): Promise<ActionRe
       if (String(trip?.version ?? 0) !== str(form, "version")) return refuse("stale");
 
       // Only people and vehicles that are in use, or already on this trip, may be chosen.
+      // Held until this is saved, so that nobody is deleted or switched off in between.
+      const chosen = [...v.people, ...(v.driverId ? [v.driverId] : [])].sort();
+      if (chosen.length) await tx.$queryRaw`SELECT 1 FROM "people" WHERE "id" = ANY(${chosen}::uuid[]) ORDER BY "id" FOR SHARE`;
       const was = new Set(trip?.people.map((x) => x.personId) ?? []);
       if (v.driverId) {
-        const d = await tx.person.findUnique({ where: { id: v.driverId }, select: { active: true, role: true } });
-        if (!d || (v.driverId !== trip?.driverId && (!d.active || d.role !== "driver"))) return refuse("tripChoiceGone");
+        const d = await tx.person.findUnique({ where: { id: v.driverId }, select: { active: true, role: true, deletedAt: true } });
+        if (!d || d.deletedAt || (v.driverId !== trip?.driverId && (!d.active || d.role !== "driver"))) return refuse("tripChoiceGone");
       }
       if (v.vehicleId) {
         const car = await tx.vehicle.findUnique({ where: { id: v.vehicleId }, select: { active: true } });
         if (!car || (v.vehicleId !== trip?.vehicleId && !car.active)) return refuse("tripChoiceGone");
       }
       if (v.people.length) {
-        const found = await tx.person.findMany({ where: { id: { in: v.people } }, select: { id: true, active: true } });
-        if (found.length !== v.people.length || found.some((x) => !x.active && !was.has(x.id))) return refuse("tripChoiceGone");
+        const found = await tx.person.findMany({ where: { id: { in: v.people } }, select: { id: true, active: true, deletedAt: true } });
+        if (found.length !== v.people.length || found.some((x) => x.deletedAt || (!x.active && !was.has(x.id)))) return refuse("tripChoiceGone");
       }
-      const fromPlaceId = fromChanged ? await placeRow(tx, place.found, user.id) : (trip?.fromPlaceId ?? null);
+      let fromPlaceId = trip?.fromPlaceId ?? null;
+      if (start === "stay") fromPlaceId = null;
+      else if (isUuid(start)) {
+        // Held until this is saved, so that it is not taken off the list in between.
+        const [b] = await tx.$queryRaw<{ placeId: string; ended: boolean }[]>`SELECT "placeId", "endedAt" IS NOT NULL AS "ended" FROM "member_bases" WHERE "id" = ${start}::uuid FOR SHARE`;
+        if (!b || (b.ended && b.placeId !== trip?.fromPlaceId)) return refuse("startNotSet");
+        fromPlaceId = b.placeId;
+      } else if (fromChanged) fromPlaceId = await placeRow(tx, place.found, user.id);
 
       const data = { driverId: v.driverId, vehicleId: v.vehicleId, ownKm: v.ownKm, ownMinutes: v.ownMinutes, fromPlaceId, updatedById: user.id };
       const saved = trip
@@ -78,7 +94,11 @@ export async function saveTrip(_: ActionState, form: FormData): Promise<ActionRe
         before: trip ? { driverId: trip.driverId, vehicleId: trip.vehicleId, people: [...was], ownKm: trip.ownKm, ownMinutes: trip.ownMinutes, fromPlaceId: trip.fromPlaceId } : {},
         after: { driverId: v.driverId, vehicleId: v.vehicleId, people: v.people, ownKm: v.ownKm, ownMinutes: v.ownMinutes, fromPlaceId },
       });
-      return { ok: true as const, say: "tripSaved" as const };
+      // The rest of the day follows, unless this is for one programme only.
+      const now = { driverId: v.driverId, vehicleId: v.vehicleId, people: v.people };
+      const before = { driverId: trip?.driverId ?? null, vehicleId: trip?.vehicleId ?? null, people: [...was] };
+      const rest = str(form, "only") === "1" ? 0 : await carryCrew(tx, user, p, before, now);
+      return { ok: true as const, say: rest ? ("tripSavedDay" as const) : ("tripSaved" as const) };
     });
   });
   if (result.ok) revalidatePath("/", "layout");
@@ -162,6 +182,7 @@ export async function saveLeg(_: ActionState, form: FormData): Promise<ActionRes
       const v = c.value;
       // A person switched off may stay on the leg they are already on.
       if (v.pickupPersonId && v.pickupPersonId !== old?.pickupPersonId) {
+        await tx.$queryRaw`SELECT 1 FROM "people" WHERE "id" = ${v.pickupPersonId}::uuid FOR SHARE`;
         const who = await tx.person.findUnique({ where: { id: v.pickupPersonId }, select: { active: true } });
         if (!who?.active) return refuse("tripChoiceGone");
       }

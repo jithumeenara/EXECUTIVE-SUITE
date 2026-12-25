@@ -6,12 +6,14 @@ import { Panels } from "@/components/ui/panels";
 import { Icon } from "@/components/ui/icons";
 import { heldText, workStatus } from "@/components/fund-parts";
 import { signedIn } from "@/components/page-boundary";
-import { ListBox } from "@/components/ui/list-box";
+import { ListBox, ListRow } from "@/components/ui/list-box";
 import { UploadSheet } from "@/components/upload-sheet";
 import { BackLink, PageBody, PageHeader, SectionTitle } from "@/components/ui/page";
 import { statusClass } from "@/components/ui/status";
 import { dmy, fmt } from "@/i18n/format";
 import { getDictionary } from "@/i18n/server";
+import type { CurrentUser } from "@/lib/authz";
+import { nameFor } from "@/server/hidden-admin";
 import { prisma } from "@/lib/db";
 import { CallLink } from "@/components/ui/contact";
 import { FIELD, openField } from "@/lib/field-crypto";
@@ -31,7 +33,8 @@ import "@/app/fund.css";
 // A work (fund-05, fund-06): name, status, amount, spent, place; a tinted box with who holds the
 // file now and for how many days (വിളിക്കുക, ദിവസം കൂട്ടുക, മാപ്പ്); the timeline of moves and the
 // stages still to come; details; documents (6.5); one fixed button ഫയൽ നീങ്ങി. Every office login.
-export default signedIn(async function WorkPage({ params, searchParams }: PageProps<"/fund/work/[id]">) {
+export default signedIn(async function WorkPage({ params, searchParams, user }: PageProps<"/fund/work/[id]"> & { user: CurrentUser }) {
+  const shown = await nameFor(user);
   await io();
   const [{ id }, { tab }] = await Promise.all([params, searchParams]);
   if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
@@ -58,6 +61,7 @@ export default signedIn(async function WorkPage({ params, searchParams }: PagePr
         removedAt: true,
         files: { orderBy: { createdAt: "desc" }, select: { id: true, fileName: true, contentType: true, sizeBytes: true, createdAt: true } },
         responsible: { select: { name: true } },
+        todos: { orderBy: { createdAt: "asc" }, take: 5, select: { id: true, text: true, programme: { select: { id: true, title: true, kind: true, startsAt: true } } } },
         category: { select: { id: true, name: true } },
         moves: {
           orderBy: [{ onDay: "asc" }, { createdAt: "asc" }],
@@ -66,6 +70,7 @@ export default signedIn(async function WorkPage({ params, searchParams }: PagePr
             onDay: true,
             createdAt: true,
             note: true,
+            byId: true,
             byName: true,
             stage: { select: { id: true, name: true, alertDays: true, mark: true, position: true } },
             officer: { select: { id: true, name: true, designation: true, office: true, phoneSealed: true } },
@@ -157,7 +162,7 @@ export default signedIn(async function WorkPage({ params, searchParams }: PagePr
                   <i className="nd" aria-hidden="true" />
                   <div className="cd">
                     <b>{m.stage.name}</b>
-                    <small>{[m.officer ? officerLabel(m.officer) : null, m.note, added ? fmt(w.added, { n: added }) : null, m.byName ? fmt(w.by, { name: m.byName }) : null].filter(Boolean).join(" · ") || "–"}</small>
+                    <small>{[m.officer ? officerLabel(m.officer) : null, m.note, added ? fmt(w.added, { n: added }) : null, m.byName ? fmt(w.by, { name: shown(m.byId, m.byName) ?? "" }) : null].filter(Boolean).join(" · ") || "–"}</small>
                   </div>
                 </div>
               );
@@ -168,6 +173,15 @@ export default signedIn(async function WorkPage({ params, searchParams }: PagePr
   );
   const detailsPart = (
           <ListBox>
+            {work.todos.map((x) => (
+              <ListRow
+                key={x.id}
+                href={x.programme ? `/programmes/${x.programme.id}?tab=promises` : "/todo"}
+                icon="todo"
+                title={x.text}
+                note={x.programme ? `${fmt(t.todo.at, { title: x.programme.kind === "private" ? t.prog.privateBusy : x.programme.title })}, ${dmy(istDateKey(x.programme.startsAt))}` : w.fromTodoMade}
+              />
+            ))}
             <div className="list-row">
               <span>
                 <b>{w.fy}</b>

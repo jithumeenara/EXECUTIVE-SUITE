@@ -6,6 +6,7 @@ import { auth } from "@/lib/auth";
 import { AuthorizationError } from "@/lib/authz-error";
 import { actorOf, type CurrentUser } from "@/lib/current-user";
 import { prisma } from "@/lib/db";
+import { isOver } from "@/lib/people";
 import { isRole, may, type Power } from "@/lib/roles";
 
 // Every page, Server Action and Route Handler calls one of these. Server Actions are public POST
@@ -30,8 +31,9 @@ export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
   const session = await auth.api.getSession({ headers: await sessionHeaders(), query: { disableCookieCache: true } });
   if (!session) return null;
   // The session cookie cache can lag up to a minute: role and switch-off are read fresh.
-  const u = await prisma.user.findUnique({ where: { id: session.user.id }, select: { id: true, name: true, username: true, role: true, active: true, locale: true } });
-  if (!u || !u.active || !isRole(u.role)) return null;
+  const u = await prisma.user.findUnique({ where: { id: session.user.id }, select: { id: true, name: true, username: true, role: true, active: true, locale: true, untilDay: true } });
+  // A temporary login ends with its last day, even when the worker is not running.
+  if (!u || !u.active || isOver(u.untilDay) || !isRole(u.role)) return null;
   return { id: u.id, name: u.name, username: u.username ?? "", role: u.role, locale: u.locale };
 });
 

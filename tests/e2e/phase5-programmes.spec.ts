@@ -150,6 +150,8 @@ test("add, clash, invitation, postpone, mark, promise: every screen shows the sa
   await page.goto("/todo");
   const row = page.locator(".todo-row").filter({ hasText: promise });
   await row.click();
+  // Asked first; only OK ticks it.
+  await page.getByRole("alertdialog", { name: "Is this done?" }).getByRole("button", { name: "OK" }).click();
   await expect(page.locator(".todo-row.is-done").filter({ hasText: promise })).toBeVisible();
   await page.goto("/?tab=answers");
   await expect(page.locator(".list-row").filter({ hasText: promise })).toHaveCount(0);

@@ -2,6 +2,7 @@ import { io } from "next/cache";
 import { cookies } from "next/headers";
 import { suspended } from "@/components/page-boundary";
 import { LanguageToggle } from "@/components/shell/language-toggle";
+import { clientWords } from "@/lib/client-words";
 import { LanguageProvider } from "@/i18n/client";
 import type { Dictionary } from "@/i18n/dictionaries/en";
 import { fmt } from "@/i18n/format";
@@ -30,7 +31,8 @@ export default suspended(async function OrganiserPage({ params, searchParams }: 
   const link = await linkByToken(token, new Date());
   const member = link.state === "open" ? await getMember() : null;
   // Only the words of this page go to a visitor's browser.
-  const words = { common: t.common, prog: t.prog, organiser: o, here: t.here, refusals: t.refusals } as unknown as Dictionary;
+  const shown = clientWords(t, null);
+  const words = { common: t.common, prog: t.prog, organiser: o, here: t.here, refusals: shown.refusals } as unknown as Dictionary;
   return (
     <LanguageProvider locale={locale} t={words}>
       <main className="add-page" lang={locale}>

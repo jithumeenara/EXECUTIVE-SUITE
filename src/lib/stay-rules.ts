@@ -5,6 +5,10 @@ import { addDaysKey, parseDateKey } from "@/lib/time";
 export const STAY_KINDS = ["home", "office", "away"] as const;
 export type StayKind = (typeof STAY_KINDS)[number];
 export type BaseKind = Exclude<StayKind, "away">;
+export const isBaseKind = (v: unknown): v is BaseKind => v === "home" || v === "office";
+/** Homes and offices together, at most, and how long the name of one may be. */
+export const MAX_BASES = 12;
+export const BASE_LABEL_MAX = 60;
 export const isStayKind = (v: unknown): v is StayKind => typeof v === "string" && (STAY_KINDS as readonly string[]).includes(v);
 
 /** Nights saved at once, at most, and how far away they may be. */
