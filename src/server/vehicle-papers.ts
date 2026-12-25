@@ -41,7 +41,9 @@ export async function savePaper(by: CurrentUser, input: PaperInput): Promise<Act
       // One change of a vehicle's papers at a time.
       const [v] = await tx.$queryRaw<{ name: string }[]>`SELECT "name" FROM "vehicles" WHERE "id" = ${vehicleId}::uuid FOR UPDATE`;
       if (!v) return { r: refuse("gone") };
-      const cur = await tx.vehiclePaper.findFirst({ where: { vehicleId, kind, label: { equals: label, mode: "insensitive" } } });
+      // Compared like the unique index does; "%" and "_" in a name are only letters here.
+      const [hit] = await tx.$queryRaw<{ id: string }[]>`SELECT "id" FROM "vehicle_papers" WHERE "vehicleId" = ${vehicleId}::uuid AND "kind" = ${kind} AND lower("label") = lower(${label})`;
+      const cur = hit ? await tx.vehiclePaper.findUniqueOrThrow({ where: { id: hit.id } }) : null;
       if ((cur ? String(cur.version) : "") !== input.version) return { r: refuse("stale") };
       if (!until && !key && !cur?.storageKey) return { r: refuse("paperEmpty", ["until"]) };
       const was = cur?.validUntil?.toISOString().slice(0, 10) ?? null;
@@ -71,11 +73,13 @@ export async function savePaper(by: CurrentUser, input: PaperInput): Promise<Act
   }
 }
 
-export async function removePaper(by: CurrentUser, id: string): Promise<ActionResult> {
+export async function removePaper(by: CurrentUser, id: string, version: string): Promise<ActionResult> {
   const { r, file } = await prisma.$transaction(async (tx): Promise<{ r: ActionResult; file?: string | null }> => {
-    const [cur] = await tx.$queryRaw<{ vehicleId: string; kind: string; label: string; storageKey: string | null; name: string }[]>`SELECT p."vehicleId", p."kind", p."label", p."storageKey", v."name" FROM "vehicle_papers" p JOIN "vehicles" v ON v."id" = p."vehicleId" WHERE p."id" = ${id}::uuid FOR UPDATE OF p`;
+    const [cur] = await tx.$queryRaw<{ vehicleId: string; kind: string; label: string; version: number; storageKey: string | null; name: string }[]>`SELECT p."vehicleId", p."kind", p."label", p."version", p."storageKey", v."name" FROM "vehicle_papers" p JOIN "vehicles" v ON v."id" = p."vehicleId" WHERE p."id" = ${id}::uuid FOR UPDATE OF p`;
     // Taken off already (a second tap): nothing more to do.
     if (!cur) return { r: done("saved") };
+    // Renewed since the page was opened: the new paper is not thrown away.
+    if (String(cur.version) !== version) return { r: refuse("stale") };
     await tx.vehiclePaper.delete({ where: { id } });
     await audit(tx, actorOf(by), "app", { action: "vehicle.paperOff", entityType: "vehicle", entityId: cur.vehicleId, summary: `${cur.name}: ${cur.label || cur.kind} taken off` });
     return { r: done("saved"), file: cur.storageKey };

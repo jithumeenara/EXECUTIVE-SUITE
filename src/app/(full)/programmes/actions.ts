@@ -21,6 +21,8 @@ import { KIND_NAME_MAX, NEW_KIND, toChoose } from "@/lib/kinds";
 import { guarded } from "@/server/guarded";
 import { readNamedPlace, placeRow } from "@/server/places";
 import { clashLines } from "@/server/programme-plan";
+import { visitedOn } from "@/server/visits";
+import { alertWords } from "@/i18n/alert-messages";
 
 // Programmes and invitations (REBUILD.md 10 and 11). Every action: authorize, check, one
 // transaction with the audit line, then revalidate. Official times are never changed by the app:
@@ -112,8 +114,13 @@ export async function saveProgramme(_: ActionState, form: FormData): Promise<Act
       const endsAt = sameTimes ? cur!.endsAt : v.endsAt;
 
       const scheduled = cur ? onSchedule(cur) : !asInvitation;
+      // A stop at one of our works: only a work that is there.
+      const workId = str(form, "workId");
+      const work = !cur && !asInvitation && isUuid(workId) ? await tx.work.findFirst({ where: { id: workId, removedAt: null }, select: { id: true } }) : null;
       if (scheduled && !anyway) {
         const lines = await clashLines(tx, { id: cur?.id ?? "00000000-0000-0000-0000-000000000000", title: v.title, startsAt: v.startsAt, reachAt: v.reachAt, endsAt, placeId }, locale);
+        // Somebody else, or the chat, may have added this stop since the page was opened.
+        if (work && (await visitedOn(tx, v.date)).has(work.id)) lines.push(alertWords(locale).visit.already);
         if (lines.length > 0) return askAnyway(lines);
       }
 
@@ -165,9 +172,6 @@ export async function saveProgramme(_: ActionState, form: FormData): Promise<Act
           after: { ...diff.after, ...(placeMoved ? { position: "changed" } : {}), ...(phoneChanged ? { phone: "changed" } : {}), ...(descChanged ? { description: v.description ? "…" : null } : {}), ...(file.file ? { file: "added" } : {}) } as never,
         });
       } else {
-        // A stop at one of our works: only a work that is there.
-        const workId = str(form, "workId");
-        const work = !asInvitation && isUuid(workId) ? await tx.work.findFirst({ where: { id: workId, removedAt: null }, select: { id: true } }) : null;
         const row = await tx.programme.create({
           data: { ...data, workId: work?.id ?? null, invitation: asInvitation ? "open" : null, invitedBy: asInvitation ? invitedBy : null, createdById: user.id },
           select: { id: true },

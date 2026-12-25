@@ -114,7 +114,7 @@ export async function dropPaper(_: ActionState, form: FormData): Promise<ActionR
     const user = await authorize();
     const id = Uuid.safeParse(form.get("id"));
     if (!id.success) return refuse("invalid");
-    const r = await removePaper(user, id.data);
+    const r = await removePaper(user, id.data, str(form, "version"));
     revalidatePath("/settings", "layout");
     return r;
   });

@@ -3,6 +3,7 @@ import { createHash, randomBytes } from "node:crypto";
 import type { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/db";
 import { FIELD, openField } from "@/lib/field-crypto";
+import { isOver } from "@/lib/people";
 import { ownersOf, sharedKey, storedKey } from "@/lib/phone-match";
 import { audit, type Actor, type Channel } from "@/server/audit";
 
@@ -98,10 +99,11 @@ export async function dropLink(tx: Tx, who: { userId: string } | { personId: str
 export async function ownerOf(chatId: string, telegramUserId: string) {
   const link = await prisma.telegramLink.findUnique({
     where: { chatId },
-    include: { user: { select: { id: true, name: true, locale: true, alertLabel: true, active: true } }, person: { select: { id: true, name: true, locale: true, active: true, userId: true } } },
+    include: { user: { select: { id: true, name: true, locale: true, alertLabel: true, active: true, untilDay: true } }, person: { select: { id: true, name: true, locale: true, active: true, userId: true } } },
   });
   if (!link || link.telegramUserId !== telegramUserId) return null;
-  if (link.user ? !link.user.active : !link.person?.active || !!link.person.userId) return null;
+  // A temporary login ends with its last day, even when the worker has not switched it off yet.
+  if (link.user ? !link.user.active || isOver(link.user.untilDay) : !link.person?.active || !!link.person.userId) return null;
   return link;
 }
 export type Owner = NonNullable<Awaited<ReturnType<typeof ownerOf>>>;

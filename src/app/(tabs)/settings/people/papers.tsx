@@ -63,7 +63,7 @@ export function VehiclePapers({ vehicle, papers, today }: { vehicle: string; pap
                 <Icon name={p ? "edit" : "add"} />
               </button>
               {p ? (
-                <AskForm action={dropPaper} values={{ id: p.id }} ask={t.ask.remove} about={name} className="icon-btn is-remove press" label={`${w.paperRemove}: ${name}`}>
+                <AskForm action={dropPaper} values={{ id: p.id, version: String(p.version) }} ask={t.ask.remove} about={name} className="icon-btn is-remove press" label={`${w.paperRemove}: ${name}`}>
                   <Icon name="remove" />
                 </AskForm>
               ) : null}
