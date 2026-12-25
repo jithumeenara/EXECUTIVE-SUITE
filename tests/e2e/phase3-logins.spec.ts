@@ -102,7 +102,7 @@ test("two office logins see the same pages; only the Global Admin sees the Globa
     expect(a).toEqual(b);
     expect(a).not.toContain("Global Admin only");
   }
-  await ga.goto("/settings");
+  await ga.goto("/settings?tab=admin");
   await expect(ga.getByText("Global Admin only")).toBeVisible();
   await expect(ga.getByRole("link", { name: /Who gets which alert/ })).toBeVisible();
 });

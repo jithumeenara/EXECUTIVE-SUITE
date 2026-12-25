@@ -13,15 +13,15 @@ export default signedIn(async function LoginsPage({ user }) {
   const others = people.filter((p) => p.id !== user.id);
   return (
     <>
-      <PageHeader title={w.title} leading={<BackLink href="/settings" label={t.common.back} />} />
+      <PageHeader title={w.title} leading={<BackLink href="/settings?tab=admin" label={t.common.back} />} />
       <PageBody>
-        <ListBox>
+        <ListBox spaced>
           {people
             .filter((p) => p.id === user.id)
             .map((p) => (
               <ListRow
                 key={p.id}
-                href={`/settings/password`}
+                href={`/settings/password`} icon="key" tone="yellow"
                 title={
                   <>
                     {p.name}
@@ -34,7 +34,7 @@ export default signedIn(async function LoginsPage({ user }) {
           {others.map((p) => (
             <ListRow
               key={p.id}
-              href={`/settings/logins/${p.id}`}
+              href={`/settings/logins/${p.id}`} icon="profile" tone="violet"
               title={
                 <>
                   {p.name}

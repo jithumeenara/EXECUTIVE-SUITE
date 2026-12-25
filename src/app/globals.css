@@ -38,6 +38,9 @@
   --land: light-dark(#f1f3ee, #23282a);
   --road: light-dark(#fff, #3a4144);
   --blue: light-dark(#2f6fd0, #7fb0ff);
+  /* Second buttons and choices: one light blue beside the red main button (DECISIONS 33). */
+  --btn: light-dark(#e9f1fd, #1f2c42);
+  --btnI: light-dark(#1d4f9c, #b3cffa);
 
   /* Height of the bottom bar on the phone. */
   --bh: calc(62px + env(safe-area-inset-bottom, 0px));

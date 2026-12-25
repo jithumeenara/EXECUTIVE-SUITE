@@ -28,7 +28,7 @@ export default signedIn(async function NewProgramme({ searchParams }: PageProps<
     <>
       <PageHeader title={invitation ? t.prog.addInvitation : t.prog.add} leading={<BackLink href={back} label={t.prog.letterClose} close />} />
       <PageBody>
-        <ProgrammeForm invitation={invitation} values={{ kind: "official", title: work ? fmt(t.today.inauguration, { work: work.name }).slice(0, 200) : "", date, start: "10:00", end: "11:00", place: work?.place ?? "", contactName: "", contactPhone: "", description: "", files: [] }} />
+        <ProgrammeForm invitation={invitation} values={{ kind: "official", title: work ? fmt(t.today.inauguration, { work: work.name }).slice(0, 200) : "", date, start: "10:00", reach: "", place: work?.place ?? "", contactName: "", contactPhone: "", description: "", files: [] }} />
       </PageBody>
     </>
   );

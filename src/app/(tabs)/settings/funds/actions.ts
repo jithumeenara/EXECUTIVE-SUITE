@@ -38,6 +38,7 @@ export async function submitFund(_: ActionState, form: FormData): Promise<Action
       id: id || undefined,
       version: str(form, "version"),
       name: str(form, "name"),
+      span: str(form, "span"),
       years,
       termLimit: str(form, "termLimit"),
       carryForward: form.get("carryForward") === "1",
@@ -76,6 +77,7 @@ export async function submitEarlier(_: ActionState, form: FormData): Promise<Act
       await saveEarlier(user, {
         fundId,
         version: str(form, "version"),
+        span: str(form, "span"),
         mode: str(form, "mode"),
         totalAll: str(form, "totalAll"),
         totalThisYear: str(form, "totalThisYear"),

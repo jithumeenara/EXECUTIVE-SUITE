@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { QuickForm } from "@/components/form";
 import { signedIn } from "@/components/page-boundary";
+import { Icon } from "@/components/ui/icons";
 import { ListBox, ListRow } from "@/components/ui/list-box";
 import { BackLink, Empty, PageBody, PageHeader } from "@/components/ui/page";
 import { fmt } from "@/i18n/format";
@@ -18,7 +19,7 @@ export default signedIn(async function StagesPage() {
   const stages = await prisma.workStage.findMany({ orderBy: [{ position: "asc" }, { name: "asc" }], select: { id: true, name: true, alertDays: true, mark: true, active: true, usual: true } });
   return (
     <>
-      <PageHeader title={f.stages} leading={<BackLink href="/settings" label={t.common.back} />} />
+      <PageHeader title={f.stages} leading={<BackLink href="/settings?tab=funds" label={t.common.back} />} />
       <PageBody>
         {stages.length === 0 ? (
           <>
@@ -28,11 +29,11 @@ export default signedIn(async function StagesPage() {
             </div>
           </>
         ) : (
-          <ListBox>
+          <ListBox spaced>
             {stages.map((s, i) => (
               <div key={s.id} className="fs-row">
                 <ListRow
-                  href={`/settings/stages/${s.id}`}
+                  href={`/settings/stages/${s.id}`} icon={s.mark === "billPassed" ? "check" : "stages"} tone="yellow"
                   title={
                     <>
                       {s.name}
@@ -49,10 +50,10 @@ export default signedIn(async function StagesPage() {
                 />
                 <div className="fs-move-box">
                   <QuickForm action={orderStage} values={{ id: s.id, dir: "up", with: stages[i - 1]?.id ?? "" }} className="fs-move" label={`${f.up}: ${s.name}`}>
-                    <span aria-hidden="true">↑</span>
+                    <Icon name="up" />
                   </QuickForm>
                   <QuickForm action={orderStage} values={{ id: s.id, dir: "down", with: stages[i + 1]?.id ?? "" }} className="fs-move" label={`${f.down}: ${s.name}`}>
-                    <span aria-hidden="true">↓</span>
+                    <Icon name="down" />
                   </QuickForm>
                 </div>
               </div>
@@ -60,7 +61,7 @@ export default signedIn(async function StagesPage() {
           </ListBox>
         )}
         <Link href="/settings/stages/new" className="fs-add">
-          + {f.stageNew}
+          <Icon name="add" /> {f.stageNew}
         </Link>
       </PageBody>
     </>

@@ -7,7 +7,7 @@ import { BackLink, Note, PageBody, PageHeader, SectionTitle } from "@/components
 import { fmt } from "@/i18n/format";
 import { getDictionary } from "@/i18n/server";
 import { prisma } from "@/lib/db";
-import { rupees, termYears } from "@/lib/fund-sums";
+import { rupees, spanOf, termYears } from "@/lib/fund-sums";
 import { getMember } from "@/server/member";
 import { FundForm, FundSwitch } from "../forms";
 import { plain } from "../money";
@@ -41,6 +41,7 @@ export default signedIn(async function FundPage({ params }: PageProps<"/settings
               id: fund.id,
               version: fund.version,
               name: fund.name,
+              span: spanOf(fund.span, fund.spanFrom),
               years,
               termLimit: plain(fund.termLimit === null ? null : Number(fund.termLimit)),
               carryForward: fund.carryForward,
@@ -62,9 +63,9 @@ export default signedIn(async function FundPage({ params }: PageProps<"/settings
         )}
 
         <SectionTitle>{f.work}</SectionTitle>
-        <ListBox>
-          <ListRow href={`/settings/funds/${id}/earlier`} title={f.earlierRow} note={earlierNote} />
-          <ListRow href={`/settings/funds/${id}/categories`} title={f.categoriesRow} note={fmt(f.count, { n: fund.categories.length })} />
+        <ListBox spaced>
+          <ListRow href={`/settings/funds/${id}/earlier`} icon="history" tone="violet" title={f.earlierRow} note={earlierNote} />
+          <ListRow href={`/settings/funds/${id}/categories`} icon="category" tone="yellow" title={f.categoriesRow} note={fmt(f.count, { n: fund.categories.length })} />
         </ListBox>
 
         <SectionTitle>{fund.active ? f.switchOff : f.switchOn}</SectionTitle>

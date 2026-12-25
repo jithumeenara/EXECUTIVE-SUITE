@@ -21,7 +21,9 @@ export interface EarlierData {
   fundId: string;
   /** The row's version, or 0 when nothing was saved yet. */
   version: number;
+  span: number;
   mode: "none" | "total" | "byCategory";
+  /** The period "this year" means for the fund: "2026-27", "2026-28"; "" = the whole term, not asked. */
   fy: string;
   totalAll: string;
   totalThisYear: string;
@@ -42,6 +44,7 @@ export function EarlierForm({ data }: { data: EarlierData }) {
     <ActionForm action={submitEarlier} submit={f.save} working={f.saving} className="form-card" keep>
       <input type="hidden" name="fundId" value={data.fundId} />
       <input type="hidden" name="version" value={data.version} />
+      <input type="hidden" name="span" value={data.span} />
       <input type="hidden" name="mode" value={mode} />
       <p className="fs-warn">{f.earlierWarn}</p>
 
@@ -57,9 +60,11 @@ export function EarlierForm({ data }: { data: EarlierData }) {
         <Field label={f.totalAll} htmlFor="totalAll">
           <TextInput name="totalAll" inputMode="numeric" autoComplete="off" defaultValue={data.totalAll} />
         </Field>
-        <Field label={fmt(f.thisYear, { fy: data.fy })} htmlFor="totalThisYear">
-          <TextInput name="totalThisYear" inputMode="numeric" autoComplete="off" defaultValue={data.totalThisYear} />
-        </Field>
+        <div hidden={!data.fy}>
+          <Field label={fmt(f.thisYear, { fy: data.fy })} htmlFor="totalThisYear">
+            <TextInput name="totalThisYear" inputMode="numeric" autoComplete="off" defaultValue={data.totalThisYear} />
+          </Field>
+        </div>
       </div>
 
       <div className="fs-part" hidden={mode !== "byCategory"}>
@@ -71,9 +76,11 @@ export function EarlierForm({ data }: { data: EarlierData }) {
               <Field label={f.totalAll} htmlFor={`c-all-${c.id}`}>
                 <TextInput name={`c-all-${c.id}`} inputMode="numeric" autoComplete="off" defaultValue={c.all} />
               </Field>
-              <Field label={fmt(f.thisYear, { fy: data.fy })} htmlFor={`c-year-${c.id}`}>
-                <TextInput name={`c-year-${c.id}`} inputMode="numeric" autoComplete="off" defaultValue={c.year} />
-              </Field>
+              <div hidden={!data.fy}>
+                <Field label={fmt(f.thisYear, { fy: data.fy })} htmlFor={`c-year-${c.id}`}>
+                  <TextInput name={`c-year-${c.id}`} inputMode="numeric" autoComplete="off" defaultValue={c.year} />
+                </Field>
+              </div>
             </div>
             {c.period === "dates" && c.from && c.to ? (
               <Field label={`${f.withinDates} ${dmy(c.from)} – ${dmy(c.to)}`} htmlFor={`c-within-${c.id}`}>
@@ -88,9 +95,11 @@ export function EarlierForm({ data }: { data: EarlierData }) {
             <Field label={f.totalAll} htmlFor="unknownAll">
               <TextInput name="unknownAll" inputMode="numeric" autoComplete="off" defaultValue={data.unknownAll} />
             </Field>
-            <Field label={fmt(f.thisYear, { fy: data.fy })} htmlFor="unknownThisYear">
-              <TextInput name="unknownThisYear" inputMode="numeric" autoComplete="off" defaultValue={data.unknownThisYear} />
-            </Field>
+            <div hidden={!data.fy}>
+          <Field label={fmt(f.thisYear, { fy: data.fy })} htmlFor="unknownThisYear">
+                <TextInput name="unknownThisYear" inputMode="numeric" autoComplete="off" defaultValue={data.unknownThisYear} />
+              </Field>
+        </div>
           </div>
         </div>
       </div>

@@ -198,7 +198,7 @@ test("“Left” taken back: the question comes again, once", async ({ browser }
   work([{ do: "updates", list: [press(ONE, "Left")] }]);
   expect((await row(`SELECT "departedAt" FROM "trips" WHERE "programmeId" = $1::uuid`, [p]))[0].departedAt).not.toBeNull();
   const page = await signedInPage(browser, "one");
-  await page.goto(`/programmes/${p}`);
+  await page.goto(`/programmes/${p}?tab=travel`);
   await page.getByRole("button", { name: "Marked by mistake? Undo" }).click();
   await expect.poll(async () => (await row(`SELECT "departedAt" FROM "trips" WHERE "programmeId" = $1::uuid`, [p]))[0].departedAt).toBeNull();
   work([{ do: "refresh" }, { do: "refresh" }]);

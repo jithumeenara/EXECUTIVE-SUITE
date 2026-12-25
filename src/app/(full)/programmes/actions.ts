@@ -82,7 +82,7 @@ export async function saveProgramme(_: ActionState, form: FormData): Promise<Act
       if (!editing) {
         // The same title at the same time, just added by this person: the first tap counts.
         const twin = await tx.programme.findFirst({
-          where: { title: v.title, startsAt: v.startsAt, endsAt: v.endsAt, createdById: user.id, createdAt: { gt: new Date(Date.now() - 2 * 60_000) } },
+          where: { title: v.title, startsAt: v.startsAt, reachAt: v.reachAt, createdById: user.id, createdAt: { gt: new Date(Date.now() - 2 * 60_000) } },
           select: { id: true },
         });
         if (twin) {
@@ -91,9 +91,13 @@ export async function saveProgramme(_: ActionState, form: FormData): Promise<Act
         }
       }
 
+      // An end typed before the app stopped asking for it is kept while the times stay the same.
+      const sameTimes = !!cur && cur.startsAt.getTime() === v.startsAt.getTime() && (cur.reachAt?.getTime() ?? null) === (v.reachAt?.getTime() ?? null);
+      const endsAt = sameTimes ? cur!.endsAt : v.endsAt;
+
       const scheduled = cur ? onSchedule(cur) : !asInvitation;
       if (scheduled && !anyway) {
-        const lines = await clashLines(tx, { id: cur?.id ?? "00000000-0000-0000-0000-000000000000", title: v.title, startsAt: v.startsAt, endsAt: v.endsAt, placeId }, locale);
+        const lines = await clashLines(tx, { id: cur?.id ?? "00000000-0000-0000-0000-000000000000", title: v.title, startsAt: v.startsAt, reachAt: v.reachAt, endsAt, placeId }, locale);
         if (lines.length > 0) return askAnyway(lines);
       }
 
@@ -103,13 +107,14 @@ export async function saveProgramme(_: ActionState, form: FormData): Promise<Act
         description: v.description,
         placeId,
         startsAt: v.startsAt,
-        endsAt: v.endsAt,
+        reachAt: v.reachAt,
+        endsAt,
         contactName: v.contactName,
         contactPhoneSealed: sealField(v.contactPhone, FIELD.programmeContactPhone),
         updatedById: user.id,
       };
       const placeName = keepPlace ? (cur!.place?.name ?? null) : (place.found?.name ?? null);
-      const now = { kind: v.kind, title: v.title, date: v.date, start: v.start, end: v.end, place: placeName, contactName: v.contactName, description: v.description ? "…" : null };
+      const now = { kind: v.kind, title: v.title, date: v.date, start: v.start, reach: v.reach, place: placeName, contactName: v.contactName, description: v.description ? "…" : null };
       let rowId: string;
       if (cur) {
         const oldPhone = openField(cur.contactPhoneSealed, FIELD.programmeContactPhone);
@@ -118,7 +123,7 @@ export async function saveProgramme(_: ActionState, form: FormData): Promise<Act
           title: cur.title,
           date: istDateKey(cur.startsAt),
           start: formatHM(cur.startsAt),
-          end: formatHM(cur.endsAt),
+          reach: cur.reachAt ? formatHM(cur.reachAt) : null,
           place: cur.place?.name ?? null,
           contactName: cur.contactName,
           description: cur.description ? "…" : null,
@@ -151,7 +156,7 @@ export async function saveProgramme(_: ActionState, form: FormData): Promise<Act
           action: asInvitation ? "invitation.create" : "programme.create",
           entityType: "programme",
           entityId: row.id,
-          summary: `${asInvitation ? "Invitation added" : "Programme added"}: ${v.title}, ${v.date} ${v.start}–${v.end}${anyway ? ", saved despite a clash" : ""}`,
+          summary: `${asInvitation ? "Invitation added" : "Programme added"}: ${v.title}, ${v.date} ${v.start}${v.reach ? ` (be there ${v.reach})` : ""}${anyway ? ", saved despite a clash" : ""}`,
           after: now as never,
         });
       }
@@ -232,7 +237,7 @@ export async function postponeProgramme(_: ActionState, form: FormData): Promise
       if (!to.ok) return refuse(to.say, ["day"]);
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${"programme-day:" + day}))`;
       if (!anyway) {
-        const lines = await clashLines(tx, { id: "00000000-0000-0000-0000-000000000000", title: p.title, startsAt: to.startsAt, endsAt: to.endsAt, placeId: p.placeId }, locale);
+        const lines = await clashLines(tx, { id: "00000000-0000-0000-0000-000000000000", title: p.title, startsAt: to.startsAt, reachAt: to.reachAt, endsAt: to.endsAt, placeId: p.placeId }, locale);
         if (lines.length > 0) return askAnyway(lines);
       }
       const fresh = await tx.programme.create({
@@ -242,6 +247,7 @@ export async function postponeProgramme(_: ActionState, form: FormData): Promise
           description: p.description,
           placeId: p.placeId,
           startsAt: to.startsAt,
+          reachAt: to.reachAt,
           endsAt: to.endsAt,
           invitation: p.invitation,
           invitedBy: p.invitedBy,
@@ -309,7 +315,7 @@ export async function acceptInvitation(_: ActionState, form: FormData): Promise<
       if (p.invitation !== "open" && p.invitation !== "declined") return refuse("invalid");
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${"programme-day:" + istDateKey(p.startsAt)}))`;
       if (!anyway) {
-        const lines = await clashLines(tx, { id: p.id, title: p.title, startsAt: p.startsAt, endsAt: p.endsAt, placeId: p.placeId }, locale);
+        const lines = await clashLines(tx, { id: p.id, title: p.title, startsAt: p.startsAt, reachAt: p.reachAt, endsAt: p.endsAt, placeId: p.placeId }, locale);
         if (lines.length > 0) return askAnyway(lines);
       }
       await tx.programme.update({ where: { id }, data: { invitation: "accepted", declineReply: null, version: { increment: 1 }, updatedById: user.id } });
@@ -421,7 +427,7 @@ export async function deleteProgramme(_: ActionState, form: FormData): Promise<A
       if (!rows[0]) return refuse("gone");
       const p = await tx.programme.findUniqueOrThrow({
         where: { id },
-        select: { title: true, startsAt: true, endsAt: true, status: true, invitation: true, kind: true, version: true, files: { select: { storageKey: true } }, _count: { select: { todos: true } } },
+        select: { title: true, startsAt: true, reachAt: true, endsAt: true, status: true, invitation: true, kind: true, version: true, files: { select: { storageKey: true } }, _count: { select: { todos: true } } },
       });
       if (String(p.version) !== str(form, "version")) return refuse("stale");
       keys = p.files.map((f) => f.storageKey);
@@ -434,7 +440,7 @@ export async function deleteProgramme(_: ActionState, form: FormData): Promise<A
         entityType: "programme",
         entityId: id,
         summary: `Programme deleted: ${p.title} (${date})`,
-        before: { title: p.title, startsAt: p.startsAt.toISOString(), endsAt: p.endsAt.toISOString(), status: p.status, invitation: p.invitation, kind: p.kind, files: keys.length, promises: p._count.todos },
+        before: { title: p.title, startsAt: p.startsAt.toISOString(), reachAt: p.reachAt?.toISOString() ?? null, endsAt: p.endsAt.toISOString(), status: p.status, invitation: p.invitation, kind: p.kind, files: keys.length, promises: p._count.todos },
       });
       goTo = onSchedule(p) ? `/calendar/${date}` : "/programmes?f=invitations";
       return { ok: true as const, say: "deleted" as const };

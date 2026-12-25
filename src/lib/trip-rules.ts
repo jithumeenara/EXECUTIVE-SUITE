@@ -3,6 +3,7 @@
 // minutes (they win over the map estimate). "Left" and "Arrived" are marked by a person; the app
 // never marks them by itself and never changes the programme's official times.
 
+import { fromAt } from "@/lib/programme-rules";
 import { isUuid } from "./ids";
 
 /** Who may be chosen as people going along, at most. */
@@ -77,9 +78,9 @@ type MarkCheck = { ok: true } | { ok: false; say: "tripTooEarly" | "tripTooLate"
  * May this step be marked now? `shown` is the step the page showed, so a repeated or stale tap does
  * nothing the second time.
  */
-export function mayMark(shown: TripStep, t: MarkState | null, p: { startsAt: Date; endsAt: Date; status: string; legs?: readonly { departsAt: Date }[] }, now: Date): MarkCheck {
+export function mayMark(shown: TripStep, t: MarkState | null, p: { startsAt: Date; reachAt?: Date | null; endsAt: Date; status: string; legs?: readonly { departsAt: Date }[] }, now: Date): MarkCheck {
   if (p.status === "cancelled" || p.status === "postponed") return { ok: false, say: "tripNotLive" };
-  if (now < markFrom(p.startsAt, p.legs)) return { ok: false, say: "tripTooEarly" };
+  if (now < markFrom(fromAt(p), p.legs)) return { ok: false, say: "tripTooEarly" };
   if (now.getTime() > p.endsAt.getTime() + MARK_UNTIL_HOURS * 3_600_000) return { ok: false, say: "tripTooLate" };
   if (nextStep(t) !== shown) return { ok: false, say: "tripMarkedAlready" };
   if (shown === "arrived" && t?.departedAt && now.getTime() < t.departedAt.getTime() + ARRIVE_AFTER_MIN * 60_000) return { ok: false, say: "tripArriveSoon" };

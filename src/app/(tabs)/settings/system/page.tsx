@@ -29,18 +29,18 @@ export default signedIn(async function SystemPage() {
   const state = worker.telegram as keyof typeof w.worker | null;
   return (
     <>
-      <PageHeader title={w.title} leading={<BackLink href="/settings" label={t.common.back} />} />
+      <PageHeader title={w.title} leading={<BackLink href="/settings?tab=admin" label={t.common.back} />} />
       <PageBody>
         <Note>{t.settings.gaNote}</Note>
 
-        <SectionTitle>{w.bot}</SectionTitle>
+        <SectionTitle icon="telegram">{w.bot}</SectionTitle>
         <p className="sys-state">
           <b>{bot?.secret ? fmt(w.botSet, { name: row("telegram.botName")?.value ?? "" }) : w.botNone}</b>
           <small className={worker.running ? undefined : "sys-stop"}>{(state && w.worker[state]) || (worker.running ? w.worker.starting : w.worker.stopped)}</small>
         </p>
         <BotForm set={!!bot?.secret} was={bot ? bot.updatedAt.toISOString() : "none"} />
 
-        <SectionTitle>{w.google}</SectionTitle>
+        <SectionTitle icon="map">{w.google}</SectionTitle>
         <p className="sys-state">
           <b>{set ? w.keySet : w.keyNone}</b>
           <small>{on ? w.googleOn : w.googleOff}</small>
@@ -54,7 +54,7 @@ export default signedIn(async function SystemPage() {
           <OnSwitch on={on} />
         </div>
 
-        <SectionTitle>{w.limitTitle}</SectionTitle>
+        <SectionTitle icon="shield">{w.limitTitle}</SectionTitle>
         <Note>{w.freeOnly}</Note>
         <LimitForm limit={limit?.value ?? ""} free={FREE_A_DAY.route} was={limit ? limit.updatedAt.toISOString() : "none"} />
         <ul className="sys-usage">

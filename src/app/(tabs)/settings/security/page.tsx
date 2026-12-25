@@ -30,26 +30,26 @@ export default signedIn(async function SecurityPage({ user }) {
   const list = [...sessions].sort((a, b) => Number(b.id === hereId) - Number(a.id === hereId));
   return (
     <>
-      <PageHeader title={w.title} leading={<BackLink href="/settings" label={t.common.back} />} />
+      <PageHeader title={w.title} leading={<BackLink href="/settings?tab=mine" label={t.common.back} />} />
       <PageBody>
         {guessed ? (
           <p className="form-answer is-error" role="alert">
             {fmt(w.guessed, { at: formatDateTime(guessed) })}
           </p>
         ) : null}
-        <ListBox>
-          <ListRow href="/settings/password" title={t.settings.password} note={t.settings.passwordNote} />
+        <ListBox spaced>
+          <ListRow href="/settings/password" icon="key" tone="yellow" title={t.settings.password} note={t.settings.passwordNote} />
         </ListBox>
 
         {ga ? (
           <>
-            <SectionTitle>{w.twoStep}</SectionTitle>
+            <SectionTitle icon="shield">{w.twoStep}</SectionTitle>
             <Note>{me.twoFactorEnabled ? w.twoStepIsOn : w.twoStepNote}</Note>
             {me.twoFactorEnabled ? <TwoStepOff /> : <TwoStepSetUp />}
           </>
         ) : null}
 
-        <SectionTitle>{w.devices}</SectionTitle>
+        <SectionTitle icon="device">{w.devices}</SectionTitle>
         <Note>{w.devicesNote}</Note>
         <ul className="sys-usage" data-testid="devices">
           {list.map((s) => {

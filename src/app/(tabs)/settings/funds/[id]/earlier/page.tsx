@@ -4,7 +4,7 @@ import { signedIn } from "@/components/page-boundary";
 import { BackLink, PageBody, PageHeader } from "@/components/ui/page";
 import { getDictionary } from "@/i18n/server";
 import { prisma } from "@/lib/db";
-import { fyLabel, fyOf } from "@/lib/fund-sums";
+import { fyOf, periodLabel, samePeriod, spanOf } from "@/lib/fund-sums";
 import { todayKey } from "@/lib/time";
 import { plainNz } from "../../money";
 import { EarlierForm } from "./earlier-form";
@@ -20,6 +20,8 @@ export default signedIn(async function EarlierPage({ params }: PageProps<"/setti
     where: { id },
     select: {
       name: true,
+      span: true,
+      spanFrom: true,
       earlier: true,
       categories: { orderBy: [{ position: "asc" }, { name: "asc" }], select: { id: true, name: true, period: true, periodFrom: true, periodTo: true, earlier: true } },
     },
@@ -27,9 +29,10 @@ export default signedIn(async function EarlierPage({ params }: PageProps<"/setti
   if (!fund) notFound();
   const t = await getDictionary();
   const e = fund.earlier;
-  // The "this year" figures belong to the year they were saved in; in a new year they no longer count.
+  // The "this year" figures belong to the period of the fund they were saved in; in a new one they no longer count.
   const now = fyOf(todayKey());
-  const here = e?.fy === now;
+  const span = spanOf(fund.span, fund.spanFrom);
+  const here = typeof e?.fy === "number" && samePeriod(span, e.fy, now);
   const mode = e?.mode === "total" || e?.mode === "byCategory" ? e.mode : "none";
   return (
     <>
@@ -39,8 +42,9 @@ export default signedIn(async function EarlierPage({ params }: PageProps<"/setti
           data={{
             fundId: id,
             version: e?.version ?? 0,
+            span: fund.span,
             mode,
-            fy: fyLabel(now),
+            fy: periodLabel(span, now),
             totalAll: n(e?.totalAll),
             totalThisYear: here ? n(e?.totalThisYear) : "",
             unknownAll: n(e?.unknownAll),

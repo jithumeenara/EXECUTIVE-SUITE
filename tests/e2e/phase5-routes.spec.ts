@@ -53,7 +53,7 @@ test("System: Google key saved and never shown; Google road km used for the trav
   const roads = async () => (await row<{ km: number; minutes: number }>(`SELECT "km", "minutes" FROM "road_routes" WHERE "a" IN ($1, $2)`, [`${a.la.toFixed(5)},${a.lo.toFixed(5)}`, `${b.la.toFixed(5)},${b.lo.toFixed(5)}`]));
 
   // The first look shows the straight-line estimate and asks Google afterwards; the next shows Google's.
-  await page.goto(`/programmes/${second}`);
+  await page.goto(`/programmes/${second}?tab=travel`);
   await expect(page.locator(".inf.trip:visible .trip-sub")).toBeVisible();
   await expect.poll(roads, { timeout: 20_000 }).toEqual([{ km: 54.3, minutes: 85 }]);
   await page.reload();
@@ -72,7 +72,7 @@ test("System: Google key saved and never shown; Google road km used for the trav
     const full = await claims();
     const d = { la: lat(), lo: 75 + Math.random() };
     const fourth = await prog(`E2E Route fourth ${tag}`, `${day}T20:00:00+05:30`, `${day}T21:00:00+05:30`, await place(`E2E Route D ${tag}`, d.la, d.lo));
-    await page.goto(`/programmes/${fourth}`);
+    await page.goto(`/programmes/${fourth}?tab=travel`);
     await expect(page.locator(".inf.trip:visible .trip-sub")).toBeVisible();
     await page.waitForTimeout(2000);
     expect(await claims()).toBe(full);
@@ -89,7 +89,7 @@ test("System: Google key saved and never shown; Google road km used for the trav
   await expect(page.getByText("Google is off: nothing is sent to Google")).toBeVisible();
   const c = { la: lat(), lo: 75.5 + Math.random() };
   const third = await prog(`E2E Route third ${tag}`, `${day}T17:00:00+05:30`, `${day}T18:00:00+05:30`, await place(`E2E Route C ${tag}`, c.la, c.lo));
-  await page.goto(`/programmes/${third}`);
+  await page.goto(`/programmes/${third}?tab=travel`);
   await expect(page.locator(".inf.trip:visible .trip-sub")).toBeVisible();
   await page.waitForTimeout(1500);
   expect(await claims()).toBe(before);
@@ -101,7 +101,7 @@ test("System: Google key saved and never shown; Google road km used for the trav
   await page.getByLabel("Server key (Places and Routes API)").fill(`fake-refused-${tag}${"y".repeat(30)}`);
   await page.getByRole("button", { name: "Replace the key" }).click();
   await expect(page.locator(".form-answer").filter({ hasText: "Key saved." })).toBeVisible();
-  await page.goto(`/programmes/${third}`);
+  await page.goto(`/programmes/${third}?tab=travel`);
   await expect.poll(claims, { timeout: 20_000 }).toBe(before + 1);
   await page.reload();
   await page.waitForTimeout(1500);

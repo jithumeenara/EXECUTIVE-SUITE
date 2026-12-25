@@ -29,7 +29,7 @@ test("long trip: add, change and remove a leg; ticket sealed; one save per doubl
   const id = r[0].id;
 
   // 1. From the programme page to the trip page; nothing there yet.
-  await page.goto(`/programmes/${id}`);
+  await page.goto(`/programmes/${id}?tab=travel`);
   await page.getByRole("link", { name: "Add a flight or train" }).click();
   await expect(page).toHaveURL(new RegExp(`/programmes/${id}/trip$`));
   await expect(page.getByText("No flight or train yet.")).toBeVisible();
@@ -98,7 +98,7 @@ test("long trip: add, change and remove a leg; ticket sealed; one save per doubl
   expect((await row<{ kind: string }>(`SELECT "kind" FROM "trips" WHERE "programmeId" = $1::uuid`, [id]))[0].kind).toBe("long");
 
   // 3. The programme page shows the leg, says it lands too close to the start, links back here.
-  await page.goto(`/programmes/${id}`);
+  await page.goto(`/programmes/${id}?tab=travel`);
   const travel = page.locator(".inf.trip:visible");
   await expect(travel.locator(".trip-legs")).toContainText("Flight 6E 2131");
   await expect(travel.locator(".trip-warn.is-red")).toContainText("Arrives at");
@@ -113,7 +113,7 @@ test("long trip: add, change and remove a leg; ticket sealed; one save per doubl
   await edit.getByRole("button", { name: "Save" }).click();
   await expect(edit).toBeHidden();
   expect(await row(`SELECT 1 FROM "audit_logs" WHERE "entityId" = $1 AND "action" = 'trip.leg.change'`, [id])).toHaveLength(1);
-  await page.goto(`/programmes/${id}`);
+  await page.goto(`/programmes/${id}?tab=travel`);
   await expect(page.locator(".inf.trip:visible .trip-warn.is-red")).toHaveCount(0);
 
   // 5. Somebody else changes the trip meanwhile: this page's save is refused.

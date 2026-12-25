@@ -137,7 +137,7 @@ export default signedIn(async function CalendarPage({ searchParams }: PageProps<
               <LineCard
                 status="next"
                 href={`/programmes/${next.id}`}
-                kicker={next.date === today ? fmt(w.nextLeft, { left: durationText(Math.max(1, Math.round((next.startsAt.getTime() - now.getTime()) / 60000)), locale) }) : fmt(w.nextOn, { date: dmy(next.date) })}
+                kicker={next.date === today ? fmt(w.nextLeft, { left: durationText(Math.max(1, Math.round((next.due.getTime() - now.getTime()) / 60000)), locale) }) : fmt(w.nextOn, { date: dmy(next.date) })}
                 title={next.kind === "private" ? t.prog.privateBusy : next.title}
               />
             ) : null}

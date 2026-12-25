@@ -1,5 +1,6 @@
 "use client";
 
+import { WhatsAppLink } from "@/components/ui/contact";
 import { useActionState, useState } from "react";
 import { Icon } from "@/components/ui/icons";
 import { ActionForm, Field, QuickForm, TextInput } from "@/components/form";
@@ -110,9 +111,9 @@ export function DeclineSheet({ id, version, text, wa }: { id: string; version: n
             >
               {copied ? w.copied : w.copy}
             </button>
-            <a className="btn-big btn-sec" href={`https://wa.me/${wa ?? ""}?text=${encodeURIComponent(reply)}`} target="_blank" rel="noopener noreferrer">
+            <WhatsAppLink to={wa ?? ""} text={reply}>
               {w.whatsapp}
-            </a>
+            </WhatsAppLink>
           </div>
         </ActionForm>
       </Sheet>

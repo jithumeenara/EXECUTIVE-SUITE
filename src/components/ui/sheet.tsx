@@ -19,7 +19,7 @@ export function Sheet({ open, onClose, label, children }: { open: boolean; onClo
       ref={ref}
       className="sheet"
       aria-label={label}
-      onClose={onClose}
+      onClose={(e) => e.target === e.currentTarget && onClose()}
       onClick={(e) => {
         // Only a tap outside the sheet's box (on the dim area) closes it, not one on its padding.
         if (e.target !== e.currentTarget) return;

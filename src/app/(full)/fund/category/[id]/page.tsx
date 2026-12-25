@@ -8,7 +8,6 @@ import { BackLink, Empty, Note, PageBody, PageHeader } from "@/components/ui/pag
 import { dmy, fmt } from "@/i18n/format";
 import { getDictionary } from "@/i18n/server";
 import { prisma } from "@/lib/db";
-import { fyLabel } from "@/lib/fund-sums";
 import { todayKey } from "@/lib/time";
 import { byNeed } from "@/lib/work-rules";
 import { fundOverview } from "@/server/funds";
@@ -29,7 +28,7 @@ export default signedIn(async function CategoryPage({ params }: PageProps<"/fund
   const c = v?.categories.find((x) => x.id === id);
   if (!v || !c) notFound();
   const works = byNeed(v.works.filter((x) => x.categoryId === id && c.figures.works.some((y) => y.id === x.id)));
-  const period = c.period.kind === "year" ? `${w.periods.year} · ${fyLabel(v.fy)}` : c.period.kind === "term" ? w.periods.term : fmt(w.periods.dates, { from: dmy(c.period.from), to: dmy(c.period.to) });
+  const period = c.period.kind === "year" && v.span.years !== 0 ? `${t.fundSet.spans[v.span.years]} · ${v.span.label}` : c.period.kind !== "dates" ? w.periods.term : fmt(w.periods.dates, { from: dmy(c.period.from), to: dmy(c.period.to) });
   const back = ((await prisma.fund.count({ where: { active: true } })) > 1 ? `/fund?fund=${v.id}` : "/fund") as Route;
   return (
     <>

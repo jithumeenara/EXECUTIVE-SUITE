@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { signedIn } from "@/components/page-boundary";
+import { Icon } from "@/components/ui/icons";
 import { ListBox, ListRow } from "@/components/ui/list-box";
 import { BackLink, Empty, PageBody, PageHeader, SectionTitle } from "@/components/ui/page";
 import { getDictionary } from "@/i18n/server";
@@ -25,11 +26,11 @@ export default signedIn(async function PeoplePage() {
         {sorted.length === 0 ? (
           <Empty>{w.noPeople}</Empty>
         ) : (
-          <ListBox>
+          <ListBox spaced>
             {sorted.map((p) => (
               <ListRow
                 key={p.id}
-                href={`/settings/people/${p.id}`}
+                href={`/settings/people/${p.id}`} icon={p.role === "driver" ? "car" : "profile"} tone="violet"
                 title={
                   <>
                     {p.name}
@@ -42,18 +43,18 @@ export default signedIn(async function PeoplePage() {
           </ListBox>
         )}
         <Link href="/settings/people/new?kind=person" className="btn-big btn-sec people-add">
-          {w.addPerson}
+          <Icon name="add" /> {w.addPerson}
         </Link>
 
         <SectionTitle>{w.vehicles}</SectionTitle>
         {vehicles.length === 0 ? (
           <Empty>{w.noVehicles}</Empty>
         ) : (
-          <ListBox>
+          <ListBox spaced>
             {vehicles.map((v) => (
               <ListRow
                 key={v.id}
-                href={`/settings/people/vehicle/${v.id}`}
+                href={`/settings/people/vehicle/${v.id}`} icon="car" tone="blue"
                 title={
                   <>
                     {v.name}
@@ -66,7 +67,7 @@ export default signedIn(async function PeoplePage() {
           </ListBox>
         )}
         <Link href="/settings/people/new?kind=vehicle" className="btn-big btn-sec people-add">
-          {w.addVehicle}
+          <Icon name="add" /> {w.addVehicle}
         </Link>
       </PageBody>
     </>

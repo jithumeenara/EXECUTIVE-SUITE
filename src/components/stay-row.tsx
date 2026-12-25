@@ -1,0 +1,107 @@
+"use client";
+
+import Link from "next/link";
+import { useState } from "react";
+import { saveStay } from "@/app/(tabs)/stay-actions";
+import { ActionForm, Field, TextInput, useInvalid } from "@/components/form";
+import { HereButton } from "@/components/here-button";
+import { Icon, IconTile, type IconName } from "@/components/ui/icons";
+import { Sheet } from "@/components/ui/sheet";
+import { useT } from "@/i18n/client";
+import { dmy, fmt } from "@/i18n/format";
+import { STAY_KINDS, type StayKind } from "@/lib/stay-rules";
+
+export interface StayProps {
+  night: string;
+  kind: StayKind;
+  name: string | null;
+  note: string | null;
+  noPosition: boolean;
+  version: string;
+}
+
+const ICON: Record<StayKind, IconName> = { home: "home", office: "office", away: "bed" };
+
+function KindChoice({ value, onChange }: { value: StayKind; onChange: (k: StayKind) => void }) {
+  const w = useT().stay;
+  const bad = useInvalid("kind");
+  return (
+    <fieldset className="kind-chips" aria-invalid={bad || undefined}>
+      <legend>{w.where}</legend>
+      {STAY_KINDS.map((k) => (
+        <label key={k} className="kind-chip">
+          <input type="radio" name="kind" value={k} checked={value === k} onChange={() => onChange(k)} />
+          {w.kinds[k]}
+        </label>
+      ))}
+    </fieldset>
+  );
+}
+
+/**
+ * One line: where the member sleeps (`as="stay"`), or where the day starts, which is the night
+ * before (`as="start"`). The pencil opens the same sheet for that night.
+ */
+export function StayRow({ stay, as }: { stay: StayProps; as: "stay" | "start" }) {
+  const t = useT();
+  const w = t.stay;
+  const [open, setOpen] = useState(false);
+  const [kind, setKind] = useState<StayKind>(stay.kind);
+  const label = stay.kind === "away" ? (stay.name ?? w.kinds.away) : w.kinds[stay.kind];
+  const title = as === "start" ? w.startsFrom : w.tonight;
+  const place = stay.kind === "away" ? (stay.name ?? "") : "";
+  return (
+    <>
+      <div className="stay-row">
+        <IconTile name={ICON[stay.kind]} tone={stay.kind === "away" ? "violet" : "blue"} />
+        <span>
+          <small>{title}</small>
+          <b>{label}</b>
+          {stay.note ? <small>{stay.note}</small> : null}
+          {stay.noPosition ? stay.kind === "away" ? <small className="stay-warn">{w.noPosition}</small> : <Link href="/settings/bases">{fmt(w.fillIn, { place: w.kinds[stay.kind] })}</Link> : null}
+        </span>
+        <button
+          type="button"
+          className="icon-btn press"
+          aria-label={`${w.change}: ${title}`}
+          title={w.change}
+          onClick={() => {
+            setKind(stay.kind);
+            setOpen(true);
+          }}
+        >
+          <Icon name="edit" />
+        </button>
+      </div>
+      <Sheet open={open} onClose={() => setOpen(false)} label={w.sheetTitle}>
+        <h2 className="sheet-title">{w.sheetTitle}</h2>
+        {open ? (
+          <ActionForm action={saveStay} submit={w.save} working={w.saving} keep anyway={w.replace}>
+            <input type="hidden" name="night" value={stay.night} />
+            <input type="hidden" name="was" value={stay.version} />
+            <input type="hidden" name="placeWas" value={place} />
+            <p className="note" style={{ marginTop: 0 }}>
+              {fmt(w.nightOf, { date: dmy(stay.night) })}
+            </p>
+            <KindChoice value={kind} onChange={setKind} />
+            {kind === "away" ? (
+              <>
+                <Field label={w.place} htmlFor="stay-place">
+                  <HereButton field="stay-place">
+                    <TextInput id="stay-place" name="place" defaultValue={place} autoComplete="off" maxLength={2000} placeholder={t.prog.placeHint} />
+                  </HereButton>
+                </Field>
+                <Field label={w.note} htmlFor="stay-note">
+                  <TextInput id="stay-note" name="note" defaultValue={stay.note ?? ""} autoComplete="off" maxLength={200} />
+                </Field>
+              </>
+            ) : null}
+            <Field label={w.until} htmlFor="stay-until">
+              <TextInput id="stay-until" name="until" type="date" defaultValue={stay.night} min={stay.night} required />
+            </Field>
+          </ActionForm>
+        ) : null}
+      </Sheet>
+    </>
+  );
+}

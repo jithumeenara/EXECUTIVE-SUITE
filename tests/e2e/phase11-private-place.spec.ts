@@ -23,7 +23,6 @@ test("a private programme's place is not taken for another programme; a typed na
     await page.locator("#title").fill(name(title));
     await page.locator("#date").fill(day);
     await page.locator("#start").fill("10:00");
-    await page.locator("#end").fill("11:00");
     await page.locator("#place").fill(place);
     await page.locator("form.form button.btn-pri").click();
     const rows = () => query<{ id: string; name: string; latitude: number | null }>(`SELECT p."id", p."name", p."latitude" FROM "programmes" g JOIN "places" p ON p."id" = g."placeId" WHERE g."title" = $1`, [name(title)]);

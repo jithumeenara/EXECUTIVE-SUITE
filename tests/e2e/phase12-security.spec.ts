@@ -50,9 +50,22 @@ test("signed-in devices: one's own only, and a signed-out one is out at once", a
 
   // Somebody else's session id is not touched.
   const [ga] = await query<{ id: string }>(`INSERT INTO "session" ("id","token","userId","expiresAt","updatedAt") SELECT gen_random_uuid()::text, md5(random()::text), "id", (now() AT TIME ZONE 'UTC') + interval '1 hour', now() FROM "user" WHERE "role" = 'superadmin' RETURNING "id"`);
-  await list.locator('input[name="id"]').first().evaluate((el, id) => ((el as HTMLInputElement).value = id), ga.id);
+  // The request itself is changed: a value written into the page would be put back by React.
+  const own = await list.locator('input[name="id"]').first().inputValue();
+  let sent = false;
+  await page.route("**/settings/security", async (route) => {
+    const body = route.request().postDataBuffer()?.toString("latin1");
+    if (!body?.includes(own)) return route.continue();
+    sent = true;
+    return route.continue({ postData: Buffer.from(body.replaceAll(own, ga.id), "latin1") });
+  });
+  const answered = page.waitForResponse((r) => r.request().method() === "POST" && r.url().endsWith("/settings/security"));
   await list.getByRole("button", { name: /Sign out/ }).first().click();
-  await expect(list.getByRole("button", { name: /Sign out/ }).first()).toBeEnabled();
+  await answered;
+  expect(sent).toBe(true);
+  await page.unroute("**/settings/security");
+  // Neither the other person's session nor one's own is ended.
+  expect(await query(`SELECT 1 FROM "session" WHERE "id" = $1`, [own])).toHaveLength(1);
   expect(await query(`SELECT 1 FROM "session" WHERE "id" = $1`, [ga.id])).toHaveLength(1);
   await query(`DELETE FROM "session" WHERE "id" = $1`, [ga.id]);
 

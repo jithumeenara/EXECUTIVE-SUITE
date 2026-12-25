@@ -3,7 +3,7 @@
 import type { Status } from "@/components/ui/status";
 import type { Dictionary } from "@/i18n/dictionaries/en";
 import type { PlanStatus } from "@/lib/conflicts";
-import { parseDateKey, parseISTDateTime, toInputDateTime } from "@/lib/time";
+import { istDayRange, parseDateKey, parseISTDateTime, toInputDateTime } from "@/lib/time";
 
 type Say = keyof Dictionary["refusals"];
 
@@ -18,6 +18,7 @@ export type Stored = (typeof STORED)[number];
 interface Timed {
   status: string;
   startsAt: Date;
+  reachAt?: Date | null;
   endsAt: Date;
 }
 
@@ -36,6 +37,32 @@ export function shownStatus(p: Timed, now: Date): Status {
   }
 }
 
+/** How long a programme is counted for. Nobody types an end (owner, 25 Dec 2026; DECISIONS 23). */
+export const ASSUMED_MINUTES = 60;
+
+/** The time the member has to be there: what the organisers asked, or the official start. */
+export const dueAt = (p: { startsAt: Date; reachAt?: Date | null }): Date => p.reachAt ?? p.startsAt;
+
+/** From when the member is taken up by it: the earlier of the asked time and the official start. */
+export const fromAt = (p: { startsAt: Date; reachAt?: Date | null }): Date => (p.reachAt && p.reachAt < p.startsAt ? p.reachAt : p.startsAt);
+
+/** The next programme to be at: by the asked time, not by the official start. */
+export function nextByDue<T extends { startsAt: Date; reachAt?: Date | null }>(list: readonly T[], now: Date): T | null {
+  return list.filter((p) => dueAt(p) > now).sort((a, b) => dueAt(a).getTime() - dueAt(b).getTime())[0] ?? null;
+}
+
+/**
+ * Until when a programme is counted: an hour after the later of the official start and the asked
+ * time, never past midnight. For the clash check, "now" and "attended?"; it is not shown as a time.
+ */
+export function assumedEnd(startsAt: Date, reachAt: Date | null): Date {
+  const from = reachAt && reachAt > startsAt ? reachAt : startsAt;
+  return new Date(Math.min(from.getTime() + ASSUMED_MINUTES * 60_000, istDayRange(toInputDateTime(startsAt).slice(0, 10)).end.getTime()));
+}
+
+/** The asked time may be this many hours before or after the official start; more is a typing slip. */
+export const REACH_MAX_HOURS = 6;
+
 /** On the calendar, ഇന്ന് and in the clash check: not an invitation still to decide or one declined. */
 export const onSchedule = (p: { invitation: string | null }) => p.invitation === null || p.invitation === "accepted";
 
@@ -52,8 +79,10 @@ export interface ProgrammeValue {
   title: string;
   date: string;
   start: string;
-  end: string;
+  /** The time asked for by the organisers, or null: at the start. */
+  reach: string | null;
   startsAt: Date;
+  reachAt: Date | null;
   endsAt: Date;
   place: string | null;
   contactName: string | null;
@@ -78,17 +107,21 @@ export function checkProgramme(input: Record<string, unknown>): ProgrammeCheck {
   const kind = input.kind;
   if (!isKind(kind)) return { ok: false, say: "invalid", fields: ["kind"] };
   const title = text(input.title, 200);
-  if (!title) return { ok: false, say: "titleMissing", fields: ["title"] };
   const date = text(input.date, 10);
-  if (!parseDateKey(date)) return { ok: false, say: "dateMissing", fields: ["date"] };
   const start = text(input.start, 5);
+  // Everything left empty is said at once, not one after the other.
+  const empty = (["title", "date", "start"] as const).filter((k) => !{ title, date, start }[k]);
+  if (empty.length > 1) return { ok: false, say: "fillThese", fields: empty };
+  if (!title) return { ok: false, say: "titleMissing", fields: ["title"] };
+  if (!parseDateKey(date)) return { ok: false, say: "dateMissing", fields: ["date"] };
   if (!TIME.test(start)) return { ok: false, say: "timeMissing", fields: ["start"] };
-  const end = text(input.end, 5);
-  if (!TIME.test(end)) return { ok: false, say: "timeMissing", fields: ["end"] };
-  if (end <= start) return { ok: false, say: "timesOrder", fields: ["end"] };
+  const reach = text(input.reach, 5) || null;
+  if (reach && !TIME.test(reach)) return { ok: false, say: "timeMissing", fields: ["reach"] };
   const startsAt = parseISTDateTime(`${date}T${start}`);
-  const endsAt = parseISTDateTime(`${date}T${end}`);
-  if (!startsAt || !endsAt) return { ok: false, say: "dateMissing", fields: ["date"] };
+  // The same time as the start says nothing more than the start.
+  const reachAt = reach && reach !== start ? parseISTDateTime(`${date}T${reach}`) : null;
+  if (!startsAt) return { ok: false, say: "dateMissing", fields: ["date"] };
+  if (reachAt && Math.abs(reachAt.getTime() - startsAt.getTime()) > REACH_MAX_HOURS * 3_600_000) return { ok: false, say: "reachFar", fields: ["reach"] };
   const contactPhone = text(input.contactPhone, 40);
   if (contactPhone && !isPhone(contactPhone)) return { ok: false, say: "phoneInvalid", fields: ["contactPhone"] };
   return {
@@ -98,9 +131,10 @@ export function checkProgramme(input: Record<string, unknown>): ProgrammeCheck {
       title,
       date,
       start,
-      end,
+      reach: reachAt ? reach : null,
       startsAt,
-      endsAt,
+      reachAt,
+      endsAt: assumedEnd(startsAt, reachAt),
       place: text(input.place, 300) || null,
       contactName: text(input.contactName, 120) || null,
       contactPhone: contactPhone || null,
@@ -118,12 +152,12 @@ export type MarkChoice = "attended" | "missed" | "planned";
 export function markAs(choice: MarkChoice, p: Timed, now: Date): { ok: true; status: Stored } | { ok: false; say: Say } {
   if (p.status === "postponed") return { ok: false, say: "postponedAlready" };
   if (choice === "planned") return { ok: true, status: "planned" };
-  if (choice === "attended") return now.getTime() < p.startsAt.getTime() ? { ok: false, say: "notStarted" } : { ok: true, status: "attended" };
-  return { ok: true, status: now.getTime() < p.startsAt.getTime() ? "cancelled" : "missed" };
+  if (choice === "attended") return now < fromAt(p) ? { ok: false, say: "notStarted" } : { ok: true, status: "attended" };
+  return { ok: true, status: now < fromAt(p) ? "cancelled" : "missed" };
 }
 
 /** The same clock times on another day, for the new programme a postponement makes. */
-export function postponeTo(p: Timed, day: string): { ok: true; startsAt: Date; endsAt: Date } | { ok: false; say: Say } {
+export function postponeTo(p: Timed, day: string): { ok: true; startsAt: Date; reachAt: Date | null; endsAt: Date } | { ok: false; say: Say } {
   if (p.status !== "planned") return { ok: false, say: "invalid" };
   if (!parseDateKey(day)) return { ok: false, say: "dateMissing" };
   const from = toInputDateTime(p.startsAt);
@@ -132,5 +166,6 @@ export function postponeTo(p: Timed, day: string): { ok: true; startsAt: Date; e
   const startsAt = parseISTDateTime(`${day}T${from.slice(11)}`);
   if (!startsAt) return { ok: false, say: "dateMissing" };
   // The length stays the same, also for one that runs past midnight.
-  return { ok: true, startsAt, endsAt: new Date(startsAt.getTime() + length) };
+  const reachAt = p.reachAt ? new Date(startsAt.getTime() + (p.reachAt.getTime() - p.startsAt.getTime())) : null;
+  return { ok: true, startsAt, reachAt, endsAt: new Date(startsAt.getTime() + length) };
 }

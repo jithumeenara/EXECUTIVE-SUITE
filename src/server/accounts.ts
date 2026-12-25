@@ -43,7 +43,12 @@ export async function breachedPassword(pw: string): Promise<boolean> {
   }
 }
 
-const cleanName = (v: unknown) => (typeof v === "string" ? v.trim().replace(/\s+/g, " ").slice(0, 120) : "");
+/** No control or direction characters (the two joiners Malayalam needs stay), and at least one letter. */
+export const cleanName = (v: unknown) => {
+  if (typeof v !== "string") return "";
+  const name = v.replace(/(?![\u200c\u200d])[\p{Cc}\p{Cf}]/gu, " ").trim().replace(/\s+/g, " ").slice(0, 120);
+  return /\p{L}/u.test(name) ? name : "";
+};
 
 export async function createLogin(by: CurrentUser, input: { name: unknown; username: unknown; password: unknown }): Promise<ActionResult> {
   const name = cleanName(input.name);

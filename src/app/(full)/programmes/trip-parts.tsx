@@ -27,6 +27,8 @@ export interface TripCardProps {
   ownKm: number | null;
   ownMinutes: number | null;
   fromPlace: string | null;
+  /** Where the day starts when no place is written here. */
+  start: string | null;
   /** The card's two lines, worded on the server. */
   head: string;
   sub: string;
@@ -163,7 +165,7 @@ export function TripCard(props: TripCardProps) {
             {props.first ? (
               <div className="field">
                 <label htmlFor="trip-from">{w.from}</label>
-                <input id="trip-from" name="from" className="input" maxLength={300} defaultValue={props.fromPlace ?? ""} aria-describedby="trip-from-hint" aria-invalid={(!state?.ok && state?.fields?.includes("from")) || undefined} />
+                <input id="trip-from" name="from" className="input" maxLength={300} defaultValue={props.fromPlace ?? ""} placeholder={props.start ?? undefined} aria-describedby="trip-from-hint" aria-invalid={(!state?.ok && state?.fields?.includes("from")) || undefined} />
                 <small className="field-hint" id="trip-from-hint">
                   {w.fromHint}
                 </small>

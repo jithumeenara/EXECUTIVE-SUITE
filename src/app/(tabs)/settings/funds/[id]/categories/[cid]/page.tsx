@@ -6,6 +6,7 @@ import { BackLink, Note, PageBody, PageHeader } from "@/components/ui/page";
 import { fmt } from "@/i18n/format";
 import { getDictionary } from "@/i18n/server";
 import { prisma } from "@/lib/db";
+import { spanOf } from "@/lib/fund-sums";
 import { plain } from "../../../money";
 import { CategoryForm, RemoveCategory } from "../category-form";
 import "@/app/fund-settings.css";
@@ -13,7 +14,7 @@ import "@/app/fund-settings.css";
 export default signedIn(async function CategoryPage({ params }: PageProps<"/settings/funds/[id]/categories/[cid]">) {
   const { id, cid } = await params;
   if (!z.string().uuid().safeParse(id).success || !z.string().uuid().safeParse(cid).success) notFound();
-  const c = await prisma.fundCategory.findUnique({ where: { id: cid } });
+  const c = await prisma.fundCategory.findUnique({ where: { id: cid }, include: { fund: { select: { span: true } } } });
   if (!c || c.fundId !== id) notFound();
   const own = await prisma.fundCategoryStage.count({ where: { categoryId: cid } });
   const works = await prisma.work.count({ where: { categoryId: cid } });
@@ -27,11 +28,12 @@ export default signedIn(async function CategoryPage({ params }: PageProps<"/sett
       <PageBody>
         <CategoryForm
           fundId={id}
+          span={spanOf(c.fund.span, null).years}
           category={{ id: c.id, version: c.version, name: c.name, amount: plain(c.amount === null ? null : Number(c.amount)), period, from: key(c.periodFrom), to: key(c.periodTo) }}
         />
         <div className="mt-[12px]">
-          <ListBox>
-            <ListRow href={`/settings/funds/${id}/categories/${cid}/stages`} title={f.catStages} note={own === 0 ? f.catStagesUsual : fmt(f.catStagesCount, { n: own })} />
+          <ListBox spaced>
+            <ListRow href={`/settings/funds/${id}/categories/${cid}/stages`} icon="stages" tone="yellow" title={f.catStages} note={own === 0 ? f.catStagesUsual : fmt(f.catStagesCount, { n: own })} />
           </ListBox>
         </div>
         <div className="mt-[12px] form-card">

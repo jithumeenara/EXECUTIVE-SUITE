@@ -135,12 +135,13 @@ test("a work from adding to bill passed, with the fund's figures", async ({ brow
   await page.getByLabel("Note").fill(odd);
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await page.waitForURL(new RegExp(`/fund/work/${workId}$`));
+  await page.getByRole("tab", { name: "Details" }).click();
   await expect(page.getByText(odd)).toBeVisible();
   expect(dialog).toBe(false);
 
   // 8b. Documents: a PDF kept once after a double tap, opened only with a login; a page that is not
   // a file is refused by its bytes, whatever its name says.
-  await page.goto(`/fund/work/${workId}`);
+  await page.goto(`/fund/work/${workId}?tab=docs`);
   await page.getByRole("button", { name: "Add a document" }).click();
   const pdf = Buffer.from("%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n");
   await page.locator("dialog[open] input[type=file]").setInputFiles({ name: `order-${tag}.pdf`, mimeType: "application/pdf", buffer: pdf });

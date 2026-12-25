@@ -3,9 +3,9 @@
 import Link from "next/link";
 import { useActionState, useState } from "react";
 import { answerFromApp } from "@/app/(tabs)/answer-actions";
-import { Arrow } from "@/components/ui/icons";
+import { ALERT_ICONS } from "@/components/ui/icon-map";
+import { Arrow, IconTile } from "@/components/ui/icons";
 import { Sheet } from "@/components/ui/sheet";
-import { StatusDot } from "@/components/ui/status";
 import { useT } from "@/i18n/client";
 import type { AlertCard } from "@/server/alert-cards";
 
@@ -70,7 +70,7 @@ export function AlertAnswers({ items }: { items: AlertCard[] }) {
         <div className="list-box small-rows alert-rows">
           {rest.map((x) => (
             <button key={x.id} type="button" className="list-row row-button" data-alert={x.id} onClick={() => setOpenId(x.id)}>
-              <StatusDot status="ask" />
+              <IconTile name={ALERT_ICONS[x.kind]} tone="yellow" />
               <span>{x.title}</span>
               <Arrow />
             </button>

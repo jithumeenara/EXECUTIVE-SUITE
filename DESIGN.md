@@ -6,9 +6,14 @@ This file says how the app carries the prototypes over. Where they disagree, the
 
 ## Rules
 
-- White, charcoal and one red. Colour is only for status, and a status always has its sign too.
-- Simple and small: little on each screen, details after a tap. Do not add cards, icons, headings,
-  counters or helper text that the prototype does not have.
+- White, charcoal and one red. Colour is for status, and a status always has its sign too. The other
+  uses (DECISIONS 26, 27, 33): the light square of an icon (groups a section), light blue second
+  buttons and choices (`--btn`), the light green call button.
+- Simple and small: little on each screen, details after a tap. Settings rows and the parts of the
+  programme page start with an `IconTile`; elsewhere do not add cards, icons or headings.
+- A long page is put into parts with `Panels` (tabs in place) before anything is made smaller.
+- A clash or something left empty in a programme form is a `Popup`, closed with OK. A file is chosen
+  with `FilePick`.
 - Font: Anek Malayalam for every word, English included (`--font-ml`). Body 16 px / 1.5; small text
   13 px at least; 12 px only for the bottom bar labels, map labels, counts and the time in a chat bubble.
 - Everything that can be tapped is at least 44 × 44 px. Respect the safe areas (`env(safe-area-inset-*)`).
@@ -65,13 +70,13 @@ and the map colours `--sea`, `--land`, `--road`, `--blue`.
   between pages starts at once. Today's date is read after `await io()`.
 - Pressing anything scales it to 0.97.
 
-## Motion: five places only
+## Motion: few places, short
 
 Page change (short slide, bars stay still) · tapped programme grows into its page · Kerala / Delhi
 icon when the place changes · map opens from the place name, green markers drop in · the green
 tick draws itself on "attended". Each under half a second, once. With Reduce motion nothing moves.
-React `ViewTransition` and CSS only; no animation library. The bottom sheet's slide up is the only
-other movement, as in the prototype.
+CSS only; no animation library and no React `ViewTransition` (DECISIONS 22). Also: the bottom sheet's
+slide up, the message popup, and icons and rows coming in once on ഇന്ന് and in settings (DECISIONS 26).
 
 ## Checks for every screen
 

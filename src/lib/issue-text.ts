@@ -46,7 +46,7 @@ export function issueText(issue: Pick<Issue, "kind" | "facts">, locale: Locale):
       case "OVERLAP":
         return {
           title: `${a}, ${b} ഒരേ സമയത്ത് (${d(f.overlap)})`,
-          detail: `${a} ${t(f.aEnd)}-ന് തീരും; ${b} ${t(f.bStart)}-ന് തുടങ്ങും. ഒന്ന് ചുരുക്കാനോ മാറ്റാനോ സംഘാടകരോട് പറയുക.`,
+          detail: `${a} ${t(f.aEnd)} വരെ എന്ന് കണക്കാക്കി; ${b}-ൽ ${t(f.bStart)}-ന് എത്തണം. ഒന്ന് മാറ്റാൻ സംഘാടകരോട് പറയുക.`,
         };
       case "TIGHT_BUFFER":
         return {
@@ -64,11 +64,11 @@ export function issueText(issue: Pick<Issue, "kind" | "facts">, locale: Locale):
       case "MISSING_VENUE":
         return { title: `${a}-ന് സ്ഥലം ചേർത്തിട്ടില്ല`, detail: "യാത്ര നോക്കാൻ സ്ഥലം ചേർക്കുക." };
       case "EARLY_DEPARTURE":
-        return { title: `${a} തീരും മുമ്പ് യാത്ര പുറപ്പെടും`, detail: `യാത്ര ${t(f.depart)}-ന്; ${a} തീരുന്നത് ${t(f.aEnd)}-ന്. സമയം പരിശോധിക്കുക.` };
+        return { title: `${a} തീരും മുമ്പ് യാത്ര പുറപ്പെടും`, detail: `യാത്ര ${t(f.depart)}-ന്; ${a} ${t(f.aEnd)} വരെ എന്ന് കണക്കാക്കി. സമയം പരിശോധിക്കുക.` };
       case "LATE_ARRIVAL":
         return {
           title: `${b}-ൽ വൈകി എത്തും (${t(f.arrive)})`,
-          detail: `${t(f.arriveBy)}-ന് മുമ്പ് എത്തണം (${t(f.bStart)} തുടക്കത്തിന് ${d(f.buffer)} മുമ്പ്). നേരത്തെ ഇറങ്ങുക, അല്ലെങ്കിൽ യാത്ര മാറ്റുക.`,
+          detail: `${t(f.arriveBy)}-ന് മുമ്പ് എത്തണം (${t(f.bStart)}-ന് ${d(f.buffer)} മുമ്പ്). നേരത്തെ ഇറങ്ങുക, അല്ലെങ്കിൽ യാത്ര മാറ്റുക.`,
         };
       case "KNOCK_ON_DELAY":
         return {
@@ -91,7 +91,7 @@ export function issueText(issue: Pick<Issue, "kind" | "facts">, locale: Locale):
         detail: `${onlyTea ? `The tea break takes ${d(f.brk)}` : `Travel takes ${f.estimate ? "about " : ""}${d(f.travel)}${f.brk ? `, tea break ${d(f.brk)}` : ""}`}, but there is only ${d(f.available)} between them. ${f.moveOnly ? `Ask to move ${b}.` : `Leave ${a} by ${t(f.leaveBy)}, or ask to move ${b}.`}${f.longRoad ? " A train or flight may be quicker for a road trip this long." : ""}${est}`,
       };
     case "OVERLAP":
-      return { title: `${a} and ${b} overlap (${d(f.overlap)})`, detail: `${a} ends at ${t(f.aEnd)}; ${b} starts at ${t(f.bStart)}. Ask the organisers to shorten or move one.` };
+      return { title: `${a} and ${b} overlap (${d(f.overlap)})`, detail: `${a} is counted until ${t(f.aEnd)}; ${b} is at ${t(f.bStart)}. Ask the organisers to move one.` };
     case "TIGHT_BUFFER":
       return {
         title: `Little time before ${b}`,
@@ -108,11 +108,11 @@ export function issueText(issue: Pick<Issue, "kind" | "facts">, locale: Locale):
     case "MISSING_VENUE":
       return { title: `${a} has no place`, detail: "Add a place so travel can be checked." };
     case "EARLY_DEPARTURE":
-      return { title: `Journey leaves before ${a} ends`, detail: `The journey leaves at ${t(f.depart)}; ${a} ends at ${t(f.aEnd)}. Check either time.` };
+      return { title: `Journey leaves before ${a} ends`, detail: `The journey leaves at ${t(f.depart)}; ${a} is counted until ${t(f.aEnd)}. Check either time.` };
     case "LATE_ARRIVAL":
       return {
         title: `Arrives late at ${b} (${t(f.arrive)})`,
-        detail: `Should arrive by ${t(f.arriveBy)} (${d(f.buffer)} before the ${t(f.bStart)} start). Leave earlier or change the travel.`,
+        detail: `Should arrive by ${t(f.arriveBy)} (${d(f.buffer)} before ${t(f.bStart)}). Leave earlier or change the travel.`,
       };
     case "KNOCK_ON_DELAY":
       return {

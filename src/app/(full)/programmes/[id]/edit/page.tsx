@@ -18,7 +18,6 @@ export default signedIn(async function EditProgramme({ params }: PageProps<"/pro
   const p = await prisma.programme.findUnique({ where: { id }, include: { place: { select: { name: true } }, files: { select: { fileName: true }, orderBy: { createdAt: "asc" } } } });
   if (!p) notFound();
   const s = toInputDateTime(p.startsAt);
-  const e = toInputDateTime(p.endsAt);
   return (
     <>
       <PageHeader title={t.prog.edit} leading={<BackLink href={`/programmes/${p.id}`} label={t.prog.letterClose} close />} />
@@ -31,7 +30,7 @@ export default signedIn(async function EditProgramme({ params }: PageProps<"/pro
             title: p.title,
             date: s.slice(0, 10),
             start: s.slice(11, 16),
-            end: e.slice(11, 16),
+            reach: p.reachAt ? toInputDateTime(p.reachAt).slice(11, 16) : "",
             place: p.place?.name ?? "",
             contactName: p.contactName ?? "",
             contactPhone: openField(p.contactPhoneSealed, FIELD.programmeContactPhone) ?? "",

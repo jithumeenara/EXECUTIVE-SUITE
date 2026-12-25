@@ -57,7 +57,7 @@ export function DaySheetView({ d, t, locale }: { d: DaySheetData; t: Dictionary;
             <li key={p.id} className="rep-item">
               <div className="rep-item-head">
                 <span className="rep-time">
-                  {clock(p.start)} – {clock(p.end)}
+                  {clock(p.start)}
                 </span>
                 <span className="rep-badge">
                   <StatusDot status={STATUS_OF[b]} />
@@ -68,6 +68,7 @@ export function DaySheetView({ d, t, locale }: { d: DaySheetData; t: Dictionary;
               <small>
                 {kind(p.kind)}
                 {p.place ? ` · ${p.place}` : ""}
+                {p.reach ? ` · ${fmt(t.prog.reachAt, { time: clock(p.reach) })}` : ""}
               </small>
               {trip ? (
                 <dl className="rep-trip">
@@ -227,12 +228,14 @@ export function FundsView({ r, t, whole, fy }: { r: FundsReportData; t: Dictiona
         <>
           <H>{w.allFunds}</H>
           <FundLines f={r.all} t={t} limit={limit} />
+          {r.funds.some((f) => f.covers !== null) ? <p className="note">{t.fund.notAllYearly}</p> : null}
         </>
       ) : null}
       {r.funds.map((f) => (
         <section key={f.id} className="rep-fund">
           <H>{f.name}</H>
-          <FundLines f={f.figures} t={t} limit={limit} />
+          {f.covers !== null ? <p className="note">{fmt(w.fundCovers, { period: f.covers || w.wholeTerm })}</p> : null}
+          <FundLines f={f.figures} t={t} limit={f.covers === null ? limit : t.fund.periodLimit} />
           {f.categories.length ? (
             <>
               <h4 className="rep-h2">{w.categories}</h4>

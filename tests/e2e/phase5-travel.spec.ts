@@ -51,12 +51,12 @@ test("travel: leave time, the sheet, own minutes, clash, busy driver, left and a
   const secondId = await programme(second, `${day}T12:00:00+05:30`, `${day}T13:00:00+05:30`, sasthamcotta);
 
   // 1. The trip from the programme before: when to leave, km and minutes, from where.
-  await page.goto(`/programmes/${secondId}`);
+  await page.goto(`/programmes/${secondId}?tab=travel`);
   const travel = page.locator(".inf.trip");
   await expect(travel.locator("small").first()).toHaveText("Travel");
   await expect(travel.locator("b").first()).toContainText("Leave at");
   await expect(travel.locator(".trip-sub")).toContainText(/\d+ km · about \d+ min/);
-  await expect(travel.locator(".trip-sub")).toContainText(`After ${first}`);
+  await expect(travel.locator(".trip-sub")).toContainText(`From ${first}`);
   await expect(page.locator(".trip-card")).toContainText("No driver chosen");
   await expect(page.locator(".trip-card")).toContainText("Nobody going along");
   // Marks only near the day itself.
@@ -108,7 +108,7 @@ test("travel: leave time, the sheet, own minutes, clash, busy driver, left and a
   const soon = new Date(Date.now() + 45 * 60_000);
   const todayTitle = `E2E Ward visit ${tag}`;
   const todayId = await programme(todayTitle, soon.toISOString(), new Date(soon.getTime() + 60 * 60_000).toISOString(), sasthamcotta);
-  await page.goto(`/programmes/${todayId}`);
+  await page.goto(`/programmes/${todayId}?tab=travel`);
   await page.getByRole("button", { name: "Left", exact: true }).dblclick();
   await expect(travel.locator("b").first()).toContainText("Left at");
   expect(await row(`SELECT 1 FROM "audit_logs" WHERE "entityId" = $1 AND "action" = 'trip.left'`, [todayId])).toHaveLength(1);
@@ -131,13 +131,15 @@ test("travel: leave time, the sheet, own minutes, clash, busy driver, left and a
 
   // 6. Postponing takes the driver and people along to the new day (Next keeps the page left
   // behind, hidden, so only the visible card counts).
-  await page.goto(`/programmes/${secondId}`);
+  await page.goto(`/programmes/${secondId}?tab=travel`);
+  await page.getByRole("tab", { name: "Details" }).click();
   await page.getByRole("button", { name: "Postponed" }).click();
   await page.getByLabel("New date").fill(ist(off + 2));
   await page.getByRole("button", { name: "Postpone", exact: true }).click();
   const anyway = page.getByRole("button", { name: "Save anyway" });
   await Promise.race([page.waitForURL((u) => !u.pathname.endsWith(secondId), { timeout: 45_000 }), anyway.waitFor({ timeout: 45_000 }).then(() => anyway.click())]).catch(() => undefined);
   await page.waitForURL((u) => /\/programmes\/[0-9a-f-]{36}$/.test(u.pathname) && !u.pathname.endsWith(secondId), { timeout: 45_000 });
+  await page.getByRole("tab", { name: "Travel" }).filter({ visible: true }).click();
   await expect(page.locator(".trip-card:visible")).toContainText(`${driver}, ${car}`);
   await expect(page.locator(".trip-card:visible")).toContainText(`With: ${gunman}`);
 

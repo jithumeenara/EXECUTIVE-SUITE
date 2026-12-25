@@ -1,4 +1,6 @@
 import { signedIn } from "@/components/page-boundary";
+import { ALERT_ICONS } from "@/components/ui/icon-map";
+import { IconTile } from "@/components/ui/icons";
 import { ListBox, ListRow } from "@/components/ui/list-box";
 import { BackLink, Note, PageBody, PageHeader, SectionTitle } from "@/components/ui/page";
 import { getDictionary } from "@/i18n/server";
@@ -20,13 +22,16 @@ export default signedIn(async function AlertsPage() {
   const limits = LIMIT_KEYS.map((key) => ({ key, value: saved.find((s) => s.key === `alerts.${key}`)?.value ?? "", usual: usualLimit(key, member?.post ?? "MLA") }));
   return (
     <>
-      <PageHeader title={w.title} leading={<BackLink href="/settings" label={t.common.back} />} />
+      <PageHeader title={w.title} leading={<BackLink href="/settings?tab=admin" label={t.common.back} />} />
       <PageBody>
         <Note>{t.settings.gaNote}</Note>
         <div className="alert-box mt-[14px]">
           {ALERT_KEYS.map((key) => (
             <section key={key} className="alert-item" aria-label={w.names[key]}>
-              <h3>{w.names[key]}</h3>
+              <h3>
+                <IconTile name={ALERT_ICONS[key]} tone="grey" />
+                {w.names[key]}
+              </h3>
               <div className="pick-grid">
                 {AUDIENCES.map((who) => (
                   <RecipientSwitch key={who} alert={key} who={who} on={all[key][who]} label={w.audiences[who]} />
@@ -39,9 +44,9 @@ export default signedIn(async function AlertsPage() {
         {missing.length ? (
           <>
             <SectionTitle>{w.unreached}</SectionTitle>
-            <ListBox small>
+            <ListBox small spaced>
               {missing.map((m) => (
-                <ListRow key={m.key} href={m.login ? `/settings/logins/${m.key}` : `/settings/people/${m.key}`} title={m.name} note={w[m.why]} />
+                <ListRow key={m.key} href={m.login ? `/settings/logins/${m.key}` : `/settings/people/${m.key}`} icon="profile" tone="violet" title={m.name} note={w[m.why]} />
               ))}
             </ListBox>
           </>

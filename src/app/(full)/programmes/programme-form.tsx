@@ -1,5 +1,6 @@
 "use client";
 
+import { FilePick, withFile } from "@/components/file-pick";
 import { ActionForm, Field, TextInput, useInvalid } from "@/components/form";
 import { HereButton } from "@/components/here-button";
 import { useT } from "@/i18n/client";
@@ -14,7 +15,8 @@ export interface FormValues {
   title: string;
   date: string;
   start: string;
-  end: string;
+  /** The time asked for by the organisers; empty = at the start. */
+  reach: string;
   place: string;
   contactName: string;
   contactPhone: string;
@@ -43,18 +45,23 @@ function Description({ value }: { value: string }) {
   return <textarea id="description" name="description" className="input" rows={3} maxLength={2000} defaultValue={value} aria-invalid={bad || undefined} />;
 }
 
-function FileInput() {
-  const bad = useInvalid("file");
-  return <input id="file" name="file" type="file" className="input input-file" accept={ATTACHMENT_ACCEPT} aria-invalid={bad || undefined} />;
-}
+const send = withFile(saveProgramme);
 
-/** The programme form (cal-07): kind, name, date, start and end, place, contact, description, file. */
+/** The programme form (cal-07): kind, name, date, official start and the asked time, place, contact, description, file. */
 export function ProgrammeForm({ values, invitation = false }: { values: FormValues; invitation?: boolean }) {
   const t = useT();
   const w = t.prog;
   const editing = !!values.id;
   return (
-    <ActionForm action={saveProgramme} submit={editing ? w.saveEdit : w.save} working={w.saving} keep anyway={editing ? w.anywayEdit : w.anyway} className="prog-form">
+    <ActionForm
+      action={send}
+      submit={editing ? w.saveEdit : w.save}
+      working={w.saving}
+      keep
+      anyway={editing ? w.anywayEdit : w.anyway}
+      names={{ title: w.title, date: w.date, start: w.start }}
+      className="prog-form"
+    >
       {editing ? (
         <>
           <input type="hidden" name="id" value={values.id} />
@@ -79,10 +86,13 @@ export function ProgrammeForm({ values, invitation = false }: { values: FormValu
         <Field label={w.start} htmlFor="start">
           <TextInput name="start" type="time" defaultValue={values.start} required />
         </Field>
-        <Field label={w.end} htmlFor="end">
-          <TextInput name="end" type="time" defaultValue={values.end} required />
+        <Field label={w.reach} htmlFor="reach">
+          <TextInput name="reach" type="time" defaultValue={values.reach} aria-describedby="reach-hint" />
         </Field>
       </div>
+      <p id="reach-hint" className="field-hint two-hint">
+        {w.reachHint}
+      </p>
       <Field label={w.place} htmlFor="place">
         <HereButton field="place">
           <TextInput name="place" defaultValue={values.place} autoComplete="off" maxLength={2000} placeholder={w.placeHint} />
@@ -98,7 +108,7 @@ export function ProgrammeForm({ values, invitation = false }: { values: FormValu
         <Description value={values.description} />
       </Field>
       <Field label={w.file} htmlFor="file" hint={values.files.length ? values.files.map((f) => w.fileKept.replace("{name}", f)).join(" ") : undefined}>
-        <FileInput />
+        <FilePick prompt={w.filePrompt} accept={ATTACHMENT_ACCEPT} describedBy={values.files.length ? "file-hint" : undefined} />
       </Field>
     </ActionForm>
   );

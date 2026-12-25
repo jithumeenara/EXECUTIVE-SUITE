@@ -4,7 +4,7 @@ import { signedIn } from "@/components/page-boundary";
 import { BackLink, PageHeader } from "@/components/ui/page";
 import { clockWords, dmy, fmt } from "@/i18n/format";
 import { getDictionary, getLocale } from "@/i18n/server";
-import { telDigits } from "@/lib/field-crypto";
+import { CallLink } from "@/components/ui/contact";
 import { isUuid } from "@/lib/ids";
 import { formatTime, istDateKey, toInputDateTime } from "@/lib/time";
 import { tripPage } from "@/server/trips";
@@ -30,7 +30,7 @@ export default signedIn(async function TripPage({ params }: PageProps<"/programm
 
   return (
     <>
-      <PageHeader title={w.pageTitle} leading={<BackLink href={`/programmes/${p.id}`} label={w.backToProgramme} />} />
+      <PageHeader title={w.pageTitle} leading={<BackLink href={`/programmes/${p.id}?tab=travel`} label={w.backToProgramme} />} />
       <div className="prog-page">
         <div className="prog-pad">
           <p className="leg-for">
@@ -86,12 +86,9 @@ export default signedIn(async function TripPage({ params }: PageProps<"/programm
                   <div className="leg-more">
                     <small>{w.pickup}</small> <b>{l.pickupName}</b>
                     {l.pickupPhone ? (
-                      <a className="btn-big btn-sec inf-btn" href={`tel:${telDigits(l.pickupPhone)}`} aria-label={fmt(w.call, { name: l.pickupName })}>
-                        <svg className="ic" viewBox="0 0 24 24" aria-hidden="true">
-                          <path d="M5 4h4l2 5-3 2a12 12 0 005 5l2-3 5 2v4a2 2 0 01-2 2A17 17 0 013 6a2 2 0 012-2z" />
-                        </svg>
+                      <CallLink phone={l.pickupPhone} className="btn-big inf-btn" label={fmt(w.call, { name: l.pickupName })}>
                         {l.pickupPhone}
-                      </a>
+                      </CallLink>
                     ) : null}
                   </div>
                 ) : null}

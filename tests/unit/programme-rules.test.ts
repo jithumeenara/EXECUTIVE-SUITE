@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkProgramme, markAs, onSchedule, planStatus, postponeTo, shownStatus } from "@/lib/programme-rules";
+import { assumedEnd, checkProgramme, dueAt, markAs, onSchedule, planStatus, postponeTo, shownStatus } from "@/lib/programme-rules";
 import { parseISTDateTime } from "@/lib/time";
 
 const at = (s: string) => parseISTDateTime(s)!;
@@ -39,7 +39,7 @@ describe("onSchedule", () => {
   });
 });
 
-const form = { kind: "official", title: " Temple festival ", date: "2026-12-24", start: "18:00", end: "19:00", place: " Sasthamcotta ", contactName: "Convener", contactPhone: "0474 555 0126", description: "" };
+const form = { kind: "official", title: " Temple festival ", date: "2026-12-24", start: "18:00", reach: "", place: " Sasthamcotta ", contactName: "Convener", contactPhone: "0474 555 0126", description: "" };
 
 describe("checkProgramme (REBUILD.md 11)", () => {
   it("takes a good form: only kind, name, date and times are needed", () => {
@@ -51,12 +51,38 @@ describe("checkProgramme (REBUILD.md 11)", () => {
     }
     expect(checkProgramme({ ...form, place: "", contactName: "", contactPhone: "" })).toMatchObject({ ok: true, value: { place: null, contactName: null, contactPhone: null } });
   });
-  it("wants a name, a known kind, a real date and an end after the start", () => {
+  it("wants a name, a known kind, a real date and a start", () => {
     expect(checkProgramme({ ...form, title: "  " })).toEqual({ ok: false, say: "titleMissing", fields: ["title"] });
     expect(checkProgramme({ ...form, kind: "party" })).toEqual({ ok: false, say: "invalid", fields: ["kind"] });
     expect(checkProgramme({ ...form, date: "2026-02-30" })).toEqual({ ok: false, say: "dateMissing", fields: ["date"] });
     expect(checkProgramme({ ...form, start: "25:00" })).toEqual({ ok: false, say: "timeMissing", fields: ["start"] });
-    expect(checkProgramme({ ...form, end: "18:00" })).toEqual({ ok: false, say: "timesOrder", fields: ["end"] });
+  });
+  it("says everything left empty at once", () => {
+    expect(checkProgramme({ ...form, title: "", date: "", start: "" })).toEqual({ ok: false, say: "fillThese", fields: ["title", "date", "start"] });
+    expect(checkProgramme({ ...form, title: " ", start: "" })).toEqual({ ok: false, say: "fillThese", fields: ["title", "start"] });
+  });
+  it("no end is asked; the time to be there is taken before or after the official start (DECISIONS 23)", () => {
+    const early = checkProgramme({ ...form, reach: "17:30" });
+    const late = checkProgramme({ ...form, reach: "18:45" });
+    if (!early.ok || !late.ok) throw new Error("refused");
+    expect(early.value.reachAt!.toISOString()).toBe("2026-12-24T12:00:00.000Z");
+    expect(early.value.endsAt.toISOString()).toBe("2026-12-24T13:30:00.000Z");
+    // Counted from when they are there.
+    expect(late.value.endsAt.toISOString()).toBe("2026-12-24T14:15:00.000Z");
+    expect(dueAt(late.value)).toEqual(late.value.reachAt);
+    // The same as the start, or empty: just the start.
+    for (const reach of ["18:00", "", undefined]) {
+      const r = checkProgramme({ ...form, reach });
+      if (!r.ok) throw new Error("refused");
+      expect(r.value).toMatchObject({ reach: null, reachAt: null });
+      expect(dueAt(r.value)).toEqual(r.value.startsAt);
+    }
+    expect(checkProgramme({ ...form, reach: "25:00" })).toEqual({ ok: false, say: "timeMissing", fields: ["reach"] });
+    expect(checkProgramme({ ...form, reach: "06:30" })).toEqual({ ok: false, say: "reachFar", fields: ["reach"] });
+  });
+  it("a late programme is not counted into the next day", () => {
+    expect(assumedEnd(at("2026-12-24T23:30"), null)).toEqual(at("2026-12-25T00:00"));
+    expect(assumedEnd(at("2026-12-24T23:59"), null)).toEqual(at("2026-12-25T00:00"));
   });
   it("checks the phone number but keeps how it was typed", () => {
     expect(checkProgramme({ ...form, contactPhone: "call me" })).toEqual({ ok: false, say: "phoneInvalid", fields: ["contactPhone"] });

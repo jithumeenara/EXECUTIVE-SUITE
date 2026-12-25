@@ -6,7 +6,7 @@ import { at, dueForFund, dueForPromise, dueForTrip, dueForWork, dueWeekly, truth
 import type { Answered, Reader } from "@/lib/alert-text";
 import { prisma } from "@/lib/db";
 import { DEFAULT_RADIUS_KM } from "@/lib/on-the-way";
-import { fyOf } from "@/lib/fund-sums";
+import { fyOf, periodEnd, periodStart } from "@/lib/fund-sums";
 import { addDaysKey, istDateKey, istDayRange } from "@/lib/time";
 import { holdOf } from "@/lib/work-rules";
 import { loginId, personId, type Doer } from "@/server/alert-settle";
@@ -93,7 +93,7 @@ export async function dueNow(now: Date): Promise<Due[] | null> {
   for (const [i, f] of funds.entries()) {
     const v = await fundOverview(f.id, member, today, fy);
     if (!v) continue;
-    out.push(...dueForFund({ id: f.id, name: f.name, fy, limit: v.year.limit, used: v.year.used, left: v.year.balance }, today, now));
+    out.push(...dueForFund({ id: f.id, name: f.name, fy: periodStart(v.span, fy), span: v.span.years, end: periodEnd(v.span, fy) ?? member.to, limit: v.year.limit, used: v.year.used, left: v.year.balance }, today, now));
     if (i < 3 && v.year.balance !== null) {
       week[`fund${i}`] = f.name;
       week[`left${i}`] = v.year.balance;
@@ -115,15 +115,15 @@ export async function dueNow(now: Date): Promise<Due[] | null> {
       ],
       NOT: { trip: { departedAt: { not: null } } },
     },
-    select: { id: true, title: true, kind: true, startsAt: true, endsAt: true, place: { select: { name: true } } },
+    select: { id: true, title: true, kind: true, startsAt: true, reachAt: true, endsAt: true, place: { select: { name: true } } },
     orderBy: { startsAt: "asc" },
     take: 40,
   });
   for (const p of soon) {
     const t = await tripView(p.id, now);
     if (!t) continue;
-    const leg = t.legs.find((l) => l.departsAt < p.startsAt) ?? null;
-    const d = dueForTrip({ programmeId: p.id, title: p.title, private: p.kind === "private", place: p.place?.name ?? null, startsAt: p.startsAt, endsAt: p.endsAt, leaveBy: t.leaveBy, noTravel: t.minutes === 0, departed: !!t.departedAt, leg }, now, limits.lead);
+    const leg = t.legs.find((l) => l.departsAt < (p.reachAt ?? p.startsAt)) ?? null;
+    const d = dueForTrip({ programmeId: p.id, title: p.title, private: p.kind === "private", place: p.place?.name ?? null, startsAt: p.startsAt, reachAt: p.reachAt, endsAt: p.endsAt, leaveBy: t.leaveBy, noTravel: t.minutes === 0, departed: !!t.departedAt, leg }, now, limits.lead);
     if (d) out.push(d);
   }
 

@@ -37,7 +37,7 @@ const day: DaySheetData = {
       kind: "official",
       title: "=cmd|' /C calc'!A0",
       start: "10:00",
-      end: "11:00",
+      reach: "10:15",
       place: "Kollam",
       status: "done",
       stored: "attended",
@@ -80,20 +80,20 @@ describe("the Excel sheets", () => {
   it("programmes: counts, then the list", () => {
     const r: ProgrammesReportData = {
       stats: { total: 2, byBucket: { attended: 1, upcoming: 1, unmarked: 0, missed: 0, cancelled: 0, postponed: 0 }, byKind: [{ kind: "official", total: 2, attended: 1 }], places: 1, topPlaces: [{ name: "Kollam", attended: 1 }] },
-      list: [{ day: "2026-12-01", start: "10:00", end: "11:00", title: "Visit", kind: "official", place: "Kollam", bucket: "attended" }],
+      list: [{ day: "2026-12-01", start: "10:00", reach: null, title: "Visit", kind: "official", place: "Kollam", bucket: "attended" }],
       notListed: 3,
       capped: false,
     };
     const [stats, list] = programmesSheets(r, en.reports, en);
     expect(stats.rows[1]).toEqual(["Programmes", 2]);
-    expect(list.rows[1]).toEqual(["01/12/2026", "10:00", "11:00", "Visit", "Official", "Kollam", "Attended"]);
+    expect(list.rows[1]).toEqual(["01/12/2026", "10:00", "", "Visit", "Official", "Kollam", "Attended"]);
     expect(list.rows.at(-1)?.[0]).toBe("3 more are counted but not listed.");
     expect(JSON.stringify([stats, list])).not.toMatch(/private/i);
   });
 
   it("funds: rupees as numbers, an amount over a limit in its own column, never a minus figure", () => {
     const line = { limit: 100_000_00, used: 120_000_00, spent: 50_000_00, needed: 70_000_00, balance: -20_000_00 };
-    const r: FundsReportData = { fy: 2026, all: null, funds: [{ id: "f", name: "Local area fund", figures: line, categories: [{ name: "Health", works: 2, ...line, balance: 5_000_00 }], works: [{ name: "Stadium", category: "Sports", place: null, sanctioned: 100_000_00, spent: 0, stage: "Tender", state: "held" }], notListed: 0 }] };
+    const r: FundsReportData = { fy: 2026, all: null, funds: [{ id: "f", name: "Local area fund", covers: null, figures: line, categories: [{ name: "Health", works: 2, ...line, balance: 5_000_00 }], works: [{ name: "Stadium", category: "Sports", place: null, sanctioned: 100_000_00, spent: 0, stage: "Tender", state: "held" }], notListed: 0 }] };
     const [funds, cats, works] = fundsSheets(r, en.reports);
     expect(funds.rows[1]).toEqual(["Local area fund", 100000, 120000, 50000, 70000, null, 20000]);
     expect(cats.rows[1].slice(2)).toEqual([100000, 120000, 50000, 70000, 5000, null, 2]);

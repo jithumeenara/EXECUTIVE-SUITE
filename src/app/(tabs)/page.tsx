@@ -1,10 +1,16 @@
 import { io } from "next/cache";
 import Link from "next/link";
+import { Fragment } from "react";
+import { WayLine } from "@/components/ui/way-line";
+import { dayWays } from "@/server/day-ways";
 import { redirect } from "next/navigation";
 import { QuickForm } from "@/components/form";
 import { signedIn } from "@/components/page-boundary";
 import { AddButton } from "@/components/ui/add-button";
-import { PersonIcon } from "@/components/ui/icons";
+import { CallLink } from "@/components/ui/contact";
+import { kindIcon } from "@/components/ui/icon-map";
+import { Icon, PersonIcon } from "@/components/ui/icons";
+import { StatusIcon } from "@/components/ui/status";
 import { ListBox, ListRow } from "@/components/ui/list-box";
 import { Empty, PageBody, PageHeader, SectionTitle } from "@/components/ui/page";
 import { Tabs } from "@/components/ui/tabs";
@@ -17,9 +23,8 @@ import type { Locale } from "@/i18n/locale";
 import { getDictionary, getLocale } from "@/i18n/server";
 import type { CurrentUser } from "@/lib/authz";
 import { weekday } from "@/lib/calendar";
-import { cardStatusText } from "@/lib/card-words";
+import { cardStatusText, placeLine } from "@/lib/card-words";
 import { prisma } from "@/lib/db";
-import { telDigits } from "@/lib/field-crypto";
 import { durationText } from "@/lib/issue-text";
 import { addDaysKey, formatTime, todayKey } from "@/lib/time";
 import { markProgramme } from "@/app/(full)/programmes/actions";
@@ -82,18 +87,18 @@ export default signedIn(async function TodayPage({ searchParams, user }: PagePro
               {t.today.replies} {waiting ? <span className="tab-count">{waiting}</span> : null}
             </SectionTitle>
             <AlertAnswers items={alerts} />
-            {waiting === 0 && !alerts.length ? <Empty>{t.today.nothingWaits}</Empty> : null}
+            {waiting === 0 && !alerts.length ? <Empty icon="check">{t.today.nothingWaits}</Empty> : null}
             {invites || due.length ? (
               <ListBox small className="alert-rows">
-                {invites ? <ListRow href="/programmes?f=invitations" dot="next" title={invites === 1 ? t.today.oneToDecide : fmt(t.today.invitesToDecide, { n: invites })} /> : null}
+                {invites ? <ListRow href="/programmes?f=invitations" icon="invitation" tone="blue" title={invites === 1 ? t.today.oneToDecide : fmt(t.today.invitesToDecide, { n: invites })} /> : null}
                 {due.map((x) => (
-                  <ListRow key={x.id} href={x.programme ? `/programmes/${x.programme.id}` : "/todo"} dot="ask" title={x.text} note={fmt(t.today.promiseNote, { date: dmy(x.dueOn!).slice(0, 5) })} />
+                  <ListRow key={x.id} href={x.programme ? `/programmes/${x.programme.id}` : "/todo"} icon="todo" tone="yellow" title={x.text} note={fmt(t.today.promiseNote, { date: dmy(x.dueOn!).slice(0, 5) })} />
                 ))}
               </ListBox>
             ) : null}
             {asks.length ? (
               <>
-                <SectionTitle>{t.today.attendedQ}</SectionTitle>
+                <SectionTitle icon="check">{t.today.attendedQ}</SectionTitle>
                 <div className="list-box small-rows ask-list">
                   {asks.slice(0, ASKS_SHOWN).map((p) => (
                     <AskRow key={p.id} t={t} p={p} today={today} />
@@ -124,6 +129,7 @@ const ASKS_SHOWN = 5;
 function AskRow({ t, p, today }: { t: Dictionary; p: ProgrammeCard; today: string }) {
   const mark = (to: "attended" | "missed", word: string, full: string) => (
     <QuickForm action={markProgramme} values={{ id: p.id, version: String(p.version), mark: to }} label={`${word}: ${full}`} className={`ask-btn press ${to === "attended" ? "st-done" : "st-no"}`}>
+      <StatusIcon status={to === "attended" ? "done" : "no"} />
       {word}
     </QuickForm>
   );
@@ -143,16 +149,19 @@ const hm = (d: Date) => new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kolka
 
 /** The day: the card for now or next, the day's line, and one line for tomorrow. */
 async function Day({ t, locale, list, tomorrow, today, now }: { t: Dictionary; locale: Locale; list: ProgrammeCard[]; tomorrow: ProgrammeCard[]; today: string; now: Date }) {
-  const live = list.filter((p) => p.stored === "planned" && p.status === "next");
-  const on = live.find((p) => p.date === today && p.start <= hm(now));
+  // In the order of being there: the asked time counts before the official start.
+  const due = (p: ProgrammeCard) => `${p.date} ${p.reach ?? p.start}`;
+  const live = list.filter((p) => p.stored === "planned" && p.status === "next").sort((a, b) => due(a).localeCompare(due(b)));
+  const on = live.find((p) => p.date === today && (p.reach ?? p.start) <= hm(now));
   const next = on ?? live[0];
   const clock = (hhmm: string) => clockWords(hhmm, locale, { am: t.prog.am, pm: t.prog.pm, parts: t.dayPart });
+  const ways = await dayWays(today);
   let card = null;
   if (next) {
     const [full, day, trip] = await Promise.all([programmeFull(next.id, now), dayAnalysis(prisma, today), tripView(next.id, now)]);
     const leave = trip?.leaveBy ?? null;
     // When to leave (or when they left) and who drives, on the day itself.
-    const travel = trip && next.date === today ? [trip.departedAt ? fmt(t.trip.leftAt, { time: clock(formatTime(trip.departedAt)) }) : leave ? fmt(t.trip.leaveAt, { time: clock(formatTime(leave)) }) : null, trip.driver?.name].filter(Boolean).join(" · ") : "";
+    const travel = trip && next.date === today ? [trip.departedAt ? fmt(t.trip.leftAt, { time: clock(formatTime(trip.departedAt)) }) : leave ? fmt(t.trip.leaveAt, { time: clock(formatTime(leave)) }) : null, !trip.departedAt && trip.km ? fmt(t.trip.kmOnly, { km: trip.km }) : null, trip.driver?.name].filter(Boolean).join(" · ") : "";
     const startsAt = day.programmes.find((p) => p.id === next.id)?.start ?? now;
     const left = Math.max(1, Math.round((startsAt.getTime() - now.getTime()) / 60000));
     const directions = full && full.latitude !== null && full.longitude !== null ? `https://www.google.com/maps/dir/?api=1&destination=${full.latitude},${full.longitude}` : full?.place ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(full.place)}` : null;
@@ -160,16 +169,35 @@ async function Day({ t, locale, list, tomorrow, today, now }: { t: Dictionary; l
     card = (
       <NowCard
         status="next"
+        icon={kindIcon(next.kind)}
+        live={!!on}
         href={`/programmes/${next.id}`}
-        kicker={on ? `${t.today.onNow} · ${fmt(t.today.endsAt, { time: clock(next.end) })}` : `${t.today.next} · ${fmt(t.today.left, { time: durationText(left, locale) })}`}
+        kicker={on ? t.today.onNow : `${t.today.next} · ${fmt(t.today.left, { time: durationText(left, locale) })}`}
         title={priv ? t.prog.privateBusy : next.title}
         lines={
           <>
             <em>
+              <Icon name="clock" />
               {clock(next.start)}
-              {next.place && !priv ? ` · ${next.place}` : ""}
             </em>
-            {travel && !on && !priv && !trip?.arrivedAt ? <em className="strong">{travel}</em> : null}
+            {next.place && !priv ? (
+              <em>
+                <Icon name="map" />
+                {next.place}
+              </em>
+            ) : null}
+            {next.reach && !on && !priv ? (
+              <em className="strong">
+                <Icon name="bell" />
+                {fmt(t.prog.reachAt, { time: clock(next.reach) })}
+              </em>
+            ) : null}
+            {travel && !on && !priv && !trip?.arrivedAt ? (
+              <em className="strong is-car">
+                <Icon name="car" />
+                {travel}
+              </em>
+            ) : null}
           </>
         }
         actions={
@@ -177,10 +205,15 @@ async function Day({ t, locale, list, tomorrow, today, now }: { t: Dictionary; l
             <>
               {directions ? (
                 <a href={directions} target="_blank" rel="noopener noreferrer">
+                  <Icon name="directions" />
                   {t.today.directions}
                 </a>
               ) : null}
-              {full?.contactPhone ? <a href={`tel:${telDigits(full.contactPhone)}`}>{t.today.call}</a> : null}
+              {full?.contactPhone ? (
+                <CallLink phone={full.contactPhone} className="">
+                  {t.today.call}
+                </CallLink>
+              ) : null}
             </>
           ) : undefined
         }
@@ -191,27 +224,30 @@ async function Day({ t, locale, list, tomorrow, today, now }: { t: Dictionary; l
   return (
     <>
       {card}
-      <SectionTitle className="mt-[18px]">{t.today.todays}</SectionTitle>
+      <SectionTitle className="mt-[22px]" icon="programmes">{t.today.todays}</SectionTitle>
       {list.length === 0 ? (
-        <Empty>{t.today.noneToday}</Empty>
+        <Empty icon="sun">{t.today.noneToday}</Empty>
       ) : (
-        <Timeline>
+        <Timeline icons>
           {list.map((p) => (
+            <Fragment key={p.id}>
+            {p.stored === "planned" && p.status === "next" ? <WayLine t={t} way={ways.get(p.id)} clock={clock} /> : null}
             <TimelineItem
-              key={p.id}
               href={`/programmes/${p.id}`}
               status={p.status}
+              icon={kindIcon(p.kind)}
               time={clock12(p.start)}
               part={t.dayPart[dayPart(p.start)]}
               title={p.kind === "private" ? t.prog.privateBusy : p.title}
-              place={p.kind === "private" ? "" : (p.place ?? "")}
+              place={placeLine(t, p, clock)}
               statusText={cardStatusText(t, p)}
             />
+            </Fragment>
           ))}
         </Timeline>
       )}
-      <ListBox className="mt-[14px]">
-        <ListRow href={`/calendar/${addDaysKey(today, 1)}`} title={t.today.tomorrow} note={first ? fmt(t.today.tomorrowCount, { n: tomorrow.length, time: clock(first.start) }) : t.today.tomorrowNone} />
+      <ListBox spaced className="mt-[16px]">
+        <ListRow href={`/calendar/${addDaysKey(today, 1)}`} icon="tomorrow" tone="violet" title={t.today.tomorrow} note={first ? fmt(t.today.tomorrowCount, { n: tomorrow.length, time: clock(first.start) }) : t.today.tomorrowNone} />
       </ListBox>
     </>
   );

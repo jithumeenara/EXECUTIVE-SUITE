@@ -7,6 +7,9 @@ import {
   fyLabel,
   fyOf,
   parseRupees,
+  periodEnd,
+  periodLabel,
+  periodStarts,
   rupees,
   termFigures,
   termLimitOf,
@@ -197,5 +200,44 @@ describe("rupees", () => {
   it("shows Indian grouping", () => {
     expect(rupees(12_25_000_00)).toBe("₹12,25,000");
     expect(rupees(-5 * L)).toBe("₹5,00,000");
+  });
+});
+
+describe("what one amount covers is the office's choice (DECISIONS 24)", () => {
+  const two = { years: 2, from: 2024 } as const;
+  const whole = { years: 0, from: null } as const;
+  const years = termYears(term.from, term.to);
+  it("the periods of a term, their names and last days", () => {
+    expect(periodStarts(two, years)).toEqual([2024, 2026, 2028]);
+    expect(periodLabel(two, 2027)).toBe("2026-28");
+    expect(periodEnd(two, 2026)).toBe("2028-03-31");
+    expect(periodStarts({ years: 3, from: 2024 }, years)).toEqual([2024, 2027]);
+    expect(periodLabel({ years: 3, from: 2024 }, 2026)).toBe("2024-27");
+    expect(periodLabel(whole, 2026)).toBe("");
+    expect(periodEnd(whole, 2026)).toBeNull();
+  });
+  it("two years: works of both years draw on one amount, also in the second year", () => {
+    const f = fund({ span: two, yearly: { 2024: 80 * L, 2026: 90 * L, 2028: 80 * L } });
+    const works = [work({ fy: 2025, sanctioned: 7 * L }), work({ fy: 2026, sanctioned: 10 * L }), work({ fy: 2027, sanctioned: 20 * L })];
+    for (const fy of [2026, 2027]) expect(yearFigures(f, works, { mode: "none" }, fy)).toMatchObject({ limit: 90 * L, used: 30 * L, balance: 60 * L, stillToPayEarlier: 7 * L });
+    expect(termLimitOf(f, term)).toMatchObject({ amount: 250 * L, workedOut: true, missingYears: [] });
+    expect(categoryFigures(sports, works, { mode: "none" }, term, 2027, two)).toMatchObject({ used: 30 * L });
+  });
+  it("two years: what is left goes to the next two, and money before the app stays in its period", () => {
+    const f = fund({ span: two, yearly: { 2024: 80 * L, 2026: 90 * L }, carryForward: true, opening: { fy: 2025, amount: 5 * L } });
+    const earlier: Earlier = { mode: "total", all: 60 * L, thisYear: 50 * L, fy: 2025 };
+    expect(yearFigures(f, [], earlier, 2024)).toMatchObject({ limit: 85 * L, used: 50 * L, balance: 35 * L });
+    expect(yearFigures(f, [], earlier, 2027)).toMatchObject({ carriedIn: 35 * L, limit: 125 * L, used: 0 });
+  });
+  it("one amount for the whole term: every work and all earlier money count, no year limit", () => {
+    const f = fund({ span: whole, termLimit: 500 * L });
+    const works = [work({ fy: 2024, sanctioned: 100 * L }), work({ fy: 2027, sanctioned: 50 * L })];
+    const earlier: Earlier = { mode: "total", all: 20 * L, thisYear: 0, fy: 2025 };
+    const y = yearFigures(f, works, earlier, 2026);
+    expect(y).toMatchObject({ limit: 500 * L, used: 170 * L, balance: 330 * L, carriedIn: 0, stillToPayEarlier: 0 });
+    expect(termFigures(f, works, earlier, term)).toMatchObject({ limit: y.limit, used: y.used, balance: y.balance });
+    // Not typed yet: no limit is made up from amounts by year kept from before.
+    expect(termLimitOf(fund({ span: whole }), term)).toEqual({ amount: null, workedOut: false, missingYears: [] });
+    expect(categoryFigures(sports, works.map((w) => ({ ...w, categoryId: "sports" })), { mode: "none" }, term, 2026, whole)).toMatchObject({ used: 150 * L });
   });
 });

@@ -2,6 +2,7 @@ import { io } from "next/cache";
 import Link from "next/link";
 import type { Route } from "next";
 import { notFound } from "next/navigation";
+import { Panels } from "@/components/ui/panels";
 import { Icon } from "@/components/ui/icons";
 import { heldText, workStatus } from "@/components/fund-parts";
 import { signedIn } from "@/components/page-boundary";
@@ -12,7 +13,8 @@ import { statusClass } from "@/components/ui/status";
 import { dmy, fmt } from "@/i18n/format";
 import { getDictionary } from "@/i18n/server";
 import { prisma } from "@/lib/db";
-import { FIELD, openField, telDigits } from "@/lib/field-crypto";
+import { CallLink } from "@/components/ui/contact";
+import { FIELD, openField } from "@/lib/field-crypto";
 import { amountForInput } from "@/lib/fund-input";
 import { fyLabel, rupees } from "@/lib/fund-sums";
 import { stagesAhead } from "@/lib/stage-list";
@@ -29,9 +31,9 @@ import "@/app/fund.css";
 // A work (fund-05, fund-06): name, status, amount, spent, place; a tinted box with who holds the
 // file now and for how many days (വിളിക്കുക, ദിവസം കൂട്ടുക, മാപ്പ്); the timeline of moves and the
 // stages still to come; details; documents (6.5); one fixed button ഫയൽ നീങ്ങി. Every office login.
-export default signedIn(async function WorkPage({ params }: PageProps<"/fund/work/[id]">) {
+export default signedIn(async function WorkPage({ params, searchParams }: PageProps<"/fund/work/[id]">) {
   await io();
-  const { id } = await params;
+  const [{ id }, { tab }] = await Promise.all([params, searchParams]);
   if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
   const t = await getDictionary();
   const w = t.work;
@@ -131,58 +133,8 @@ export default signedIn(async function WorkPage({ params }: PageProps<"/fund/wor
   const lastDay = work.moves.length ? work.moves[work.moves.length - 1].onDay.toISOString().slice(0, 10) : "";
   const year = (d: Date) => d.toISOString().slice(0, 4);
   const dm = (d: Date) => dmy(d.toISOString().slice(0, 10)).slice(0, 5);
-  return (
+  const stagesPart = (
     <>
-      <PageHeader
-        title={work.category.name}
-        leading={<BackLink href={`/fund/category/${work.category.id}` as Route} label={t.common.back} />}
-        trailing={
-          <>
-            <Link href={`/fund/work/${id}/edit` as Route} className="icon-btn press" aria-label={w.edit} title={w.edit}>
-              <Icon name="edit" />
-            </Link>
-            <RemoveWorkSheet id={work.id} version={work.version} name={work.name} />
-          </>
-        }
-      />
-      <PageBody>
-        <div className="work-page">
-          <h2 className="work-title">{work.name}</h2>
-          <span className={`work-pill ${statusClass(status)}`}>{stateWord}</span>
-          <div className="fund-kv">
-            <span>
-              {w.amount}
-              <b>{rupees(Number(work.sanctioned))}</b>
-            </span>
-            <span>
-              {w.spent}
-              <b>{rupees(Number(work.spent))}</b>
-            </span>
-            <span>
-              {w.place}
-              <b>{work.place ?? "–"}</b>
-            </span>
-          </div>
-
-          {hold && hold.state !== "done" && cur ? (
-            <div className={`work-hold ${statusClass(status)}`}>
-              <small>{kicker}</small>
-              <b>{cur.officer ? officerLabel(cur.officer) : cur.stage.name}</b>
-              <p>{[cur.officer?.office, cur.officer ? cur.stage.name : null, limitText].filter(Boolean).join(" · ")}</p>
-              {inElection(today, election) ? <p>{w.electionDays}</p> : null}
-              <div className="work-acts">
-                {phone ? <a href={`tel:${telDigits(phone)}`}>{w.call}</a> : null}
-                <AddDaysSheet workId={work.id} moveId={cur.id} shown={hold.move.added} />
-                {map ? (
-                  <a href={map} target="_blank" rel="noopener noreferrer">
-                    {w.map}
-                  </a>
-                ) : null}
-              </div>
-            </div>
-          ) : null}
-
-          <SectionTitle>{w.stages}</SectionTitle>
           <StagePlanner
             workId={work.id}
             version={work.version}
@@ -212,8 +164,9 @@ export default signedIn(async function WorkPage({ params }: PageProps<"/fund/wor
             })}
           />
           {hold ? null : <p className="note">{heldText(hold, t)}</p>}
-
-          <SectionTitle>{w.details}</SectionTitle>
+    </>
+  );
+  const detailsPart = (
           <ListBox>
             <div className="list-row">
               <span>
@@ -268,7 +221,9 @@ export default signedIn(async function WorkPage({ params }: PageProps<"/fund/wor
               </div>
             ) : null}
           </ListBox>
-
+  );
+  const docsPart = (
+    <>
           <SectionTitle
             action={
               <UploadSheet
@@ -303,6 +258,72 @@ export default signedIn(async function WorkPage({ params }: PageProps<"/fund/wor
               ))}
             </ListBox>
           )}
+    </>
+  );
+  return (
+    <>
+      <PageHeader
+        title={work.category.name}
+        leading={<BackLink href={`/fund/category/${work.category.id}` as Route} label={t.common.back} />}
+        trailing={
+          <>
+            <Link href={`/fund/work/${id}/edit` as Route} className="icon-btn press" aria-label={w.edit} title={w.edit}>
+              <Icon name="edit" />
+            </Link>
+            <RemoveWorkSheet id={work.id} version={work.version} name={work.name} />
+          </>
+        }
+      />
+      <PageBody>
+        <div className="work-page">
+          <h2 className="work-title">{work.name}</h2>
+          <span className={`work-pill ${statusClass(status)}`}>{stateWord}</span>
+          <div className="fund-kv">
+            <span>
+              {w.amount}
+              <b>{rupees(Number(work.sanctioned))}</b>
+            </span>
+            <span>
+              {w.spent}
+              <b>{rupees(Number(work.spent))}</b>
+            </span>
+            <span>
+              {w.place}
+              <b>{work.place ?? "–"}</b>
+            </span>
+          </div>
+
+          {hold && hold.state !== "done" && cur ? (
+            <div className={`work-hold ${statusClass(status)}`}>
+              <small>{kicker}</small>
+              <b>{cur.officer ? officerLabel(cur.officer) : cur.stage.name}</b>
+              <p>{[cur.officer?.office, cur.officer ? cur.stage.name : null, limitText].filter(Boolean).join(" · ")}</p>
+              {inElection(today, election) ? <p>{w.electionDays}</p> : null}
+              <div className="work-acts">
+                {phone ? (
+                  <CallLink phone={phone} className="">
+                    {w.call}
+                  </CallLink>
+                ) : null}
+                <AddDaysSheet workId={work.id} moveId={cur.id} shown={hold.move.added} />
+                {map ? (
+                  <a href={map} target="_blank" rel="noopener noreferrer">
+                    {w.map}
+                  </a>
+                ) : null}
+              </div>
+            </div>
+          ) : null}
+
+          <Panels
+            label={work.name}
+            first={typeof tab === "string" ? tab : undefined}
+            panels={[
+              { key: "stages", label: w.stages, content: stagesPart },
+              { key: "details", label: w.details, content: detailsPart },
+              { key: "docs", label: w.docs, count: work.files.length, content: docsPart },
+            ]}
+          />
         </div>
         {moveStages.length ? (
           <FileMovedSheet

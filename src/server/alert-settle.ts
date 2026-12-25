@@ -2,6 +2,7 @@ import "server-only";
 import type { Prisma } from "@/generated/prisma/client";
 import type { CurrentUser } from "@/lib/current-user";
 import { leftYetKey, nextRound, type SentKind } from "@/lib/alerts";
+import { dueAt } from "@/lib/programme-rules";
 import type { Actor, Channel } from "@/server/audit";
 
 // Who does something that may also be done from Telegram, and the alerts it answers. The change
@@ -46,8 +47,8 @@ export async function settleAlerts(tx: Tx, about: { programmeId: string } | { wo
  * "Left" was a mistake and is taken back: the question that it answered comes again in a few minutes
  * (long enough to mark it right). The caller holds the lock on the programme.
  */
-export async function askAgain(tx: Tx, p: { id: string; startsAt: Date }, now = new Date()) {
-  const last = await tx.alert.findFirst({ where: { programmeId: p.id, kind: "leftYet", key: { startsWith: leftYetKey(p.id, p.startsAt) } }, orderBy: [{ createdAt: "desc" }, { id: "desc" }] });
+export async function askAgain(tx: Tx, p: { id: string; startsAt: Date; reachAt: Date | null }, now = new Date()) {
+  const last = await tx.alert.findFirst({ where: { programmeId: p.id, kind: "leftYet", key: { startsWith: leftYetKey(p.id, dueAt(p)) } }, orderBy: [{ createdAt: "desc" }, { id: "desc" }] });
   const sendFrom = new Date(now.getTime() + ASK_AGAIN_MIN * 60_000);
   if (!last || last.state === "open" || last.expiresAt <= sendFrom) return;
   await tx.alert.createMany({

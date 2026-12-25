@@ -35,35 +35,39 @@ model ReminderLog {
 // (active = false), never deleted, so the history keeps its names.
 
 model User {
-  id              String    @id
-  name            String
+  id               String    @id
+  name             String
   /// Not shown and not used to sign in: "<username>@office.invalid" (src/lib/login-name.ts).
-  email           String    @unique
-  emailVerified   Boolean   @default(false)
-  image           String?
-  createdAt       DateTime  @default(now())
-  updatedAt       DateTime  @updatedAt
+  email            String    @unique
+  emailVerified    Boolean   @default(false)
+  image            String?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
   /// Sign-in name, lower case (username plugin).
-  username        String?   @unique
-  displayUsername String?
+  username         String?   @unique
+  displayUsername  String?
   /// "superadmin" or "office" (src/lib/roles.ts); check constraint user_role_check.
-  role            String    @default("office")
+  role             String    @default("office")
   /// Switched off: no sign-in, no session, no alerts. Switched on again by the Global Admin.
-  active          Boolean   @default(true)
-  switchedOffAt   DateTime?
+  active           Boolean   @default(true)
+  switchedOffAt    DateTime?
   /// Language of the app, Telegram and alerts: "en" or "ml".
-  locale          String    @default("en") @db.VarChar(5)
+  locale           String    @default("en") @db.VarChar(5)
   // 5 wrong passwords in a row lock sign-in for 15 minutes (src/server/sign-in-guard.ts).
-  failedSignIns   Int       @default(0)
-  lockedUntil     DateTime?
+  failedSignIns    Int       @default(0)
+  lockedUntil      DateTime?
   /// Which alerts this login gets: "executive", "pa" or "none". A label for delivery only, never a
   /// right (user_alert_label_check; at most one "executive").
-  alertLabel      String    @default("pa")
+  alertLabel       String    @default("pa")
   /// Quiet hours, minutes from midnight in IST; both or none. "Left yet?" is not held back.
-  quietFrom       Int?
-  quietUntil      Int?
+  quietFrom        Int?
+  quietUntil       Int?
+  /// The login's own photo (profile), kept and served like the member's; only its owner sees it.
+  photoKey         String?
+  photoType        String?
+  photoAt          DateTime?
   /// Two-step sign-in is on (the Global Admin; Settings → Security).
-  twoFactorEnabled Boolean  @default(false)
+  twoFactorEnabled Boolean   @default(false)
 
   twoFactor         TwoFactor?
   sessions          Session[]
@@ -73,6 +77,7 @@ model User {
   recipientsUpdated AlertRecipient[]
   whereMarks        WhereMark[]
   delhiDays         DelhiDay[]
+  nightStays        NightStay[]
   organiserLinks    OrganiserLink[]
   telegramLink      TelegramLink?
   telegramCode      TelegramCode?
@@ -188,28 +193,49 @@ model AuditLog {
 // The MP or MLA of this installation: one row only (id = 1). The term dates drive every term sum.
 
 model Member {
-  id          Int       @id @default(1)
-  name        String
+  id            Int       @id @default(1)
+  name          String
   /// "MLA", "LS" (Lok Sabha MP) or "RS" (Rajya Sabha MP), src/lib/term.ts.
-  post        String
+  post          String
   /// How messages address the member: "sir" or "madam" (DECISIONS.md 11).
-  honorific   String    @default("sir")
+  honorific     String    @default("sir")
   /// Free text, such as "Minister" or "Speaker".
-  designation String?
+  designation   String?
   /// Constituency, or the state for a Rajya Sabha MP.
-  seat        String
-  termFrom    DateTime  @db.Date
-  termTo      DateTime  @db.Date
+  seat          String
+  termFrom      DateTime  @db.Date
+  termTo        DateTime  @db.Date
   /// The member's photo: a random file name under UPLOAD_DIR (re-encoded, no metadata), served
   /// only after sign-in by /api/member-photo.
-  photoKey    String?
-  photoType   String?
-  photoAt     DateTime?
-  updatedAt   DateTime  @updatedAt
-  updatedById String?
-  updatedBy   User?     @relation(fields: [updatedById], references: [id], onDelete: SetNull)
+  photoKey      String?
+  photoType     String?
+  photoAt       DateTime?
+  /// Home and office, and from which a day usually starts: "home" or "office" (DECISIONS.md 28).
+  homePlaceId   String?   @db.Uuid
+  homePlace     Place?    @relation("MemberHome", fields: [homePlaceId], references: [id], onDelete: SetNull)
+  officePlaceId String?   @db.Uuid
+  officePlace   Place?    @relation("MemberOffice", fields: [officePlaceId], references: [id], onDelete: SetNull)
+  dayStart      String    @default("home")
+  updatedAt     DateTime  @updatedAt
+  updatedById   String?
+  updatedBy     User?     @relation(fields: [updatedById], references: [id], onDelete: SetNull)
 
   @@map("member")
+}
+
+/// Where the member sleeps a night when it is not as usual: the next day starts there. "home",
+/// "office" or "away" (then the place). src/lib/stay-rules.ts.
+model NightStay {
+  night     DateTime @id @db.Date
+  kind      String
+  placeId   String?  @db.Uuid
+  place     Place?   @relation(fields: [placeId], references: [id], onDelete: SetNull)
+  note      String?  @db.VarChar(200)
+  byId      String?
+  by        User?    @relation(fields: [byId], references: [id], onDelete: SetNull)
+  updatedAt DateTime @default(now())
+
+  @@map("night_stays")
 }
 
 /// "One tap corrects it" (REBUILD.md 9): the state a person said the member is in, and when.
@@ -269,6 +295,9 @@ model Place {
   updatedById   String?
   programmes    Programme[]
   tripsFrom     Trip[]
+  homeOf        Member[]    @relation("MemberHome")
+  officeOf      Member[]    @relation("MemberOffice")
+  nights        NightStay[]
 
   @@index([name])
   @@map("places")
@@ -298,7 +327,11 @@ model Programme {
   description        String?
   placeId            String?         @db.Uuid
   place              Place?          @relation(fields: [placeId], references: [id], onDelete: SetNull)
+  /// The official start.
   startsAt           DateTime
+  /// When the organisers asked the member to be there; null = at the official start.
+  reachAt            DateTime?
+  /// Worked out by the app, never typed (src/lib/programme-rules.ts, assumedEnd).
   endsAt             DateTime
   /// "planned", "attended", "missed", "cancelled" or "postponed". "Over, not marked" is worked out
   /// from the clock, never stored.
@@ -547,7 +580,11 @@ model Fund {
   id            String         @id @default(uuid(7)) @db.Uuid
   name          String
   position      Int            @default(0)
-  /// Null: worked out from the yearly limits of every financial year the term touches.
+  /// What one amount covers, chosen by the office: 1, 2 or 3 financial years, 0 = the whole term.
+  span          Int            @default(1)
+  /// The first financial year the 2 or 3 years are counted from.
+  spanFrom      Int?
+  /// Null: worked out from the amounts of every period the term touches. Span 0: the amount itself.
   termLimit     BigInt?
   /// An unused yearly balance moves to the next year.
   carryForward  Boolean        @default(false)
@@ -571,7 +608,8 @@ model Fund {
   @@map("funds")
 }
 
-/// The limit of one financial year (named by the year it starts: 2026 = 2026-27).
+/// The limit of one financial year (named by the year it starts: 2026 = 2026-27), or of the 2 or 3
+/// years that begin with it (Fund.span).
 model FundYear {
   fundId String @db.Uuid
   fund   Fund   @relation(fields: [fundId], references: [id], onDelete: Cascade)

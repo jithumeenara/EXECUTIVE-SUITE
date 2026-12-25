@@ -23,9 +23,9 @@ export default signedIn(async function MyAlertsPage({ user }) {
   const link = me.telegramLink;
   return (
     <>
-      <PageHeader title={w.title} leading={<BackLink href="/settings" label={t.common.back} />} />
+      <PageHeader title={w.title} leading={<BackLink href="/settings?tab=mine" label={t.common.back} />} />
       <PageBody>
-        <SectionTitle>{w.telegram}</SectionTitle>
+        <SectionTitle icon="telegram">{w.telegram}</SectionTitle>
         {!bot ? (
           <Note>{w.notSetUp}</Note>
         ) : link ? (
@@ -44,11 +44,11 @@ export default signedIn(async function MyAlertsPage({ user }) {
           <LinkForm />
         )}
 
-        <SectionTitle>{w.quiet}</SectionTitle>
+        <SectionTitle icon="moon">{w.quiet}</SectionTitle>
         <Note>{w.quietNote}</Note>
         <QuietForm from={timeOf(me.quietFrom)} until={timeOf(me.quietUntil)} />
 
-        <SectionTitle>{w.push}</SectionTitle>
+        <SectionTitle icon="bell">{w.push}</SectionTitle>
         <Note>{w.pushNote}</Note>
         {me.pushBrowsers.length ? (
           <ul className="sys-usage">

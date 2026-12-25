@@ -9,7 +9,7 @@ import { DateHead, Timeline, TimelineItem } from "@/components/ui/timeline";
 import { getDictionary, getLocale } from "@/i18n/server";
 import { clock12, clockWords, dayPart, dmy, fmt } from "@/i18n/format";
 import { weekday } from "@/lib/calendar";
-import { cardStatusText } from "@/lib/card-words";
+import { cardStatusText, placeLine } from "@/lib/card-words";
 import { todayKey } from "@/lib/time";
 import { getMember } from "@/server/member";
 import { countOpenInvitations, countToMark, LIST_FILTERS, listCards, openInvitations, type ListFilter } from "@/server/programmes";
@@ -48,9 +48,9 @@ export default signedIn(async function ProgrammesPage({ searchParams }: PageProp
     </PageHeader>
   );
 
+  const clock = (hhmm: string) => clockWords(hhmm, locale, { am: t.prog.am, pm: t.prog.pm, parts: t.dayPart });
   if (f === "invitations" && !q) {
     const [list, member] = await Promise.all([openInvitations(now), getMember()]);
-    const clock = (hhmm: string) => clockWords(hhmm, locale, { am: t.prog.am, pm: t.prog.pm, parts: t.dayPart });
     return (
       <>
         {header}
@@ -73,6 +73,7 @@ export default signedIn(async function ProgrammesPage({ searchParams }: PageProp
                   <span>
                     {dmy(p.date).slice(0, 5)} {clock(p.start)}
                     {p.place ? ` · ${p.place}` : ""}
+                    {p.reach ? ` · ${fmt(t.prog.reachAt, { time: clock(p.reach) })}` : ""}
                   </span>
                 </a>
                 {p.clashes.map((c) => (
@@ -120,7 +121,7 @@ export default signedIn(async function ProgrammesPage({ searchParams }: PageProp
                     time={clock12(r.start)}
                     part={t.dayPart[dayPart(r.start)]}
                     title={r.kind === "private" ? t.prog.privateBusy : r.title}
-                    place={r.kind === "private" ? "" : (r.place ?? "")}
+                    place={placeLine(t, r, clock)}
                     statusText={r.invitation === "open" ? t.prog.invitation : r.invitation === "declined" ? t.prog.declined : cardStatusText(t, r)}
                   />
                 ))}

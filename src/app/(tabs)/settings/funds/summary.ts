@@ -1,7 +1,8 @@
 import "server-only";
 import { prisma } from "@/lib/db";
+import { periodLabel, periodStart, spanOf } from "@/lib/fund-sums";
 
-// What the settings pages say about each fund: this year's amount and what was spent before the app.
+// What the settings pages say about each fund: the amount of the period now and what was spent before the app.
 
 interface EarlierRow {
   mode: string;
@@ -23,10 +24,18 @@ export async function fundList(fy: number) {
       id: true,
       name: true,
       active: true,
-      years: { where: { fy }, select: { amount: true } },
+      span: true,
+      spanFrom: true,
+      termLimit: true,
+      years: { select: { fy: true, amount: true } },
       earlier: { select: { mode: true, totalAll: true, unknownAll: true } },
       categories: { select: { earlier: { select: { all: true } } } },
     },
   });
-  return funds.map((f) => ({ id: f.id, name: f.name, active: f.active, year: f.years[0] ? Number(f.years[0].amount) : null, earlier: earlierTotal(f.earlier, f.categories) }));
+  return funds.map((f) => {
+    const span = spanOf(f.span, f.spanFrom);
+    const now = f.years.find((y) => y.fy === periodStart(span, fy));
+    const amount = span.years === 0 ? f.termLimit : (now?.amount ?? null);
+    return { id: f.id, name: f.name, active: f.active, /** "" = the whole term */ period: periodLabel(span, fy), amount: amount === null ? null : Number(amount), earlier: earlierTotal(f.earlier, f.categories) };
+  });
 }

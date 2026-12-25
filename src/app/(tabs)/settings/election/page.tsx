@@ -1,4 +1,5 @@
 import { signedIn } from "@/components/page-boundary";
+import { IconTile } from "@/components/ui/icons";
 import { ListBox } from "@/components/ui/list-box";
 import { BackLink, Empty, Note, PageBody, PageHeader, SectionTitle } from "@/components/ui/page";
 import { dmy } from "@/i18n/format";
@@ -22,11 +23,12 @@ export default signedIn(async function ElectionPage() {
         {periods.length === 0 ? (
           <Empty>{f.electionNoneYet}</Empty>
         ) : (
-          <ListBox>
+          <ListBox spaced>
             {periods.map((p) => {
               const label = `${dmy(key(p.fromDay))} – ${dmy(key(p.toDay))}`;
               return (
                 <div key={p.id} className="fs-row-plain">
+                  <IconTile name="ballot" tone="blue" />
                   <span>{label}</span>
                   <RemoveElection id={p.id} label={label} />
                 </div>

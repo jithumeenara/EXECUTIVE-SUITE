@@ -22,6 +22,11 @@ test("funds, categories, stages, officers, election period, earlier spending", a
   await page.goto("/settings/funds/new");
   await page.getByLabel("Name of the fund").fill(fund);
   const amounts = page.getByLabel(/^Amount for /);
+  // Nothing is chosen for the office: until it says what an amount is for, no amount is asked or saved.
+  await expect(amounts).toHaveCount(0);
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.locator(".form-answer[role=alert]")).toHaveText("Choose what the amount is for.");
+  await page.getByText("Each year", { exact: true }).click();
   await amounts.nth(0).fill("40,00,000");
   await amounts.nth(1).fill("30,00,000");
   await expect(page.locator(".fs-worked")).toContainText("2 years");
@@ -34,7 +39,7 @@ test("funds, categories, stages, officers, election period, earlier spending", a
   expect(years.map((y) => String(y.amount))).toEqual(["400000000", "300000000"]);
 
   // It shows on the Settings home and the amount is shown in Indian grouping.
-  await page.goto("/settings");
+  await page.goto("/settings?tab=funds");
   await expect(page.getByRole("link", { name: new RegExp(fund) }).first()).toBeVisible();
   await page.goto(`/settings/funds/${id}`);
   await expect(page.locator("input[name^=y]:visible").first()).toHaveValue("40,00,000");

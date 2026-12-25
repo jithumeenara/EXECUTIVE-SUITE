@@ -12,7 +12,7 @@ export function OrganiserForm({ token, kind, today }: { token: string; kind: Org
   const w = t.prog;
   const o = t.organiser;
   return (
-    <ActionForm action={sendProgramme} submit={o.send} working={o.sending} keep className="prog-form">
+    <ActionForm action={sendProgramme} submit={o.send} working={o.sending} keep names={{ title: w.title, date: w.date, start: w.start }} className="prog-form">
       <input type="hidden" name="token" value={token} />
       {/* Chosen by the office when it made the link. */}
       <p className="add-kind">
@@ -31,10 +31,13 @@ export function OrganiserForm({ token, kind, today }: { token: string; kind: Org
         <Field label={w.start} htmlFor="start">
           <TextInput name="start" type="time" required />
         </Field>
-        <Field label={w.end} htmlFor="end">
-          <TextInput name="end" type="time" required />
+        <Field label={w.reach} htmlFor="reach">
+          <TextInput name="reach" type="time" aria-describedby="reach-hint" />
         </Field>
       </div>
+      <p id="reach-hint" className="field-hint two-hint">
+        {o.reachHint}
+      </p>
       <Field label={w.place} hint={o.hereHint} htmlFor="place">
         <HereButton field="place">
           <TextInput name="place" autoComplete="off" maxLength={300} placeholder={w.placeHint} hint required />

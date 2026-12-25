@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
-import { Arrow } from "./icons";
+import { Arrow, Icon, type IconName } from "./icons";
 import { statusClass, type Status } from "./status";
 
 /**
@@ -14,8 +14,13 @@ export function NowCard({
   title,
   lines,
   actions,
+  icon,
+  live = false,
 }: {
   status: Status;
+  icon?: IconName;
+  /** On now: a ring spreads from the icon. */
+  live?: boolean;
   href: string;
   kicker: ReactNode;
   title: ReactNode;
@@ -23,8 +28,13 @@ export function NowCard({
   actions?: ReactNode;
 }) {
   return (
-    <div className={`tint-card ${statusClass(status)}`}>
+    <div className={`tint-card ${statusClass(status)}${icon ? " has-icon" : ""}`}>
       <Link href={href} className="press">
+        {icon ? (
+          <i className={`tint-ic${live ? " is-live" : ""}`} aria-hidden="true">
+            <Icon name={icon} />
+          </i>
+        ) : null}
         <span>
           <small>{kicker}</small>
           <b>{title}</b>

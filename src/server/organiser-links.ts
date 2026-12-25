@@ -91,7 +91,7 @@ export async function sendByLink(token: string, input: Record<string, unknown>):
   if (!count) return refuse(link.state === "used" ? "linkUsed" : "linkOver");
 
   // The kind is the one the office chose, whatever the form says.
-  const clean: Record<string, string> = Object.fromEntries(["title", "date", "start", "end", "place", "contactName", "contactPhone", "description"].map((k) => [k, plainText(input[k])]));
+  const clean: Record<string, string> = Object.fromEntries(["title", "date", "start", "reach", "place", "contactName", "contactPhone", "description"].map((k) => [k, plainText(input[k])]));
   clean.kind = link.kind;
   const c = checkProgramme(clean);
   if (!c.ok) return refuse(c.say, c.fields);
@@ -120,6 +120,7 @@ export async function sendByLink(token: string, input: Record<string, unknown>):
         description: v.description,
         placeId,
         startsAt: v.startsAt,
+        reachAt: v.reachAt,
         endsAt: v.endsAt,
         contactName: v.contactName,
         contactPhoneSealed: sealField(v.contactPhone, FIELD.programmeContactPhone),
@@ -133,8 +134,8 @@ export async function sendByLink(token: string, input: Record<string, unknown>):
       action: "invitation.create",
       entityType: "programme",
       entityId: row.id,
-      summary: `Invitation sent in by an organiser${l.byName ? ` through the link of ${l.byName}` : ""}: ${v.title}, ${v.date} ${v.start}–${v.end}`,
-      after: { kind: v.kind, title: v.title, date: v.date, start: v.start, end: v.end, place: place.found?.name ?? null, contactName: v.contactName, invitedBy },
+      summary: `Invitation sent in by an organiser${l.byName ? ` through the link of ${l.byName}` : ""}: ${v.title}, ${v.date} ${v.start}${v.reach ? ` (be there ${v.reach})` : ""}`,
+      after: { kind: v.kind, title: v.title, date: v.date, start: v.start, reach: v.reach, place: place.found?.name ?? null, contactName: v.contactName, invitedBy },
     });
     return done("linkSent");
   });

@@ -33,13 +33,14 @@ async function save(page: Page) {
   await Promise.race([toPage(page), anyway.waitFor({ timeout: 45_000 }).then(() => anyway.click()).then(() => toPage(page)).catch(() => undefined)]);
 }
 
-async function addProgramme(page: Page, v: { title: string; date: string; start: string; end: string; place?: string; phone?: string; invitation?: boolean; invitedBy?: string }) {
+async function addProgramme(page: Page, v: { title: string; date: string; start: string; reach?: string; place?: string; phone?: string; invitation?: boolean; invitedBy?: string }) {
   await page.goto(`/programmes/new${v.invitation ? "?invitation=1" : ""}`);
   await page.getByLabel("Name of the programme").fill(v.title);
   if (v.invitedBy) await page.getByLabel("Invited by").fill(v.invitedBy);
   await page.getByLabel("Date").fill(v.date);
   await page.getByLabel("Start").fill(v.start);
-  await page.getByLabel("End").fill(v.end);
+  await expect(page.locator("#end")).toHaveCount(0);
+  if (v.reach) await page.getByLabel("Be there by").fill(v.reach);
   if (v.place) await page.getByLabel("Place").fill(v.place);
   if (v.phone) await page.getByLabel("Phone number").fill(v.phone);
 }
@@ -53,7 +54,7 @@ test("add, clash, invitation, postpone, mark, promise: every screen shows the sa
   const b = `E2E Library day ${tag}`;
 
   // 1. Add: a double tap makes one programme.
-  await addProgramme(page, { title: a, date: day, start: "10:00", end: "11:00", place: `E2E Town hall ${tag}`, phone: "94470 12345" });
+  await addProgramme(page, { title: a, date: day, start: "10:00", place: `E2E Town hall ${tag}`, phone: "94470 12345" });
   await page.getByRole("button", { name: "Add", exact: true }).dblclick();
   await toPage(page);
   await expect(page.getByRole("heading", { level: 1, name: a })).toBeVisible();
@@ -66,7 +67,7 @@ test("add, clash, invitation, postpone, mark, promise: every screen shows the sa
   const aUrl = page.url();
 
   // 2. A clash is shown first; "Add anyway" saves it.
-  await addProgramme(page, { title: b, date: day, start: "10:30", end: "11:30" });
+  await addProgramme(page, { title: b, date: day, start: "10:30" });
   await page.getByRole("button", { name: "Add", exact: true }).click();
   await expect(page.locator(".form-answer.is-error")).toContainText("clashes");
   await expect(page.locator(".form-answer.is-error")).toContainText(a);
@@ -85,7 +86,7 @@ test("add, clash, invitation, postpone, mark, promise: every screen shows the sa
   // 4. An invitation is not on the schedule until accepted.
   const inv = `E2E School centenary ${tag}`;
   const invDay = ist(off + 1);
-  await addProgramme(page, { title: inv, date: invDay, start: "11:30", end: "12:30", invitation: true, invitedBy: "Headmaster" });
+  await addProgramme(page, { title: inv, date: invDay, start: "11:30", invitation: true, invitedBy: "Headmaster" });
   await page.getByRole("button", { name: "Add", exact: true }).click();
   await toPage(page);
   await expect(page.locator(".pill")).toHaveText("Invitation");
@@ -116,7 +117,7 @@ test("add, clash, invitation, postpone, mark, promise: every screen shows the sa
   // 6. Mark on ഇന്ന്: a programme of yesterday waits for an answer; the answer shows everywhere.
   const past = `E2E Anganwadi ${tag}`;
   const yesterday = ist(-1);
-  await addProgramme(page, { title: past, date: yesterday, start: "09:00", end: "09:30" });
+  await addProgramme(page, { title: past, date: yesterday, start: "09:00" });
   await save(page);
   await expect(page.locator(".pill")).toHaveText("Needs marking");
   await page.goto("/?tab=answers");
@@ -139,6 +140,7 @@ test("add, clash, invitation, postpone, mark, promise: every screen shows the sa
   const promise = `E2E Send books ${tag}`;
   await page.goto(`/programmes?f=done&q=${encodeURIComponent(past)}`);
   await page.locator(".tl-item").filter({ hasText: past }).click();
+  await page.getByRole("tab", { name: "Promises" }).click();
   await page.getByPlaceholder("What was promised?").fill(promise);
   await page.getByLabel("By when").fill(ist(0));
   await page.getByRole("button", { name: "Add", exact: true }).click();
@@ -221,8 +223,8 @@ test("a PDF letter shows small, opens full screen, downloads; delete asks once a
   const day = ist(off + 3);
   const title = `E2E Temple festival ${tag}`;
 
-  await addProgramme(page, { title, date: day, start: "16:00", end: "17:00" });
-  await page.getByLabel("Invitation / photo").setInputFiles({ name: "letter.pdf", mimeType: "application/pdf", buffer: onePagePdf("Invitation E2E") });
+  await addProgramme(page, { title, date: day, start: "16:00" });
+  await page.getByLabel("Attachment", { exact: true }).setInputFiles({ name: "letter.pdf", mimeType: "application/pdf", buffer: onePagePdf("Invitation E2E") });
   await save(page);
   const url = page.url();
   const id = url.split("/").pop()!;
@@ -252,6 +254,7 @@ test("a PDF letter shows small, opens full screen, downloads; delete asks once a
 
   // A promise on it, then delete: the sheet asks first, "Keep it" keeps it.
   const promise = `E2E Bring the lamp ${tag}`;
+  await page.getByRole("tab", { name: "Promises" }).click();
   await page.locator("#todo-text").fill(promise);
   await page.locator(".todo-add").getByRole("button", { name: "Add", exact: true }).click();
   await expect(page.locator(".todo-row").filter({ hasText: promise })).toHaveCount(1);

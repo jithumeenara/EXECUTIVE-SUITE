@@ -33,7 +33,7 @@ async function fill(page: Page, title: string, day = "2027-11-30") {
   await page.locator("#title").fill(name(title));
   await page.locator("#date").fill(day);
   await page.locator("#start").fill("17:00");
-  await page.locator("#end").fill("18:30");
+  await page.locator("#reach").fill("17:20");
   await page.locator("#place").fill(name("ground"));
   await page.locator("#contactName").fill("Organiser <b>One</b>");
   await page.locator("#contactPhone").fill("98470 11223");
@@ -200,7 +200,6 @@ test("a position an organiser gave is never taken for the office's later program
     await office.locator("#title").fill(name(title));
     await office.locator("#date").fill(day);
     await office.locator("#start").fill("10:00");
-    await office.locator("#end").fill("11:00");
     await office.locator("#place").fill(place);
     await office.locator("form.form button.btn-pri").click();
     await expect.poll(async () => (await came(title)).length).toBe(1);

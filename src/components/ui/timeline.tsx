@@ -1,14 +1,14 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
-import { Arrow } from "./icons";
+import { Arrow, Icon, type IconName } from "./icons";
 import { StatusIcon, statusClass, type Status } from "./status";
 
 /**
  * The day as a line of programmes (calendar day, ഇന്ന്): time on the left, a coloured dot on the
  * line, a tinted card. `flat` drops the line and dots (the date-grouped programme list).
  */
-export function Timeline({ children, flat = false }: { children: ReactNode; flat?: boolean }) {
-  return <div className={flat ? "tl-flat" : "timeline"}>{children}</div>;
+export function Timeline({ children, flat = false, icons = false }: { children: ReactNode; flat?: boolean; icons?: boolean }) {
+  return <div className={flat ? "tl-flat" : icons ? "timeline has-icons" : "timeline"}>{children}</div>;
 }
 
 export function TimelineItem({
@@ -20,6 +20,7 @@ export function TimelineItem({
   place,
   statusText,
   flat = false,
+  icon,
 }: {
   href: string;
   status: Status;
@@ -31,6 +32,8 @@ export function TimelineItem({
   place: string;
   statusText: string;
   flat?: boolean;
+  /** Stands on the line in place of the dot (ഇന്ന്). */
+  icon?: IconName;
 }) {
   return (
     <Link href={href} className={`tl-item ${statusClass(status)}`} aria-label={`${part} ${time}, ${title}, ${place}, ${statusText}`}>
@@ -38,7 +41,13 @@ export function TimelineItem({
         {time}
         <small>{part}</small>
       </time>
-      {flat ? null : <i className="tl-dot" aria-hidden="true" />}
+      {flat ? null : icon ? (
+        <i className="tl-dot tl-mark" aria-hidden="true">
+          <Icon name={icon} />
+        </i>
+      ) : (
+        <i className="tl-dot" aria-hidden="true" />
+      )}
       <span className="tl-card">
         <span>
           <b>{title}</b>

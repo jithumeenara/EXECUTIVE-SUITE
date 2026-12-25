@@ -3,6 +3,7 @@ import { cache } from "react";
 import type { Where } from "@/components/where-now";
 import type { Locale } from "@/i18n/locale";
 import { prisma } from "@/lib/db";
+import { dueAt } from "@/lib/programme-rules";
 import { hasPosition } from "@/lib/on-the-way";
 import { STATE_CODES, stateName, type StateCode } from "@/lib/state-names";
 import { showsDelhi } from "@/lib/term";
@@ -39,7 +40,7 @@ async function sightings(now: Date, delhi: boolean): Promise<{ seen: Sighting[];
   const [programmes, lastSeen, mark, day] = await Promise.all([
     prisma.programme.findMany({
       where: { ...LIVE, status: { in: ["planned", "attended"] }, startsAt: { lte: new Date(now.getTime() + 4 * 86_400_000) }, endsAt: { gte: since } },
-      select: { status: true, statusAt: true, startsAt: true, endsAt: true, place: PLACE, trip: { select: { departedAt: true, arrivedAt: true, legs: { select: { toText: true, arrivesAt: true } } } } },
+      select: { status: true, statusAt: true, startsAt: true, reachAt: true, endsAt: true, place: PLACE, trip: { select: { departedAt: true, arrivedAt: true, legs: { select: { toText: true, arrivesAt: true } } } } },
       orderBy: { startsAt: "asc" },
       take: 300,
     }),
@@ -62,7 +63,7 @@ async function sightings(now: Date, delhi: boolean): Promise<{ seen: Sighting[];
     if (!p.place) continue;
     if (t?.arrivedAt) at(t.arrivedAt, p.place);
     if (p.status === "attended") at(p.statusAt && p.statusAt < p.endsAt ? p.statusAt : p.endsAt, p.place);
-    else if (p.startsAt <= now && now < p.endsAt) at(p.startsAt, p.place);
+    else if (dueAt(p) <= now && now < p.endsAt) at(dueAt(p), p.place);
     // Over and nobody marked it: they may be there now, so an older place is no longer sure.
     else if (p.endsAt <= now) {
       const to = placeRegion(p.place)?.state;

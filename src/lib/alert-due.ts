@@ -107,10 +107,15 @@ export function dueForWork(w: DueWork, today: string, now: Date, election: reado
 export interface DueFund {
   id: string;
   name: string;
+  /** The financial year, or the first one of the period its amount covers (0: the whole term). */
   fy: number;
+  /** How many years one amount covers (0: the whole term); none: one. Another length asks anew. */
+  span?: number;
+  /** The last day of that period; none: the end of the financial year. */
+  end?: string;
   limit: number | null;
   used: number;
-  /** What is left this year; below 0: over the limit; null: no limit. */
+  /** What is left in the period; below 0: over the limit; null: no limit. */
   left: number | null;
 }
 
@@ -119,10 +124,11 @@ export function dueForFund(f: DueFund, today: string, now: Date): Due[] {
   const out: Due[] = [];
   const early = at(today, MORNING);
   const base = { fundId: f.id, fresh: true, sendFrom: early, expiresAt: at(addDays(today, 7), MORNING) };
+  const period = f.span && f.span > 1 ? `${f.fy}x${f.span}` : `${f.fy}`;
   const percent = Math.floor(((f.limit - f.left) / f.limit) * 100);
-  if (f.left < 0) out.push({ ...base, key: `fundUsed:${f.id}:${f.fy}:over`, kind: "fundUsed", facts: { fund: f.name, level: "over", over: -f.left } });
-  else if (percent >= 80) out.push({ ...base, key: `fundUsed:${f.id}:${f.fy}:80`, kind: "fundUsed", facts: { fund: f.name, level: "80", percent, left: f.left } });
-  const end = fyEnd(f.fy);
+  if (f.left < 0) out.push({ ...base, key: `fundUsed:${f.id}:${period}:over`, kind: "fundUsed", facts: { fund: f.name, level: "over", over: -f.left } });
+  else if (percent >= 80) out.push({ ...base, key: `fundUsed:${f.id}:${period}:80`, kind: "fundUsed", facts: { fund: f.name, level: "80", percent, left: f.left } });
+  const end = f.end ?? fyEnd(f.fy);
   const days = daysBetween(today, end);
   if (today <= end && days <= 100 && f.left > 0)
     out.push({ ...base, key: `yearEnd:${f.id}:${today.slice(0, 7)}`, kind: "yearEnd", facts: { fund: f.name, left: f.left, days }, sendFrom: morningFor(today, now), expiresAt: at(addDays(end, 1), MORNING) });
@@ -135,6 +141,8 @@ export interface DueTrip {
   private: boolean;
   place: string | null;
   startsAt: Date;
+  /** The time asked for by the organisers; none: the start. */
+  reachAt?: Date | null;
   endsAt: Date;
   /** When to leave; null = travel time not known. */
   leaveBy: Date | null;
@@ -151,17 +159,18 @@ const LEG_LEAD: Record<string, number> = { flight: 150, train: 75 };
 
 export function dueForTrip(t: DueTrip, now: Date, leadMinutes: number): Due | null {
   if (t.departed || (t.noTravel && !t.leg)) return null;
-  const ask = t.leg ? t.leg.departsAt.getTime() - (LEG_LEAD[t.leg.mode] ?? leadMinutes) * MIN : t.leaveBy ? t.leaveBy.getTime() - leadMinutes * MIN : t.startsAt.getTime() - 30 * MIN;
+  const due = t.reachAt ?? t.startsAt;
+  const ask = t.leg ? t.leg.departsAt.getTime() - (LEG_LEAD[t.leg.mode] ?? leadMinutes) * MIN : t.leaveBy ? t.leaveBy.getTime() - leadMinutes * MIN : due.getTime() - 30 * MIN;
   if (now.getTime() < ask || now >= t.endsAt) return null;
   return {
-    key: leftYetKey(t.programmeId, t.startsAt),
+    key: leftYetKey(t.programmeId, due),
     kind: "leftYet",
     programmeId: t.programmeId,
-    facts: { title: t.title, private: t.private, place: t.place, startsAt: t.startsAt.toISOString(), leaveBy: t.leg ? null : (t.leaveBy?.toISOString() ?? null), leg: t.leg ? (t.leg.mode === "flight" || t.leg.mode === "train" ? t.leg.mode : "other") : null, legAt: t.leg?.departsAt.toISOString() ?? null },
+    facts: { title: t.title, private: t.private, place: t.place, startsAt: due.toISOString(), leaveBy: t.leg ? null : (t.leaveBy?.toISOString() ?? null), leg: t.leg ? (t.leg.mode === "flight" || t.leg.mode === "train" ? t.leg.mode : "other") : null, legAt: t.leg?.departsAt.toISOString() ?? null },
     sendFrom: new Date(ask),
     expiresAt: t.endsAt,
-    // Once the programme has started nobody is asked for the first time.
-    fresh: now < (t.leg ? t.leg.departsAt : t.startsAt),
+    // Once they should be there nobody is asked for the first time.
+    fresh: now < (t.leg ? t.leg.departsAt : due),
   };
 }
 

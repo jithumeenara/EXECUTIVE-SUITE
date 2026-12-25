@@ -12,7 +12,7 @@ import { Tabs } from "@/components/ui/tabs";
 import { dmy, fmt, spanText } from "@/i18n/format";
 import { getDictionary } from "@/i18n/server";
 import { prisma } from "@/lib/db";
-import { fyLabel, rupees } from "@/lib/fund-sums";
+import { rupees } from "@/lib/fund-sums";
 import { termLeft } from "@/lib/term";
 import { todayKey } from "@/lib/time";
 import { activeFunds, fundOverview } from "@/server/funds";
@@ -27,7 +27,7 @@ export default signedIn(async function FundPage({ searchParams }: PageProps<"/fu
   const t = await getDictionary();
   const w = t.fund;
   const sp = await searchParams;
-  const tab = sp.tab === "term" ? "term" : "year";
+  const asked = sp.tab === "term" ? "term" : "year";
   const member = await getMember();
   const settings = (
     <Link href="/settings" className="head-btn press" aria-label={w.settings}>
@@ -68,10 +68,14 @@ export default signedIn(async function FundPage({ searchParams }: PageProps<"/fu
   const href = (k: { fund?: string; tab?: string }) => {
     const q = new URLSearchParams();
     if (funds.length > 1) q.set("fund", k.fund ?? chosen.id);
-    if ((k.tab ?? tab) === "term") q.set("tab", "term");
+    if ((k.tab ?? asked) === "term") q.set("tab", "term");
     const s = q.toString();
     return s ? `/fund?${s}` : "/fund";
   };
+  // One amount for the whole term: there is no "this year" to show beside it.
+  const whole = v.span.years === 0;
+  const tab = whole ? "term" : asked;
+  const yearly = v.span.years === 1;
   const fig = tab === "term" ? v.term : v.year;
   const missing = [
     v.year.ownLimit === null && v.termLimit.amount === null ? w.missingWhat.limits : null,
@@ -94,14 +98,16 @@ export default signedIn(async function FundPage({ searchParams }: PageProps<"/fu
             <FilterChips label={w.funds} current={chosen.id} chips={funds.map((f) => ({ key: f.id, label: f.name, href: href({ fund: f.id }) }))} />
           </div>
         ) : null}
-        <Tabs
-          label={w.title}
-          current={tab}
-          tabs={[
-            { key: "year", label: w.year, href: href({ tab: "year" }) },
-            { key: "term", label: w.term, href: href({ tab: "term" }) },
-          ]}
-        />
+        {whole ? null : (
+          <Tabs
+            label={w.title}
+            current={tab}
+            tabs={[
+              { key: "year", label: yearly ? w.year : v.span.label, href: href({ tab: "year" }) },
+              { key: "term", label: w.term, href: href({ tab: "term" }) },
+            ]}
+          />
+        )}
       </PageHeader>
       <PageBody>
         {missing.length ? (
@@ -113,9 +119,9 @@ export default signedIn(async function FundPage({ searchParams }: PageProps<"/fu
         {over ? <p className="fund-warn">{w.termOver}</p> : null}
 
         {tab === "term" ? <p className="fund-lines">{fmt(w.termLine, { from: dmy(member.from), to: dmy(member.to), left: left ? `${spanText(left, t.units)} ${w.left}` : w.over })}</p> : null}
-        <Balance label={tab === "term" ? w.leftTerm : fmt(w.leftIn, { fy: fyLabel(v.fy) })} figures={fig} t={t} />
+        <Balance label={tab === "term" ? w.leftTerm : fmt(w.leftIn, { fy: v.span.label })} figures={fig} t={t} />
         <FundBar figures={fig} />
-        <FundFigures figures={fig} limitLabel={tab === "term" ? w.termLimit : w.yearLimit} t={t} />
+        <FundFigures figures={fig} limitLabel={tab === "term" ? w.termLimit : yearly ? w.yearLimit : w.periodLimit} t={t} />
         <div className="fund-lines">
           {tab === "term" && v.termLimit.workedOut && v.termLimit.amount !== null ? <span>{w.workedOut}</span> : null}
           {tab === "year" && v.year.carriedIn > 0 ? <span>{fmt(w.carried, { amount: rupees(v.year.carriedIn) })}</span> : null}

@@ -44,7 +44,8 @@ export interface DayProgramme {
   kind: string;
   title: string;
   start: string;
-  end: string;
+  /** The time asked for by the organisers; null = at the start. */
+  reach: string | null;
   place: string | null;
   status: ShownStatus;
   /** Stored status: planned, attended, missed, cancelled or postponed. */
@@ -76,6 +77,7 @@ export interface ProgrammeRow {
   status: string;
   invitation: string | null;
   startsAt: Date;
+  reachAt?: Date | null;
   endsAt: Date;
   placeId: string | null;
   placeName: string | null;
@@ -93,7 +95,8 @@ export interface ProgrammeStats {
 export interface ProgrammeListLine {
   day: string;
   start: string;
-  end: string;
+  /** The time asked for by the organisers; null = at the start. */
+  reach: string | null;
   title: string;
   kind: string;
   place: string | null;
@@ -134,6 +137,8 @@ export interface FundWorkLine {
 export interface FundReport {
   id: string;
   name: string;
+  /** What the figures cover when that is not the year asked for: "2026-28", or "" for the whole term. */
+  covers: string | null;
   figures: FundLine;
   categories: (FundLine & { name: string; works: number })[];
   works: FundWorkLine[];

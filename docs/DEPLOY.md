@@ -1,6 +1,6 @@
 # Putting Executive Suite (MP / MLA edition) on the test server
 
-Not yet run on a server (25 Dec 2026). Do the steps in order, and stop at the first problem.
+First run on the test server on 25 Dec 2026. Do the steps in order, and stop at the first problem.
 Run every command on the server, as a user who may use `sudo`. The files are in `deploy/`.
 
 What stays as it is: password login for SSH, the other service on port 7860, the firewall's

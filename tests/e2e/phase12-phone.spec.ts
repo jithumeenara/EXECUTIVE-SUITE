@@ -23,7 +23,7 @@ async function paths(): Promise<string[]> {
   ]);
   const today = new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10);
   return [
-    "/", "/?tab=answers", "/calendar", `/calendar/${today}`, "/programmes", "/programmes?f=invitations", "/programmes/new", "/programmes/link", "/fund", "/fund/work/new", "/map", "/more", "/profile", "/todo", "/setup",
+    "/", "/?tab=answers", "/calendar", `/calendar/${today}`, "/programmes", "/programmes?f=invitations", "/programmes/new", "/programmes/link", "/fund", "/fund/work/new", "/map", "/more", "/profile", "/profile/me", "/todo", "/setup", "/settings/bases",
     "/reports", "/reports?r=day", "/reports?r=programmes", "/reports?r=funds", "/reports?r=answers",
     "/settings", "/settings/member", "/settings/election", "/settings/funds", "/settings/funds/new", "/settings/stages", "/settings/stages/new", "/settings/officers", "/settings/officers/new", "/settings/people", "/settings/people/new", "/settings/telegram", "/settings/password", "/settings/security",
     ...(programme ? [`/programmes/${programme}`, `/programmes/${programme}/edit`, `/programmes/${programme}/trip`] : []),

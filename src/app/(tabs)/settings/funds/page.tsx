@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { signedIn } from "@/components/page-boundary";
+import { Icon } from "@/components/ui/icons";
 import { ListBox, ListRow } from "@/components/ui/list-box";
 import { BackLink, Empty, PageBody, PageHeader } from "@/components/ui/page";
 import { fmt } from "@/i18n/format";
@@ -16,29 +17,29 @@ export default signedIn(async function FundsPage() {
   const funds = await fundList(fyOf(todayKey()));
   return (
     <>
-      <PageHeader title={f.funds} leading={<BackLink href="/settings" label={t.common.back} />} />
+      <PageHeader title={f.funds} leading={<BackLink href="/settings?tab=funds" label={t.common.back} />} />
       <PageBody>
         {funds.length === 0 ? (
           <Empty>{f.noFunds}</Empty>
         ) : (
-          <ListBox>
+          <ListBox spaced>
             {funds.map((x) => (
               <ListRow
                 key={x.id}
-                href={`/settings/funds/${x.id}`}
+                href={`/settings/funds/${x.id}`} icon="fund" tone="green"
                 title={
                   <>
                     {x.name}
                     {x.active ? null : <span className="tag tag-off">{f.off}</span>}
                   </>
                 }
-                note={x.year === null ? f.fundsNoteNone : fmt(f.fundsNote, { amount: rupees(x.year), earlier: rupees(x.earlier) })}
+                note={x.amount === null ? f.fundsNoteNone : fmt(f.fundsNote, { period: x.period || f.wholeTerm, amount: rupees(x.amount), earlier: rupees(x.earlier) })}
               />
             ))}
           </ListBox>
         )}
         <Link href="/settings/funds/new" className="fs-add">
-          + {f.addFund}
+          <Icon name="add" /> {f.addFund}
         </Link>
       </PageBody>
     </>

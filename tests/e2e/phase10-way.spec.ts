@@ -220,7 +220,7 @@ test("the programme, the day and Today show them; a phone has no sideways scroll
   const clean = noConsoleErrors(page);
   await page.setViewportSize({ width: 360, height: 800 });
   const first = await id(`SELECT "id" FROM "programmes" WHERE "title" = $1`, [name("first")]);
-  for (const [path, title] of [[`/programmes/${first}`, "Our works near here"], [`/calendar/${day}`, "Our works on the way"]]) {
+  for (const [path, title] of [[`/programmes/${first}?tab=travel`, "Our works near here"], [`/calendar/${day}`, "Our works on the way"]]) {
     await page.goto(path);
     const box = page.getByRole("region", { name: title });
     await expect(box).toContainText(name("three"));

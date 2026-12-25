@@ -1,6 +1,8 @@
 "use client";
 
-import { createContext, startTransition, useActionState, useContext, type FormEvent, type ReactNode } from "react";
+import { createContext, startTransition, useActionState, useContext, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { IconTile } from "@/components/ui/icons";
+import { Popup } from "@/components/ui/popup";
 import type { ActionResult, ActionState } from "@/lib/action-result";
 import { useT } from "@/i18n/client";
 
@@ -14,10 +16,12 @@ const Invalid = createContext<readonly string[]>([]);
 /** Fields the server marked (aria-invalid). */
 export const useInvalid = (name: string) => useContext(Invalid).includes(name);
 
-export function Answer({ state }: { state: ActionState }) {
+export function Answer({ state, names }: { state: ActionState; names?: Record<string, string> }) {
   const t = useT();
   if (!state?.say) return <p className="form-answer" aria-live="polite" />;
-  const lines = !state.ok ? state.lines : undefined;
+  // Several fields left empty: their names are listed.
+  const missing = !state.ok && names && state.fields && state.fields.length > 1 ? state.fields.flatMap((f) => names[f] ?? []) : undefined;
+  const lines = !state.ok ? (state.lines ?? missing) : undefined;
   return (
     <div className={`form-answer ${state.ok ? "is-ok" : "is-error"}`} role={state.ok ? "status" : "alert"}>
       <p>{t.refusals[state.say]}</p>
@@ -34,8 +38,10 @@ export function Answer({ state }: { state: ActionState }) {
 
 /**
  * A form with fields, one main button and the answer under it. With `keep`, the fields keep what
- * was typed after a refusal (the form is sent by script, not reset). When the server asks
- * (`confirm`), a second button posts the same form again with anyway=1.
+ * was typed after a refusal (the form is sent by script, not reset). With `anyway`, a refusal (a
+ * clash with the day, something left empty) comes as a message over the page: OK closes it and goes
+ * to the first field marked. When the server asks (`confirm`), the message has a second button that
+ * posts the same form again with anyway=1.
  */
 export function ActionForm({
   action,
@@ -46,6 +52,7 @@ export function ActionForm({
   secondary,
   keep = false,
   anyway,
+  names,
 }: {
   action: Action;
   submit: string;
@@ -55,7 +62,12 @@ export function ActionForm({
   secondary?: ReactNode;
   keep?: boolean;
   anyway?: string;
+  /** The fields' names, for the message that lists what is left empty. */
+  names?: Record<string, string>;
 }) {
+  const t = useT();
+  const form = useRef<HTMLFormElement>(null);
+  const [seen, setSeen] = useState<ActionState>(null);
   const [state, run, pending] = useActionState(action, null);
   const onSubmit = keep
     ? (e: FormEvent<HTMLFormElement>) => {
@@ -66,16 +78,32 @@ export function ActionForm({
         startTransition(() => run(data));
       }
     : undefined;
-  const ask = !!anyway && !!state && !state.ok && state.confirm;
+  const refused = anyway && state && !state.ok ? state : null;
+  const close = () => {
+    setSeen(state);
+    // After the message has gone and given the focus back.
+    requestAnimationFrame(() => form.current?.querySelector<HTMLElement>("input[aria-invalid=true]:not([type=hidden]), textarea[aria-invalid=true], fieldset[aria-invalid=true] input")?.focus());
+  };
   return (
-    <form action={keep ? undefined : run} onSubmit={onSubmit} className={`form ${className ?? ""}`} aria-busy={pending || undefined} noValidate encType={keep ? "multipart/form-data" : undefined}>
+    <form ref={form} action={keep ? undefined : run} onSubmit={onSubmit} className={`form ${className ?? ""}`} aria-busy={pending || undefined} noValidate encType={keep ? "multipart/form-data" : undefined}>
       <Invalid value={state && !state.ok ? (state.fields ?? []) : []}>{children}</Invalid>
-      <Answer state={state} />
-      {ask ? (
-        <button type="submit" name="anyway" value="1" className="btn-big btn-sec" disabled={pending}>
-          {pending ? working : anyway}
-        </button>
+      {anyway ? (
+        <Popup open={!!refused && seen !== state} onClose={close} label={refused ? t.refusals[refused.say] : ""}>
+          <IconTile name="warn" tone={refused?.confirm ? "yellow" : "red"} />
+          <Answer state={state} names={names} />
+          <div className="popup-btns">
+            <button type="button" className="btn-big btn-pri" disabled={pending} onClick={close}>
+              {t.common.ok}
+            </button>
+            {refused?.confirm ? (
+              <button type="submit" name="anyway" value="1" className="btn-big btn-sec" disabled={pending}>
+                {pending ? working : anyway}
+              </button>
+            ) : null}
+          </div>
+        </Popup>
       ) : null}
+      {refused ? null : <Answer state={state} names={names} />}
       <button type="submit" className="btn-big btn-pri" disabled={pending}>
         {pending ? working : submit}
       </button>

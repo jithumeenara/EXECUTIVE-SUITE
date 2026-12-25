@@ -2,7 +2,7 @@ import "server-only";
 import { prisma } from "@/lib/db";
 import { shownStatus, onSchedule } from "@/lib/programme-rules";
 import { allFundsTotals, activeFunds, fundOverview } from "@/server/funds";
-import type { Figures } from "@/lib/fund-sums";
+import { samePeriod, type Figures } from "@/lib/fund-sums";
 import type { Period } from "@/lib/report-params";
 import {
   type AlertRow,
@@ -55,6 +55,7 @@ export async function daySheet(day: string, now: Date): Promise<DaySheetData> {
       status: true,
       invitation: true,
       startsAt: true,
+      reachAt: true,
       endsAt: true,
       place: { select: { name: true } },
       trip: {
@@ -88,7 +89,7 @@ export async function daySheet(day: string, now: Date): Promise<DaySheetData> {
         kind: r.kind,
         title: r.title,
         start: hm(r.startsAt),
-        end: hm(r.endsAt),
+        reach: r.reachAt ? hm(r.reachAt) : null,
         place: r.place?.name ?? null,
         status: shownStatus(r, now) as ShownStatus,
         stored: r.status,
@@ -138,15 +139,15 @@ export async function programmesReport(period: Pick<Period, "from" | "to">, now:
     where: { ...NOT_PRIVATE, ...SCHEDULED, startsAt: { gte: istDayRange(period.from).start, lt: istDayRange(period.to).end } },
     orderBy: [{ startsAt: "asc" }, { createdAt: "asc" }],
     take: PROGRAMMES_COUNTED + 1,
-    select: { id: true, kind: true, title: true, status: true, invitation: true, startsAt: true, endsAt: true, placeId: true, place: { select: { name: true } } },
+    select: { id: true, kind: true, title: true, status: true, invitation: true, startsAt: true, reachAt: true, endsAt: true, placeId: true, place: { select: { name: true } } },
   });
   const capped = rows.length > PROGRAMMES_COUNTED;
-  const kept: ProgrammeRow[] = rows.slice(0, PROGRAMMES_COUNTED).map((r) => ({ id: r.id, kind: r.kind, title: r.title, status: r.status, invitation: r.invitation, startsAt: r.startsAt, endsAt: r.endsAt, placeId: r.placeId, placeName: r.place?.name ?? null }));
+  const kept: ProgrammeRow[] = rows.slice(0, PROGRAMMES_COUNTED).map((r) => ({ id: r.id, kind: r.kind, title: r.title, status: r.status, invitation: r.invitation, startsAt: r.startsAt, reachAt: r.reachAt, endsAt: r.endsAt, placeId: r.placeId, placeName: r.place?.name ?? null }));
   const counted = kept.filter(countable);
   const list: ProgrammeListLine[] = counted.slice(0, LIST_MAX).map((p) => ({
     day: istDateKey(p.startsAt),
     start: hm(p.startsAt),
-    end: hm(p.endsAt),
+    reach: p.reachAt ? hm(p.reachAt) : null,
     title: p.title,
     kind: p.kind,
     place: p.placeName,
@@ -166,10 +167,11 @@ export async function fundsReport(period: Period, term: { from: string; to: stri
   const out: FundReport[] = views.map((v) => {
     const names = new Map(v.categories.map((c) => [c.id, c.name]));
     // The works of the year asked for, or of the whole term.
-    const inPeriod = v.works.filter((w) => wholeTerm || w.fy === v.fy);
+    const inPeriod = v.works.filter((w) => wholeTerm || samePeriod(v.span, w.fy, v.fy));
     return {
       id: v.id,
       name: v.name,
+      covers: wholeTerm || v.span.years === 1 ? null : v.span.label,
       figures: line(wholeTerm ? v.term : v.year),
       categories: v.categories.map((c) => ({ name: c.name, works: c.count, ...line(c.figures) })),
       works: inPeriod.slice(0, WORKS_MAX).map((w) => ({

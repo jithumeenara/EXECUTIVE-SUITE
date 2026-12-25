@@ -1,7 +1,7 @@
 import "server-only";
 import { prisma } from "@/lib/db";
 import { FIELD, openField } from "@/lib/field-crypto";
-import { onSchedule, shownStatus } from "@/lib/programme-rules";
+import { onSchedule, shownStatus, dueAt, nextByDue } from "@/lib/programme-rules";
 import { istDateKey, istDayRange, toInputDateTime } from "@/lib/time";
 import type { Status } from "@/components/ui/status";
 import { clashTitles } from "@/server/programme-plan";
@@ -17,7 +17,8 @@ export interface ProgrammeCard {
   title: string;
   date: string;
   start: string;
-  end: string;
+  /** The time asked for by the organisers; null = at the start. */
+  reach: string | null;
   place: string | null;
   status: Status;
   stored: string;
@@ -33,6 +34,7 @@ const cardSelect = {
   kind: true,
   title: true,
   startsAt: true,
+  reachAt: true,
   endsAt: true,
   status: true,
   invitation: true,
@@ -47,6 +49,7 @@ type CardRow = {
   kind: string;
   title: string;
   startsAt: Date;
+  reachAt: Date | null;
   endsAt: Date;
   status: string;
   invitation: string | null;
@@ -63,7 +66,7 @@ export function toCard(r: CardRow, now: Date): ProgrammeCard {
     title: r.title,
     date: istDateKey(r.startsAt),
     start: hm(r.startsAt),
-    end: hm(r.endsAt),
+    reach: r.reachAt ? hm(r.reachAt) : null,
     place: r.place?.name ?? null,
     status: shownStatus(r, now),
     stored: r.status,
@@ -149,7 +152,7 @@ export async function openInvitations(now: Date): Promise<InvitationCard[]> {
   return Promise.all(
     rows.map(async (r) => ({
       ...toCard(r, now),
-      clashes: await clashTitles(prisma, { id: r.id, title: r.title, startsAt: r.startsAt, endsAt: r.endsAt, placeId: r.placeId }),
+      clashes: await clashTitles(prisma, { id: r.id, title: r.title, startsAt: r.startsAt, reachAt: r.reachAt, endsAt: r.endsAt, placeId: r.placeId }),
       phone: openField(r.contactPhoneSealed, FIELD.programmeContactPhone),
     })),
   );
@@ -204,18 +207,20 @@ export async function programmeFull(id: string, now: Date): Promise<ProgrammeFul
     todos: p.todos.map((t) => ({ id: t.id, text: t.text, dueOn: t.dueOn ? t.dueOn.toISOString().slice(0, 10) : null, done: t.doneAt !== null })),
     last: last ? { name: last.actorName, at: last.createdAt } : null,
     onSchedule: onSchedule(p),
-    clashes: p.invitation === "open" ? await clashTitles(prisma, { id: p.id, title: p.title, startsAt: p.startsAt, endsAt: p.endsAt, placeId: p.placeId }) : [],
+    clashes: p.invitation === "open" ? await clashTitles(prisma, { id: p.id, title: p.title, startsAt: p.startsAt, reachAt: p.reachAt, endsAt: p.endsAt, placeId: p.placeId }) : [],
   };
 }
 
-/** The next programme on the schedule that has not started yet. */
+/** The next programme on the schedule: the first one to be at from now. */
 export async function nextProgramme(now: Date) {
-  const p = await prisma.programme.findFirst({
-    where: { startsAt: { gt: now }, status: "planned", ...scheduled },
+  const list = await prisma.programme.findMany({
+    where: { AND: [{ OR: [{ startsAt: { gt: now } }, { reachAt: { gt: now } }] }, scheduled], status: "planned" },
     orderBy: { startsAt: "asc" },
-    select: { id: true, title: true, kind: true, startsAt: true },
+    take: 50,
+    select: { id: true, title: true, kind: true, startsAt: true, reachAt: true },
   });
-  return p ? { ...p, date: istDateKey(p.startsAt) } : null;
+  const p = nextByDue(list, now);
+  return p ? { ...p, due: dueAt(p), date: istDateKey(p.startsAt) } : null;
 }
 
 export interface TodoRow {

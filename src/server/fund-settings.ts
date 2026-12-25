@@ -3,7 +3,7 @@ import { done, refuse, type ActionResult } from "@/lib/action-result";
 import { actorOf, type CurrentUser } from "@/lib/current-user";
 import { prisma } from "@/lib/db";
 import { amountOf, cleanText, dayOf, isUnique } from "@/lib/fund-input";
-import { earlierProblem, fyLabel, fyOf, rupees, termYears, type Earlier } from "@/lib/fund-sums";
+import { earlierProblem, fyOf, periodLabel, periodStarts, rupees, spanOf, termYears, type Earlier, type Span } from "@/lib/fund-sums";
 import { todayKey } from "@/lib/time";
 import { daysBetween } from "@/lib/work-rules";
 import { audit } from "@/server/audit";
@@ -17,11 +17,16 @@ type Json = Record<string, string | number | boolean | null | Record<string, str
 const money = (p: bigint | number | null) => (p === null ? null : rupees(Number(p)));
 const dbDay = (d: string) => new Date(`${d}T00:00:00Z`);
 
+/** For the history. */
+const SPAN_WORDS = { 0: "whole term", 1: "each year", 2: "every 2 years", 3: "every 3 years" } as const;
+
 export interface FundInput {
   id?: string;
   version?: string;
   name: unknown;
-  /** Financial year → typed amount. */
+  /** What one amount covers: "1", "2" or "3" financial years, "0" the whole term. The office chooses. */
+  span: unknown;
+  /** First financial year of a period → typed amount. */
   years: Record<number, unknown>;
   termLimit: unknown;
   carryForward: boolean;
@@ -39,7 +44,15 @@ export async function saveFund(by: CurrentUser, input: FundInput): Promise<{ r: 
   if (name.length > 120) return { r: refuse("invalid", ["name"]) };
   const note = cleanText(input.note, 1000) || null;
   if (note && note.length > 1000) return { r: refuse("invalid", ["note"]) };
-  const allowed = termYears(member.from, member.to);
+  // Never a default: the person says what the amount is for.
+  if (typeof input.span !== "string" || !/^[0-3]$/.test(input.span)) return { r: refuse("spanMissing", ["span"]) };
+  const spanYears = Number(input.span);
+  const term = termYears(member.from, member.to);
+  // The 2 or 3 years keep the year they are counted from, also when the term changes.
+  const kept = input.id ? await prisma.fund.findUnique({ where: { id: input.id }, select: { span: true, spanFrom: true } }) : null;
+  const span: Span = spanOf(spanYears, spanYears < 2 ? null : kept?.span === spanYears && kept.spanFrom !== null ? kept.spanFrom : term[0]);
+  // One amount for the whole term: the amounts by year are not on the form and stay as they are.
+  const allowed = spanYears === 0 ? [] : periodStarts(span, term);
   const years: { fy: number; amount: number }[] = [];
   for (const fy of allowed) {
     const a = amountOf(input.years[fy]);
@@ -60,6 +73,8 @@ export async function saveFund(by: CurrentUser, input: FundInput): Promise<{ r: 
           data: {
             name,
             note,
+            span: span.years,
+            spanFrom: span.from,
             termLimit: termLimit === null ? null : BigInt(termLimit),
             carryForward: input.carryForward,
             overTakesNext: input.overTakesNext,
@@ -74,7 +89,8 @@ export async function saveFund(by: CurrentUser, input: FundInput): Promise<{ r: 
         });
         const after: Json = {
           name,
-          years: Object.fromEntries(years.map((y) => [fyLabel(y.fy), rupees(y.amount)])),
+          span: SPAN_WORDS[span.years],
+          years: Object.fromEntries(years.map((y) => [periodLabel(span, y.fy), rupees(y.amount)])),
           termLimit: money(termLimit),
           carryForward: input.carryForward,
           overTakesNext: input.overTakesNext,
@@ -83,8 +99,8 @@ export async function saveFund(by: CurrentUser, input: FundInput): Promise<{ r: 
         await audit(tx, actorOf(by), "app", { action: "fund.create", entityType: "fund", entityId: f.id, summary: `Fund added: ${name}`, after });
         return { r: done("fundAdded"), id: f.id };
       }
-      const [cur] = await tx.$queryRaw<{ name: string; note: string | null; termLimit: bigint | null; carryForward: boolean; overTakesNext: boolean; openingFy: number | null; openingAmount: bigint | null; version: number }[]>`
-        SELECT "name", "note", "termLimit", "carryForward", "overTakesNext", "openingFy", "openingAmount", "version" FROM "funds" WHERE "id" = ${input.id}::uuid FOR UPDATE`;
+      const [cur] = await tx.$queryRaw<{ name: string; note: string | null; span: number; spanFrom: number | null; termLimit: bigint | null; carryForward: boolean; overTakesNext: boolean; openingFy: number | null; openingAmount: bigint | null; version: number }[]>`
+        SELECT "name", "note", "span", "spanFrom", "termLimit", "carryForward", "overTakesNext", "openingFy", "openingAmount", "version" FROM "funds" WHERE "id" = ${input.id}::uuid FOR UPDATE`;
       if (!cur) return { r: refuse("gone") };
       if (String(cur.version) !== String(input.version)) return { r: refuse("stale") };
       const oldYears = await tx.fundYear.findMany({ where: { fundId: input.id }, select: { fy: true, amount: true } });
@@ -98,18 +114,28 @@ export async function saveFund(by: CurrentUser, input: FundInput): Promise<{ r: 
       };
       change("name", cur.name, name);
       if (cur.note !== note) change("note", cur.note ? "given" : null, note ? "changed" : null);
+      const oldSpan = spanOf(cur.span, cur.spanFrom);
+      const spanChanged = oldSpan.years !== span.years;
+      change("span", SPAN_WORDS[oldSpan.years], SPAN_WORDS[span.years]);
       change("termLimit", money(cur.termLimit), money(termLimit));
       change("carryForward", cur.carryForward, input.carryForward);
       change("overTakesNext", cur.overTakesNext, input.overTakesNext);
       change("opening", money(cur.openingAmount), money(opening));
-      // Only the years of the term are on the form; a year outside it is left as it is.
-      for (const fy of allowed) {
-        const was = oldYears.find((y) => y.fy === fy);
-        const now = years.find((y) => y.fy === fy);
-        change(fyLabel(fy), was ? money(was.amount) : null, now ? rupees(now.amount) : null);
-      }
+      // Only the periods of the term are on the form; an amount outside it is left as it is.
+      const gone = spanChanged && spanYears !== 0 ? oldYears.filter((y) => term.includes(y.fy) || allowed.includes(y.fy)).map((y) => y.fy) : allowed;
+      if (spanChanged && spanYears !== 0) {
+        // Amounts for another length of time mean something else: the new ones take their place, the
+        // history keeps the old ones.
+        for (const y of oldYears.filter((o) => gone.includes(o.fy))) before[`${SPAN_WORDS[oldSpan.years]} ${periodLabel(oldSpan.years === 0 ? spanOf(1, null) : oldSpan, y.fy)}`] = money(y.amount);
+        for (const y of years) after[`${SPAN_WORDS[span.years]} ${periodLabel(span, y.fy)}`] = rupees(y.amount);
+      } else
+        for (const fy of allowed) {
+          const was = oldYears.find((y) => y.fy === fy);
+          const now = years.find((y) => y.fy === fy);
+          change(periodLabel(span, fy), was ? money(was.amount) : null, now ? rupees(now.amount) : null);
+        }
       if (Object.keys(after).length === 0 && cur.note === note) return { r: done("saved") };
-      await tx.fundYear.deleteMany({ where: { fundId: input.id, fy: { in: allowed }, NOT: { fy: { in: years.map((y) => y.fy) } } } });
+      await tx.fundYear.deleteMany({ where: { fundId: input.id, fy: { in: gone }, NOT: { fy: { in: years.map((y) => y.fy) } } } });
       for (const y of years) {
         await tx.fundYear.upsert({ where: { fundId_fy: { fundId: input.id, fy: y.fy } }, create: { fundId: input.id, fy: y.fy, amount: BigInt(y.amount) }, update: { amount: BigInt(y.amount) } });
       }
@@ -118,11 +144,13 @@ export async function saveFund(by: CurrentUser, input: FundInput): Promise<{ r: 
         data: {
           name,
           note,
+          span: span.years,
+          spanFrom: span.from,
           termLimit: termLimit === null ? null : BigInt(termLimit),
           carryForward: input.carryForward,
           overTakesNext: input.overTakesNext,
-          // The year the opening balance is brought into is kept from when it was first typed.
-          openingFy: opening === null ? null : (cur.openingFy ?? thisFy),
+          // The year the opening balance is brought into is kept from when it was typed for this length.
+          openingFy: opening === null ? null : spanChanged ? thisFy : (cur.openingFy ?? thisFy),
           openingAmount: opening === null ? null : BigInt(opening),
           version: { increment: 1 },
           updatedById: by.id,
@@ -149,6 +177,8 @@ export async function switchFund(by: CurrentUser, id: string, active: boolean): 
 }
 
 export interface EarlierInput {
+  /** What one amount covered on the page that was shown. */
+  span: unknown;
   fundId: string;
   version: string;
   mode: unknown;
@@ -181,8 +211,15 @@ export async function saveEarlier(by: CurrentUser, input: EarlierInput): Promise
   }
   const fy = fyOf(todayKey());
   return prisma.$transaction(async (tx) => {
-    const [fund] = await tx.$queryRaw<{ name: string }[]>`SELECT "name" FROM "funds" WHERE "id" = ${input.fundId}::uuid FOR UPDATE`;
+    const [fund] = await tx.$queryRaw<{ name: string; span: number }[]>`SELECT "name", "span" FROM "funds" WHERE "id" = ${input.fundId}::uuid FOR UPDATE`;
     if (!fund) return refuse("gone");
+    // "This period" meant another length of time when the page was opened.
+    if (String(fund.span) !== String(input.span)) return refuse("stale");
+    // With one amount for the whole term the part "of this year" is not on the form and counts for
+    // nothing: it is kept, but never more than its total.
+    const part = (all: number, thisYear: number) => (fund.span === 0 ? Math.min(all, thisYear) : thisYear);
+    nums.totalThisYear = part(nums.totalAll, nums.totalThisYear);
+    nums.unknownThisYear = part(nums.unknownAll, nums.unknownThisYear);
     const cur = await tx.fundEarlier.findUnique({ where: { fundId: input.fundId } });
     if (String(cur?.version ?? 0) !== String(input.version)) return refuse("stale");
     const cats = await tx.fundCategory.findMany({ where: { fundId: input.fundId }, select: { id: true, name: true, period: true } });
@@ -196,7 +233,7 @@ export async function saveEarlier(by: CurrentUser, input: EarlierInput): Promise
       if (all === "bad") return refuse("badAmount", [`c-all-${c.id}`]);
       if (thisYear === "bad") return refuse("badAmount", [`c-year-${c.id}`]);
       if (within === "bad") return refuse("badAmount", [`c-within-${c.id}`]);
-      byCategory[c.id] = { all: all ?? 0, thisYear: thisYear ?? 0, ...(within !== null ? { withinDates: within } : {}) };
+      byCategory[c.id] = { all: all ?? 0, thisYear: part(all ?? 0, thisYear ?? 0), ...(within !== null ? { withinDates: within } : {}) };
     }
     const unknown = { all: nums.unknownAll, thisYear: nums.unknownThisYear };
     // Both ways are checked, because both are kept.
@@ -211,7 +248,8 @@ export async function saveEarlier(by: CurrentUser, input: EarlierInput): Promise
     }
     const data = {
       mode,
-      fy: mode === "none" ? (cur?.fy ?? null) : fy,
+      // Not asked with one amount for the whole term: the part keeps the year it was typed for.
+      fy: mode === "none" ? (cur?.fy ?? null) : fund.span === 0 ? (cur?.fy ?? fy) : fy,
       totalAll: BigInt(nums.totalAll),
       totalThisYear: BigInt(nums.totalThisYear),
       unknownAll: BigInt(nums.unknownAll),

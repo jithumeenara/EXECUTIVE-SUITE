@@ -10,7 +10,7 @@ Old addresses that are merged redirect to the new home.
 | `/calendar` | Keep | കലണ്ടർ `/calendar` (month, week; day full screen `/calendar/<date>`) |
 | `/programmes` | Keep | പരിപാടികൾ `/programmes` |
 | `/programmes/new`, `/programmes/[id]/edit` | Keep | the one programme form |
-| `/programmes/[id]` | Keep | programme page, full screen |
+| `/programmes/[id]` | Keep | programme page, full screen; tabs Details, Travel, Promises |
 | `/programmes/[id]/brief` | Merge | programme page → Print (one-page brief) |
 | `/programmes/requests` | Remove | no approval step; history on the programme |
 | `/invitations`, `/invitations/new`, `/invitations/[id]`, `/invitations/[id]/edit` | Merge | പരിപാടികൾ → ക്ഷണങ്ങൾ; an invitation is a programme not decided yet |
@@ -29,7 +29,8 @@ Old addresses that are merged redirect to the new home.
 | `/settings` | Keep | സെറ്റിങ്സ് list |
 | `/settings/executives`, `/settings/executives/new`, `/settings/executives/[id]/edit` | Merge | one MP / MLA profile (Settings → MP / MLA, കാലാവധി; page പ്രൊഫൈൽ) |
 | `/settings/users`, `/settings/users/[id]`, `/settings/staff`, `/settings/staff/new`, `/settings/staff/[id]` | Merge | Settings → ആളുകളും വാഹനങ്ങളും (one list: people with or without a login, vehicles) |
-| `/settings/profile` | Keep | Settings → എന്റെ അക്കൗണ്ട് (own name, photo) |
+| `/settings/bases` | New | Settings → Home and office |
+| `/settings/profile` | Keep | `/profile/me`, second tab of പ്രൊഫൈൽ (own name, photo) |
 | `/settings/security` | Keep | Settings → സുരക്ഷ (password, two-step sign-in, signed-in devices with sign out) |
 | `/settings/telegram` | Keep | Settings → ടെലിഗ്രാം (link own chat, test) |
 | `/settings/alerts` | Keep | Settings → അലർട്ടുകൾ: own quiet hours and web push; who receives which alert is Global Admin only |

@@ -78,8 +78,8 @@ export function mayAnswer(kind: SentKind, a: AlertAnswer): boolean {
   }
 }
 
-/** One question for each start of a programme: another day or time asks anew. */
-export const leftYetKey = (programmeId: string, startsAt: Date) => `leftYet:${programmeId}:${startsAt.toISOString().slice(0, 16)}`;
+/** One question for each time to be there: another day or time asks anew. */
+export const leftYetKey = (programmeId: string, due: Date) => `leftYet:${programmeId}:${due.toISOString().slice(0, 16)}`;
 
 /** "fileStuck:x:0" → "fileStuck:x:0#1" → "…#2": the same question asked again later. */
 export function nextRound(key: string): string {

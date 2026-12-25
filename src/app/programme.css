@@ -44,7 +44,8 @@
     min-height: 46px;
     padding: 0 16px;
     border-radius: 23px;
-    background: var(--soft);
+    background: var(--btn);
+    color: var(--btnI);
     font-weight: 600;
     cursor: pointer;
     user-select: none;
@@ -107,8 +108,51 @@
   }
   .inf {
     border-top: 1px solid var(--line);
-    padding: 11px 0;
+    padding: 16px 0;
     font-size: 16px;
+  }
+  /* Buttons take the whole width again: beside the picture they would be too narrow for the words. */
+  @media (max-width: 639.98px) {
+    .inf-ic > div > .inf-btn,
+    .inf-ic > div > .inf-btns {
+      margin: 12px 0 0 -54px;
+      width: calc(100% + 54px);
+    }
+    .inf-ic .inf-btns > a.btn-big,
+    .inf-ic .inf-btns > a.btn-wa {
+      margin-top: 0;
+    }
+  }
+  /* A picture at the start says what a part is before it is read. */
+  .inf-ic {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 14px;
+    align-items: start;
+  }
+  .inf-ic > div > small,
+  .inf-go small {
+    display: block;
+    color: var(--mute);
+    font-size: 13px;
+    font-weight: 400;
+  }
+  .inf-ic > div > b,
+  .inf-go b {
+    display: block;
+    font-size: 17px;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+  }
+  .inf-go {
+    width: 100%;
+    grid-template-columns: auto minmax(0, 1fr) 18px;
+    align-items: center;
+    text-align: left;
+    color: var(--ink);
+  }
+  [role="tabpanel"] > .inf:first-child {
+    border-top: 0;
   }
   .inf-first {
     border-top: 0;
@@ -134,11 +178,15 @@
   }
   .inf-btns.has-wa {
     display: grid;
-    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
     gap: 8px;
   }
-  .inf-wa {
-    color: var(--doneI);
+  .inf-btns > a.btn-wa {
+    margin-top: 8px;
+    min-height: 44px;
+    font-size: 15px;
+    font-weight: 600;
+    padding: 6px 10px;
   }
   .inline-link {
     color: var(--putI);
@@ -322,8 +370,8 @@
     min-height: 50px;
   }
   .todo-add .btn-pri {
-    background: var(--soft);
-    color: var(--ink);
+    background: var(--btn);
+    color: var(--btnI);
   }
 
   /* ---- Decline sheet ---- */
@@ -512,7 +560,8 @@
     min-height: 44px;
     padding: 0 12px;
     border-radius: 12px;
-    background: var(--soft);
+    background: var(--btn);
+    color: var(--btnI);
     font-size: 14px;
     font-weight: 600;
   }

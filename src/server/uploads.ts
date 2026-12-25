@@ -56,6 +56,31 @@ export async function setMemberPhoto(by: CurrentUser, file: unknown): Promise<Ac
   }
 }
 
+/** A new photo on one's own profile: images only, and only ever the login's own row. */
+export async function setOwnPhoto(by: CurrentUser, file: unknown): Promise<ActionResult> {
+  const p = await prepared(file);
+  if (!p.ok) return p.r;
+  if (p.file.contentType === "application/pdf") return refuse("photoOnly", ["file"]);
+  const key = await storeFile(p.file);
+  let drop: string | null = key;
+  try {
+    const r = await prisma.$transaction(async (tx) => {
+      const [u] = await tx.$queryRaw<{ photoKey: string | null }[]>`SELECT "photoKey" FROM "user" WHERE "id" = ${by.id} FOR UPDATE`;
+      if (!u) return { r: refuse("gone"), drop: key };
+      // The same photo sent again (a second tap) changes nothing.
+      const before = u.photoKey ? await readStoredFile(u.photoKey) : null;
+      if (before && createHash("sha256").update(before).digest("hex") === p.file.sha256) return { r: done("photoSaved"), drop: key };
+      await tx.user.update({ where: { id: by.id }, data: { photoKey: key, photoType: p.file.contentType, photoAt: new Date() } });
+      await audit(tx, actorOf(by), "app", { action: "login.photo", entityType: "user", entityId: by.id, summary: `${by.name}: own photo changed` });
+      return { r: done("photoSaved"), drop: u.photoKey };
+    });
+    drop = r.drop;
+    return r.r;
+  } finally {
+    if (drop) await removeStoredFile(drop);
+  }
+}
+
 /** A document of a work (an order, an estimate, a site photo). */
 export async function addWorkFile(by: CurrentUser, workId: string, file: unknown): Promise<ActionResult> {
   const p = await prepared(file);

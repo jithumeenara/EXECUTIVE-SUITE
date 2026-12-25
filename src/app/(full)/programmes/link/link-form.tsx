@@ -1,5 +1,6 @@
 "use client";
 
+import { WhatsAppLink } from "@/components/ui/contact";
 import { useActionState, useState } from "react";
 import { Answer, Field } from "@/components/form";
 import { useLocale, useT } from "@/i18n/client";
@@ -41,9 +42,9 @@ export function LinkForm({ id, member }: { id: string; member: string | null }) 
           <small>{fmt(w.readyHint, { time })}</small>
         </p>
         <input className="input" readOnly aria-label={w.address} value={url} onFocus={(e) => e.currentTarget.select()} />
-        <a className="btn-big btn-pri" href={`https://wa.me/?text=${encodeURIComponent(text)}`} target="_blank" rel="noopener noreferrer">
+        <WhatsAppLink to="" text={text}>
           {w.whatsapp}
-        </a>
+        </WhatsAppLink>
         <button type="button" className="btn-big btn-sec" onClick={copy}>
           {copied ? t.prog.copied : t.prog.copy}
         </button>

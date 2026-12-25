@@ -78,8 +78,8 @@ export function programmesSheets(r: ProgrammesReportData, w: Words, t: Dictionar
       name: w.sheetList,
       widths: [10, 8, 8, 36, 14, 26, 14],
       rows: safe([
-        [w.cols.date, w.cols.start, w.cols.end, w.cols.title, w.cols.type, w.cols.place, w.cols.status],
-        ...r.list.map((p) => [dmy(p.day), p.start, p.end, p.title, kind(p.kind), p.place, w.bucket[p.bucket]]),
+        [w.cols.date, w.cols.start, w.cols.reach, w.cols.title, w.cols.type, w.cols.place, w.cols.status],
+        ...r.list.map((p) => [dmy(p.day), p.start, p.reach ?? "", p.title, kind(p.kind), p.place, w.bucket[p.bucket]]),
         ...(r.notListed > 0 ? [[fmt(w.notListed, { n: r.notListed })]] : []),
       ]),
     },
@@ -96,8 +96,8 @@ export function fundsSheets(r: FundsReportData, w: Words): Sheet[] {
       widths: [28, 16, 16, 16, 16, 16, 16],
       rows: safe([
         [w.cols.fund, ...head],
-        ...r.funds.map((f) => [f.name, ...fundCells(f.figures)]),
-        ...(r.all ? [[w.allFunds, ...fundCells(r.all)]] : []),
+        ...r.funds.map((f) => [f.covers === null ? f.name : `${f.name} (${f.covers || w.wholeTerm})`, ...fundCells(f.figures)]),
+        ...(r.all ? [[r.funds.some((f) => f.covers !== null) ? `${w.allFunds} *` : w.allFunds, ...fundCells(r.all)], ...(r.funds.some((f) => f.covers !== null) ? [[`* ${w.notAllYearly}`]] : [])] : []),
       ]),
     },
     {

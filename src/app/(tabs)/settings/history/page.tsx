@@ -16,19 +16,21 @@ export default signedIn(async function HistoryPage({ searchParams }: PageProps<"
   const q = await searchParams;
   const who = typeof q.who === "string" && q.who.length <= 64 ? q.who : "";
   const before = typeof q.before === "string" && !Number.isNaN(Date.parse(q.before)) ? new Date(q.before) : null;
-  const people = await prisma.user.findMany({ orderBy: { name: "asc" }, select: { id: true, name: true } });
+  const people = await prisma.user.findMany({ orderBy: { name: "asc" }, select: { id: true, name: true, username: true } });
   const rows = await prisma.auditLog.findMany({
     where: { ...(who === "app" ? { actorKind: "app" } : who ? { actorId: who } : {}), ...(before ? { createdAt: { lt: before } } : {}) },
     orderBy: { createdAt: "desc" },
     take: PAGE + 1,
-    select: { id: true, createdAt: true, actorKind: true, actorName: true, channel: true, summary: true },
+    select: { id: true, createdAt: true, actorKind: true, actorId: true, actorName: true, channel: true, summary: true },
   });
+  // A name can be changed by its owner; the user name cannot.
+  const userNames = new Map(people.map((p) => [p.id, p.username]));
   const more = rows.length > PAGE;
   const shown = rows.slice(0, PAGE);
   const href = (id: string) => (id ? `/settings/history?who=${encodeURIComponent(id)}` : "/settings/history");
   return (
     <>
-      <PageHeader title={w.title} leading={<BackLink href="/settings" label={t.common.back} />}>
+      <PageHeader title={w.title} leading={<BackLink href="/settings?tab=admin" label={t.common.back} />}>
         <FilterChips
           label={w.title}
           current={who}
@@ -43,6 +45,7 @@ export default signedIn(async function HistoryPage({ searchParams }: PageProps<"
             {shown.map((r) => (
               <div key={r.id} className="history-row">
                 <b>{r.actorKind === "app" ? w.app : r.actorName}</b>
+                {r.actorId && userNames.get(r.actorId) ? <small className="history-user"> · {userNames.get(r.actorId)}</small> : null}
                 {r.channel === "telegram" ? <span className="tag">{w.telegram}</span> : null}
                 <p>{r.summary}</p>
                 <small>{formatDateTime(r.createdAt)}</small>

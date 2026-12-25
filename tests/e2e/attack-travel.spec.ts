@@ -25,7 +25,7 @@ test("travel actions refuse a visitor, a non-driver, a stale sheet, too many peo
 
   // A real save from the sheet, captured.
   const page = await signedInPage(browser, "one");
-  await page.goto(`/programmes/${pid}`);
+  await page.goto(`/programmes/${pid}?tab=travel`);
   await page.getByRole("button", { name: "Change the driver, vehicle and people going along" }).click();
   const sheet = page.getByRole("dialog", { name: "Travel and people" });
   await sheet.getByRole("radio", { name: `E2E Atk driver ${tag}` }).check();

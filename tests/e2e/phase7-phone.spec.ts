@@ -21,7 +21,14 @@ async function checkReachable(page: Page) {
   await expect(file).toHaveAttribute("accept", /image\//);
   expect(await file.getAttribute("capture")).toBeNull();
   expect(await file.evaluate((el) => parseFloat(getComputedStyle(el).fontSize))).toBeGreaterThanOrEqual(16);
-  const boxes = [file, ...(await sheet.getByRole("button").all())];
+  // The file field itself is hidden from sight; the box that is tapped opens the phone's chooser.
+  const box = sheet.locator(".fp-zone");
+  await expect(box).toBeVisible();
+  const [chooser] = await Promise.all([page.waitForEvent("filechooser"), box.tap()]);
+  expect(await chooser.element().evaluate((el) => (el as HTMLElement).id)).toBe("file");
+  expect(await file.getAttribute("capture")).toBeNull();
+  const boxes = await sheet.locator("button").all();
+  expect(boxes.length).toBeGreaterThanOrEqual(3);
   for (const el of boxes) {
     await el.scrollIntoViewIfNeeded();
     const b = await el.boundingBox();

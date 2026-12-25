@@ -2,6 +2,7 @@ import { io } from "next/cache";
 import Link from "next/link";
 import "@/app/profile.css";
 import { ProfileCover } from "@/components/profile-cover";
+import { initials, ProfileTabs } from "@/components/profile-tabs";
 import { Icon } from "@/components/ui/icons";
 import { signedIn } from "@/components/page-boundary";
 import { ListBox } from "@/components/ui/list-box";
@@ -20,15 +21,6 @@ import { submitMemberPhoto } from "./actions";
 
 // പ്രൊഫൈൽ (app-09, app-10; DECISIONS 9): every office login sees it, and may change the member's
 // photo (REBUILD.md 14). Without a photo the large round slot shows the initials.
-const initials = (name: string) =>
-  name
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((w) => Array.from(w)[0] ?? "")
-    .join("")
-    .toUpperCase();
-
 export default signedIn(async function ProfilePage({ searchParams }: PageProps<"/profile">) {
   await io();
   const t = await getDictionary();
@@ -38,7 +30,9 @@ export default signedIn(async function ProfilePage({ searchParams }: PageProps<"
   if (!member) {
     return (
       <>
-        <PageHeader title={t.more.profile} leading={back} />
+        <PageHeader title={t.more.profile} leading={back}>
+          <ProfileTabs t={t} current="member" />
+        </PageHeader>
         <PageBody>
           <Empty>{p.noMember}</Empty>
           <p style={{ textAlign: "center" }}>
@@ -93,7 +87,9 @@ export default signedIn(async function ProfilePage({ searchParams }: PageProps<"
 
   return (
     <>
-      <PageHeader title={t.more.profile} leading={back} />
+      <PageHeader title={t.more.profile} leading={back}>
+        <ProfileTabs t={t} current="member" />
+      </PageHeader>
       <PageBody>
         <div className="profile-wrap">
           <div className="profile-top">
@@ -142,7 +138,7 @@ export default signedIn(async function ProfilePage({ searchParams }: PageProps<"
             ]}
           />
 
-          <SectionTitle>{p.attended}</SectionTitle>
+          <SectionTitle icon="programmes">{p.attended}</SectionTitle>
           {!started ? (
             <Empty>{p.termNotStarted}</Empty>
           ) : rows.length === 0 ? (
@@ -169,7 +165,8 @@ export default signedIn(async function ProfilePage({ searchParams }: PageProps<"
             </div>
           )}
 
-          <SectionTitle>{t.fund.title}</SectionTitle>
+          <SectionTitle icon="fund">{t.fund.title}</SectionTitle>
+          {hasFund && tab === "year" && !totals.allYearly ? <p className="note">{t.fund.notAllYearly}</p> : null}
           {!hasFund ? (
             <p className="note">{t.fund.noFund}</p>
           ) : (
@@ -206,7 +203,7 @@ export default signedIn(async function ProfilePage({ searchParams }: PageProps<"
 
           {latest.length > 0 ? (
             <>
-              <SectionTitle action={<Link href="/programmes?f=done">{p.all}</Link>}>{p.latest}</SectionTitle>
+              <SectionTitle icon="history" action={<Link href="/programmes?f=done">{p.all}</Link>}>{p.latest}</SectionTitle>
               <ListBox>
                 {latest.map((r) => (
                   <Link key={r.id} href={`/programmes/${r.id}`} className="profile-latest-row">

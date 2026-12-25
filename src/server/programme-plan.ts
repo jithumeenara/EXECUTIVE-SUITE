@@ -4,7 +4,7 @@ import type { Locale } from "@/i18n/locale";
 import { analyseDay, gapKey, type DayAnalysis, type PlanJourney, type PlanProgramme } from "@/lib/conflicts";
 import { legJourneys } from "@/lib/trip-rules";
 import { issueText } from "@/lib/issue-text";
-import { planStatus } from "@/lib/programme-rules";
+import { dueAt, planStatus } from "@/lib/programme-rules";
 import { istDateKey, istDayRange } from "@/lib/time";
 import { pairKey, routePair } from "@/lib/road-route";
 import { estimateTravel, type Point, type TravelEstimate } from "@/lib/travel-estimate";
@@ -23,6 +23,7 @@ export interface Candidate {
   id: string;
   title: string;
   startsAt: Date;
+  reachAt: Date | null;
   endsAt: Date;
   placeId: string | null;
 }
@@ -31,6 +32,7 @@ interface Row {
   id: string;
   title: string;
   startsAt: Date;
+  reachAt: Date | null;
   endsAt: Date;
   status: string;
   placeId: string | null;
@@ -55,6 +57,7 @@ async function dayRows(db: Db, dateKey: string, without?: string): Promise<Row[]
       id: true,
       title: true,
       startsAt: true,
+      reachAt: true,
       endsAt: true,
       status: true,
       placeId: true,
@@ -68,9 +71,12 @@ async function dayRows(db: Db, dateKey: string, without?: string): Promise<Row[]
 const LIVE_OUT = new Set(["cancelled", "postponed", "missed"]);
 const ownOf = (r: Row) => (r.trip && (r.trip.ownKm !== null || r.trip.ownMinutes !== null) ? { distanceKm: r.trip.ownKm, minutes: r.trip.ownMinutes } : null);
 
+/** By the time the member has to be there: that is what the travel is worked out for. */
+const byDue = (a: Row, b: Row) => dueAt(a).getTime() - dueAt(b).getTime();
+
 /** Consecutive live programmes in time order. */
 function liveSorted(rows: Row[]): Row[] {
-  return [...rows].sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime()).filter((r) => !LIVE_OUT.has(r.status));
+  return [...rows].sort(byDue).filter((r) => !LIVE_OUT.has(r.status));
 }
 
 /** Google road answers kept for the gaps of the day; the ones still missing are asked later. */
@@ -88,11 +94,11 @@ async function roadsFor(db: Db, rows: Row[]): Promise<RoadAnswers> {
 }
 
 function analyse(rows: Row[], roads: RoadAnswers = new Map()): DayAnalysis {
-  const sorted = [...rows].sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime());
+  const sorted = [...rows].sort(byDue);
   const plan: PlanProgramme[] = sorted.map((r) => ({
     id: r.id,
     title: r.title,
-    start: r.startsAt,
+    start: dueAt(r),
     officialEnd: r.endsAt,
     expectedEnd: null,
     venueId: r.placeId,
@@ -114,7 +120,7 @@ function analyse(rows: Row[], roads: RoadAnswers = new Map()): DayAnalysis {
   const journeys: PlanJourney[] = [];
   for (let i = 0; i < live.length; i++) {
     const r = live[i];
-    if (r.trip?.legs?.length) journeys.push(...legJourneys(r, i > 0 ? live[i - 1].id : null, r.trip.legs));
+    if (r.trip?.legs?.length) journeys.push(...legJourneys({ id: r.id, startsAt: dueAt(r), endsAt: r.endsAt }, i > 0 ? live[i - 1].id : null, r.trip.legs));
   }
   return analyseDay(plan, journeys, BUFFER_MIN, estimates);
 }
@@ -130,7 +136,7 @@ export async function clashLines(db: Db, c: Candidate, locale: Locale): Promise<
   const rows = await dayRows(db, istDateKey(c.startsAt), c.id);
   const place = c.placeId ? await db.place.findUnique({ where: { id: c.placeId }, select: { name: true, latitude: true, longitude: true } }) : null;
   const trip = await db.trip.findUnique({ where: { programmeId: c.id }, select: { ownKm: true, ownMinutes: true, legs: { select: { mode: true, departsAt: true, arrivesAt: true } } } });
-  rows.push({ id: c.id, title: c.title, startsAt: c.startsAt, endsAt: c.endsAt, status: "planned", placeId: c.placeId, place, trip });
+  rows.push({ id: c.id, title: c.title, startsAt: c.startsAt, reachAt: c.reachAt, endsAt: c.endsAt, status: "planned", placeId: c.placeId, place, trip });
   const day = analyse(rows, await roadsFor(db, rows));
   const lines = day.issues.filter((i) => i.severity === "critical" && i.programmeIds.includes(c.id)).map((i) => issueText(i, locale).title);
   return [...new Set(lines)];
@@ -141,7 +147,7 @@ export async function clashTitles(db: Db, c: Candidate): Promise<string[]> {
   const rows = await dayRows(db, istDateKey(c.startsAt), c.id);
   const place = c.placeId ? await db.place.findUnique({ where: { id: c.placeId }, select: { name: true, latitude: true, longitude: true } }) : null;
   const trip = await db.trip.findUnique({ where: { programmeId: c.id }, select: { ownKm: true, ownMinutes: true, legs: { select: { mode: true, departsAt: true, arrivesAt: true } } } });
-  rows.push({ id: c.id, title: c.title, startsAt: c.startsAt, endsAt: c.endsAt, status: "planned", placeId: c.placeId, place, trip });
+  rows.push({ id: c.id, title: c.title, startsAt: c.startsAt, reachAt: c.reachAt, endsAt: c.endsAt, status: "planned", placeId: c.placeId, place, trip });
   const day = analyse(rows, await roadsFor(db, rows));
   const others = new Set<string>();
   for (const i of day.issues) if (i.severity === "critical" && i.programmeIds.includes(c.id)) for (const id of i.programmeIds) if (id !== c.id) others.add(id);

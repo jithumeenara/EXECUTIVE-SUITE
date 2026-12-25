@@ -2,6 +2,8 @@ import "server-only";
 import { DEFAULT_RADIUS_KM, hasPosition, isTravelDay, SAME_PLACE_KM, MESSAGE_LIMIT, onTheWayKey, wayFacts, worksOnTheWay, type Found } from "@/lib/on-the-way";
 import { at, type Due } from "@/lib/alert-due";
 import { MORNING } from "@/lib/alerts";
+import { dueAt } from "@/lib/programme-rules";
+import { startOf } from "@/server/stays";
 import { prisma } from "@/lib/db";
 import { istDayRange } from "@/lib/time";
 import { haversineKm, type Point } from "@/lib/travel-estimate";
@@ -106,8 +108,9 @@ async function wayOfDay(day: string): Promise<{ ways: Point[][]; travel: boolean
   const { start, end } = istDayRange(day);
   const place = { select: { latitude: true, longitude: true } } as const;
   const since = new Date(start.getTime() - 3 * 86_400_000);
-  const [rows, before, hidden] = await Promise.all([
-    prisma.programme.findMany({ where: { ...LIVE, startsAt: { gte: start, lt: end } }, orderBy: [{ startsAt: "asc" }, { id: "asc" }], select: { kind: true, startsAt: true, endsAt: true, place, trip: { select: { fromPlace: place, legs: { select: { departsAt: true } } } } } }),
+  const [start0, rows, before, hidden] = await Promise.all([
+    startOf(day),
+    prisma.programme.findMany({ where: { ...LIVE, startsAt: { gte: start, lt: end } }, orderBy: [{ startsAt: "asc" }, { id: "asc" }], select: { kind: true, startsAt: true, reachAt: true, endsAt: true, place, trip: { select: { fromPlace: place, legs: { select: { departsAt: true } } } } } }),
     prisma.programme.findFirst({ where: { ...LIVE, kind: { not: "private" }, startsAt: { gte: since, lt: start }, place: { latitude: { not: null } } }, orderBy: { startsAt: "desc" }, select: { place } }),
     prisma.programme.findMany({ where: { kind: "private", startsAt: { gte: since, lt: end }, place: { latitude: { not: null } } }, select: { place }, take: 200 }),
   ]);
@@ -120,16 +123,18 @@ async function wayOfDay(day: string): Promise<{ ways: Point[][]; travel: boolean
     all.push(p);
   };
   let first = true;
-  for (const r of rows) {
+  for (const r of [...rows].sort((a, b) => dueAt(a).getTime() - dueAt(b).getTime())) {
     const legs = r.trip?.legs ?? [];
     const open = r.kind !== "private";
-    if (open && first && hasPosition(r.trip?.fromPlace) && !isHidden(r.trip.fromPlace)) add(r.trip.fromPlace);
-    if (legs.some((l) => l.departsAt < r.startsAt)) ways.push([]);
+    const from = r.trip?.fromPlace ?? start0?.place;
+    if (open && first && hasPosition(from) && !isHidden(from)) add(from);
+    if (legs.some((l) => l.departsAt < (r.reachAt ?? r.startsAt))) ways.push([]);
     if (open) add(r.place);
     if (legs.some((l) => l.departsAt >= r.endsAt)) ways.push([]);
     if (open) first = false;
   }
-  const from = hasPosition(before?.place) ? [before.place, ...all] : all;
+  // Where the night was spent says it better than the last programme before it.
+  const from = !hasPosition(start0?.place) && hasPosition(before?.place) ? [before.place, ...all] : all;
   return { ways: ways.filter((w) => w.length), travel: all.length > 0 && (isTravelDay(all) || isTravelDay(from)) };
 }
 

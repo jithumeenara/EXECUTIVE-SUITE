@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Icon } from "@/components/ui/icons";
 import { ActionForm, Field, QuickForm, TextInput } from "@/components/form";
 import { useT } from "@/i18n/client";
+import type { SpanYears } from "@/lib/fund-sums";
 import { deleteCategory, submitCategory } from "../../actions";
 
 export interface CategoryData {
@@ -19,10 +20,13 @@ export interface CategoryData {
 const PERIODS = ["year", "term", "dates"] as const;
 
 /** Add or edit a category: name, optional amount, and the period the amount covers. */
-export function CategoryForm({ fundId, category }: { fundId: string; category?: CategoryData }) {
+export function CategoryForm({ fundId, span, category }: { fundId: string; /** What the fund's own amounts cover: "year" means the same here. */ span: SpanYears; category?: CategoryData }) {
   const t = useT();
   const f = t.fundSet;
-  const [period, setPeriod] = useState<(typeof PERIODS)[number]>(category?.period ?? "year");
+  const [period, setPeriod] = useState<(typeof PERIODS)[number]>(category?.period ?? (span === 0 ? "term" : "year"));
+  // With one amount for the whole term "each year" and "term" are the same: one of them is offered, and a
+  // category stored as "each year" stays so, for the day the fund goes back to years.
+  const hidden = span !== 0 ? null : category?.period === "year" ? "term" : "year";
   return (
     <ActionForm action={submitCategory} submit={category ? f.save : f.categoryNew} working={f.saving} className="form-card" keep>
       <input type="hidden" name="fundId" value={fundId} />
@@ -40,9 +44,9 @@ export function CategoryForm({ fundId, category }: { fundId: string; category?: 
       </Field>
       <Field label={f.period} htmlFor="period">
         <select id="period" name="period" value={period} onChange={(e) => setPeriod(PERIODS.find((p) => p === e.target.value) ?? "year")}>
-          {PERIODS.map((p) => (
+          {PERIODS.filter((p) => p !== hidden).map((p) => (
             <option key={p} value={p}>
-              {f.periods[p]}
+              {p === "year" && span !== 0 ? f.spans[span] : f.periods[p === "year" ? "term" : p]}
             </option>
           ))}
         </select>

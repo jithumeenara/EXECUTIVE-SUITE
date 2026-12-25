@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { WhereSlot } from "@/components/where-slot";
-import { Icon } from "./icons";
+import { Icon, type IconName } from "./icons";
 
 /**
  * Quiet page header: optional back button or photo on the left, the title (with an optional small
@@ -52,17 +52,29 @@ export function PageBody({ children }: { children: ReactNode }) {
   return <div className="page-body">{children}</div>;
 }
 
-export function SectionTitle({ children, action, className }: { children: ReactNode; action?: ReactNode; className?: string }) {
+export function SectionTitle({ children, action, className, icon }: { children: ReactNode; action?: ReactNode; className?: string; icon?: IconName }) {
   return (
     <h2 className={className ? `section-title ${className}` : "section-title"}>
-      <span>{children}</span>
+      <span>
+        {icon ? <Icon name={icon} /> : null}
+        {children}
+      </span>
       {action}
     </h2>
   );
 }
 
-export function Empty({ children }: { children: ReactNode }) {
-  return <div className="empty">{children}</div>;
+export function Empty({ children, icon }: { children: ReactNode; icon?: IconName }) {
+  return (
+    <div className="empty">
+      {icon ? (
+        <i className="empty-ic" aria-hidden="true">
+          <Icon name={icon} />
+        </i>
+      ) : null}
+      {children}
+    </div>
+  );
 }
 
 export function Note({ children }: { children: ReactNode }) {

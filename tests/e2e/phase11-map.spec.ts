@@ -279,7 +279,6 @@ test("“Use where I am now”: a typed name keeps its name and gets the phone's
   await page.locator("#title").fill(name("from here"));
   await page.locator("#date").fill(`${YEAR}-07-07`);
   await page.locator("#start").fill("10:00");
-  await page.locator("#end").fill("11:00");
   await page.locator("form.form button.btn-pri").click();
   const saved = () => row(`SELECT p."name", p."latitude" FROM "programmes" g JOIN "places" p ON p."id" = g."placeId" WHERE g."title" = $1`, [name("from here")]);
   await expect.poll(async () => (await saved()).length).toBe(1);

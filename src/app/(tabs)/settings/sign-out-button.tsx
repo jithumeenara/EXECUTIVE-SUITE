@@ -1,5 +1,6 @@
 "use client";
 
+import { IconTile } from "@/components/ui/icons";
 import { useFormStatus } from "react-dom";
 import { useT } from "@/i18n/client";
 import { signOut } from "./actions";
@@ -9,6 +10,7 @@ function Button() {
   const t = useT();
   return (
     <button type="submit" className="list-row row-button" disabled={pending} aria-busy={pending || undefined}>
+      <IconTile name="signOut" tone="red" />
       <span>{t.settings.signOut}</span>
     </button>
   );

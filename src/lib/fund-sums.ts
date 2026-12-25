@@ -31,6 +31,35 @@ export function termYears(from: string, to: string): number[] {
   return out;
 }
 
+/** What one amount of a fund covers, chosen by the office (DECISIONS 24): 1, 2 or 3 financial years, 0 = the whole term. */
+export type SpanYears = 0 | 1 | 2 | 3;
+export const SPAN_YEARS: readonly SpanYears[] = [1, 2, 3, 0];
+export interface Span {
+  years: SpanYears;
+  /** The first financial year the 2 or 3 years are counted from. */
+  from: number | null;
+}
+export const YEARLY: Span = { years: 1, from: null };
+export const spanOf = (years: number, from: number | null): Span => ({ years: years === 0 || years === 2 || years === 3 ? years : 1, from });
+
+/** The first financial year of the period `fy` lies in (0 for the whole term: there is only one). */
+export function periodStart(span: Span, fy: number): number {
+  if (span.years === 0) return 0;
+  if (span.years === 1 || span.from === null) return fy;
+  return span.from + Math.floor((fy - span.from) / span.years) * span.years;
+}
+export const samePeriod = (span: Span, a: number, b: number) => periodStart(span, a) === periodStart(span, b);
+/** The first year of every period these financial years touch, in order. */
+export const periodStarts = (span: Span, years: readonly number[]) => [...new Set(years.map((y) => periodStart(span, y)))];
+/** "2026-27", "2026-28" or "2026-29"; "" for the whole term. */
+export function periodLabel(span: Span, fy: number): string {
+  if (span.years === 0) return "";
+  const start = periodStart(span, fy);
+  return `${start}-${String((start + span.years) % 100).padStart(2, "0")}`;
+}
+/** The last day of the period `fy` lies in, or null for the whole term. */
+export const periodEnd = (span: Span, fy: number) => (span.years === 0 ? null : fyEnd(periodStart(span, fy) + span.years - 1));
+
 export interface Term {
   from: string;
   to: string;
@@ -77,7 +106,9 @@ export type Earlier =
     };
 
 export interface Fund {
-  /** The limit of each financial year; a year with none has no limit given. */
+  /** What one amount covers; none: a financial year. */
+  span?: Span;
+  /** The limit of each period, by its first financial year; one with none has no limit given. */
   yearly: Record<number, Paise>;
   /** Null: worked out from the yearly limits. */
   termLimit: Paise | null;
@@ -112,9 +143,10 @@ function figures(limit: Paise | null, works: readonly Work[], earlier: Paise): F
   return { limit, used, spent, needed: used - spent, balance: limit === null ? null : limit - used, earlier: { used: earlier } };
 }
 
-/** Earlier spending of the whole fund that counts in financial year `fy`. */
-export function earlierInYear(e: Earlier, fy: number): Paise {
-  if (e.mode === "none" || e.fy !== fy) return 0;
+/** Earlier spending of the whole fund that counts in the period of financial year `fy`. */
+export function earlierInYear(e: Earlier, fy: number, span: Span = YEARLY): Paise {
+  if (span.years === 0) return earlierAll(e);
+  if (e.mode === "none" || !samePeriod(span, e.fy, fy)) return 0;
   if (e.mode === "total") return e.thisYear;
   return sum(Object.values(e.byCategory), (c) => c.thisYear) + e.unknown.thisYear;
 }
@@ -129,7 +161,9 @@ export function earlierAll(e: Earlier): Paise {
 /** The term limit, and whether it was worked out from the yearly limits (said on the form). */
 export function termLimitOf(fund: Fund, term: Term): { amount: Paise | null; workedOut: boolean; missingYears: number[] } {
   if (fund.termLimit !== null) return { amount: fund.termLimit, workedOut: false, missingYears: [] };
-  const years = termYears(term.from, term.to);
+  // One amount for the whole term: it is typed, there is nothing to work it out from.
+  if (fund.span?.years === 0) return { amount: null, workedOut: false, missingYears: [] };
+  const years = periodStarts(fund.span ?? YEARLY, termYears(term.from, term.to));
   const missingYears = years.filter((y) => fund.yearly[y] === undefined);
   if (missingYears.length === years.length) return { amount: null, workedOut: true, missingYears };
   return { amount: sum(years, (y) => fund.yearly[y] ?? 0), workedOut: true, missingYears };
@@ -146,25 +180,29 @@ export interface YearFigures extends Figures {
 }
 
 /**
- * The figures of one financial year, with the carry from the years before worked out again from
+ * The figures of the period financial year `fy` lies in (a year, or the 2 or 3 years or the whole
+ * term one amount covers), with the carry from the years before worked out again from
  * the start every time (a work finished under budget in an old year changes the later years).
  */
 export function yearFigures(fund: Fund, works: readonly Work[], earlier: Earlier, fy: number): YearFigures {
+  const span = fund.span ?? YEARLY;
+  if (span.years === 0) return { ...figures(fund.termLimit, works, earlierAll(earlier)), fy, ownLimit: fund.termLimit, carriedIn: 0, stillToPayEarlier: 0 };
   let carry = 0;
-  const first = fund.opening?.fy;
-  if (first !== undefined && fy >= first) {
+  const now = periodStart(span, fy);
+  const first = fund.opening ? periodStart(span, fund.opening.fy) : undefined;
+  if (first !== undefined && now >= first) {
     carry = fund.opening!.amount;
-    for (let y = first; y < fy; y++) {
+    for (let y = first; y < now; y += span.years) {
       const own = fund.yearly[y] ?? 0;
-      const left = own + carry - (sum(works.filter((w) => w.fy === y), committed) + earlierInYear(earlier, y));
+      const left = own + carry - (sum(works.filter((w) => periodStart(span, w.fy) === y), committed) + earlierInYear(earlier, y, span));
       carry = left >= 0 ? (fund.carryForward ? left : 0) : fund.overTakesNext ? left : 0;
     }
   }
-  const own = fund.yearly[fy];
+  const own = fund.yearly[now];
   const limit = own === undefined && carry === 0 ? null : (own ?? 0) + carry;
-  const base = figures(limit, works.filter((w) => w.fy === fy), earlierInYear(earlier, fy));
+  const base = figures(limit, works.filter((w) => periodStart(span, w.fy) === now), earlierInYear(earlier, fy, span));
   const stillToPayEarlier = sum(
-    works.filter((w) => w.fy < fy && !w.closed),
+    works.filter((w) => w.fy < now && !w.closed),
     (w) => Math.max(0, w.sanctioned - w.spent),
   );
   return { ...base, fy, ownLimit: own ?? null, carriedIn: carry, stillToPayEarlier };
@@ -193,18 +231,20 @@ export function categoryFigures(
   earlier: Earlier,
   term: Term,
   fy: number,
+  /** The fund's own period: a category "for each year" follows it (each 2 years, or the whole term). */
+  span: Span = YEARLY,
 ): Figures & { works: Work[]; earlierUnsplit: boolean } {
   const own = works.filter((w) => w.categoryId === c.id);
   const inPeriod =
     c.period.kind === "year"
-      ? own.filter((w) => w.fy === fy)
+      ? own.filter((w) => samePeriod(span, w.fy, fy))
       : c.period.kind === "dates"
         ? own.filter((w) => w.since >= (c.period as { from: string }).from && w.since <= (c.period as { to: string }).to)
         : own;
   let early = 0;
   if (earlier.mode === "byCategory") {
     const e = earlier.byCategory[c.id];
-    if (e) early = c.period.kind === "year" ? (earlier.fy === fy ? e.thisYear : 0) : c.period.kind === "term" ? e.all : (e.withinDates ?? 0);
+    if (e) early = c.period.kind === "year" ? (span.years === 0 ? e.all : samePeriod(span, earlier.fy, fy) ? e.thisYear : 0) : c.period.kind === "term" ? e.all : (e.withinDates ?? 0);
   }
   return { ...figures(c.amount, inPeriod, early), works: inPeriod, earlierUnsplit: earlier.mode === "total" && earlier.all > 0 };
 }
@@ -222,8 +262,8 @@ export function earlierProblem(e: Earlier): "partOverTotal" | "negative" | null 
 }
 
 /** Share of a year's limit committed to works marked for Scheduled Caste / Scheduled Tribe areas. */
-export function areaShare(works: readonly (Work & { area: "sc" | "st" | null })[], fy: number, limit: Paise | null) {
-  const of = (a: "sc" | "st") => sum(works.filter((w) => w.fy === fy && w.area === a), committed);
+export function areaShare(works: readonly (Work & { area: "sc" | "st" | null })[], fy: number, limit: Paise | null, span: Span = YEARLY) {
+  const of = (a: "sc" | "st") => sum(works.filter((w) => samePeriod(span, w.fy, fy) && w.area === a), committed);
   const pct = (n: number) => (limit && limit > 0 ? Math.round((n / limit) * 1000) / 10 : null);
   return { sc: { amount: of("sc"), percent: pct(of("sc")), aim: 15 }, st: { amount: of("st"), percent: pct(of("st")), aim: 7.5 } };
 }

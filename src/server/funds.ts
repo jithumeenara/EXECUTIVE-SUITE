@@ -4,6 +4,9 @@ import {
   areaShare,
   categoryFigures,
   fyOf,
+  periodLabel,
+  samePeriod,
+  spanOf,
   termFigures,
   termLimitOf,
   yearFigures,
@@ -39,8 +42,9 @@ export async function electionPeriods(): Promise<Span[]> {
 /** The funds in use, in their order. */
 export const activeFunds = () => prisma.fund.findMany({ where: { active: true }, orderBy: [{ position: "asc" }, { name: "asc" }], select: { id: true, name: true } });
 
-function toFund(f: { termLimit: bigint | null; carryForward: boolean; overTakesNext: boolean; openingFy: number | null; openingAmount: bigint | null; years: { fy: number; amount: bigint }[] }): Fund {
+function toFund(f: { span: number; spanFrom: number | null; termLimit: bigint | null; carryForward: boolean; overTakesNext: boolean; openingFy: number | null; openingAmount: bigint | null; years: { fy: number; amount: bigint }[] }): Fund {
   return {
+    span: spanOf(f.span, f.spanFrom),
     yearly: Object.fromEntries(f.years.map((y) => [y.fy, n(y.amount)])),
     termLimit: f.termLimit === null ? null : n(f.termLimit),
     carryForward: f.carryForward,
@@ -123,7 +127,7 @@ function toWork(w: WorkRead, today: string, election: Span[]): WorkRow {
   };
 }
 
-/** Everything one fund's pages need, for financial year `fy` (default: today's). */
+/** Everything one fund's pages need, for the period financial year `fy` (default: today's) lies in. */
 export async function fundOverview(fundId: string, term: Term, today: string, fy = fyOf(today)) {
   const [f, election] = await Promise.all([
     prisma.fund.findFirst({
@@ -132,6 +136,8 @@ export async function fundOverview(fundId: string, term: Term, today: string, fy
         id: true,
         name: true,
         note: true,
+        span: true,
+        spanFrom: true,
         termLimit: true,
         carryForward: true,
         overTakesNext: true,
@@ -149,13 +155,14 @@ export async function fundOverview(fundId: string, term: Term, today: string, fy
   ]);
   if (!f) return null;
   const fund = toFund(f);
+  const span = fund.span!;
   const earlier = toEarlier(f.earlier, f.categories);
   const works = f.categories.flatMap((c) => c.works.map((w) => toWork(w, today, election)));
   const year = yearFigures(fund, works, earlier, fy);
   const whole = termFigures(fund, works, earlier, term);
   const categories = f.categories.map((c) => {
     const cat = toCategory(c);
-    const figures = categoryFigures(cat, works, earlier, term, fy);
+    const figures = categoryFigures(cat, works, earlier, term, fy, span);
     return { id: c.id, name: c.name, period: cat.period, amount: cat.amount, figures, count: works.filter((w) => w.categoryId === c.id).length };
   });
   return {
@@ -163,6 +170,7 @@ export async function fundOverview(fundId: string, term: Term, today: string, fy
     name: f.name,
     note: f.note,
     fy,
+    span: { ...span, label: periodLabel(span, fy) },
     year,
     term: whole,
     termLimit: termLimitOf(fund, term),
@@ -170,7 +178,7 @@ export async function fundOverview(fundId: string, term: Term, today: string, fy
     categories,
     works,
     stuck: works.filter((w) => w.hold?.state === "ask").sort((a, b) => (b.hold?.days ?? 0) - (a.hold?.days ?? 0)),
-    area: areaShare(works, fy, year.limit),
+    area: areaShare(works, fy, year.limit, span),
     election,
   };
 }
@@ -191,13 +199,13 @@ export interface FundTotals {
  * all"). Each fund is worked out alone by the same functions as the fund page, then added up; this
  * total is shown only, never used to check a limit.
  */
-export async function allFundsTotals(term: Term, today: string, fy = fyOf(today)): Promise<{ year: FundTotals; term: FundTotals; funds: number }> {
+export async function allFundsTotals(term: Term, today: string, fy = fyOf(today)): Promise<{ year: FundTotals; term: FundTotals; funds: number; allYearly: boolean }> {
   const funds = await activeFunds();
   const views = (await Promise.all(funds.map((f) => fundOverview(f.id, term, today, fy)))).filter((v) => v !== null);
   const add = (pick: (v: (typeof views)[number]) => { limit: number | null; used: number; spent: number; needed: number; balance: number | null }, inYear: boolean): FundTotals => {
     const parts = views.map(pick);
     const limited = parts.filter((p) => p.limit !== null);
-    const works = views.flatMap((v) => v.works).filter((w) => !inYear || w.fy === fy);
+    const works = views.flatMap((v) => (inYear ? v.works.filter((w) => samePeriod(v.span, w.fy, fy)) : v.works));
     return {
       limit: limited.length ? limited.reduce((a, p) => a + (p.limit ?? 0), 0) : null,
       used: parts.reduce((a, p) => a + p.used, 0),
@@ -208,5 +216,5 @@ export async function allFundsTotals(term: Term, today: string, fy = fyOf(today)
       running: works.filter((w) => w.hold?.state !== "done").length,
     };
   };
-  return { year: add((v) => v.year, true), term: add((v) => v.term, false), funds: views.length };
+  return { year: add((v) => v.year, true), term: add((v) => v.term, false), funds: views.length, allYearly: views.every((v) => v.span.years === 1) };
 }

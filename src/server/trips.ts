@@ -3,10 +3,11 @@ import { prisma } from "@/lib/db";
 import { FIELD, openField } from "@/lib/field-crypto";
 import type { GapStatus } from "@/lib/conflicts";
 import { istDateKey, istDayRange } from "@/lib/time";
-import { pairKey, routePair } from "@/lib/road-route";
-import { estimateTravel } from "@/lib/travel-estimate";
-import { askRoadsLater, keptRoads } from "@/server/road-routes";
+import { firstWay } from "@/server/day-ways";
 import { markFrom, MARK_UNTIL_HOURS, nextStep, overlaps, type PersonRole, type TripStep } from "@/lib/trip-rules";
+import { dueAt, fromAt } from "@/lib/programme-rules";
+import type { StayKind } from "@/lib/stay-rules";
+import { startOf } from "@/server/stays";
 import { BUFFER_MIN, dayAnalysis } from "@/server/programme-plan";
 
 // What the programme page shows under "യാത്ര" (app-18), and the choices of the sheet (app-19).
@@ -36,7 +37,11 @@ export interface TripView {
   first: boolean;
   /** Where it starts: the programme before it, or the starting place. */
   fromTitle: string | null;
+  /** The programme before it is private: neither its name nor how far it is (DECISIONS 31). */
+  fromPrivate: boolean;
   fromPlace: string | null;
+  /** The first of its day without a starting place of its own: where the night before was spent. */
+  start: { kind: StayKind; name: string } | null;
   minutes: number | null;
   km: number | null;
   /** The office typed the km or minutes. */
@@ -56,17 +61,14 @@ export interface TripView {
   step: TripStep | null;
   /** Left / Arrived may be marked now (from 12 h before the start to 12 h after the end). */
   markable: boolean;
-  /** The chosen driver is on another trip at the same time. */
-  driverBusy: string[];
+  /** The chosen driver is on another trip at the same time (null: of a private programme). */
+  driverBusy: (string | null)[];
   /** Flight / train / car legs, in time order (no ticket or phone here). */
   legs: LegLine[];
   /** The last leg there arrives after start − buffer: its arrival time, else null. */
   legsLate: Date | null;
   choices: { drivers: Choice[]; vehicles: { id: string; name: string; driverId: string | null }[]; people: Choice[] };
 }
-
-const point = (p: { latitude: number | null; longitude: number | null } | null | undefined) =>
-  p && p.latitude !== null && p.longitude !== null ? { latitude: p.latitude, longitude: p.longitude } : null;
 
 const LIVE = { notIn: ["cancelled", "postponed"] };
 const SCHEDULED = [{ invitation: null }, { invitation: "accepted" }];
@@ -77,6 +79,7 @@ export async function tripView(programmeId: string, now: Date): Promise<TripView
     select: {
       id: true,
       startsAt: true,
+      reachAt: true,
       endsAt: true,
       status: true,
       invitation: true,
@@ -95,6 +98,7 @@ export async function tripView(programmeId: string, now: Date): Promise<TripView
   if (!p || p.status === "cancelled" || p.status === "postponed") return null;
   if (p.invitation === "open" || p.invitation === "declined") return null;
   const t = p.trip;
+  const due = dueAt(p);
   const dateKey = istDateKey(p.startsAt);
   const day = await dayAnalysis(prisma, dateKey);
   const gap = day.gaps.find((g) => g.toId === p.id) ?? null;
@@ -104,21 +108,18 @@ export async function tripView(programmeId: string, now: Date): Promise<TripView
   let km: number | null = null;
   let leaveBy: Date | null = null;
   let fromTitle: string | null = null;
+  let fromPrivate = false;
+  const start = !gap && !t?.fromPlace ? await startOf(dateKey) : null;
   if (gap) {
     minutes = gap.travelMinutes;
     km = gap.estimate?.roadKm ?? null;
     leaveBy = gap.leaveBy;
-    fromTitle = day.programmes.find((x) => x.id === gap.fromId)?.title ?? null;
+    fromPrivate = (await prisma.programme.findUnique({ where: { id: gap.fromId }, select: { kind: true } }))?.kind === "private";
+    fromTitle = fromPrivate ? null : (day.programmes.find((x) => x.id === gap.fromId)?.title ?? null);
+    // The office's own figures for this trip may stand; an estimate would say where the private one is.
+    if (fromPrivate && !own) minutes = km = null;
   } else {
-    const from = point(t?.fromPlace);
-    const to = point(p.place);
-    const pair = from && to ? routePair(from, to) : null;
-    const kept = from && to && !own ? await keptRoads(prisma, [{ from, to }]) : null;
-    if (kept) askRoadsLater(kept.missing);
-    const e = estimateTravel({ from, to, own: own ? { distanceKm: t!.ownKm, minutes: t!.ownMinutes } : null, road: pair ? kept?.roads.get(pairKey(pair)) : null });
-    minutes = e?.minutes ?? null;
-    km = e?.roadKm ?? null;
-    leaveBy = minutes !== null ? new Date(p.startsAt.getTime() - (minutes + BUFFER_MIN) * 60_000) : null;
+    ({ minutes, km, leaveBy } = await firstWay(t?.fromPlace ?? start?.place, p.place, due, t));
   }
 
   const [drivers, vehicles, everyone] = await Promise.all([
@@ -132,18 +133,18 @@ export async function tripView(programmeId: string, now: Date): Promise<TripView
   ]);
 
   // Is the driver on another trip at the same time (from leaving until that programme ends)?
-  const driverBusy: string[] = [];
+  const driverBusy: (string | null)[] = [];
   if (t?.driverId) {
     const { start, end } = istDayRange(dateKey);
     const others = await prisma.trip.findMany({
       where: { driverId: t.driverId, programmeId: { not: p.id }, programme: { startsAt: { lt: end }, endsAt: { gt: start }, status: LIVE, OR: SCHEDULED } },
-      select: { programme: { select: { id: true, title: true, startsAt: true, endsAt: true } } },
+      select: { programme: { select: { id: true, title: true, kind: true, startsAt: true, reachAt: true, endsAt: true } } },
     });
     const span = (id: string, s: Date, e: Date, leave: Date | null) => ({ from: leave && leave < s ? leave : s, to: e, id });
-    const mine = span(p.id, p.startsAt, p.endsAt, leaveBy);
+    const mine = span(p.id, due, p.endsAt, leaveBy);
     for (const o of others) {
       const g = day.gaps.find((x) => x.toId === o.programme.id);
-      if (overlaps(mine, span(o.programme.id, o.programme.startsAt, o.programme.endsAt, g?.leaveBy ?? null))) driverBusy.push(o.programme.title);
+      if (overlaps(mine, span(o.programme.id, dueAt(o.programme), o.programme.endsAt, g?.leaveBy ?? null))) driverBusy.push(o.programme.kind === "private" ? null : o.programme.title);
     }
   }
 
@@ -152,7 +153,9 @@ export async function tripView(programmeId: string, now: Date): Promise<TripView
     version: t?.version ?? 0,
     first: !gap,
     fromTitle,
+    fromPrivate,
     fromPlace: gap ? null : (t?.fromPlace?.name ?? null),
+    start: start ? { kind: start.kind, name: start.place.name } : null,
     minutes,
     km,
     own,
@@ -167,14 +170,14 @@ export async function tripView(programmeId: string, now: Date): Promise<TripView
     departedAt: t?.departedAt ?? null,
     arrivedAt: t?.arrivedAt ?? null,
     step: nextStep(t ?? null),
-    markable: now >= markFrom(p.startsAt, t?.legs) && now.getTime() <= p.endsAt.getTime() + MARK_UNTIL_HOURS * 3_600_000,
+    markable: now >= markFrom(fromAt(p), t?.legs) && now.getTime() <= p.endsAt.getTime() + MARK_UNTIL_HOURS * 3_600_000,
     driverBusy,
     legs: t?.legs ?? [],
     legsLate: (() => {
-      const there = (t?.legs ?? []).filter((l) => l.departsAt.getTime() < p.startsAt.getTime());
+      const there = (t?.legs ?? []).filter((l) => l.departsAt < due);
       // The latest landing, as the clash check takes it (legJourneys).
       const landing = there.length ? Math.max(...there.map((l) => l.arrivesAt.getTime())) : null;
-      return landing !== null && landing > p.startsAt.getTime() - BUFFER_MIN * 60_000 ? new Date(landing) : null;
+      return landing !== null && landing > due.getTime() - BUFFER_MIN * 60_000 ? new Date(landing) : null;
     })(),
     choices: {
       drivers: drivers.map((d) => ({ ...d, role: d.role as PersonRole })),

@@ -249,3 +249,53 @@ These add to `REBUILD.md`. Where they differ, this file wins.
       stopped answering, `phase11-map.spec.ts`), so it is not used. Do not bring it back without that test.
     - The tick draws only at the moment of marking, not when the page is opened later.
     - "പരിപാടി" is the one word for a programme on every screen (owner), also on the add, edit and delete buttons.
+23. **Programme times (owner, 25 Dec 2026).** Two times are typed: the official start, and "Be there by"
+    (എത്തേണ്ട സമയം), the time the organisers asked for. There is no end time any more.
+    - "Be there by" may be empty (= at the start) and lies at most 6 hours before or after the start.
+    - Leave-by, clash check, alerts and "where now" aim at the asked time; the usual buffer stays.
+    - The app still needs to know when a programme is over ("attended?", the clash check): it counts one
+      hour after the later of the two times, never past midnight. This is not shown as a time. An end typed
+      earlier stays while the times of that programme are not changed.
+    - The organiser's form asks for the same two times. This replaces "times" in point 20.
+24. **What one amount of a fund is for (owner, 25 Dec 2026).** The office chooses for each fund: each year,
+    every 2 years, every 3 years, or one amount for the whole term. Nothing is chosen beforehand and a fund
+    cannot be saved without it. Funds made before this stay "each year".
+    - Two and three years are counted from the first financial year of the term.
+    - With one amount for the whole term the fund page has no "this year" part.
+    - A category "for each year" follows the fund's period.
+    - Changing the choice later puts the new amounts in place of the old ones; the history keeps the old.
+25. **Two profiles (owner, 25 Dec 2026).** പ്രൊഫൈൽ has two tabs: the executive (`/profile`) and "My profile"
+    (`/profile/me`) of the person signed in: own photo, name, user name, own Telegram and security. A photo
+    is served only to the login it belongs to (`/api/my-photo` takes no id).
+26. **Icons and air (owner, 25 Dec 2026).** Every option in every settings page starts with an icon on a light
+    square, with space between the rows. The square's colour only groups a section, it says no status.
+    ഇന്ന് has icons on its cards and on the day's line, with short, light motion. This widens "five places"
+    in point 22: rows and icons may come in once (under half a second); with Reduce motion nothing moves.
+27. **Call and WhatsApp (owner, 25 Dec 2026).** Call is a light green button with a phone; WhatsApp carries
+    its own logo. One pair of components (`src/components/ui/contact.tsx`), nowhere else drawn by hand.
+28. **Home, office and the stay for the night (owner, 25 Dec 2026).** Settings → Home and office holds both
+    places and from which a day usually starts. A night can be somewhere else (a booked room, for up to
+    30 nights at once), set on the programme or on the day.
+    - A night belongs to the evening's date. The next day starts there.
+    - The first trip of a day starts at the place written on that trip, else where the night was spent.
+    - Without a position on the map no km is shown, and the page says so.
+    - The history says that home, office or a stay changed, never the address. The home and the office are
+      rows of their own that no programme shares; an old address that nothing uses is removed.
+    - To work out the km, the position of the home goes to Google (Routes API, no name, no label), like
+      that of any other starting place, and the km are kept.
+    - Several nights at once ask before replacing another stay in between.
+29. **Messages of the programme form (owner, 25 Dec 2026).** A clash and anything left empty come as a
+    message over the page. OK closes it and goes to the first field marked; with a clash a second button
+    adds it anyway. Everything left empty is named at once. The same on postponing and accepting.
+30. **Attaching a file (owner, 25 Dec 2026).** One box that says what it is for, with a paper clip, a camera
+    button on phones, and drop on a computer. The chosen file shows as a card with its picture, to change
+    or take away before saving.
+31. **The way to every programme (owner, 25 Dec 2026).** On ഇന്ന് and on the day, before each programme still to
+    come: from where (home, office, the stay, or the programme before it), when to leave, and how far.
+    A private programme gets no such line, and one after it does not say from where or how far.
+32. **Long pages in parts (owner, 25 Dec 2026).** The programme page has tabs: Details, Travel, Promises.
+    Details has one line for the travel that opens its tab. The title, the status and an invitation to
+    decide stay above the tabs. A work has Stages, Details, Documents; Settings has Office, Funds, Mine
+    (and Admin). `Panels` (`src/components/ui/panels.tsx`) is the pattern for other long pages.
+33. **Second buttons are light blue (owner, 25 Dec 2026)**, in place of grey: `--btn` with `--btnI`. The one main
+    button of a page stays red. Status colours and the green call button are not changed.

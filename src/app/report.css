@@ -321,3 +321,17 @@
     break-after: avoid;
   }
 }
+
+/* Each report on its own, with air between them. */
+@layer components {
+  .list-box.rep-box {
+    display: grid;
+    gap: 14px;
+    border: 0;
+    overflow: visible;
+  }
+  .rep-box > .rep-card {
+    border: 1px solid var(--line);
+    border-radius: 16px;
+  }
+}
