@@ -10,7 +10,7 @@ import { prepareUpload, readStoredFile, removeStoredFile, storeFile, UploadRejec
 // programme files: the type from the bytes, photos re-encoded without metadata, random names, served
 // only after sign-in. A file is written to disk first; if the save then fails it is removed again.
 
-async function prepared(file: unknown): Promise<{ ok: true; file: PreparedFile } | { ok: false; r: ActionResult }> {
+export async function prepared(file: unknown): Promise<{ ok: true; file: PreparedFile } | { ok: false; r: ActionResult }> {
   if (!(file instanceof File) || file.size === 0) return { ok: false, r: refuse("fileUnreadable", ["file"]) };
   try {
     return { ok: true, file: await prepareUpload(file) };

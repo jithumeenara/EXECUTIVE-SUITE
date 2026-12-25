@@ -394,3 +394,9 @@ These add to `REBUILD.md`. Where they differ, this file wins.
     (`programme_kinds`, `src/server/kinds.ts`). One taken off is no longer offered; programmes that have it keep
     it, and the same name typed again brings it back. "Private" cannot be renamed or taken off: it hides the
     programme, and an organiser is never offered it. A name typed by the office is the same in both languages.
+55. **Papers of a vehicle and a driver's licence (owner, 25 Dec 2026).** A vehicle's page lists insurance,
+    pollution, fitness and tax, and others the office names itself (permit, RC book): until which day, and a photo
+    or PDF (5 MB, opened by office logins only). A new vehicle goes straight on to that page. A renewed paper takes
+    the place of the old one. Somebody who drives, a guest too, has a licence number (sealed, never in the history)
+    and its last day; both go when they no longer drive or are deleted. Within 30 days of a last day, and when it
+    is over, the list says so. Every office login. No message is sent about it yet (`src/server/vehicle-papers.ts`).

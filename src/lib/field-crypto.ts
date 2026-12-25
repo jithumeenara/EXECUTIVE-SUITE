@@ -7,6 +7,7 @@ import { openSecret, sealSecret } from "./secret-box";
 export const FIELD = {
   programmeContactPhone: "programme.contactPhone",
   personPhone: "person.phone",
+  licence: "person.licence",
   ticket: "trip_leg.ticket",
   pickupPhone: "trip_leg.pickupPhone",
   officerPhone: "officer.phone",

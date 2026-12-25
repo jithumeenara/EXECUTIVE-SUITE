@@ -4,8 +4,8 @@ import { actorOf, type CurrentUser } from "@/lib/current-user";
 import { prisma } from "@/lib/db";
 import type { Prisma } from "@/generated/prisma/client";
 import { changes } from "@/lib/changes";
-import { FIELD, sealField } from "@/lib/field-crypto";
-import { DESIGNATION_MAX, PHONE_RE, cleanDesignation, cleanPersonName, cleanVehicleName, cleanVehicleNumber, dayDate, readUntil } from "@/lib/people";
+import { FIELD, openField, sealField } from "@/lib/field-crypto";
+import { DESIGNATION_MAX, LICENCE_RE, PHONE_RE, cleanLicence, readValidUntil, cleanDesignation, cleanPersonName, cleanVehicleName, cleanVehicleNumber, dayDate, readUntil } from "@/lib/people";
 import { may } from "@/lib/roles";
 import { istDateKey, todayKey } from "@/lib/time";
 import { deleteLoginIn, insertLogin, readLogin, switchLoginIn, type LoginInput, type ReadyLogin } from "@/server/accounts";
@@ -46,6 +46,9 @@ export interface PersonInput {
   /** Stands in for somebody on leave, until a day if one is given. */
   standIn: boolean;
   until: unknown;
+  /** Driving licence: kept only for somebody who drives. */
+  licence?: unknown;
+  licenceUntil?: unknown;
   version?: unknown;
   /** A new photo; empty = as it is. */
   photo?: unknown;
@@ -53,9 +56,9 @@ export interface PersonInput {
   login?: LoginInput;
 }
 
-type Row = { name: string; role: string; version: number; userId: string | null; active: boolean; ownStaff: boolean; designation: string | null; standIn: boolean; until: string | null; photoKey: string | null; photoType: string | null; photoAt: Date | null };
+type Row = { name: string; role: string; version: number; userId: string | null; active: boolean; ownStaff: boolean; designation: string | null; standIn: boolean; until: string | null; licenceSealed: string | null; licenceUntil: string | null; photoKey: string | null; photoType: string | null; photoAt: Date | null };
 const lockPerson = async (tx: Tx, id: string) =>
-  (await tx.$queryRaw<Row[]>`SELECT "name", "role", "version", "userId", "active", "ownStaff", "designation", "standIn", "untilDay"::text AS "until", "photoKey", "photoType", "photoAt" FROM "people" WHERE "id" = ${id}::uuid AND "deletedAt" IS NULL FOR UPDATE`)[0];
+  (await tx.$queryRaw<Row[]>`SELECT "name", "role", "version", "userId", "active", "ownStaff", "designation", "standIn", "untilDay"::text AS "until", "licenceSealed", "licenceUntil"::text AS "licenceUntil", "photoKey", "photoType", "photoAt" FROM "people" WHERE "id" = ${id}::uuid AND "deletedAt" IS NULL FOR UPDATE`)[0];
 const forGa = (by: CurrentUser) => may(by.role, "accounts");
 
 export async function savePerson(by: CurrentUser, input: PersonInput): Promise<ActionResult> {
@@ -66,6 +69,12 @@ export async function savePerson(by: CurrentUser, input: PersonInput): Promise<A
   if (phone && !PHONE_RE.test(phone)) return refuse("badPhone", ["phone"]);
   const designation = input.ownStaff ? cleanDesignation(input.designation) || null : null;
   if (designation && designation.length > DESIGNATION_MAX) return refuse("invalid", ["designation"]);
+  // The licence goes when somebody no longer drives.
+  const licence = input.drives ? cleanLicence(input.licence) : "";
+  if (licence && !LICENCE_RE.test(licence)) return refuse("licenceWrong", ["licence"]);
+  const licenceUntil = input.drives ? readValidUntil(input.licenceUntil) : null;
+  if (licenceUntil === "bad") return refuse("validUntilWrong", ["licenceUntil"]);
+  const licenceDay = licenceUntil ? dayDate(licenceUntil) : null;
   const id = typeof input.id === "string" ? input.id : "";
   const until = input.standIn ? readUntil(input.until) : null;
   let login: ReadyLogin | null = null;
@@ -101,15 +110,15 @@ export async function savePerson(by: CurrentUser, input: PersonInput): Promise<A
         }
         const role = input.drives ? "driver" : "staff";
         const p = await tx.person.create({
-          data: { name, role, phoneSealed: sealField(phone, FIELD.personPhone), ownStaff: input.ownStaff, designation, standIn: input.standIn, untilDay: until && until !== "bad" ? dayDate(until) : null, userId, ...(userId ? {} : photo), createdById: by.id, updatedById: by.id },
+          data: { name, role, phoneSealed: sealField(phone, FIELD.personPhone), ownStaff: input.ownStaff, designation, standIn: input.standIn, untilDay: until && until !== "bad" ? dayDate(until) : null, licenceSealed: sealField(licence, FIELD.licence), licenceUntil: licenceDay, userId, ...(userId ? {} : photo), createdById: by.id, updatedById: by.id },
           select: { id: true },
         });
         await audit(tx, actorOf(by), "app", {
           action: "person.create",
           entityType: "person",
           entityId: p.id,
-          summary: `Person added: ${name}${input.drives ? " (driver)" : ""}${input.standIn ? ", stands in" : ""}${phone ? ", phone added" : ""}${photo ? ", photo added" : ""}${userId ? ", with a login" : ""}`,
-          after: { name, role, ownStaff: input.ownStaff, designation, standIn: input.standIn, until },
+          summary: `Person added: ${name}${input.drives ? " (driver)" : ""}${input.standIn ? ", stands in" : ""}${phone ? ", phone added" : ""}${licence ? ", licence added" : ""}${photo ? ", photo added" : ""}${userId ? ", with a login" : ""}`,
+          after: { name, role, ownStaff: input.ownStaff, designation, standIn: input.standIn, until, licenceUntil },
         });
         return done("personAdded");
       }
@@ -121,13 +130,14 @@ export async function savePerson(by: CurrentUser, input: PersonInput): Promise<A
       const day = until === "bad" ? cur.until : until;
       // The kind of work noted before the owner's change (gunman, PA…) stays until it is a driver.
       const role = input.drives ? "driver" : cur.role === "driver" ? "staff" : cur.role;
-      const now = { name, role, ownStaff: input.ownStaff, designation, standIn: input.standIn, until: day };
+      const now = { name, role, ownStaff: input.ownStaff, designation, standIn: input.standIn, until: day, licenceUntil };
       const { userId } = cur;
-      const diff = changes({ name: cur.name, role: cur.role, ownStaff: cur.ownStaff, designation: cur.designation, standIn: cur.standIn, until: cur.until }, now);
+      const diff = changes({ name: cur.name, role: cur.role, ownStaff: cur.ownStaff, designation: cur.designation, standIn: cur.standIn, until: cur.until, licenceUntil: cur.licenceUntil }, now);
       if (userId && !forGa(by) && (photo || cur.name !== name || cur.until !== day)) return refuse("loginFixed");
       const phoneChanged = phone !== (typeof input.phoneWas === "string" ? input.phoneWas : "");
-      if (diff.changed.length === 0 && !phoneChanged && !photo) return done("saved");
-      await tx.person.update({ where: { id }, data: { name, role, ownStaff: input.ownStaff, designation, standIn: input.standIn, untilDay: day ? dayDate(day) : null, ...(phoneChanged ? { phoneSealed: sealField(phone, FIELD.personPhone) } : {}), ...(userId ? {} : photo), version: { increment: 1 }, updatedById: by.id } });
+      const licenceChanged = licence !== (openField(cur.licenceSealed, FIELD.licence) ?? "");
+      if (diff.changed.length === 0 && !phoneChanged && !licenceChanged && !photo) return done("saved");
+      await tx.person.update({ where: { id }, data: { name, role, ownStaff: input.ownStaff, designation, standIn: input.standIn, untilDay: day ? dayDate(day) : null, licenceUntil: licenceDay, ...(licenceChanged ? { licenceSealed: sealField(licence, FIELD.licence) } : {}), ...(phoneChanged ? { phoneSealed: sealField(phone, FIELD.personPhone) } : {}), ...(userId ? {} : photo), version: { increment: 1 }, updatedById: by.id } });
       if (photo) {
         old = userId ? ((await tx.$queryRaw<{ photoKey: string | null }[]>`SELECT "photoKey" FROM "user" WHERE "id" = ${userId} FOR UPDATE`)[0]?.photoKey ?? null) : cur.photoKey;
         if (userId) await tx.user.update({ where: { id: userId }, data: photo });
@@ -139,7 +149,7 @@ export async function savePerson(by: CurrentUser, input: PersonInput): Promise<A
       if (phoneChanged) await dropLink(tx, { personId: id }, actorOf(by), "app", "phone changed");
       // Who no longer drives is no longer anybody's usual driver.
       if (role !== "driver") await tx.vehicle.updateMany({ where: { defaultDriverId: id }, data: { defaultDriverId: null, version: { increment: 1 } } });
-      await audit(tx, actorOf(by), "app", { action: "person.update", entityType: "person", entityId: id, summary: `Person changed: ${name}${phoneChanged ? ", phone changed" : ""}${photo ? ", photo changed" : ""}`, before: diff.before as never, after: diff.after as never });
+      await audit(tx, actorOf(by), "app", { action: "person.update", entityType: "person", entityId: id, summary: `Person changed: ${name}${phoneChanged ? ", phone changed" : ""}${licenceChanged ? ", licence changed" : ""}${photo ? ", photo changed" : ""}`, before: diff.before as never, after: diff.after as never });
       return done("saved");
     });
     if (r.ok && photo) drop = old;
@@ -237,7 +247,7 @@ export async function deletePerson(by: CurrentUser, id: string, version: string)
     const along = await tx.tripPerson.deleteMany({ where: { personId: id, trip: ahead } });
     // Pickups keep the name they show; the number went with the person.
     await tx.tripLeg.updateMany({ where: { pickupPersonId: id }, data: { pickupPersonId: null, pickupName: cur.name } });
-    await tx.person.update({ where: { id }, data: { active: false, deletedAt: new Date(), phoneSealed: null, photoKey: null, photoType: null, photoAt: null, userId: null, untilDay: null, version: { increment: 1 }, updatedById: by.id } });
+    await tx.person.update({ where: { id }, data: { active: false, deletedAt: new Date(), phoneSealed: null, licenceSealed: null, licenceUntil: null, photoKey: null, photoType: null, photoAt: null, userId: null, untilDay: null, version: { increment: 1 }, updatedById: by.id } });
     await audit(tx, actorOf(by), "app", { action: "person.delete", entityType: "person", entityId: id, summary: `Person deleted: ${cur.name}${drove.count + along.count ? `; taken off ${drove.count + along.count} trip(s) still to come` : ""}` });
     return { r: done("personDeleted"), photo };
   });
@@ -279,7 +289,8 @@ export interface VehicleInput {
   version?: unknown;
 }
 
-export async function saveVehicle(by: CurrentUser, input: VehicleInput): Promise<ActionResult> {
+/** `id`: the new vehicle, to go on to its papers. */
+export async function saveVehicle(by: CurrentUser, input: VehicleInput): Promise<ActionResult & { id?: string }> {
   const name = cleanVehicleName(input.name);
   if (!name) return refuse("nameMissing", ["name"]);
   if (name.length > 120) return refuse("invalid", ["name"]);
@@ -295,7 +306,7 @@ export async function saveVehicle(by: CurrentUser, input: VehicleInput): Promise
       if (typeof input.id !== "string" || !input.id) {
         const v = await tx.vehicle.create({ data: { name, number: number || null, defaultDriverId: driverId, createdById: by.id, updatedById: by.id }, select: { id: true } });
         await audit(tx, actorOf(by), "app", { action: "vehicle.create", entityType: "vehicle", entityId: v.id, summary: `Vehicle added: ${name}${number ? ` (${number})` : ""}`, after: { name, number: number || null, defaultDriverId: driverId } });
-        return done("vehicleAdded");
+        return { ...done("vehicleAdded"), id: v.id };
       }
       const [cur] = await tx.$queryRaw<{ name: string; number: string | null; defaultDriverId: string | null; version: number }[]>`SELECT "name", "number", "defaultDriverId", "version" FROM "vehicles" WHERE "id" = ${input.id}::uuid FOR UPDATE`;
       if (!cur) return refuse("gone");

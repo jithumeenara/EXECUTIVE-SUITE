@@ -9,8 +9,12 @@ import type { CurrentUser } from "@/lib/authz";
 import { photoUrl } from "@/lib/people";
 import { personNote } from "@/lib/person-note";
 import { may } from "@/lib/roles";
+import { todayKey } from "@/lib/time";
 import { SettingsMenus } from "../menus";
+import { ValidTag } from "./valid-tag";
 import "@/app/people.css";
+
+const dayOf = (d: Date | null) => d?.toISOString().slice(0, 10) ?? "";
 
 // One list of people, with or without a login, and the vehicles: every office login. The Global Admin
 // also sees the logins that belong to nobody in the list (their own, and ones made before).
@@ -18,9 +22,10 @@ export default signedIn(async function PeoplePage({ user }: { user: CurrentUser 
   const t = await getDictionary();
   const w = t.people;
   const ga = may(user.role, "accounts");
+  const today = todayKey();
   const [people, vehicles, logins] = await Promise.all([
-    prisma.person.findMany({ where: { deletedAt: null }, orderBy: [{ active: "desc" }, { name: "asc" }], select: { id: true, name: true, role: true, active: true, ownStaff: true, designation: true, standIn: true, untilDay: true, userId: true, photoKey: true, photoAt: true, user: { select: { photoKey: true, photoAt: true } } } }),
-    prisma.vehicle.findMany({ orderBy: [{ active: "desc" }, { name: "asc" }], select: { id: true, name: true, number: true, active: true, defaultDriver: { select: { name: true } } } }),
+    prisma.person.findMany({ where: { deletedAt: null }, orderBy: [{ active: "desc" }, { name: "asc" }], select: { id: true, name: true, role: true, active: true, ownStaff: true, designation: true, standIn: true, untilDay: true, licenceUntil: true, userId: true, photoKey: true, photoAt: true, user: { select: { photoKey: true, photoAt: true } } } }),
+    prisma.vehicle.findMany({ orderBy: [{ active: "desc" }, { name: "asc" }], select: { id: true, name: true, number: true, active: true, papers: { where: { validUntil: { not: null } }, select: { validUntil: true } }, defaultDriver: { select: { name: true } } } }),
     ga ? prisma.user.findMany({ where: { deletedAt: null, person: null }, orderBy: [{ active: "desc" }, { name: "asc" }], select: { id: true, name: true, username: true, role: true, active: true } }) : [],
   ]);
   return (
@@ -42,7 +47,7 @@ export default signedIn(async function PeoplePage({ user }: { user: CurrentUser 
                   <>
                     {p.name}
                     {p.userId ? <span className="tag">{w.hasLogin}</span> : null}
-                    {p.active ? null : <span className="tag tag-off">{w.off}</span>}
+                    {p.active ? <ValidTag w={w} name={w.licenceShort} until={dayOf(p.licenceUntil)} today={today} /> : <span className="tag tag-off">{w.off}</span>}
                   </>
                 }
                 note={personNote(w, { ...p, until: p.untilDay?.toISOString().slice(0, 10) ?? null })}
@@ -88,7 +93,7 @@ export default signedIn(async function PeoplePage({ user }: { user: CurrentUser 
                 title={
                   <>
                     {v.name}
-                    {v.active ? null : <span className="tag tag-off">{w.off}</span>}
+                    {v.active ? <ValidTag w={w} name={w.papersShort} until={v.papers.map((x) => dayOf(x.validUntil)).sort()[0]} today={today} /> : <span className="tag tag-off">{w.off}</span>}
                   </>
                 }
                 note={[v.number, v.defaultDriver?.name].filter(Boolean).join(" · ") || undefined}

@@ -33,6 +33,21 @@ export function readUntil(v: unknown, today = todayKey()): string | null | "bad"
   if (!s) return null;
   return parseDateKey(s) && s >= today && s <= addDaysKey(today, 731) ? s : "bad";
 }
+/** Until which day a paper or a licence is valid: it may be over already, and run for many years. */
+export function readValidUntil(v: unknown, today = todayKey()): string | null | "bad" {
+  const s = typeof v === "string" ? v.trim() : "";
+  if (!s) return null;
+  return parseDateKey(s) && s >= addDaysKey(today, -3660) && s <= addDaysKey(today, 14_610) ? s : "bad";
+}
+/** Warned from this many days before the last day. */
+export const VALID_SOON_DAYS = 30;
+/** "over" from the day after the last day, "soon" in the days before it. */
+export const validState = (until: string | null | undefined, today = todayKey()): "over" | "soon" | "ok" => (!until ? "ok" : until < today ? "over" : until <= addDaysKey(today, VALID_SOON_DAYS) ? "soon" : "ok");
+
+/** A driving licence number: upper case, spaces folded. */
+export const cleanLicence = (v: unknown) => oneLine(v).toUpperCase();
+export const LICENCE_RE = /^(?=.*\d)[A-Z0-9][A-Z0-9 /-]{4,24}$/;
+
 /** Its last day has passed (India time). */
 export const isOver = (untilDay: Date | null | undefined, today = todayKey()) => !!untilDay && untilDay.toISOString().slice(0, 10) < today;
 

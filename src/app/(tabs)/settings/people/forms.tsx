@@ -22,6 +22,8 @@ export interface PersonValues {
   designation: string;
   standIn: boolean;
   until: string;
+  licence: string;
+  licenceUntil: string;
   version: number;
 }
 
@@ -74,6 +76,16 @@ export function PersonForm({ person, mayLogin = false, executiveTaken = false, t
         </Field>
       ) : null}
       <Tick name="drives" label={w.drives} hint={w.drivesHint} checked={drives} onChange={setDrives} />
+      {drives ? (
+        <>
+          <Field label={w.licence} htmlFor="licence" hint={w.licenceHint}>
+            <TextInput name="licence" defaultValue={person?.licence} maxLength={25} autoComplete="off" autoCapitalize="characters" spellCheck={false} hint />
+          </Field>
+          <Field label={w.licenceUntil} htmlFor="licenceUntil">
+            <TextInput name="licenceUntil" type="date" defaultValue={person?.licenceUntil} />
+          </Field>
+        </>
+      ) : null}
       <Tick name="ownStaff" label={w.ownStaff} hint={w.ownStaffHint} checked={own} onChange={setOwn} />
       {own ? (
         <Field label={w.designation} htmlFor="designation" hint={w.designationHint}>
@@ -144,6 +156,7 @@ export function VehicleForm({ vehicle, drivers }: { vehicle?: { id: string; name
           ))}
         </select>
       </Field>
+      {vehicle ? null : <p className="note">{w.papersNext}</p>}
     </ActionForm>
   );
 }

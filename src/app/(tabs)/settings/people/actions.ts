@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import type { Route } from "next";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { done, refuse, type ActionResult, type ActionState } from "@/lib/action-result";
@@ -9,6 +10,7 @@ import { prisma } from "@/lib/db";
 import { guarded } from "@/server/guarded";
 import { addPersonLogin, deletePerson, savePerson, saveVehicle, switchPerson, switchVehicle } from "@/server/people";
 import { dropLink } from "@/server/telegram/links";
+import { removePaper, savePaper } from "@/server/vehicle-papers";
 
 // People and vehicles: every office login (authorize() with no power: signed in, active, known role).
 
@@ -36,6 +38,8 @@ export async function submitPerson(_: ActionState, form: FormData): Promise<Acti
       designation: str(form, "designation"),
       standIn: on("standIn"),
       until: str(form, "until"),
+      licence: str(form, "licence"),
+      licenceUntil: str(form, "licenceUntil"),
       version: str(form, "version"),
       photo: form.get("file"),
       login: !id && on("login") ? loginOf(form) : undefined,
@@ -75,17 +79,42 @@ export async function removePerson(_: ActionState, form: FormData): Promise<Acti
 }
 
 export async function submitVehicle(_: ActionState, form: FormData): Promise<ActionResult> {
+  let added: string | undefined;
   const r = await guarded(async () => {
     const user = await authorize();
     const id = str(form, "id");
     const driver = str(form, "driver");
     if ((id && !Uuid.safeParse(id).success) || (driver && !Uuid.safeParse(driver).success)) return refuse("invalid");
-    const r = await saveVehicle(user, { id: id || undefined, name: str(form, "name"), number: str(form, "number"), driver, version: str(form, "version") });
+    const { id: made, ...r } = await saveVehicle(user, { id: id || undefined, name: str(form, "name"), number: str(form, "number"), driver, version: str(form, "version") });
+    added = made;
     if (r.ok) revalidatePath("/", "layout");
     return r;
   });
-  if (r.ok && !str(form, "id") && r.say === "vehicleAdded") redirect("/settings/people");
+  // A new one goes on to its own page, where its papers are added.
+  if (added) redirect(`/settings/people/vehicle/${added}` as Route);
   return r;
+}
+
+export async function submitPaper(_: ActionState, form: FormData): Promise<ActionResult> {
+  return guarded(async () => {
+    const user = await authorize();
+    const vehicle = Uuid.safeParse(form.get("vehicle"));
+    if (!vehicle.success) return refuse("invalid");
+    const r = await savePaper(user, { vehicleId: vehicle.data, kind: str(form, "kind"), label: str(form, "label"), until: str(form, "until"), version: str(form, "version"), file: form.get("file") });
+    if (r.ok) revalidatePath("/settings", "layout");
+    return r;
+  });
+}
+
+export async function dropPaper(_: ActionState, form: FormData): Promise<ActionResult> {
+  return guarded(async () => {
+    const user = await authorize();
+    const id = Uuid.safeParse(form.get("id"));
+    if (!id.success) return refuse("invalid");
+    const r = await removePaper(user, id.data);
+    revalidatePath("/settings", "layout");
+    return r;
+  });
 }
 
 export async function togglePerson(_: ActionState, form: FormData): Promise<ActionResult> {

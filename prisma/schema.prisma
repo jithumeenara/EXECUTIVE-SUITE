@@ -489,6 +489,9 @@ model Person {
   /// Stands in for somebody on leave; switched off by the worker after untilDay (IST), if given.
   standIn         Boolean         @default(false)
   untilDay        DateTime?       @db.Date
+  /// Driving licence, only of somebody who drives: number sealed with FIELD.licence, and its last day.
+  licenceSealed   String?
+  licenceUntil    DateTime?       @db.Date
   /// Only without a login: with one the photo is on the login (user.photoKey), one for each person.
   photoKey        String?
   photoType       String?
@@ -531,8 +534,31 @@ model Vehicle {
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
   trips           Trip[]
+  papers          VehiclePaper[]
 
   @@map("vehicles")
+}
+
+/// Insurance, pollution, fitness, tax or another paper of a vehicle (src/lib/vehicle-papers.ts).
+/// One of each kind (vehicle_papers_one_key); a renewed one takes the place of the old.
+model VehiclePaper {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  vehicleId   String    @db.Uuid
+  vehicle     Vehicle   @relation(fields: [vehicleId], references: [id], onDelete: Restrict)
+  kind        String
+  /// Only for "other": what it is, such as Permit.
+  label       String    @default("") @db.VarChar(40)
+  validUntil  DateTime? @db.Date
+  fileName    String?
+  contentType String?
+  sizeBytes   Int?
+  storageKey  String?   @unique
+  version     Int       @default(1)
+  updatedById String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @default(now()) @updatedAt
+
+  @@map("vehicle_papers")
 }
 
 /// The way to one programme. "road" is the car; "long" has legs (flight, train, car…).

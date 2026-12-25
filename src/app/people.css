@@ -62,3 +62,24 @@
   object-fit: cover;
   background: var(--soft);
 }
+/* The papers of a vehicle: the last day in red when over, amber when it is near. */
+.paper-row > span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.paper-row .icon-btn {
+  flex: none;
+}
+.paper-over {
+  color: var(--noI);
+  font-weight: 700;
+}
+.paper-soon {
+  color: var(--askI);
+  font-weight: 700;
+}
+.tag-soon {
+  background: var(--askT);
+  color: var(--askI);
+}

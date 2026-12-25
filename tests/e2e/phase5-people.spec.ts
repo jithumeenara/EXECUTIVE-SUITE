@@ -62,7 +62,9 @@ test("people and vehicles: add, edit, once, refuse, phone sealed, switch off", a
   await page.getByLabel("Number").fill("kl-02-ab-1234");
   await page.getByLabel("Usual driver").selectOption({ label: renamed });
   await page.getByRole("button", { name: "Add a vehicle" }).dblclick();
-  await page.waitForURL(/\/settings\/people$/, { timeout: 45_000 });
+  // Decision 55: a new vehicle goes on to its own page, where its papers are added.
+  await page.waitForURL(/\/settings\/people\/vehicle\/[0-9a-f-]+$/, { timeout: 45_000 });
+  await page.goto("/settings/people");
   await expect(page.getByRole("link", { name: new RegExp(car) })).toContainText("KL-02-AB-1234");
   const v = await row(`SELECT "id", "number", "defaultDriverId" FROM "vehicles" WHERE lower("name") = lower($1)`, [car]);
   expect(v).toHaveLength(1);

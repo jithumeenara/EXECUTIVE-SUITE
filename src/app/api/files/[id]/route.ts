@@ -10,17 +10,23 @@ import { readStoredFile } from "@/server/files";
 
 const NOT_FOUND = () => new Response("Not found", { status: 404, headers: { "Cache-Control": "no-store" } });
 
+async function vehiclePaper(id: string) {
+  const p = await prisma.vehiclePaper.findUnique({ where: { id }, select: { fileName: true, contentType: true, storageKey: true } });
+  return p?.storageKey ? { fileName: p.fileName ?? "file", contentType: p.contentType ?? "application/octet-stream", storageKey: p.storageKey } : null;
+}
+
 export async function GET(req: Request, ctx: RouteContext<"/api/files/[id]">) {
   await connection();
   const user = await getCurrentUser();
   if (!user) return new Response("Sign in", { status: 401, headers: { "Cache-Control": "no-store" } });
   const { id } = await ctx.params;
   if (!isUuid(id)) return NOT_FOUND();
-  // A programme's file, or a document of a work that has not been taken off.
+  // A programme's file, a document of a work that has not been taken off, or a paper of a vehicle.
   const select = { fileName: true, contentType: true, storageKey: true } as const;
   const f =
     (await prisma.programmeFile.findUnique({ where: { id }, select })) ??
-    (await prisma.workFile.findFirst({ where: { id, work: { removedAt: null } }, select }));
+    (await prisma.workFile.findFirst({ where: { id, work: { removedAt: null } }, select })) ??
+    (await vehiclePaper(id));
   if (!f) return NOT_FOUND();
   const bytes = await readStoredFile(f.storageKey);
   if (!bytes) return NOT_FOUND();
