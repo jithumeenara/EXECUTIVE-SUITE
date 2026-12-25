@@ -430,3 +430,15 @@ These add to `REBUILD.md`. Where they differ, this file wins.
     Parliament", "Member of Legislative Assembly"), never "Executive" (`src/lib/member-title.ts`).
 63. **Uploaded files keep their own security header.** The general headers in `next.config.ts` win over those of a Route
     Handler, so the strict rule for files and photos stands there too.
+64. **The dashboard (owner, 25 Dec 2026).** The home page has three tabs: Dashboard, Today and what waits for an answer.
+    Each login chooses in Settings which one the app opens with (`user.homeView`; Dashboard unless Today is chosen);
+    the first place of the bar is then called Home or Today. The dashboard: a greeting for the time of the day, a
+    running clock (India's time), the next programme, the next seven days, the fund of the term (total, spent, left) and
+    four counts of the term: programmes attended, promises to do, works under way, works completed. The sums are those of
+    the fund page and the profile (`allFundsTotals`), never worked out twice. The bar rises in an arch over the open place.
+65. **A red mark between two programmes that do not fit (owner, 25 Dec 2026).** Added or postponed in spite of the
+    warning, they keep a small moving red "!" between them on Today, on the day and under the month. A tap says how late
+    it may get and when to leave the first at the latest (`src/lib/day-clash.ts`). "Leave at" on the other lines stays
+    as it was; the mark comes only where there is a real problem and goes by itself once the day fits.
+66. **The sign-in screen (owner, 25 Dec 2026).** A soft moving sky with two journeys, drawn by the page itself: no
+    picture and no script to wait for (`src/app/login/`). The password can be looked at.

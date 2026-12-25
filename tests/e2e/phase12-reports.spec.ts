@@ -11,7 +11,8 @@ const tag = Math.random().toString(36).slice(2, 8);
 const T = `E2E Report ${tag}`;
 const DAY = "2031-06-10";
 const MONTH_AT = "2031-06-15";
-const ALERT_AT = "2031-07-15";
+// Further off than the days other tests pick, so none of their alerts is in this month.
+const ALERT_AT = "2038-07-15";
 const SECRET_PHONE = "9876500011";
 const SECRET_TICKET = `PNR-${tag}-SECRET`;
 

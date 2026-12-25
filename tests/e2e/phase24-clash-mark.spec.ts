@@ -23,7 +23,7 @@ const mark = (page: Page) => page.locator(".clash-mark:visible");
 test("a red mark only between two that do not fit; a tap says how late and when to leave", async ({ browser }) => {
   test.setTimeout(240_000);
   const near = await place("near", 9.0, 76.6);
-  const far = await place("far", 9.55, 76.6);
+  const far = await place("far", 9.25, 76.6);
   const a = await add("first", "10:00", "11:00", near);
   const b = await add("second", "11:30", "12:30", far);
   await add("evening", "18:00", "19:00", near);
@@ -51,7 +51,18 @@ test("a red mark only between two that do not fit; a tap says how late and when 
   await mark(page).click();
   await expect(pop).toBeVisible();
   await expect(pop).not.toContainText(name("first"));
+  // No hours: they would tell when the private one is, and how far off.
+  await expect(pop).toContainText("There is too little time between them.");
+  await expect(pop).not.toContainText(/\d:\d\d/);
   await page.keyboard.press("Escape");
+
+  // An invitation at the same time does not name the private one either.
+  const asked = await add("asked", "10:15", "10:45", near);
+  await query(`UPDATE "programmes" SET "invitation" = 'open' WHERE "id" = $1::uuid`, [asked]);
+  await page.goto(`/programmes/${asked}`);
+  await expect(page.locator(".prog-invite-clash:visible").first()).toContainText("Not free");
+  await expect(page.locator(".prog-invite:visible")).not.toContainText(name("first"));
+  await query(`DELETE FROM "programmes" WHERE "id" = $1::uuid`, [asked]);
 
   // Moved to a time that fits: the mark goes by itself.
   await query(`UPDATE "programmes" SET "startsAt" = "startsAt" + interval '3 hours', "endsAt" = "endsAt" + interval '3 hours' WHERE "id" = $1::uuid`, [b]);

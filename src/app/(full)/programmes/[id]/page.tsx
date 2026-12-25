@@ -319,9 +319,9 @@ export default signedIn(async function ProgrammePage({ params, searchParams, use
           {p.invitation === "open" ? (
             <div className="prog-invite tint-card st-next">
               <p className="prog-invite-from">{fmt(w.inviteFrom, { who: p.invitedBy ?? w.notGiven })}</p>
-              {p.clashes.map((c) => (
-                <p key={c} className="prog-invite-clash">
-                  {fmt(w.inviteClash, { title: c })}
+              {p.clashes.map((c, i) => (
+                <p key={i} className="prog-invite-clash">
+                  {fmt(w.inviteClash, { title: c ?? t.prog.privateBusy })}
                 </p>
               ))}
               <div className="prog-invite-actions">

@@ -13,8 +13,10 @@ const row = (page: Page, title: string) => page.locator(".stay-row:visible").fil
 
 /** A day within the reach of a stay, with free days around it. */
 async function freeDays(count: number): Promise<number> {
-  for (let i = 0; i < 80; i++) {
-    const n = 60 + Math.floor(Math.random() * 300);
+  // Every day once, from a random one on: earlier runs leave programmes behind.
+  const from = Math.floor(Math.random() * 330);
+  for (let i = 0; i < 330; i++) {
+    const n = 60 + ((from + i) % 330);
     const taken = await query(
       `SELECT 1 FROM "programmes" WHERE "startsAt" < $2::timestamptz AT TIME ZONE 'UTC' AND "endsAt" > $1::timestamptz AT TIME ZONE 'UTC' UNION ALL SELECT 1 FROM "night_stays" WHERE "night" BETWEEN $3::date AND $4::date LIMIT 1`,
       [`${ist(n - 1)}T00:00:00+05:30`, `${ist(n + count)}T00:00:00+05:30`, ist(n - 1), ist(n + count)],
@@ -49,6 +51,8 @@ async function addBase(page: Page, kind: "home" | "office", label: string, place
 let before: { startBaseId: string | null; dayStart: string }[] = [];
 let bases: string[] = [];
 test.beforeAll(async () => {
+  // What earlier runs of this file left behind (test database only): it filled the year.
+  await query(`DELETE FROM "programmes" WHERE "title" LIKE 'E2E Stay %' OR "title" LIKE 'E2E Popup %'`);
   before = await query(`SELECT "startBaseId", "dayStart" FROM "member" WHERE "id" = 1`);
   bases = (await query<{ id: string }>(`SELECT "id" FROM "member_bases"`)).map((b) => b.id);
 });

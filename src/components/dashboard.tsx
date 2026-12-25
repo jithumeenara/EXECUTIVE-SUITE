@@ -21,6 +21,8 @@ const STUCK_SHOWN = 3;
 export function Dashboard({ t, name, now, list, next, waiting, figures, dayHref, answersHref }: { t: Dictionary; name: string; now: Date; list: ProgrammeCard[]; next: ReactNode; waiting: number; figures: DashboardFigures; dayHref: string; answersHref: string }) {
   const w = t.dash;
   const f = figures.funds.term;
+  // As in the seven days below: a cancelled or postponed one is not a programme of today.
+  const onToday = list.filter((p) => p.status !== "no" && p.status !== "put").length;
   const attendedToday = list.filter((p) => p.status === "done").length;
   const base = f.limit ?? 0;
   const percent = base > 0 ? Math.round((f.spent / base) * 100) : null;
@@ -30,7 +32,7 @@ export function Dashboard({ t, name, now, list, next, waiting, figures, dayHref,
       <DashHero name={name} at={now.getTime()}>
         <Link href={dayHref} className="dash-today press">
           <Icon name="programmes" />
-          <span>{list.length === 0 ? w.todayNone : list.length === 1 ? w.todayOne : fmt(w.todayLine, { n: list.length, done: attendedToday })}</span>
+          <span>{onToday === 0 ? w.todayNone : onToday === 1 ? w.todayOne : fmt(w.todayLine, { n: onToday, done: attendedToday })}</span>
           <Arrow />
         </Link>
       </DashHero>

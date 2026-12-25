@@ -1,6 +1,7 @@
 import "server-only";
 import type { Prisma } from "@/generated/prisma/client";
 import type { Locale } from "@/i18n/locale";
+import { dictionaryFor } from "@/i18n/server";
 import { analyseDay, gapKey, type DayAnalysis, type PlanJourney, type PlanProgramme } from "@/lib/conflicts";
 import { clashesOf, type DayClash } from "@/lib/day-clash";
 import { legJourneys } from "@/lib/trip-rules";
@@ -32,6 +33,7 @@ export interface Candidate {
 interface Row {
   id: string;
   title: string;
+  kind?: string;
   startsAt: Date;
   reachAt: Date | null;
   endsAt: Date;
@@ -61,6 +63,7 @@ function rowsBetween(db: Db, start: Date, end: Date, without?: string): Promise<
     select: {
       id: true,
       title: true,
+      kind: true,
       startsAt: true,
       reachAt: true,
       endsAt: true,
@@ -157,9 +160,10 @@ export async function clashesOfDays(db: Db, days: readonly string[]): Promise<Ma
   return out;
 }
 
-/** Clashes a new or changed programme would make, as one-line titles in the person's language. */
+/** Clashes a new or changed programme would make, as one-line titles in the person's language. A private one keeps its name to itself. */
 export async function clashLines(db: Db, c: Candidate, locale: Locale): Promise<string[]> {
-  const rows = await dayRows(db, istDateKey(c.startsAt), c.id);
+  const busy = dictionaryFor(locale).prog.privateBusy;
+  const rows = (await dayRows(db, istDateKey(c.startsAt), c.id)).map((r) => (r.kind === "private" ? { ...r, title: busy } : r));
   const place = c.placeId ? await db.place.findUnique({ where: { id: c.placeId }, select: { name: true, latitude: true, longitude: true } }) : null;
   const trip = await db.trip.findUnique({ where: { programmeId: c.id }, select: { ownKm: true, ownMinutes: true, legs: { select: { mode: true, departsAt: true, arrivesAt: true } } } });
   rows.push({ id: c.id, title: c.title, startsAt: c.startsAt, reachAt: c.reachAt, endsAt: c.endsAt, status: "planned", placeId: c.placeId, place, trip });
@@ -168,8 +172,8 @@ export async function clashLines(db: Db, c: Candidate, locale: Locale): Promise<
   return [...new Set(lines)];
 }
 
-/** For an invitation still to decide: the titles it would clash with (shown on its card). */
-export async function clashTitles(db: Db, c: Candidate): Promise<string[]> {
+/** For an invitation still to decide: the titles it would clash with (shown on its card); null for a private one. */
+export async function clashTitles(db: Db, c: Candidate): Promise<(string | null)[]> {
   const rows = await dayRows(db, istDateKey(c.startsAt), c.id);
   const place = c.placeId ? await db.place.findUnique({ where: { id: c.placeId }, select: { name: true, latitude: true, longitude: true } }) : null;
   const trip = await db.trip.findUnique({ where: { programmeId: c.id }, select: { ownKm: true, ownMinutes: true, legs: { select: { mode: true, departsAt: true, arrivesAt: true } } } });
@@ -177,5 +181,5 @@ export async function clashTitles(db: Db, c: Candidate): Promise<string[]> {
   const day = analyse(rows, await roadsFor(db, rows));
   const others = new Set<string>();
   for (const i of day.issues) if (i.severity === "critical" && i.programmeIds.includes(c.id)) for (const id of i.programmeIds) if (id !== c.id) others.add(id);
-  return rows.filter((r) => others.has(r.id)).map((r) => r.title);
+  return rows.filter((r) => others.has(r.id)).map((r) => (r.kind === "private" ? null : r.title));
 }

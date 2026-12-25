@@ -716,6 +716,8 @@ export const en = {
     arrives: "The flight or train comes in at {time}.",
     until: "{a} is counted until {time}.",
     due: "To be at {b} by {time}.",
+    tight: "There is too little time between them.",
+    look: "See whether one of them can be moved.",
     other: "another programme",
     see: "Open the programme",
   },

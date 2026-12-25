@@ -29,7 +29,13 @@ export function DayStrip({ days, start, label, cells, children }: { days: string
       el.scrollLeft = (el.scrollWidth / days.length) * at;
     };
     place();
-    const turned = new ResizeObserver(place);
+    // It also calls once at the start, sometimes late: that must not stop a finger already moving the row.
+    let width = el.clientWidth;
+    const turned = new ResizeObserver(() => {
+      if (el.clientWidth === width) return;
+      width = el.clientWidth;
+      place();
+    });
     turned.observe(el);
     return () => turned.disconnect();
   }, [at, days.length, start]);

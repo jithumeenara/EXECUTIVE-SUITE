@@ -37,6 +37,8 @@ export function LoginForm() {
     if (busy) return;
     const f = new FormData(e.currentTarget);
     setBusy(true);
+    // The next password is not typed in the open because this one was looked at.
+    setShown(false);
     setProblem(null);
     try {
       const { data, error } = await authClient.signIn.username({ username: String(f.get("username") ?? "").trim(), password: String(f.get("password") ?? "") });

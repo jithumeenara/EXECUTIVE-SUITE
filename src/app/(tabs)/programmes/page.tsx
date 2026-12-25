@@ -76,9 +76,9 @@ export default signedIn(async function ProgrammesPage({ searchParams }: PageProp
                     {p.reach ? ` · ${fmt(t.prog.reachAt, { time: clock(p.reach) })}` : ""}
                   </span>
                 </a>
-                {p.clashes.map((c) => (
-                  <p key={c} className="prog-invite-clash">
-                    {fmt(t.prog.inviteClash, { title: c })}
+                {p.clashes.map((c, i) => (
+                  <p key={i} className="prog-invite-clash">
+                    {fmt(t.prog.inviteClash, { title: c ?? t.prog.privateBusy })}
                   </p>
                 ))}
                 <div className="prog-invite-actions">

@@ -138,7 +138,7 @@ export async function countToMark(now: Date) {
 }
 
 export interface InvitationCard extends ProgrammeCard {
-  clashes: string[];
+  clashes: (string | null)[];
   phone: string | null;
 }
 
@@ -173,7 +173,7 @@ export interface ProgrammeFull extends ProgrammeCard {
   todos: { id: string; text: string; dueOn: string | null; done: boolean; work: TodoWork | null }[];
   last: { byId: string | null; name: string | null; at: Date } | null;
   onSchedule: boolean;
-  clashes: string[];
+  clashes: (string | null)[];
 }
 
 export async function programmeFull(id: string, now: Date): Promise<ProgrammeFull | null> {

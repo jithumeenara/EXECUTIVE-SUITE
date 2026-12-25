@@ -101,7 +101,8 @@ test("travel actions refuse a visitor, a non-driver, a stale sheet, too many peo
   expect(await trip()).toEqual({ driverId, version: 1 });
 
   // The same valid request, signed in, does save: the refusals above are not a broken replay.
-  expect(await send(signedIn, changed({ version: "1", driver: null }))).toMatch(/"ok":true,"say":"tripSaved"/);
+  // ("Day" when another test left a programme on this random day: it is saved for the rest of the day.)
+  expect(await send(signedIn, changed({ version: "1", driver: null }))).toMatch(/"ok":true,"say":"tripSaved(Day)?"/);
   expect(await trip()).toEqual({ driverId: null, version: 2 });
 
   // Only the two real saves wrote a history line.

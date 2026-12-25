@@ -335,6 +335,12 @@
 }
 
 /* A low window, or the phone's keyboard is open: the card keeps its room. */
+/* On a phone the way runs under the words, not through them. */
+@media (max-width: 699.98px) {
+  .login-page .ls svg {
+    top: 150px;
+  }
+}
 @media (max-width: 699.98px) and (max-height: 620px) {
   .login-page .login-note,
   .login-page .login-motto {
