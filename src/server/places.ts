@@ -21,7 +21,7 @@ const NEAR = 0.0005; // about 50 m: the same pin
 export async function readPlace(text: string | null, userId: string): Promise<{ ok: true; found: Found | null } | { ok: false; say: Extract<PlaceAnswer, { ok: false }>["say"] }> {
   if (!text) return { ok: true, found: null };
   const named = namedSpot(text);
-  if (named) return { ok: true, found: { name: clean(named.name).slice(0, 300), latitude: named.spot.lat, longitude: named.spot.lng, googlePlaceId: null, address: null } };
+  if (named) return { ok: true, found: { name: clean(named.name).slice(0, 300), latitude: named.spot.lat, longitude: named.spot.lng, googlePlaceId: null, address: null, typed: true } };
   const isLink = parseMapsLink(text) !== null || coordsFromPlainText(text) !== null;
   if (!isLink) return { ok: true, found: { name: clean(text).slice(0, 300), latitude: null, longitude: null, googlePlaceId: null, address: null } };
   if (!allowLookup(userId)) return { ok: false, say: "placeLookupBusy" };
@@ -42,25 +42,37 @@ export interface Found {
   longitude: number | null;
   googlePlaceId: string | null;
   address: string | null;
+  /** The name was typed beside the position: a place close by with another name is not taken. */
+  typed?: true;
 }
 
-/** The place row for what was found: the same Google place, the same pin, or the same name. */
-export async function placeRow(tx: Tx, found: Found | null, userId: string): Promise<string | null> {
+/** Not a place known only from private programmes: its name must not appear on another one. */
+const NOT_SECRET = { OR: [{ programmes: { none: {} } }, { programmes: { some: { kind: { not: "private" } } } }] };
+
+/**
+ * The place row for what was found: the same Google place, the same pin, or the same name.
+ * `forPrivate`: the programme is private itself, so it may share a private place.
+ */
+export async function placeRow(tx: Tx, found: Found | null, userId: string | null, forPrivate = false): Promise<string | null> {
   if (!found) return null;
+  const { typed, ...data } = found;
+  const open = forPrivate ? {} : NOT_SECRET;
   if (found.googlePlaceId) {
-    const same = await tx.place.findFirst({ where: { googlePlaceId: found.googlePlaceId }, select: { id: true } });
+    const same = await tx.place.findFirst({ where: { googlePlaceId: found.googlePlaceId, ...open }, select: { id: true } });
     if (same) return same.id;
   }
   if (found.latitude !== null && found.longitude !== null) {
     const near = await tx.place.findFirst({
-      where: { latitude: { gte: found.latitude - NEAR, lte: found.latitude + NEAR }, longitude: { gte: found.longitude - NEAR, lte: found.longitude + NEAR } },
+      where: { latitude: { gte: found.latitude - NEAR, lte: found.latitude + NEAR }, longitude: { gte: found.longitude - NEAR, lte: found.longitude + NEAR }, ...(typed ? { name: { equals: found.name, mode: "insensitive" as const } } : {}), ...open },
       select: { id: true },
     });
     if (near) return near.id;
   } else {
-    const rows = await tx.$queryRaw<{ id: string }[]>`SELECT "id" FROM "places" WHERE lower("name") = lower(${found.name}) ORDER BY ("latitude" IS NULL), "createdAt" LIMIT 1`;
+    const rows = await tx.$queryRaw<{ id: string }[]>`SELECT "id" FROM "places" WHERE lower("name") = lower(${found.name})
+      AND (${forPrivate} OR NOT EXISTS (SELECT 1 FROM "programmes" g WHERE g."placeId" = "places"."id") OR EXISTS (SELECT 1 FROM "programmes" g WHERE g."placeId" = "places"."id" AND g."kind" <> 'private'))
+      ORDER BY ("latitude" IS NULL), "createdAt" LIMIT 1`;
     if (rows[0]) return rows[0].id;
   }
-  const made = await tx.place.create({ data: { ...found, updatedById: userId }, select: { id: true } });
+  const made = await tx.place.create({ data: { ...data, updatedById: userId }, select: { id: true } });
   return made.id;
 }

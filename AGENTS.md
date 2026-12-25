@@ -195,3 +195,8 @@ App: `npm run dev` on port **3002**. End-to-end tests: port **3200**, database
   through that route, after `claimMapsCall("map")`. Private programmes never reach either.
 - "Use where I am now": `HereButton` writes `withPosition(name, lat, lng)` into a field; the server reads
   it back with `namedSpot` (`src/lib/maps-link.ts`), no Google call.
+- Link for the organiser (DECISIONS 20): made on `/programmes/link`, opened at `/add/[token]`, the one public
+  page beside `/login`. Rules pure in `src/lib/organiser-link.ts`; `src/server/organiser-links.ts` keeps only
+  the SHA-256, counts each try first and uses the link up in the transaction that makes the invitation.
+  Never give that page an office query or a clash answer.
+- `placeRow(…, forPrivate)`: only a private programme may share a place known only from private ones.

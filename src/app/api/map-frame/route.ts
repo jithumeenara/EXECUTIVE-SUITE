@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { connection } from "next/server";
 import { getCurrentUser } from "@/lib/authz";
+import { allowLookup } from "@/server/maps-link";
 import { browserKey, claimMapsCall, mapsSwitchedOff } from "@/server/google-maps";
 
 // The Google map itself, in a frame of its own. Google's script needs a wider Content-Security-Policy
@@ -28,7 +29,8 @@ body.dark{background:#1b2126}
 export async function GET(request: Request) {
   await connection();
   const no = (status: number) => new Response(status === 401 ? "Sign in" : "Not found", { status, headers: { "Cache-Control": "no-store", "X-Frame-Options": "DENY" } });
-  if (!(await getCurrentUser())) return no(401);
+  const user = await getCurrentUser();
+  if (!user) return no(401);
   // Only inside this app's own page: an address opened by itself or by another site takes no map load.
   const from = request.headers.get("sec-fetch-site");
   const as = request.headers.get("sec-fetch-dest");
@@ -38,7 +40,7 @@ export async function GET(request: Request) {
   const lang = q.get("lang") === "en" ? "en" : "ml";
   const dark = q.get("theme") === "dark";
   const key = await browserKey();
-  const why = (await mapsSwitchedOff()) ? "off" : !key ? "noKey" : (await claimMapsCall("map")).ok ? null : "limit";
+  const why = (await mapsSwitchedOff()) ? "off" : !key ? "noKey" : allowLookup(`map:${user.id}`, Date.now(), 15) && (await claimMapsCall("map")).ok ? null : "limit";
   const nonce = NONCE();
   const attr = why ? `data-fail="${why}"` : `data-key="${key}" data-lang="${lang}"${dark ? ' data-dark="1"' : ""}`;
   const html = `<!doctype html><html lang="${lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Map</title><style nonce="${nonce}">${CSS}</style></head><body${dark ? ' class="dark"' : ""}><div id="map" ${attr}></div><script nonce="${nonce}" src="/map-frame.js"></script></body></html>`;

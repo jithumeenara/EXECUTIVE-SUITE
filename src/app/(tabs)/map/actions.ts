@@ -39,7 +39,7 @@ export async function savePlace(_: ActionState, form: FormData): Promise<ActionR
     }
     const ids = [...new Set(shown.map((x) => x.id))];
     return prisma.$transaction(async (tx) => {
-      const rows = await tx.$queryRaw<{ id: string; name: string; latitude: number | null; longitude: number | null; updatedAt: Date }[]>`SELECT "id", "name", "latitude", "longitude", "updatedAt" FROM "places" WHERE "id" = ANY(${ids}::uuid[]) ORDER BY "id" FOR UPDATE`;
+      const rows = await tx.$queryRaw<{ id: string; name: string; latitude: number | null; longitude: number | null; updatedAt: Date }[]>`SELECT "id", "name", "latitude", "longitude", "updatedAt" FROM "places" WHERE "id" = ANY(${ids}::uuid[]) AND EXISTS (SELECT 1 FROM "programmes" g WHERE g."placeId" = "places"."id" AND g."kind" <> 'private') ORDER BY "id" FOR UPDATE`;
       if (rows.length !== ids.length || rows.some((r) => !shown.some((x) => x.id === r.id && x.updatedAt === r.updatedAt.toISOString()))) return refuse("stale");
       // Only what was changed: the records of one spot may have several names. The first is the one shown.
       const first = rows.find((r) => r.id === shown[0].id)!;

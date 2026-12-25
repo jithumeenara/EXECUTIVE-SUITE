@@ -1,7 +1,9 @@
 import { io } from "next/cache";
+import Link from "next/link";
 import { signedIn } from "@/components/page-boundary";
 import { AddButton } from "@/components/ui/add-button";
 import { FilterChips } from "@/components/ui/chips";
+import { Arrow, Icon } from "@/components/ui/icons";
 import { PageBody, PageHeader } from "@/components/ui/page";
 import { DateHead, Timeline, TimelineItem } from "@/components/ui/timeline";
 import { getDictionary, getLocale } from "@/i18n/server";
@@ -53,6 +55,14 @@ export default signedIn(async function ProgrammesPage({ searchParams }: PageProp
       <>
         {header}
         <PageBody>
+          <Link href="/programmes/link" className="list-box list-row link-row">
+            <Icon name="add" />
+            <span>
+              {t.organiser.pageTitle}
+              <small>{t.organiser.rowNote}</small>
+            </span>
+            <Arrow />
+          </Link>
           {list.length === 0 ? <div className="empty">{t.prog.noInvitations}</div> : null}
           <div className="inv-list">
             {list.map((p) => (

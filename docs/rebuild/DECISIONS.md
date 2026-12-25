@@ -214,3 +214,16 @@ These add to `REBUILD.md`. Where they differ, this file wins.
     - "Use where I am now" (owner, 25 Dec 2026): on the programme, work and place forms. One tap, one
       reading of the phone's position, written into the field as "name @ position"; nothing is sent
       or kept until the form is saved. A reading less exact than 200 m is refused.
+    - A place known only from private programmes is never taken for another programme, and a name typed
+      beside a position is kept (security review, 25 Dec 2026).
+    - Accepted for now: the map frame has the app's own origin, so Google's script in it is trusted as
+      Google's. A sandboxed frame sends no address, and the key limited to the site's address would
+      then be refused. To be looked at again with the real key, or with a host name of its own.
+20. **Link for the organiser (owner, 25 Dec 2026).**
+    - Any office login makes a link that works once, for 15 or 20 minutes, 1 hour or 1 day, and sends
+      it themselves (WhatsApp or copy). The app sends nothing. It can be ended before it is used.
+    - The organiser needs no login: kind, name, day, times, place (also "Use where I am now"), their
+      name and phone, what it is about. They see the member's name and nothing else of the office,
+      not even whether the time is free.
+    - What they send is an invitation to decide, never a programme on the calendar. Never private.
+    - Only a hash of the link is kept. 30 tries a link, 20 sends a minute from one address.

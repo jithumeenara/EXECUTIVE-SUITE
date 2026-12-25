@@ -77,7 +77,7 @@ export async function saveProgramme(_: ActionState, form: FormData): Promise<Act
       if (cur && String(cur.version) !== str(form, "version")) return refuse("stale");
       if (cur && file.file && cur._count.files >= ATTACHMENTS_PER_PROGRAMME) return refuse("fileRefused", ["file"]);
 
-      const placeId = keepPlace ? cur!.placeId : v.place === null ? null : await placeRow(tx, place.found, user.id);
+      const placeId = keepPlace ? cur!.placeId : v.place === null ? null : await placeRow(tx, place.found, user.id, v.kind === "private");
 
       if (!editing) {
         // The same title at the same time, just added by this person: the first tap counts.

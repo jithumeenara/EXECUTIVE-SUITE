@@ -81,6 +81,11 @@ test("without a key: the list and why; the Global Admin saves the key; the frame
   expect(JSON.stringify(await row(`SELECT * FROM "audit_logs" WHERE "entityId" = 'maps.browserKey'`))).not.toContain(KEY);
   expect(await ga.content()).not.toContain(KEY);
 
+  // The key that goes to browsers is never the server's key.
+  await ga.locator("#key-server").fill(KEY);
+  await ga.locator("form:has(#key-server) button.btn-pri").click();
+  await expect(ga.getByText("The server key and the map key must be two different keys.")).toBeVisible();
+
   const asked = await google(page);
   const clean = noConsoleErrors(page);
   await openMap(page);

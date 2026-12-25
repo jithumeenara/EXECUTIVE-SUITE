@@ -70,6 +70,7 @@ model User {
   recipientsUpdated AlertRecipient[]
   whereMarks        WhereMark[]
   delhiDays         DelhiDay[]
+  organiserLinks    OrganiserLink[]
   telegramLink      TelegramLink?
   telegramCode      TelegramCode?
   pushBrowsers      PushSubscription[]
@@ -309,11 +310,34 @@ model Programme {
   files              ProgrammeFile[]
   todos              Todo[]
   trip               Trip?
+  organiserLink      OrganiserLink?
 
   @@index([startsAt])
   @@index([status])
   @@index([invitation])
   @@map("programmes")
+}
+
+/// A one-time link an organiser fills a programme in with, without a login (src/server/organiser-links.ts).
+/// Works once and until expiresAt; what arrives is an invitation to decide.
+model OrganiserLink {
+  id          String     @id @db.Uuid
+  /// SHA-256 of the token in the address; the token itself is never kept.
+  tokenHash   String     @unique @db.Char(64)
+  forWhom     String?    @db.VarChar(120)
+  /// Sends through it, refused ones too.
+  tries       Int        @default(0)
+  createdAt   DateTime   @default(now())
+  createdById String?
+  createdBy   User?      @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  expiresAt   DateTime
+  endedAt     DateTime?
+  usedAt      DateTime?
+  programmeId String?    @unique @db.Uuid
+  programme   Programme? @relation(fields: [programmeId], references: [id], onDelete: SetNull)
+
+  @@index([createdAt])
+  @@map("organiser_links")
 }
 
 /// An invitation letter, photo or PDF of a programme. The file lives under UPLOAD_DIR with a random

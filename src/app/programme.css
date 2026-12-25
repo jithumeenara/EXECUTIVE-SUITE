@@ -493,4 +493,44 @@
       width: 160%;
     }
   }
+
+  /* ---- Link for the organiser, and the organiser's own page ---- */
+  .link-row {
+    margin-bottom: 14px;
+  }
+  .link-end {
+    min-height: 44px;
+    padding: 0 12px;
+    border-radius: 12px;
+    background: var(--soft);
+    font-size: 14px;
+    font-weight: 600;
+  }
+  .link-made {
+    display: grid;
+    gap: 10px;
+  }
+  .link-made p b,
+  .link-made p small {
+    display: block;
+  }
+  .link-made p small {
+    color: var(--mute);
+    font-size: 14px;
+  }
+  .add-page {
+    max-width: 560px;
+    min-height: 100dvh;
+    margin: 0 auto;
+    padding: calc(16px + env(safe-area-inset-top, 0px)) 16px calc(40px + env(safe-area-inset-bottom, 0px));
+  }
+  .add-page h1 {
+    font-size: 24px;
+    font-weight: 700;
+    line-height: 1.3;
+    margin-bottom: 6px;
+  }
+  .add-page .note {
+    margin-bottom: 20px;
+  }
 }

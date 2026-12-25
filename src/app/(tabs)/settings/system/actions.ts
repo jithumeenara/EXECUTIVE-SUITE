@@ -11,6 +11,7 @@ import { guarded } from "@/server/guarded";
 import { telegramCall, TelegramError } from "@/server/telegram/api";
 import { BOT_NAME } from "@/server/telegram/settings";
 import { wakeRoads } from "@/server/road-routes";
+import { getSecret } from "@/server/system-settings";
 
 // System configuration, Google part (Global Admin only, checked here). The key is sealed with
 // SETTINGS_ENCRYPTION_KEY and never written to the audit log, a log or the browser. Every form
@@ -52,6 +53,9 @@ export async function saveGoogleKey(_: ActionState, form: FormData): Promise<Act
         if (!had) return done("keyRemoved");
         await tx.systemSetting.update({ where: { key: KEY }, data: { value: "", secret: false, updatedById: user.id } });
       } else {
+        // The map key goes to browsers: it must never be the server's key.
+        const other = await getSecret(KEYS[which === "server" ? "browser" : "server"]).catch(() => null);
+        if (other === value || (which === "browser" && process.env.GOOGLE_MAPS_API_KEY === value)) return refuse("keySame", ["key"]);
         const sealed = sealSecret(value, KEY);
         await tx.systemSetting.upsert({ where: { key: KEY }, create: { key: KEY, value: sealed, secret: true, updatedById: user.id }, update: { value: sealed, secret: true, updatedById: user.id } });
       }
