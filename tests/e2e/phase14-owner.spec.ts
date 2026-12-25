@@ -199,6 +199,8 @@ test("several homes and offices: a night, a day's start, and taking one off", as
   const flat = `Flat ${tag}`;
   const delhi = `Delhi ${tag}`;
   await page.goto("/settings/bases");
+  // The list comes a moment after the page: counted only when it is there.
+  await expect(page.getByRole("link", { name: "Add a home" }).filter({ visible: true })).toBeVisible();
   if (!(await baseRow(page, "Home").count())) await addBase(page, "home", "", `E2E First ${tag} @ 8.9, 76.7`);
 
   // A second one of a kind needs a name, and its own.

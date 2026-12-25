@@ -100,7 +100,10 @@ test("types: added in the form and in Settings, renamed, taken off; old programm
   await page.getByRole("button", { name: "Take this type off" }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "OK", exact: true }).click();
   await page.waitForURL(/\/settings\/kinds$/);
-  await expect(page.getByText(name("Utsavam"))).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Add a type" }).filter({ visible: true })).toBeVisible();
+  // The type's own page, left a moment ago, stays hidden behind this one with the name on it.
+  await expect(page.getByText(name("Utsavam")).filter({ visible: true })).toHaveCount(0);
+  expect(await query(`SELECT 1 FROM "programme_kinds" WHERE "code" = $1 AND "active"`, [first.kind])).toHaveLength(0);
   await page.goto("/programmes/new");
   await expect(page.getByText(name("Utsavam"), { exact: true })).toHaveCount(0);
   await page.goto(`/programmes/${first.id}/edit`);
