@@ -1,0 +1,119 @@
+import Link from "next/link";
+import type { ReactNode } from "react";
+import { DashHero } from "@/components/dash-hero";
+import { FundBar, WorkCard } from "@/components/fund-parts";
+import { Arrow, Icon, type IconName } from "@/components/ui/icons";
+import { ListBox, ListRow } from "@/components/ui/list-box";
+import { Empty, SectionTitle } from "@/components/ui/page";
+import type { Dictionary } from "@/i18n/dictionaries/en";
+import { dmy, fmt } from "@/i18n/format";
+import { weekday } from "@/lib/calendar";
+import { rupees } from "@/lib/fund-sums";
+import type { DashboardFigures } from "@/server/dashboard";
+import type { ProgrammeCard } from "@/server/programmes";
+import "@/app/fund.css";
+import "@/app/dash.css";
+
+/** So many works that need attention are shown; the fund page has them all. */
+const STUCK_SHOWN = 3;
+
+/** The dashboard: what is on, the week, the fund and the counts of the term (owner, 25 Dec 2026). */
+export function Dashboard({ t, name, now, list, next, waiting, figures, dayHref, answersHref }: { t: Dictionary; name: string; now: Date; list: ProgrammeCard[]; next: ReactNode; waiting: number; figures: DashboardFigures; dayHref: string; answersHref: string }) {
+  const w = t.dash;
+  const f = figures.funds.term;
+  const attendedToday = list.filter((p) => p.status === "done").length;
+  const base = f.limit ?? 0;
+  const percent = base > 0 ? Math.round((f.spent / base) * 100) : null;
+  const most = Math.max(1, ...figures.week.map((d) => d.n));
+  return (
+    <div className="dash">
+      <DashHero name={name} at={now.getTime()}>
+        <Link href={dayHref} className="dash-today press">
+          <Icon name="programmes" />
+          <span>{list.length === 0 ? w.todayNone : list.length === 1 ? w.todayOne : fmt(w.todayLine, { n: list.length, done: attendedToday })}</span>
+          <Arrow />
+        </Link>
+      </DashHero>
+
+      <div className="dash-now">
+        {next ?? (list.length ? <Empty icon="check">{w.noNext}</Empty> : null)}
+        {waiting ? (
+          <ListBox small className="dash-waits">
+            <ListRow href={answersHref} icon="bell" tone="red" title={waiting === 1 ? w.waitsOne : fmt(w.waits, { n: waiting })} />
+          </ListBox>
+        ) : null}
+        <SectionTitle icon="calendar">{w.week}</SectionTitle>
+        <div className="dash-week">
+          {figures.week.map((d, i) => (
+            <Link key={d.day} href={`/calendar/${d.day}`} className="press" aria-current={i === 0 ? "date" : undefined} aria-label={fmt(w.weekDay, { day: t.days[weekday(d.day)], date: dmy(d.day), n: d.n === 0 ? t.common.none : d.n === 1 ? t.calendar.countOne : fmt(t.calendar.count, { n: d.n }) })}>
+              <small>{t.daysShort[weekday(d.day)]}</small>
+              <span className="dash-col" aria-hidden="true">
+                <i style={{ height: `${Math.round((d.n / most) * 100)}%` }} />
+              </span>
+              <b>{d.n}</b>
+              <small>{Number(d.day.slice(8))}</small>
+            </Link>
+          ))}
+        </div>
+      </div>
+
+      <div className="dash-money">
+        <SectionTitle className="dash-first" icon="fund">{w.fund}</SectionTitle>
+        {figures.funds.funds === 0 ? (
+          <Empty icon="wallet">{w.noFund}</Empty>
+        ) : (
+          <Link href="/fund?tab=term" className="dash-fund press">
+            <span className="dash-fund-top">
+              <span>
+                <small>{w.fundTotal}</small>
+                <b>{f.limit === null ? w.fundNoLimit : rupees(f.limit)}</b>
+              </span>
+              {percent === null ? null : <em>{fmt(w.fundPercent, { n: percent })}</em>}
+            </span>
+            <FundBar figures={f} />
+            <span className="dash-fund-two">
+              <span className="st-done">
+                <small>{w.fundSpent}</small>
+                <b>{rupees(f.spent)}</b>
+              </span>
+              {f.balance === null ? null : (
+                <span className={f.balance < 0 ? "st-no" : undefined}>
+                  <small>{f.balance < 0 ? w.fundOver : w.fundLeft}</small>
+                  <b>{rupees(f.balance)}</b>
+                </span>
+              )}
+            </span>
+          </Link>
+        )}
+        <SectionTitle icon="chart">{w.counts}</SectionTitle>
+        <div className="dash-tiles">
+          <Tile href="/programmes?f=done" icon="check" status="done" n={figures.attended} label={w.attended} />
+          <Tile href="/todo" icon="todo" status="ask" n={figures.promises} label={w.promises} />
+          <Tile href="/fund?tab=term" icon="stages" status="next" n={f.running} label={w.running} />
+          <Tile href="/fund?tab=term" icon="official" status="put" n={f.finished} label={w.finished} />
+        </div>
+      </div>
+
+      {figures.funds.stuck.length ? (
+        <div className="dash-stuck">
+          <SectionTitle icon="hourglass">{w.attention}</SectionTitle>
+          {figures.funds.stuck.slice(0, STUCK_SHOWN).map((x) => (
+            <WorkCard key={x.id} id={x.id} name={x.name} amount={x.sanctioned} stage={x.stage} hold={x.hold} t={t} />
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function Tile({ href, icon, status, n, label }: { href: "/programmes?f=done" | "/todo" | "/fund?tab=term"; icon: IconName; status: "done" | "ask" | "next" | "put"; n: number; label: string }) {
+  return (
+    <Link href={href} className={`dash-tile press st-${status}`}>
+      <i aria-hidden="true">
+        <Icon name={icon} />
+      </i>
+      <b>{n.toLocaleString("en-IN")}</b>
+      <span>{label}</span>
+    </Link>
+  );
+}

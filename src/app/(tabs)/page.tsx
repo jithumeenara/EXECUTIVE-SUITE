@@ -16,6 +16,7 @@ import { Empty, PageBody, PageHeader, SectionTitle } from "@/components/ui/page"
 import { Tabs } from "@/components/ui/tabs";
 import { Timeline, TimelineItem } from "@/components/ui/timeline";
 import { NowCard } from "@/components/ui/tint-card";
+import { Dashboard } from "@/components/dashboard";
 import { AlertAnswers } from "@/components/alert-answers";
 import type { Dictionary } from "@/i18n/dictionaries/en";
 import { clock12, clockWords, halfDay, dmy, fmt } from "@/i18n/format";
@@ -24,25 +25,31 @@ import { getDictionary, getLocale } from "@/i18n/server";
 import type { CurrentUser } from "@/lib/authz";
 import { weekday } from "@/lib/calendar";
 import { cardStatusText, placeLine } from "@/lib/card-words";
+import { calledAs } from "@/lib/alert-text";
 import { prisma } from "@/lib/db";
+import { homeHref, homeTab } from "@/lib/home-view";
 import { durationText } from "@/lib/issue-text";
 import { placeHref } from "@/lib/maps-link";
 import { addDaysKey, formatTime, todayKey } from "@/lib/time";
 import { markProgramme } from "@/app/(full)/programmes/actions";
 import { alertCards } from "@/server/alert-cards";
+import { dashboardFigures } from "@/server/dashboard";
+import { homeViewOf } from "@/server/home-view";
 import { getMember } from "@/server/member";
 import { dayAnalysis } from "@/server/programme-plan";
 import { cardsOfDay, countOpenInvitations, dueTodos, listCards, programmeFull, type ProgrammeCard } from "@/server/programmes";
 import { tripView } from "@/server/trips";
 
-// ഇന്ന് with two tabs (DECISIONS 6/7): the day itself, and what waits for an answer. On a wide
-// screen both stand side by side. A new installation starts with the first setup.
+// The home page with three tabs: the dashboard (owner, 25 Dec 2026), the day itself (ഇന്ന്), and what
+// waits for an answer; each login chooses in Settings which one opens first. On a wide screen the day
+// and the answers stand side by side. A new installation starts with the first setup.
 export default signedIn(async function TodayPage({ searchParams, user }: PageProps<"/"> & { user: CurrentUser }) {
   const member = await getMember();
   if (!member) redirect("/setup");
   await io();
   const [t, locale] = await Promise.all([getDictionary(), getLocale()]);
-  const tab = (await searchParams).tab === "answers" ? "answers" : "day";
+  const view = await homeViewOf(user.id);
+  const tab = homeTab((await searchParams).tab, view);
   const today = todayKey();
   const now = new Date();
   const me = await prisma.user.findUniqueOrThrow({ where: { id: user.id }, select: { name: true, alertLabel: true } });
@@ -55,7 +62,13 @@ export default signedIn(async function TodayPage({ searchParams, user }: PagePro
     dueTodos(today),
     alertCards(now, reader),
   ]);
+  const figures = tab === "dashboard" ? await dashboardFigures({ from: member.from, to: member.to }, today, now) : null;
   const waiting = asks.length + invites + due.length + alerts.length;
+  const tabs = {
+    dashboard: { key: "dashboard", label: t.dash.tab, href: homeHref("dashboard", view) },
+    day: { key: "day", label: t.today.title, href: homeHref("day", view) },
+    answers: { key: "answers", label: t.today.replies, href: homeHref("answers", view), count: waiting, narrow: true },
+  };
   const photo = (
     <Link href="/profile" className="avatar-btn press" aria-label={t.common.profile}>
       <span className="avatar" style={{ width: 36, height: 36 }}>
@@ -65,19 +78,19 @@ export default signedIn(async function TodayPage({ searchParams, user }: PagePro
   );
   return (
     <>
-      <PageHeader title={t.today.title} small={`${dmy(today)} · ${t.days[weekday(today)]}`} leading={photo}>
+      <PageHeader title={figures ? t.dash.tab : t.today.title} small={`${dmy(today)} · ${t.days[weekday(today)]}`} leading={photo}>
         <div className="head-row split-tabs">
           <Tabs
-            label={t.today.tabs}
+            label={t.dash.home}
             current={tab}
-            tabs={[
-              { key: "day", label: t.today.tabProgrammes, href: "/" },
-              { key: "answers", label: t.today.replies, href: "/?tab=answers", count: waiting },
-            ]}
+            tabs={view === "today" ? [tabs.day, tabs.answers, tabs.dashboard] : [tabs.dashboard, tabs.day, tabs.answers]}
           />
         </div>
       </PageHeader>
       <PageBody>
+        {figures ? (
+          <Dashboard t={t} name={calledAs(reader)} now={now} list={list} next={await nextCard({ t, locale, list, today, now })} waiting={waiting} figures={figures} dayHref={tabs.day.href} answersHref={tabs.answers.href} />
+        ) : (
         <div className="split">
           <section data-tab-off={tab !== "day" || undefined}>
             <Day t={t} locale={locale} list={list} tomorrow={tomorrow} today={today} now={now} />
@@ -116,6 +129,7 @@ export default signedIn(async function TodayPage({ searchParams, user }: PagePro
             ) : null}
           </aside>
         </div>
+        )}
       </PageBody>
       <AddButton href="/programmes/new?back=/" label={t.common.addProgramme} />
     </>
@@ -147,79 +161,82 @@ function AskRow({ t, p, today }: { t: Dictionary; p: ProgrammeCard; today: strin
 
 const hm = (d: Date) => new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(d);
 
-/** The day: the card for now or next, the day's line, and one line for tomorrow. */
-async function Day({ t, locale, list, tomorrow, today, now }: { t: Dictionary; locale: Locale; list: ProgrammeCard[]; tomorrow: ProgrammeCard[]; today: string; now: Date }) {
+/** The card for the programme on now, or the next one today; null when nothing is left. */
+async function nextCard({ t, locale, list, today, now }: { t: Dictionary; locale: Locale; list: ProgrammeCard[]; today: string; now: Date }) {
   // In the order of being there: the asked time counts before the official start.
   const due = (p: ProgrammeCard) => `${p.date} ${p.reach ?? p.start}`;
   const live = list.filter((p) => p.stored === "planned" && p.status === "next").sort((a, b) => due(a).localeCompare(due(b)));
   const on = live.find((p) => p.date === today && (p.reach ?? p.start) <= hm(now));
   const next = on ?? live[0];
   const clock = (hhmm: string) => clockWords(hhmm);
-  const ways = await dayWays(today);
-  let card = null;
-  if (next) {
-    const [full, day, trip] = await Promise.all([programmeFull(next.id, now), dayAnalysis(prisma, today), tripView(next.id, now)]);
-    const leave = trip?.leaveBy ?? null;
-    // When to leave (or when they left) and who drives, on the day itself.
-    const travel = trip && next.date === today ? [trip.departedAt ? fmt(t.trip.leftAt, { time: clock(formatTime(trip.departedAt)) }) : leave ? fmt(t.trip.leaveAt, { time: clock(formatTime(leave)) }) : null, !trip.departedAt && trip.km ? fmt(t.trip.kmOnly, { km: trip.km }) : null, trip.driver?.name].filter(Boolean).join(" · ") : "";
-    const startsAt = day.programmes.find((p) => p.id === next.id)?.start ?? now;
-    const left = Math.max(1, Math.round((startsAt.getTime() - now.getTime()) / 60000));
-    const directions = full ? placeHref(full) : null;
-    const priv = next.kind === "private";
-    card = (
-      <NowCard
-        status="next"
-        icon={kindIcon(next.kind)}
-        live={!!on}
-        href={`/programmes/${next.id}`}
-        kicker={on ? t.today.onNow : `${t.today.next} · ${fmt(t.today.left, { time: durationText(left, locale) })}`}
-        title={priv ? t.prog.privateBusy : next.title}
-        lines={
-          <>
+  if (!next) return null;
+  const [full, day, trip] = await Promise.all([programmeFull(next.id, now), dayAnalysis(prisma, today), tripView(next.id, now)]);
+  const leave = trip?.leaveBy ?? null;
+  // When to leave (or when they left) and who drives, on the day itself.
+  const travel = trip && next.date === today ? [trip.departedAt ? fmt(t.trip.leftAt, { time: clock(formatTime(trip.departedAt)) }) : leave ? fmt(t.trip.leaveAt, { time: clock(formatTime(leave)) }) : null, !trip.departedAt && trip.km ? fmt(t.trip.kmOnly, { km: trip.km }) : null, trip.driver?.name].filter(Boolean).join(" · ") : "";
+  const startsAt = day.programmes.find((p) => p.id === next.id)?.start ?? now;
+  const left = Math.max(1, Math.round((startsAt.getTime() - now.getTime()) / 60000));
+  const directions = full ? placeHref(full) : null;
+  const priv = next.kind === "private";
+  return (
+    <NowCard
+      status="next"
+      icon={kindIcon(next.kind)}
+      live={!!on}
+      href={`/programmes/${next.id}`}
+      kicker={on ? t.today.onNow : `${t.today.next} · ${fmt(t.today.left, { time: durationText(left, locale) })}`}
+      title={priv ? t.prog.privateBusy : next.title}
+      lines={
+        <>
+          <em>
+            <Icon name="clock" />
+            {clock(next.start)}
+          </em>
+          {next.place && !priv ? (
             <em>
-              <Icon name="clock" />
-              {clock(next.start)}
+              <Icon name="map" />
+              {next.place}
             </em>
-            {next.place && !priv ? (
-              <em>
-                <Icon name="map" />
-                {next.place}
-              </em>
+          ) : null}
+          {next.reach && !on && !priv ? (
+            <em className="strong">
+              <Icon name="bell" />
+              {fmt(t.prog.reachAt, { time: clock(next.reach) })}
+            </em>
+          ) : null}
+          {travel && !on && !priv && !trip?.arrivedAt ? (
+            <em className="strong is-car">
+              <Icon name="car" />
+              {travel}
+            </em>
+          ) : null}
+        </>
+      }
+      actions={
+        !priv && (directions || full?.contactPhone) ? (
+          <>
+            {directions ? (
+              <a href={directions} target="_blank" rel="noopener noreferrer">
+                <Icon name="directions" />
+                {t.today.directions}
+              </a>
             ) : null}
-            {next.reach && !on && !priv ? (
-              <em className="strong">
-                <Icon name="bell" />
-                {fmt(t.prog.reachAt, { time: clock(next.reach) })}
-              </em>
-            ) : null}
-            {travel && !on && !priv && !trip?.arrivedAt ? (
-              <em className="strong is-car">
-                <Icon name="car" />
-                {travel}
-              </em>
+            {full?.contactPhone ? (
+              <CallLink phone={full.contactPhone} className="">
+                {t.today.call}
+              </CallLink>
             ) : null}
           </>
-        }
-        actions={
-          !priv && (directions || full?.contactPhone) ? (
-            <>
-              {directions ? (
-                <a href={directions} target="_blank" rel="noopener noreferrer">
-                  <Icon name="directions" />
-                  {t.today.directions}
-                </a>
-              ) : null}
-              {full?.contactPhone ? (
-                <CallLink phone={full.contactPhone} className="">
-                  {t.today.call}
-                </CallLink>
-              ) : null}
-            </>
-          ) : undefined
-        }
-      />
-    );
-  }
+        ) : undefined
+      }
+    />
+  );
+}
+
+/** The day: the card for now or next, the day's line, and one line for tomorrow. */
+async function Day({ t, locale, list, tomorrow, today, now }: { t: Dictionary; locale: Locale; list: ProgrammeCard[]; tomorrow: ProgrammeCard[]; today: string; now: Date }) {
+  const clock = (hhmm: string) => clockWords(hhmm);
+  const [card, ways] = await Promise.all([nextCard({ t, locale, list, today, now }), dayWays(today)]);
   const first = tomorrow.find((p) => p.stored === "planned") ?? tomorrow[0];
   return (
     <>

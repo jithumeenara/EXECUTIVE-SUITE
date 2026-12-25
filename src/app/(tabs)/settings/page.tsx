@@ -14,9 +14,11 @@ import { fyOf, rupees } from "@/lib/fund-sums";
 import { titleOf } from "@/lib/member-title";
 import { houseOf } from "@/lib/term";
 import { todayKey } from "@/lib/time";
+import { homeViewOf } from "@/server/home-view";
 import { getMember } from "@/server/member";
 import { getBases } from "@/server/stays";
 import { SignOutButton } from "./sign-out-button";
+import { HomePicker } from "./home-picker";
 import { ThemePicker } from "./theme-picker";
 import { fundList } from "./funds/summary";
 import "@/app/fund-settings.css";
@@ -138,6 +140,9 @@ export default signedIn(async function SettingsPage({ user, searchParams }: Page
         <SectionTitle>{s.theme}</SectionTitle>
         <ThemePicker />
         <Note>{s.themeNote}</Note>
+        <SectionTitle>{t.dash.openWith}</SectionTitle>
+        <HomePicker now={await homeViewOf(user.id)} />
+        <Note>{t.dash.openWithNote}</Note>
         <div className="set-out">
           <ListBox spaced>
             <SignOutButton />
