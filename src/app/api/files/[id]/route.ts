@@ -16,7 +16,11 @@ export async function GET(req: Request, ctx: RouteContext<"/api/files/[id]">) {
   if (!user) return new Response("Sign in", { status: 401, headers: { "Cache-Control": "no-store" } });
   const { id } = await ctx.params;
   if (!isUuid(id)) return NOT_FOUND();
-  const f = await prisma.programmeFile.findUnique({ where: { id }, select: { fileName: true, contentType: true, storageKey: true } });
+  // A programme's file, or a document of a work that has not been taken off.
+  const select = { fileName: true, contentType: true, storageKey: true } as const;
+  const f =
+    (await prisma.programmeFile.findUnique({ where: { id }, select })) ??
+    (await prisma.workFile.findFirst({ where: { id, work: { removedAt: null } }, select }));
   if (!f) return NOT_FOUND();
   const bytes = await readStoredFile(f.storageKey);
   if (!bytes) return NOT_FOUND();

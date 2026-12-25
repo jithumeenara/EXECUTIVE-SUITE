@@ -1,0 +1,128 @@
+/* Settings: funds, categories, money spent before the app, stages, officers, election period.
+   Tokens come from globals.css. */
+.fs-add {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-top: 12px;
+  min-height: 52px;
+  border: 1.5px dashed var(--mute);
+  border-radius: 16px;
+  font-weight: 700;
+  font-size: 15px;
+  text-decoration: none;
+  color: var(--ink);
+}
+.fs-add:focus-visible {
+  outline: 2px solid var(--red);
+  outline-offset: 2px;
+}
+/* A list row with its up and down buttons. */
+.fs-row {
+  display: flex;
+  align-items: stretch;
+}
+.fs-row + .fs-row {
+  border-top: 1px solid var(--line);
+}
+.fs-row > .list-row {
+  flex: 1;
+  min-width: 0;
+}
+.fs-move-box {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  padding: 4px 8px;
+}
+.fs-move {
+  width: 44px;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 12px;
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--ink);
+}
+.fs-move:disabled {
+  opacity: 0.35;
+}
+.fs-row-plain {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+}
+.fs-row-plain > span {
+  flex: 1;
+  min-width: 0;
+  font-weight: 600;
+}
+.fs-row-plain .quick-form button {
+  min-height: 44px;
+  padding: 0 14px;
+}
+/* A switch written as a tick box. */
+.fs-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  font-size: 15px;
+  font-weight: 700;
+  min-height: 44px;
+}
+.fs-check input {
+  width: 24px;
+  height: 24px;
+  flex: none;
+  margin-top: 1px;
+  accent-color: var(--red);
+}
+.fs-check small {
+  display: block;
+  font-weight: 500;
+  color: var(--mute);
+  font-size: 13px;
+}
+.fs-worked {
+  margin: -6px 0 0;
+  font-size: 14px;
+  color: var(--mute);
+}
+.fs-part {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.fs-part[hidden] {
+  display: none;
+}
+.fs-cat {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+.fs-cat h3 {
+  font-size: 16px;
+  font-weight: 700;
+}
+.fs-warn {
+  font-size: 14px;
+  color: var(--mute);
+  margin: 0;
+}
+.fs-sub {
+  font-size: 15px;
+  color: var(--mute);
+  margin: -8px 0 0;
+}
+.fs-mark {
+  display: block;
+  color: var(--mute);
+  font-size: 13px;
+}

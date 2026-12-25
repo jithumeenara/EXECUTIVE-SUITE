@@ -1,0 +1,285 @@
+import { io } from "next/cache";
+import Link from "next/link";
+import type { Route } from "next";
+import { notFound } from "next/navigation";
+import { heldText, workStatus } from "@/components/fund-parts";
+import { signedIn } from "@/components/page-boundary";
+import { ListBox } from "@/components/ui/list-box";
+import { UploadSheet } from "@/components/upload-sheet";
+import { BackLink, PageBody, PageHeader, SectionTitle } from "@/components/ui/page";
+import { statusClass } from "@/components/ui/status";
+import { dmy, fmt } from "@/i18n/format";
+import { getDictionary } from "@/i18n/server";
+import { prisma } from "@/lib/db";
+import { FIELD, openField, telDigits } from "@/lib/field-crypto";
+import { fyLabel, rupees } from "@/lib/fund-sums";
+import { showsDelhi } from "@/lib/term";
+import { istDateKey, todayKey } from "@/lib/time";
+import { holdOf, inElection, isClosed } from "@/lib/work-rules";
+import { electionPeriods, toMoves } from "@/server/funds";
+import { getMember } from "@/server/member";
+import { submitWorkFile } from "../actions";
+import { AddDaysSheet, FileMovedSheet, RemoveWorkSheet } from "../work-parts";
+import "@/app/fund.css";
+
+// A work (fund-05, fund-06): name, status, amount, spent, place; a tinted box with who holds the
+// file now and for how many days (വിളിക്കുക, ദിവസം കൂട്ടുക, മാപ്പ്); the timeline of moves and the
+// stages still to come; details; documents (6.5); one fixed button ഫയൽ നീങ്ങി. Every office login.
+export default signedIn(async function WorkPage({ params }: PageProps<"/fund/work/[id]">) {
+  await io();
+  const { id } = await params;
+  if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
+  const t = await getDictionary();
+  const w = t.work;
+  const [work, stages, officers, election, member] = await Promise.all([
+    prisma.work.findUnique({
+      where: { id },
+      select: {
+        id: true,
+        name: true,
+        place: true,
+        latitude: true,
+        longitude: true,
+        fy: true,
+        since: true,
+        sanctioned: true,
+        spent: true,
+        area: true,
+        esakshi: true,
+        followUpOn: true,
+        note: true,
+        version: true,
+        removedAt: true,
+        files: { orderBy: { createdAt: "desc" }, select: { id: true, fileName: true, contentType: true, sizeBytes: true, createdAt: true } },
+        responsible: { select: { name: true } },
+        category: { select: { id: true, name: true } },
+        moves: {
+          orderBy: [{ onDay: "asc" }, { createdAt: "asc" }],
+          select: {
+            id: true,
+            onDay: true,
+            createdAt: true,
+            note: true,
+            byName: true,
+            stage: { select: { id: true, name: true, alertDays: true, mark: true, position: true } },
+            officer: { select: { id: true, name: true, designation: true, office: true, phoneSealed: true } },
+            extensions: { select: { days: true } },
+          },
+        },
+      },
+    }),
+    prisma.workStage.findMany({ where: { active: true }, orderBy: [{ position: "asc" }, { name: "asc" }], select: { id: true, name: true, position: true } }),
+    prisma.officer.findMany({ where: { active: true }, orderBy: { name: "asc" }, select: { id: true, name: true, designation: true } }),
+    electionPeriods(),
+    getMember(),
+  ]);
+  if (!work || work.removedAt) notFound();
+  const today = todayKey();
+  const moves = toMoves(work.moves);
+  const hold = holdOf(moves, today, election);
+  const cur = work.moves.find((m) => m.id === hold?.move.id) ?? null;
+  const status = workStatus(hold);
+  const closed = isClosed(hold?.move ?? null);
+  const phone = cur?.officer ? openField(cur.officer.phoneSealed, FIELD.officerPhone) : null;
+  const map = work.latitude !== null && work.longitude !== null ? `https://www.google.com/maps/search/?api=1&query=${work.latitude},${work.longitude}` : null;
+  // Stages still to come: the active ones after the current stage, in order.
+  const curPos = cur?.stage.position ?? -1;
+  const ahead = stages.filter((s) => s.position > curPos && !work.moves.some((m) => m.stage.id === s.id));
+  const nextStage = ahead[0]?.id ?? cur?.stage.id ?? stages[0]?.id ?? "";
+  const officerLabel = (o: { name: string; designation: string | null }) => (o.designation ? `${o.name} (${o.designation})` : o.name);
+  const stateWord = !hold ? w.states.none : closed ? w.states.closed : w.states[hold.state];
+  const kicker = hold ? (hold.days === 1 ? w.fileNowOne : fmt(w.fileNow, { n: hold.days })) : "";
+  const limitText = hold ? (hold.days > hold.limit ? fmt(w.limitCrossed, { n: hold.limit }) : fmt(w.limitLeft, { n: hold.days, m: hold.limit })) : "";
+  const lastDay = work.moves.length ? work.moves[work.moves.length - 1].onDay.toISOString().slice(0, 10) : "";
+  const year = (d: Date) => d.toISOString().slice(0, 4);
+  const dm = (d: Date) => dmy(d.toISOString().slice(0, 10)).slice(0, 5);
+  return (
+    <>
+      <PageHeader
+        title={work.category.name}
+        leading={<BackLink href={`/fund/category/${work.category.id}` as Route} label={t.common.back} />}
+        trailing={
+          <Link href={`/fund/work/${id}/edit` as Route} className="head-link press">
+            {w.edit}
+          </Link>
+        }
+      />
+      <PageBody>
+        <div className="work-page">
+          <h2 className="work-title">{work.name}</h2>
+          <span className={`work-pill ${statusClass(status)}`}>{stateWord}</span>
+          <div className="fund-kv">
+            <span>
+              {w.amount}
+              <b>{rupees(Number(work.sanctioned))}</b>
+            </span>
+            <span>
+              {w.spent}
+              <b>{rupees(Number(work.spent))}</b>
+            </span>
+            <span>
+              {w.place}
+              <b>{work.place ?? "–"}</b>
+            </span>
+          </div>
+
+          {hold && hold.state !== "done" && cur ? (
+            <div className={`work-hold ${statusClass(status)}`}>
+              <small>{kicker}</small>
+              <b>{cur.officer ? officerLabel(cur.officer) : cur.stage.name}</b>
+              <p>{[cur.officer?.office, cur.officer ? cur.stage.name : null, limitText].filter(Boolean).join(" · ")}</p>
+              {inElection(today, election) ? <p>{w.electionDays}</p> : null}
+              <div className="work-acts">
+                {phone ? <a href={`tel:${telDigits(phone)}`}>{w.call}</a> : null}
+                <AddDaysSheet workId={work.id} moveId={cur.id} shown={hold.move.added} />
+                {map ? (
+                  <a href={map} target="_blank" rel="noopener noreferrer">
+                    {w.map}
+                  </a>
+                ) : null}
+              </div>
+            </div>
+          ) : null}
+
+          <SectionTitle>{w.stages}</SectionTitle>
+          <div className="work-tl">
+            {work.moves.map((m, i) => {
+              const isCur = m.id === cur?.id;
+              const added = m.extensions.reduce((a, x) => a + x.days, 0);
+              const s = isCur ? status : "done";
+              return (
+                <div key={m.id} className={`work-e ${statusClass(s)}`}>
+                  <time>
+                    {dm(m.onDay)}
+                    <small>{year(m.onDay)}</small>
+                  </time>
+                  <i className="nd" aria-hidden="true" />
+                  <div className="cd">
+                    <b>{m.stage.name}</b>
+                    <small>{[m.officer ? officerLabel(m.officer) : null, m.note, added ? fmt(w.added, { n: added }) : null, i === work.moves.length - 1 && m.byName ? fmt(w.by, { name: m.byName }) : null].filter(Boolean).join(" · ") || "–"}</small>
+                  </div>
+                </div>
+              );
+            })}
+            {ahead.map((s) => (
+              <div key={s.id} className="work-e fut">
+                <time />
+                <i className="nd" aria-hidden="true" />
+                <div className="cd">
+                  <b>{s.name}</b>
+                </div>
+              </div>
+            ))}
+          </div>
+          {hold ? null : <p className="note">{heldText(hold, t)}</p>}
+
+          <SectionTitle>{w.details}</SectionTitle>
+          <ListBox>
+            <div className="list-row">
+              <span>
+                <b>{w.fy}</b>
+                <small>{fyLabel(work.fy)}</small>
+              </span>
+            </div>
+            {work.followUpOn ? (
+              <div className="list-row">
+                <span>
+                  <b>{w.followUp}</b>
+                  <small>{dmy(work.followUpOn.toISOString().slice(0, 10))}</small>
+                </span>
+              </div>
+            ) : null}
+            {work.responsible ? (
+              <div className="list-row">
+                <span>
+                  <b>{w.responsible}</b>
+                  <small>{work.responsible.name}</small>
+                </span>
+              </div>
+            ) : null}
+            {work.area ? (
+              <div className="list-row">
+                <span>
+                  <b>{w.areaLabel}</b>
+                  <small>{work.area === "sc" ? w.areas.sc : w.areas.st}</small>
+                </span>
+              </div>
+            ) : null}
+            {work.esakshi || (member && showsDelhi(member.post)) ? (
+              <div className="list-row">
+                <span>
+                  <b>{w.esakshi}</b>
+                  <small>
+                    {work.esakshi ?? "–"}
+                    {" · "}
+                    <a href="https://mplads.mospi.gov.in/" target="_blank" rel="noopener noreferrer">
+                      {w.openEsakshi}
+                    </a>
+                  </small>
+                </span>
+              </div>
+            ) : null}
+            {work.note ? (
+              <div className="list-row">
+                <span>
+                  <b>{w.note}</b>
+                  <small>{work.note}</small>
+                </span>
+              </div>
+            ) : null}
+          </ListBox>
+
+          <SectionTitle
+            action={
+              <UploadSheet
+                action={submitWorkFile}
+                values={{ workId: work.id }}
+                accept="application/pdf,image/jpeg,image/png,image/webp"
+                title={w.addDoc}
+                hint={w.docHint}
+                submit={w.upload}
+                working={w.uploading}
+                close={w.cancel}
+                opener={w.addDoc}
+                openerClass="head-link press"
+              />
+            }
+          >
+            {w.docs}
+          </SectionTitle>
+          {work.files.length === 0 ? (
+            <p className="note">{w.noDocs}</p>
+          ) : (
+            <ListBox>
+              {work.files.map((f) => (
+                <a key={f.id} className="list-row work-doc" href={`/api/files/${f.id}`} target="_blank" rel="noopener">
+                  <span>
+                    <b>{f.fileName}</b>
+                    <small>
+                      {f.contentType === "application/pdf" ? "PDF" : f.contentType === "image/png" ? "PNG" : "JPG"} · {Math.max(1, Math.round(f.sizeBytes / 1024))} KB · {dmy(istDateKey(f.createdAt))}
+                    </small>
+                  </span>
+                </a>
+              ))}
+            </ListBox>
+          )}
+
+          <RemoveWorkSheet id={work.id} version={work.version} name={work.name} />
+        </div>
+        {stages.length ? (
+          <FileMovedSheet
+            workId={work.id}
+            was={cur?.id ?? ""}
+            stages={stages.map((s) => ({ id: s.id, name: s.name }))}
+            officers={officers.map((o) => ({ id: o.id, name: officerLabel(o) }))}
+            stageId={nextStage}
+            officerId={cur?.officer?.id ?? ""}
+            today={today}
+            minDay={lastDay}
+            spent={rupees(Number(work.spent))}
+          />
+        ) : null}
+      </PageBody>
+    </>
+  );
+});

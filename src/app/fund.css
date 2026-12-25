@@ -1,0 +1,345 @@
+/* Fund, category and work pages (REBUILD.md 6.5; prototype fund.html). Colours come from the
+   status tokens (--t tint, --k ink, --c dot) set by .st-done / .st-next / .st-ask in ui.css. */
+@layer components {
+  .fund-switch {
+    margin: 0 0 4px;
+  }
+  .fund-bal small {
+    color: var(--mute);
+    font-size: 14px;
+    display: block;
+  }
+  .fund-bal b {
+    display: block;
+    font-size: 32px;
+    font-weight: 700;
+    line-height: 1.2;
+    font-variant-numeric: tabular-nums;
+  }
+  .fund-bal.is-over b {
+    color: var(--no);
+  }
+  .fund-bal .over-note {
+    color: var(--no);
+    font-weight: 600;
+  }
+  .fund-bar {
+    display: flex;
+    gap: 2px;
+    height: 8px;
+    border-radius: 4px;
+    overflow: hidden;
+    background: var(--line);
+    margin: 12px 0 10px;
+  }
+  .fund-bar i {
+    background: var(--c);
+    transform-origin: left;
+    animation: fund-grow 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  }
+  @keyframes fund-grow {
+    from {
+      transform: scaleX(0.6);
+      opacity: 0;
+    }
+  }
+  .fund-kv {
+    display: grid;
+    grid-template-columns: 1fr 1fr 1fr;
+    gap: 8px;
+    font-size: 13px;
+    color: var(--mute);
+    margin-bottom: 14px;
+  }
+  .fund-kv b {
+    display: block;
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--ink);
+    font-variant-numeric: tabular-nums;
+  }
+  .fund-kv i {
+    display: inline-block;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    margin-right: 5px;
+    background: var(--c);
+  }
+  .fund-lines {
+    font-size: 14px;
+    color: var(--mute);
+    display: grid;
+    gap: 4px;
+    margin: 0 0 8px;
+  }
+  .fund-warn {
+    background: var(--askT);
+    color: var(--askI);
+    border-radius: 12px;
+    padding: 9px 12px;
+    font-size: 14px;
+    font-weight: 600;
+    margin: 0 0 12px;
+  }
+  .fund-warn a {
+    color: inherit;
+    text-decoration: underline;
+  }
+  .fund-money {
+    font-weight: 600;
+    font-size: 15px;
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+  }
+  .fund-money.is-over {
+    color: var(--no);
+  }
+  .fund-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+  }
+  .fund-row small {
+    display: block;
+    font-weight: 400;
+    font-size: 13px;
+    color: var(--mute);
+  }
+  .fund-money small {
+    display: block;
+    font-weight: 600;
+    color: var(--mute);
+    font-size: 13px;
+  }
+
+  /* A work as a tinted card: name and amount, stage and days held. */
+  .work-card {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 16px;
+    gap: 8px;
+    align-items: center;
+    background: var(--t);
+    border-radius: 14px;
+    padding: 11px 10px 11px 14px;
+    margin-bottom: 8px;
+    color: inherit;
+    text-decoration: none;
+  }
+  .work-card .ar {
+    color: var(--k);
+  }
+  .work-card b {
+    font-size: 16px;
+    font-weight: 700;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+  }
+  .work-card .wl {
+    display: flex;
+    justify-content: space-between;
+    gap: 10px;
+    font-size: 14px;
+  }
+  .work-card .wl + .wl {
+    font-size: 13px;
+  }
+  .work-card .wm {
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    flex: none;
+  }
+  .work-card .wg {
+    color: var(--k);
+    font-weight: 600;
+    flex: none;
+  }
+
+  /* The work page. */
+  .work-title {
+    font-size: 21px;
+    font-weight: 700;
+    line-height: 1.35;
+    margin: 0 0 6px;
+    overflow-wrap: anywhere;
+  }
+  .work-pill {
+    display: inline-block;
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--k);
+    background: var(--t);
+    border-radius: 14px;
+    padding: 3px 12px;
+    margin-bottom: 14px;
+  }
+  .work-hold {
+    background: var(--t);
+    border-radius: 16px;
+    padding: 12px 14px;
+    margin: 4px 0 14px;
+  }
+  .work-hold small {
+    color: var(--k);
+    font-size: 13px;
+    font-weight: 600;
+    display: block;
+  }
+  .work-hold b {
+    font-size: 17px;
+    font-weight: 700;
+    display: block;
+    line-height: 1.35;
+  }
+  .work-hold p {
+    font-size: 14px;
+  }
+  .work-acts {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-top: 10px;
+  }
+  .work-acts > a,
+  .work-acts > button {
+    flex: 1 1 auto;
+    min-height: 44px;
+    border-radius: 12px;
+    background: var(--bg);
+    border: 1px solid var(--line);
+    padding: 6px 12px;
+    font-size: 14px;
+    font-weight: 600;
+    color: inherit;
+    text-decoration: none;
+    display: grid;
+    place-items: center;
+  }
+  .work-tl {
+    position: relative;
+    margin-bottom: 8px;
+  }
+  .work-tl::before {
+    content: "";
+    position: absolute;
+    left: 61px;
+    top: 30px;
+    bottom: 30px;
+    width: 2px;
+    background: var(--line);
+  }
+  .work-e {
+    display: grid;
+    grid-template-columns: 50px 24px minmax(0, 1fr);
+    align-items: center;
+    padding: 4px 0;
+  }
+  .work-e time {
+    font-size: 14px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.25;
+  }
+  .work-e time small {
+    display: block;
+    font-size: 13px;
+    font-weight: 400;
+    color: var(--mute);
+  }
+  .work-e .nd {
+    justify-self: center;
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    background: var(--c);
+    position: relative;
+    box-shadow: 0 0 0 3px var(--bg);
+  }
+  .work-e.fut .nd {
+    background: var(--bg);
+    border: 2px solid var(--mute);
+  }
+  .work-e .cd {
+    margin-left: 8px;
+    border-radius: 14px;
+    padding: 9px 14px;
+    min-height: 52px;
+    background: var(--t);
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+  }
+  .work-e.fut .cd {
+    background: none;
+    border: 1px solid var(--line);
+    color: var(--mute);
+  }
+  .work-e .cd b {
+    font-size: 15px;
+    font-weight: 600;
+    line-height: 1.35;
+  }
+  .work-e .cd small {
+    font-size: 13px;
+    color: var(--mute);
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+  }
+  .work-foot {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 20;
+    padding: 10px 16px calc(12px + env(safe-area-inset-bottom, 0px));
+    background: var(--bg);
+    border-top: 1px solid var(--line);
+  }
+  .work-page {
+    padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px));
+  }
+  .work-remove {
+    display: block;
+    margin: 24px 0 8px;
+    color: var(--no);
+    font-weight: 600;
+    font-size: 15px;
+    min-height: 44px;
+  }
+  .day-chips {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+  .day-chips button {
+    min-height: 46px;
+    border-radius: 12px;
+    border: 1px solid var(--line);
+    font-weight: 600;
+    font-size: 15px;
+  }
+  .day-chips button[aria-pressed="true"] {
+    background: var(--ink);
+    color: var(--bg);
+    border-color: transparent;
+  }
+
+  @media (min-width: 1024px) {
+    .work-foot {
+      position: static;
+      border-top: 0;
+      padding: 8px 0 0;
+      background: none;
+    }
+    .work-page {
+      padding-bottom: 24px;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .fund-bar i {
+      animation: none;
+    }
+  }
+}

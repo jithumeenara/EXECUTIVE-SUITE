@@ -1,0 +1,157 @@
+/* Profile (app-09, app-10): a centred layout, the photo large, then the period, programmes, fund. */
+
+@layer components {
+  .profile-top {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    gap: 4px;
+    padding: 8px 0 4px;
+  }
+  /* The photo comes later; until then the initials. */
+  .profile-photo {
+    width: 128px;
+    height: 128px;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    font-size: 44px;
+    font-weight: 700;
+    background: var(--soft);
+    color: var(--mute);
+    margin-bottom: 8px;
+  }
+  .profile-photo.is-img {
+    display: block;
+    object-fit: cover;
+  }
+  .profile-photo-btn {
+    min-height: 44px;
+    padding: 0 14px;
+    border: 0;
+    background: none;
+    color: var(--red);
+    font: inherit;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+    margin-bottom: 4px;
+  }
+  .profile-top h2 {
+    font-size: 22px;
+    font-weight: 700;
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+  .profile-top p {
+    margin: 0;
+    color: var(--mute);
+    font-size: 14px;
+    overflow-wrap: anywhere;
+  }
+  .profile-top .profile-edit {
+    margin-top: 8px;
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+    padding: 0 18px;
+    border-radius: 22px;
+    background: var(--soft);
+    color: var(--ink);
+    font-weight: 600;
+    font-size: 14px;
+  }
+  .profile-card {
+    background: var(--soft);
+    border-radius: 14px;
+    padding: 14px;
+  }
+  .profile-big {
+    font-size: 30px;
+    font-weight: 700;
+    line-height: 1.2;
+    overflow-wrap: anywhere;
+  }
+  .profile-sub {
+    color: var(--mute);
+    font-size: 14px;
+  }
+  .profile-bar {
+    display: flex;
+    height: 8px;
+    border-radius: 4px;
+    overflow: hidden;
+    background: var(--line);
+    margin: 12px 0;
+  }
+  .profile-bar .bar-spent {
+    background: var(--doneI);
+  }
+  .profile-bar .bar-needed {
+    background: var(--nextI);
+  }
+  .profile-figures {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+    gap: 10px;
+    margin: 0;
+  }
+  .profile-figures div {
+    min-width: 0;
+  }
+  .profile-figures dt {
+    color: var(--mute);
+    font-size: 13px;
+  }
+  .profile-figures dd {
+    margin: 0;
+    font-weight: 700;
+    overflow-wrap: anywhere;
+  }
+  .profile-kinds {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 10px;
+  }
+  .profile-kinds span {
+    background: var(--bg);
+    border-radius: 14px;
+    padding: 4px 12px;
+    font-size: 14px;
+  }
+  .profile-map {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    color: var(--red);
+    font-weight: 600;
+    font-size: 14px;
+  }
+  .profile-latest-row {
+    display: flex;
+    gap: 12px;
+    align-items: baseline;
+    min-height: 48px;
+    padding: 8px 14px;
+  }
+  .profile-latest-row + .profile-latest-row {
+    border-top: 1px solid var(--line);
+  }
+  .profile-latest-row small {
+    color: var(--mute);
+    flex: none;
+  }
+  .profile-latest-row span {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  @media (min-width: 820px) {
+    .profile-wrap {
+      max-width: 640px;
+      margin: 0 auto;
+    }
+  }
+}

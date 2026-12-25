@@ -34,7 +34,9 @@ test("travel: leave time, the sheet, own minutes, clash, busy driver, left and a
   test.setTimeout(600_000);
   const page = await signedInPage(browser, "one");
   const clean = noConsoleErrors(page);
-  const day = ist(off);
+  // A day with nothing else on it: earlier runs leave their programmes in the e2e database.
+  let day = ist(off);
+  for (let n = 1; (await row(`SELECT 1 FROM "programmes" WHERE ("startsAt" AT TIME ZONE 'UTC' AT TIME ZONE 'Asia/Kolkata')::date = $1::date`, [day])).length; n++) day = ist(off + n * 7);
   const driver = `E2E Driver ${tag}`;
   const gunman = `E2E Gunman ${tag}`;
   const car = `E2E Office car ${tag}`;

@@ -1,0 +1,251 @@
+import "server-only";
+import { done, refuse, type ActionResult } from "@/lib/action-result";
+import { actorOf, type CurrentUser } from "@/lib/authz";
+import { prisma } from "@/lib/db";
+import { amountOf, cleanText, dayOf, esakshiOf, extraDaysOf } from "@/lib/fund-input";
+import { fyOf, rupees, termYears } from "@/lib/fund-sums";
+import { todayKey } from "@/lib/time";
+import { audit } from "@/server/audit";
+import { getMember } from "@/server/member";
+import { readPlace } from "@/server/places";
+
+// Works of a fund (REBUILD.md 6.5, 6.6): every office login. A work is never deleted: it is taken
+// off (removedAt) and its history stays. "File moved" adds a row and never changes an old one; the
+// day count starts again on every move, and added days lengthen only the hold they were added to.
+// Each form posts what it showed (version, the move it showed), so a second tap or an old page
+// changes nothing.
+
+const dbDay = (d: string) => new Date(`${d}T00:00:00Z`);
+const dayKey = (d: Date) => d.toISOString().slice(0, 10);
+
+export interface WorkInput {
+  id?: string;
+  version?: string;
+  categoryId: unknown;
+  name: unknown;
+  sanctioned: unknown;
+  spent: unknown;
+  place: unknown;
+  placeWas?: unknown;
+  fy: unknown;
+  since: unknown;
+  stageId?: unknown;
+  officerId?: unknown;
+  area: unknown;
+  esakshi: unknown;
+  followUpOn: unknown;
+  responsibleId: unknown;
+  note: unknown;
+}
+
+/** Adds or changes a work; a new one answers with its id. */
+export async function saveWork(by: CurrentUser, input: WorkInput): Promise<{ r: ActionResult; id?: string }> {
+  const member = await getMember();
+  if (!member) return { r: refuse("memberFirst") };
+  const today = todayKey();
+  const editing = typeof input.id === "string" && input.id !== "";
+  // After the term, works stay open and visible; adding new ones is refused (REBUILD.md 6.4a).
+  if (!editing && today > member.to) return { r: refuse("termOver") };
+  if (typeof input.categoryId !== "string" || !input.categoryId) return { r: refuse("categoryMissing", ["categoryId"]) };
+  const name = cleanText(input.name, 200);
+  if (!name) return { r: refuse("nameMissing", ["name"]) };
+  if (name.length > 200) return { r: refuse("invalid", ["name"]) };
+  const sanctioned = amountOf(input.sanctioned);
+  if (sanctioned === null || sanctioned === "bad") return { r: refuse("badAmount", ["sanctioned"]) };
+  const spentTyped = amountOf(input.spent);
+  if (spentTyped === "bad") return { r: refuse("badAmount", ["spent"]) };
+  const fy = Number(input.fy);
+  if (!termYears(member.from, member.to).includes(fy)) return { r: refuse("fyWrong", ["fy"]) };
+  const since = input.since === "" || input.since === undefined ? today : dayOf(input.since);
+  if (!since) return { r: refuse("invalid", ["since"]) };
+  const area = input.area === "sc" || input.area === "st" ? input.area : null;
+  if (input.area && input.area !== "none" && !area) return { r: refuse("invalid", ["area"]) };
+  const esakshi = esakshiOf(input.esakshi);
+  if (esakshi === "bad") return { r: refuse("esakshiWrong", ["esakshi"]) };
+  const followUpOn = input.followUpOn ? dayOf(input.followUpOn) : null;
+  if (input.followUpOn && !followUpOn) return { r: refuse("invalid", ["followUpOn"]) };
+  const responsibleId = typeof input.responsibleId === "string" && input.responsibleId ? input.responsibleId : null;
+  const note = cleanText(input.note, 1000) || null;
+  if (note && note.length > 1000) return { r: refuse("invalid", ["note"]) };
+  const placeText = cleanText(input.place, 500) || null;
+  if (placeText && placeText.length > 500) return { r: refuse("invalid", ["place"]) };
+  const keepPlace = editing && placeText === (cleanText(input.placeWas, 500) || null);
+  // A Google Maps link is read before the transaction (it may take a few seconds).
+  const place = keepPlace ? null : await readPlace(placeText, by.id);
+  if (place && !place.ok) return { r: refuse(place.say, ["place"]) };
+  const found = place?.ok ? place.found : null;
+
+  return prisma.$transaction(async (tx) => {
+    const [cat] = await tx.$queryRaw<{ name: string; fundName: string; active: boolean }[]>`
+      SELECT c."name", f."name" AS "fundName", f."active" FROM "fund_categories" c JOIN "funds" f ON f."id" = c."fundId" WHERE c."id" = ${input.categoryId as string}::uuid FOR SHARE OF c`;
+    if (!cat || !cat.active) return { r: refuse("categoryMissing", ["categoryId"]) };
+    if (responsibleId) {
+      const [p] = await tx.$queryRaw<{ id: string }[]>`SELECT "id" FROM "people" WHERE "id" = ${responsibleId}::uuid AND "active" FOR SHARE`;
+      if (!p) return { r: refuse("tripChoiceGone", ["responsibleId"]) };
+    }
+    const fields = {
+      categoryId: input.categoryId as string,
+      name,
+      fy,
+      since: dbDay(since),
+      sanctioned: BigInt(sanctioned),
+      area,
+      esakshi,
+      followUpOn: followUpOn ? dbDay(followUpOn) : null,
+      responsibleId,
+      note,
+      ...(keepPlace ? {} : { place: found?.name ?? null, latitude: found?.latitude ?? null, longitude: found?.longitude ?? null }),
+    };
+
+    if (!editing) {
+      const stageId = typeof input.stageId === "string" && input.stageId ? input.stageId : null;
+      const officerId = typeof input.officerId === "string" && input.officerId ? input.officerId : null;
+      const stages = await tx.workStage.count({ where: { active: true } });
+      if (stages > 0 && !stageId) return { r: refuse("stageMissing", ["stageId"]) };
+      if (stageId) {
+        const [s] = await tx.$queryRaw<{ id: string }[]>`SELECT "id" FROM "work_stages" WHERE "id" = ${stageId}::uuid AND "active" FOR SHARE`;
+        if (!s) return { r: refuse("tripChoiceGone", ["stageId"]) };
+      }
+      if (officerId) {
+        const [o] = await tx.$queryRaw<{ id: string }[]>`SELECT "id" FROM "officers" WHERE "id" = ${officerId}::uuid AND "active" FOR SHARE`;
+        if (!o) return { r: refuse("tripChoiceGone", ["officerId"]) };
+      }
+      // The same work sent twice within two minutes (a second tap, a retry) is added once.
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${"work-add:" + fields.categoryId + ":" + name.toLowerCase()}))`;
+      const twin = await tx.work.findFirst({ where: { categoryId: fields.categoryId, name: { equals: name, mode: "insensitive" }, createdById: by.id, removedAt: null, createdAt: { gte: new Date(Date.now() - 120_000) } }, select: { id: true } });
+      if (twin) return { r: done("workAdded"), id: twin.id };
+      const w = await tx.work.create({
+        data: {
+          ...fields,
+          place: found?.name ?? null,
+          latitude: found?.latitude ?? null,
+          longitude: found?.longitude ?? null,
+          spent: BigInt(spentTyped ?? 0),
+          createdById: by.id,
+          updatedById: by.id,
+          ...(stageId ? { moves: { create: { stageId, officerId, onDay: dbDay(today), spent: spentTyped === null ? null : BigInt(spentTyped), byId: by.id, byName: by.name } } } : {}),
+        },
+        select: { id: true },
+      });
+      await audit(tx, actorOf(by), "app", {
+        action: "work.create",
+        entityType: "work",
+        entityId: w.id,
+        summary: `Work added to ${cat.fundName} · ${cat.name}: ${name}, ${rupees(sanctioned)}`.slice(0, 500),
+        after: { name, sanctioned: rupees(sanctioned), spent: rupees(spentTyped ?? 0), fy, since, area, esakshi, place: found?.name ?? null },
+      });
+      return { r: done("workAdded"), id: w.id };
+    }
+
+    const id = input.id as string;
+    const [cur] = await tx.$queryRaw<{ name: string; categoryId: string; sanctioned: bigint; fy: number; since: Date; area: string | null; esakshi: string | null; place: string | null; followUpOn: Date | null; responsibleId: string | null; note: string | null; version: number; removedAt: Date | null }[]>`
+      SELECT "name", "categoryId", "sanctioned", "fy", "since", "area", "esakshi", "place", "followUpOn", "responsibleId", "note", "version", "removedAt" FROM "works" WHERE "id" = ${id}::uuid FOR UPDATE`;
+    if (!cur || cur.removedAt) return { r: refuse("gone") };
+    if (String(cur.version) !== String(input.version)) return { r: refuse("stale") };
+    const was = { name: cur.name, categoryId: cur.categoryId, sanctioned: rupees(Number(cur.sanctioned)), fy: cur.fy, since: dayKey(cur.since), area: cur.area, esakshi: cur.esakshi, place: cur.place, followUpOn: cur.followUpOn ? dayKey(cur.followUpOn) : null, responsibleId: cur.responsibleId, note: cur.note ? "given" : null };
+    const now = { name, categoryId: fields.categoryId, sanctioned: rupees(sanctioned), fy, since, area, esakshi, place: keepPlace ? cur.place : (found?.name ?? null), followUpOn, responsibleId, note: note ? "given" : null };
+    const before: Record<string, string | number | null> = {};
+    const after: Record<string, string | number | null> = {};
+    for (const k of Object.keys(now) as (keyof typeof now)[]) {
+      if (was[k] !== now[k]) {
+        before[k] = was[k];
+        after[k] = now[k];
+      }
+    }
+    if (Object.keys(after).length === 0 && cur.note === note) return { r: done("saved") };
+    await tx.work.update({ where: { id }, data: { ...fields, version: { increment: 1 }, updatedById: by.id } });
+    await audit(tx, actorOf(by), "app", { action: "work.update", entityType: "work", entityId: id, summary: `Work changed: ${name}`.slice(0, 500), before, after });
+    return { r: done("saved") };
+  });
+}
+
+export interface MoveInput {
+  workId: string;
+  /** The move the page showed as the latest, or "" when it showed none. */
+  was: string;
+  stageId: unknown;
+  officerId: unknown;
+  day: unknown;
+  spent: unknown;
+  note: unknown;
+}
+
+/** "File moved": a new row with stage, officer, date, spent so far, note and who recorded it. */
+export async function moveFile(by: CurrentUser, input: MoveInput): Promise<ActionResult> {
+  if (typeof input.stageId !== "string" || !input.stageId) return refuse("stageMissing", ["stageId"]);
+  const officerId = typeof input.officerId === "string" && input.officerId ? input.officerId : null;
+  const today = todayKey();
+  const day = input.day === "" || input.day === undefined ? today : dayOf(input.day);
+  if (!day) return refuse("invalid", ["day"]);
+  if (day > today) return refuse("dayInFuture", ["day"]);
+  const spent = amountOf(input.spent);
+  if (spent === "bad") return refuse("badAmount", ["spent"]);
+  const note = cleanText(input.note, 500) || null;
+  if (note && note.length > 500) return refuse("invalid", ["note"]);
+  return prisma.$transaction(async (tx) => {
+    const [w] = await tx.$queryRaw<{ name: string; spent: bigint; removedAt: Date | null }[]>`SELECT "name", "spent", "removedAt" FROM "works" WHERE "id" = ${input.workId}::uuid FOR UPDATE`;
+    if (!w || w.removedAt) return refuse("gone");
+    const last = await tx.workMove.findFirst({ where: { workId: input.workId }, orderBy: [{ onDay: "desc" }, { createdAt: "desc" }], select: { id: true, onDay: true, stage: { select: { name: true } }, officer: { select: { name: true } } } });
+    // A second tap, or a page that showed an older move, changes nothing.
+    if ((last?.id ?? "") !== input.was) return refuse("stale");
+    if (last && day < dayKey(last.onDay)) return refuse("dayBeforeLast", ["day"]);
+    const [s] = await tx.$queryRaw<{ name: string }[]>`SELECT "name" FROM "work_stages" WHERE "id" = ${input.stageId as string}::uuid AND "active" FOR SHARE`;
+    if (!s) return refuse("tripChoiceGone", ["stageId"]);
+    let officerName: string | null = null;
+    if (officerId) {
+      const [o] = await tx.$queryRaw<{ name: string }[]>`SELECT "name" FROM "officers" WHERE "id" = ${officerId}::uuid AND "active" FOR SHARE`;
+      if (!o) return refuse("tripChoiceGone", ["officerId"]);
+      officerName = o.name;
+    }
+    await tx.workMove.create({ data: { workId: input.workId, stageId: input.stageId as string, officerId, onDay: dbDay(day), spent: spent === null ? null : BigInt(spent), note, byId: by.id, byName: by.name } });
+    await tx.work.update({ where: { id: input.workId }, data: { ...(spent === null ? {} : { spent: BigInt(spent) }), version: { increment: 1 }, updatedById: by.id } });
+    await audit(tx, actorOf(by), "app", {
+      action: "work.move",
+      entityType: "work",
+      entityId: input.workId,
+      summary: `File moved: ${w.name} → ${s.name}${officerName ? `, ${officerName}` : ""}`.slice(0, 500),
+      before: last ? { stage: last.stage.name, officer: last.officer?.name ?? null, spent: rupees(Number(w.spent)) } : undefined,
+      after: { stage: s.name, officer: officerName, day, spent: spent === null ? rupees(Number(w.spent)) : rupees(spent), note: note ? "given" : null },
+    });
+    return done("fileMoved");
+  });
+}
+
+/** Adds days to the hold the page showed. `shown` is the number of added days the page showed. */
+export async function addHoldDays(by: CurrentUser, workId: string, moveId: string, shown: unknown, daysText: unknown): Promise<ActionResult> {
+  const days = extraDaysOf(daysText);
+  if (days === null) return refuse("daysWrong", ["days"]);
+  return prisma.$transaction(async (tx) => {
+    const [w] = await tx.$queryRaw<{ name: string; removedAt: Date | null }[]>`SELECT "name", "removedAt" FROM "works" WHERE "id" = ${workId}::uuid FOR UPDATE`;
+    if (!w || w.removedAt) return refuse("gone");
+    const last = await tx.workMove.findFirst({ where: { workId }, orderBy: [{ onDay: "desc" }, { createdAt: "desc" }], select: { id: true, stage: { select: { name: true, mark: true } }, extensions: { select: { days: true } } } });
+    // A finished work waits for nobody: there is no hold to lengthen.
+    if (!last || last.stage.mark === "finished" || last.stage.mark === "billPassed") return refuse("noOpenHold");
+    const added = last.extensions.reduce((a, x) => a + x.days, 0);
+    if (last.id !== moveId || String(added) !== String(shown)) return refuse("stale");
+    await tx.workExtension.create({ data: { moveId, days, byId: by.id, byName: by.name } });
+    await tx.work.update({ where: { id: workId }, data: { version: { increment: 1 } } });
+    await audit(tx, actorOf(by), "app", { action: "work.days", entityType: "work", entityId: workId, summary: `Days added: ${w.name}, ${last.stage.name}, +${days}`.slice(0, 500), after: { days, total: added + days } });
+    return done("daysAdded");
+  });
+}
+
+/** Takes a work off the fund; its history stays. */
+export async function removeWork(by: CurrentUser, id: string, version: unknown): Promise<ActionResult> {
+  return prisma.$transaction(async (tx) => {
+    const [w] = await tx.$queryRaw<{ name: string; version: number; removedAt: Date | null; sanctioned: bigint }[]>`SELECT "name", "version", "removedAt", "sanctioned" FROM "works" WHERE "id" = ${id}::uuid FOR UPDATE`;
+    if (!w) return refuse("gone");
+    if (w.removedAt) return done("workRemoved");
+    if (String(w.version) !== String(version)) return refuse("stale");
+    await tx.work.update({ where: { id }, data: { removedAt: new Date(), removedById: by.id, version: { increment: 1 }, updatedById: by.id } });
+    await audit(tx, actorOf(by), "app", { action: "work.remove", entityType: "work", entityId: id, summary: `Work taken off: ${w.name}, ${rupees(Number(w.sanctioned))}`.slice(0, 500) });
+    return done("workRemoved");
+  });
+}
+
+/** The current financial year and the term's years, for the work form. */
+export function workYears(term: { from: string; to: string }, today: string) {
+  const years = termYears(term.from, term.to);
+  const now = fyOf(today);
+  return { years, chosen: years.includes(now) ? now : years[years.length - 1] };
+}

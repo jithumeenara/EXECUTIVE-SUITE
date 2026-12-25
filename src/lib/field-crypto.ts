@@ -9,6 +9,7 @@ export const FIELD = {
   personPhone: "person.phone",
   ticket: "trip_leg.ticket",
   pickupPhone: "trip_leg.pickupPhone",
+  officerPhone: "officer.phone",
 } as const;
 export type SealedField = (typeof FIELD)[keyof typeof FIELD];
 

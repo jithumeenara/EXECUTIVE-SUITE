@@ -1,0 +1,11 @@
+/* First setup: a step that is done shows a tick in place of its number. */
+
+@layer components {
+  .step-row.is-done .step-n {
+    background: var(--doneT);
+    color: var(--doneI);
+  }
+  .step-row[aria-disabled="true"] {
+    opacity: 0.6;
+  }
+}

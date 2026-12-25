@@ -1,0 +1,67 @@
+import Link from "next/link";
+import { QuickForm } from "@/components/form";
+import { signedIn } from "@/components/page-boundary";
+import { ListBox, ListRow } from "@/components/ui/list-box";
+import { BackLink, Empty, PageBody, PageHeader } from "@/components/ui/page";
+import { fmt } from "@/i18n/format";
+import { getDictionary } from "@/i18n/server";
+import { prisma } from "@/lib/db";
+import { isStageMark } from "@/lib/work-rules";
+import { orderStage } from "./actions";
+import { StartNine } from "./forms";
+import "@/app/fund-settings.css";
+
+// Stages of a work, in order. Every office login; never deleted, only switched off.
+export default signedIn(async function StagesPage() {
+  const t = await getDictionary();
+  const f = t.fundSet;
+  const stages = await prisma.workStage.findMany({ orderBy: [{ position: "asc" }, { name: "asc" }], select: { id: true, name: true, alertDays: true, mark: true, active: true } });
+  return (
+    <>
+      <PageHeader title={f.stages} leading={<BackLink href="/settings" label={t.common.back} />} />
+      <PageBody>
+        {stages.length === 0 ? (
+          <>
+            <Empty>{f.noStages}</Empty>
+            <div className="form-card">
+              <StartNine />
+            </div>
+          </>
+        ) : (
+          <ListBox>
+            {stages.map((s, i) => (
+              <div key={s.id} className="fs-row">
+                <ListRow
+                  href={`/settings/stages/${s.id}`}
+                  title={
+                    <>
+                      {s.name}
+                      {s.active ? null : <span className="tag tag-off">{f.off}</span>}
+                    </>
+                  }
+                  note={
+                    <>
+                      {fmt(f.daysShort, { n: s.alertDays })}
+                      {isStageMark(s.mark) ? <span className="fs-mark">{f.marks[s.mark]}</span> : null}
+                    </>
+                  }
+                />
+                <div className="fs-move-box">
+                  <QuickForm action={orderStage} values={{ id: s.id, dir: "up", with: stages[i - 1]?.id ?? "" }} className="fs-move" label={`${f.up}: ${s.name}`}>
+                    <span aria-hidden="true">↑</span>
+                  </QuickForm>
+                  <QuickForm action={orderStage} values={{ id: s.id, dir: "down", with: stages[i + 1]?.id ?? "" }} className="fs-move" label={`${f.down}: ${s.name}`}>
+                    <span aria-hidden="true">↓</span>
+                  </QuickForm>
+                </div>
+              </div>
+            ))}
+          </ListBox>
+        )}
+        <Link href="/settings/stages/new" className="fs-add">
+          + {f.stageNew}
+        </Link>
+      </PageBody>
+    </>
+  );
+});
