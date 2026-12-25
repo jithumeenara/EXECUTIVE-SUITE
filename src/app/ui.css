@@ -661,6 +661,8 @@
     box-shadow: inset 0 -2px var(--red);
   }
   .tab-count {
+    flex: none;
+    white-space: nowrap;
     min-width: 20px;
     height: 20px;
     border-radius: 10px;
@@ -729,6 +731,18 @@
   .alert-sheet p {
     margin: 0 0 6px;
     overflow-wrap: anywhere;
+  }
+  /* Many lines (works on the way) read from the left, one block for each work. */
+  .alert-sheet .is-list {
+    text-align: left;
+  }
+  .alert-sheet .is-list + .is-list {
+    margin-top: 12px;
+  }
+  .is-list b {
+    display: block;
+    color: var(--ink);
+    font-weight: 600;
   }
   .quick-times {
     display: grid;
@@ -1009,6 +1023,10 @@
     }
     .more-lang {
       display: none;
+    }
+    /* The day page has its next-day arrow at the right: it stands before the add button. */
+    .day-head .day-title + .head-btn {
+      margin-right: 200px;
     }
     .fab .ic {
       width: 20px;
@@ -1466,6 +1484,21 @@
   }
   .wn-sheet .wn-eyes {
     animation: wn-glance-once 700ms ease-in-out 250ms 1;
+  }
+  .near-works {
+    padding: 14px 0;
+  }
+  .near-works h2 {
+    margin-bottom: 8px;
+    font-size: 13px;
+    font-weight: 400;
+    color: var(--mute);
+  }
+  .near-more {
+    padding: 10px 14px;
+    font-size: 14px;
+    color: var(--mute);
+    border-top: 1px solid var(--line);
   }
   .wn-sheet h3 {
     margin: 18px 0 8px;

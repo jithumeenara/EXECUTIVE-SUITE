@@ -10,7 +10,6 @@ import {
   hasPosition,
   isTravelDay,
   nearestOnWay,
-  notTold,
   onTheWayKey,
   readWayFacts,
   wayFacts,
@@ -453,7 +452,7 @@ describe("long legs along the coast, where a straight line crosses the sea", () 
 
 describe("alert facts and the day's key", () => {
   const way = [kollam, kottarakkara];
-  const named = (r: ReturnType<typeof worksOnTheWay>, ws: WayWork[]) => r.found.map((f) => ({ ...f, name: ws.find((w) => w.id === f.id)!.name, place: ws.find((w) => w.id === f.id)!.place }));
+  const named = (r: ReturnType<typeof worksOnTheWay>, ws: WayWork[]) => r.found.map((f) => ({ id: f.id, km: f.distanceKm, approx: f.approx, amount: 50000000, spent: 0, stage: "Tender", officer: null, name: ws.find((w) => w.id === f.id)!.name, place: ws.find((w) => w.id === f.id)!.place }));
 
   it("makes one key for each IST day", () => {
     expect(onTheWayKey("2026-12-26")).toBe("onTheWay:2026-12-26");
@@ -463,9 +462,8 @@ describe("alert facts and the day's key", () => {
   it("keeps the works as flat facts and reads them back in the same order", () => {
     const ws = [work("Kundara school ground", kundara), work("Kottarakkara library", kottarakkara)];
     const r = worksOnTheWay(ws, way);
-    const facts = wayFacts("2026-12-26", 50, named(r, ws), r.more);
+    const facts = wayFacts("2026-12-26", named(r, ws), r.more);
     expect(facts.day).toBe("2026-12-26");
-    expect(facts.count).toBe(2);
     for (const v of Object.values(facts)) expect(["string", "number", "boolean"].includes(typeof v) || v === null).toBe(true);
     const back = readWayFacts(facts);
     expect(back.map((b) => b.id)).toEqual(r.found.map((f) => f.id));
@@ -476,7 +474,7 @@ describe("alert facts and the day's key", () => {
   it("keeps at most five works in the facts, and says how many are more", () => {
     const ws = Array.from({ length: 8 }, (_, i) => work(`w${i}`, { latitude: kundara.latitude + i * 0.01, longitude: kundara.longitude }));
     const r = worksOnTheWay(ws, way);
-    const facts = wayFacts("2026-12-26", 50, named(r, ws), 3);
+    const facts = wayFacts("2026-12-26", named(r, ws), 3);
     expect(readWayFacts(facts)).toHaveLength(MESSAGE_LIMIT);
     expect(facts.more).toBe(3);
   });
@@ -487,14 +485,6 @@ describe("alert facts and the day's key", () => {
     expect(readWayFacts({ w0: "", n0: "x" })).toEqual([]);
     // Stops at the first gap.
     expect(readWayFacts({ w0: "a", n0: "A", k0: 1, m0: 5, w2: "c" })).toHaveLength(1);
-  });
-
-  it("tells each work at most once a day", () => {
-    const found = [{ id: "a" }, { id: "b" }, { id: "c" }];
-    expect(notTold(found, new Set(["b"])).map((f) => f.id)).toEqual(["a", "c"]);
-    expect(notTold(found, new Set(["a", "b", "c"]))).toEqual([]);
-    expect(notTold([], new Set(["a"]))).toEqual([]);
-    expect(notTold(found, new Set())).toHaveLength(3);
   });
 });
 

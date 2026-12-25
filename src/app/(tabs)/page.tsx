@@ -49,7 +49,8 @@ export default signedIn(async function TodayPage({ searchParams, user }: PagePro
     dueTodos(today),
     alertCards(now, reader),
   ]);
-  const waiting = asks.length + invites + due.length + alerts.length;
+  // "Works on the way" only tells something; it does not wait for an answer.
+  const waiting = asks.length + invites + due.length + alerts.filter((a) => a.kind !== "onTheWay").length;
   const photo = (
     <Link href="/profile" className="avatar-btn press" aria-label={t.common.profile}>
       <span className="avatar" style={{ width: 36, height: 36 }}>
@@ -81,7 +82,7 @@ export default signedIn(async function TodayPage({ searchParams, user }: PagePro
               {t.today.replies} {waiting ? <span className="tab-count">{waiting}</span> : null}
             </SectionTitle>
             <AlertAnswers items={alerts} />
-            {waiting === 0 ? <Empty>{t.today.nothingWaits}</Empty> : null}
+            {waiting === 0 && !alerts.length ? <Empty>{t.today.nothingWaits}</Empty> : null}
             {invites || due.length ? (
               <ListBox small className="alert-rows">
                 {invites ? <ListRow href="/programmes?f=invitations" dot="next" title={invites === 1 ? t.today.oneToDecide : fmt(t.today.invitesToDecide, { n: invites })} /> : null}

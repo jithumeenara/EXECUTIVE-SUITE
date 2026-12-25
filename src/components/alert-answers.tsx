@@ -9,6 +9,14 @@ import { StatusDot } from "@/components/ui/status";
 import { useT } from "@/i18n/client";
 import type { AlertCard } from "@/server/alert-cards";
 
+/** The lines between two empty ones belong together. */
+const blocks = (lines: string[]) =>
+  lines
+    .join("\n")
+    .split(/\n{2,}/)
+    .map((x) => x.split("\n").filter(Boolean))
+    .filter((x) => x.length);
+
 /**
  * The alerts that wait for an answer: "left yet?" as a card with its two buttons, the rest one row
  * each. A tap opens one sheet with the words and the answers, the same ones as in Telegram.
@@ -73,9 +81,14 @@ export function AlertAnswers({ items }: { items: AlertCard[] }) {
         {open ? (
           <div className="alert-sheet">
             <h2>{open.title}</h2>
-            {open.lines.map((l, i) => (
-              <p key={i}>{l}</p>
-            ))}
+            {open.kind === "onTheWay"
+              ? blocks(open.lines).map(([first, ...more], i) => (
+                  <p key={i} className={i ? "is-list" : undefined}>
+                    {i ? <b>{first}</b> : first}
+                    {more.join(" ")}
+                  </p>
+                ))
+              : open.lines.map((l, i) => <p key={i}>{l}</p>)}
             {answer}
             {open.kind === "leftYet" || !open.link ? null : (
               <Link href={open.link.href} className="btn-big btn-pri">

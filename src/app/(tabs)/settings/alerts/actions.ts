@@ -57,7 +57,7 @@ export async function saveLimits(_: ActionState, form: FormData): Promise<Action
   return guarded(async () => {
     const user = await authorize("alerts");
     const next = LIMIT_KEYS.map((k) => ({ key: k, value: Limit.safeParse(form.get(k)), was: String(form.get(`${k}Was`) ?? "") }));
-    const bad = next.filter((x) => !x.value.success || Number(x.value.data) > 3650 || (x.key === "leadMinutes" && x.value.data !== "" && (Number(x.value.data) < 5 || Number(x.value.data) > 180))).map((x) => x.key);
+    const bad = next.filter((x) => !x.value.success || Number(x.value.data) > 3650 || (x.key === "leadMinutes" && x.value.data !== "" && (Number(x.value.data) < 5 || Number(x.value.data) > 180)) || (x.key === "wayKm" && x.value.data !== "" && (Number(x.value.data) < 1 || Number(x.value.data) > 300)) || (x.key === "wayFinished" && Number(x.value.data) > 1)).map((x) => x.key);
     if (bad.length) return refuse("alertLimitWrong", bad);
     const result = await prisma.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('system:alerts.limits'))`;

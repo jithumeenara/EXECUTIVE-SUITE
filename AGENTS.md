@@ -186,3 +186,7 @@ App: `npm run dev` on port **3002**. End-to-end tests: port **3200**, database
   `scripts/make-state-shapes.mjs`, no outside request). `PageHeader` shows it on every page through
   `WhereSlot`, which never fails the page. Never use a private programme there, and nothing of Delhi for
   a member of the assembly (`showsDelhi`), on the server too (`where-actions.ts`).
+- Works on the way (DECISIONS 18): `src/server/on-the-way.ts` (rules pure in `src/lib/on-the-way.ts`),
+  straight lines only, never a Google call. `dueOnTheWay` makes the one message of a travel day
+  (key `onTheWay:<day>`); private programmes stay out of the way. The lists on the day and programme
+  pages are `NearWorks`. `error.tsx` in `(tabs)` and `(full)` shows `PageError`.

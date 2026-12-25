@@ -6,6 +6,7 @@ import type { DayPart } from "@/i18n/format";
 import type { Locale } from "@/i18n/locale";
 import { QUICK, type AlertAnswer, type SentKind } from "./alerts";
 import type { Facts } from "./alert-due";
+import { readWayFacts } from "./on-the-way";
 import { rupees } from "./fund-sums";
 import type { Honorific } from "./term";
 import { b, esc } from "./tg-html";
@@ -66,8 +67,11 @@ export function alertTitle(kind: SentKind, f: Facts, r: Pick<Reader, "locale" | 
       return plain(w.promise.title, { text: f.text });
     case "leftYet":
       return plain(w.leftYet.title, { time: timeWords(date(f.startsAt), r.locale), what: f.private ? w.leftYet.private : f.title });
-    case "onTheWay":
-      return "";
+    case "onTheWay": {
+      const works = readWayFacts(f);
+      const n = works.length + Number(f.more ?? 0);
+      return n === 1 ? plain(w.onTheWay.one, { work: works[0].name }) : plain(w.onTheWay.title, { n });
+    }
   }
 }
 
@@ -113,8 +117,19 @@ function alertBody(kind: SentKind, f: Facts, r: Reader, today: string): string {
       else if (f.leaveBy && !f.late) lines.push(say(w.leftYet.leave, { time: timeWords(date(f.leaveBy), r.locale) }));
       return lines.join("\n");
     }
-    case "onTheWay":
-      return "";
+    case "onTheWay": {
+      const works = readWayFacts(f);
+      const o = w.onTheWay;
+      return [
+        say(o.body, { to }),
+        ...works.flatMap((x, i) => {
+          const at = [x.name, x.place && x.place !== x.name ? x.place : null].filter(Boolean).join(", ");
+          const about = [rupees(x.amount), x.stage, x.officer, x.spent > 0 ? fmt(o.spent, { spent: rupees(x.spent) }) : null].filter(Boolean).map((v) => line(v, 80)).join(" · ");
+          return ["", `${works.length > 1 ? `${i + 1}. ` : ""}${esc(line(at))} · ${esc(fmt(x.approx ? o.about : o.km, { n: Math.round(x.km) }))}`, esc(about)];
+        }),
+        ...(Number(f.more) > 0 ? ["", say(o.more, { n: f.more })] : []),
+      ].join("\n");
+    }
   }
 }
 
@@ -149,6 +164,7 @@ export function readButton(data: unknown): { deliveryId: string; pressed: Presse
 export interface Subject {
   workId: string | null;
   fundId: string | null;
+  facts?: unknown;
 }
 
 /** Telegram takes https addresses only; without one there is no such button. */
@@ -168,6 +184,10 @@ export function alertButtons(kind: SentKind, deliveryId: string, s: Subject, r: 
   if (kind === "yearEnd") rows.push(go(w.buttons.addWork, `/fund/work/new?fund=${s.fundId}`));
   if (kind === "workDone") rows.push([...go(w.buttons.addProgramme, `/programmes/new?work=${s.workId}`), btn(w.buttons.no, "N")]);
   if (kind === "weekly") rows.push(go(w.buttons.all, "/fund"));
+  if (kind === "onTheWay") {
+    const works = readWayFacts((s.facts ?? {}) as Facts);
+    rows.push(works.length === 1 ? go(w.buttons.work, `/fund/work/${works[0].id}`) : go(w.buttons.works, `/calendar/${String((s.facts as Facts | undefined)?.day ?? "")}`));
+  }
   if (kind === "promise") rows.push(go(w.buttons.todo, "/todo"));
   const quick = QUICK[kind];
   if (quick) {

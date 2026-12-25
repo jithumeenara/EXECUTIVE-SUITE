@@ -189,3 +189,17 @@ These add to `REBUILD.md`. Where they differ, this file wins.
     - Every office login may correct it. The sheet shows up to three unfinished works within 15 km.
     - Delhi day in the calendar: by a programme's place, or by hand for up to 62 days at once.
     - A member of the assembly: Delhi reads "outside Kerala", is not offered, and the server refuses it.
+18. **Works on the way (phase 10, 25 Dec 2026).**
+    - One message at 08:00 on a day of travel (30 km or more, also counted from the last programme of
+      the three days before): up to five works, nearest first, each with km, amount, stage, spent and
+      who has the file; more than five: "and N more". Works or programmes added later that day send
+      nothing new.
+    - Straight lines between the places of the day; Google is never asked. On long legs it reads "about".
+      A flight or train starts a new part: works under a flight do not count.
+    - Distance: 50 km until the Global Admin changes it (1 to 300). Finished works only when switched on.
+    - Private programmes are left out of the way, so a message never tells where they are.
+    - Drivers and people who go along get it only when switched on, and only on a day they travel.
+    - The day page (today and later) shows the works on the way, a planned programme's page the works
+      near its place: three stand open, the rest with one tap.
+    - Not built: a message at the moment the member comes near, which needs Telegram live location.
+    - When a page fails, it says so in one line with "Try again"; the rest of the app stays.

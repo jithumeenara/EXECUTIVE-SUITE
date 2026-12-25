@@ -23,6 +23,8 @@ export const en = {
     settingsNote: "Member, fund, stages, alerts",
   },
   common: {
+    pageFailed: "This page could not be opened. Please try again.",
+    tryAgain: "Try again",
     addProgramme: "Add programme",
     back: "Back",
     close: "Close",
@@ -579,6 +581,13 @@ export const en = {
   },
   reports: { title: "Report" },
   map: { title: "Map" },
+  nearWorks: {
+    here: "Our works near here",
+    day: "Our works on the way",
+    km: "{n} km",
+    about: "about {n} km",
+    more: "And {n} more further away.",
+  },
   where: {
     kerala: "Now in Kerala",
     parliament: "Now in Parliament",
@@ -753,6 +762,10 @@ export const en = {
     leadMinutes: "Ask “Left yet?” this many minutes before",
     usual: "Usually {n}",
     usualNone: "Usually no alert",
+    wayKm: "Works on the way: how many km from it",
+    wayFinished: "Finished works on the way too",
+    yes: "Yes",
+    no: "No",
     save: "Save",
     saving: "Saving…",
   },

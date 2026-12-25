@@ -2,7 +2,9 @@ import "server-only";
 import { alertWords } from "@/i18n/alert-messages";
 import type { Locale } from "@/i18n/locale";
 import { alertText, alertTitle, daysWords, minutesWords, type Reader } from "@/lib/alert-text";
+import type { Facts } from "@/lib/alert-due";
 import { QUICK, type SentKind } from "@/lib/alerts";
+import { readWayFacts } from "@/lib/on-the-way";
 import { plainOf } from "@/lib/tg-html";
 import { istDateKey } from "@/lib/time";
 import { openAlerts } from "@/server/alerts";
@@ -21,6 +23,12 @@ export interface AlertCard {
   later: { unit: "minutes" | "days"; values: { n: number; label: string }[] } | null;
 }
 
+/** The only work on the way, when there is just one. */
+const one = (f: Facts) => {
+  const works = readWayFacts(f);
+  return works.length === 1 ? works[0].id : null;
+};
+
 export async function alertCards(now: Date, reader: Reader): Promise<AlertCard[]> {
   const w = alertWords(reader.locale as Locale);
   const today = istDateKey(now);
@@ -34,11 +42,15 @@ export async function alertCards(now: Date, reader: Reader): Promise<AlertCard[]
           ? { href: `/programmes/new?work=${a.workId}`, label: w.buttons.addProgramme }
           : a.kind === "yearEnd"
             ? { href: `/fund/work/new?fund=${a.fundId}`, label: w.buttons.addWork }
-            : a.workId
-              ? { href: work, label: file ? w.buttons.moved : w.buttons.work }
-              : a.fundId
-                ? { href: `/fund?fund=${a.fundId}`, label: w.buttons.fund }
-                : null;
+            : a.kind === "onTheWay"
+              ? one(a.facts)
+                ? { href: `/fund/work/${one(a.facts)}`, label: w.buttons.work }
+                : { href: `/calendar/${String(a.facts.day)}`, label: w.buttons.works }
+              : a.workId
+                ? { href: work, label: file ? w.buttons.moved : w.buttons.work }
+                : a.fundId
+                  ? { href: `/fund?fund=${a.fundId}`, label: w.buttons.fund }
+                  : null;
     const quick = QUICK[a.kind];
     return {
       id: a.id,

@@ -5,6 +5,7 @@ import { AT_ONCE, MORNING, QUICK, isSentKind, mayAnswer, nextRound, recipientsFo
 import { at, dueForFund, dueForPromise, dueForTrip, dueForWork, dueWeekly, truths, type Due, type DueWork, type Facts, type Limits } from "@/lib/alert-due";
 import type { Answered, Reader } from "@/lib/alert-text";
 import { prisma } from "@/lib/db";
+import { DEFAULT_RADIUS_KM } from "@/lib/on-the-way";
 import { fyOf } from "@/lib/fund-sums";
 import { addDaysKey, istDateKey, istDayRange } from "@/lib/time";
 import { holdOf } from "@/lib/work-rules";
@@ -12,6 +13,7 @@ import { loginId, personId, type Doer } from "@/server/alert-settle";
 import { audit } from "@/server/audit";
 import { activeFunds, electionPeriods, fundOverview, toMoves } from "@/server/funds";
 import { getMember } from "@/server/member";
+import { dueOnTheWay, peopleOnTheWay } from "@/server/on-the-way";
 import { getSetting } from "@/server/system-settings";
 import { markTripIn } from "@/server/trip-marks";
 import { tripView } from "@/server/trips";
@@ -32,9 +34,9 @@ export const LEAD_DEFAULT = 15;
 const whole = (v: string | null, fallback: number | null, min: number, max: number) => (!v ? fallback : /^\d{1,4}$/.test(v) && Number(v) >= min && Number(v) <= max ? Number(v) : null);
 
 /** The settings of the alerts, with the number used when nothing is saved (null: no alert). */
-export const LIMIT_KEYS = ["decisionDays", "completionDays", "noPaymentDays", "leadMinutes"] as const;
+export const LIMIT_KEYS = ["decisionDays", "completionDays", "noPaymentDays", "leadMinutes", "wayKm", "wayFinished"] as const;
 export type LimitKey = (typeof LIMIT_KEYS)[number];
-export const usualLimit = (key: LimitKey, post: string): number | null => (key === "leadMinutes" ? LEAD_DEFAULT : key === "noPaymentDays" || post === "MLA" ? null : key === "decisionDays" ? 45 : 365);
+export const usualLimit = (key: LimitKey, post: string): number | null => (key === "leadMinutes" ? LEAD_DEFAULT : key === "wayKm" ? DEFAULT_RADIUS_KM : key === "noPaymentDays" || key === "wayFinished" || post === "MLA" ? null : key === "decisionDays" ? 45 : 365);
 
 /** The time limits of the settings; starting values only for a member of parliament (6.4a). */
 export async function alertLimits(post: string): Promise<Limits & { lead: number }> {
@@ -140,7 +142,17 @@ const withLate = (f: Facts, sendFrom: Date): Facts => (typeof f.leaveBy === "str
 export async function refreshAlerts(now: Date): Promise<{ made: number; closed: number }> {
   const due = await dueNow(now);
   if (!due) return { made: 0, closed: 0 };
-  const open = await prisma.alert.findMany({ where: { state: "open" }, select: { id: true, key: true, facts: true, sendFrom: true, expiresAt: true } });
+  // On its own: when the works on the way cannot be read, the other alerts go on, and an open
+  // message about the way is left as it is (not known is not "no longer true").
+  let wayKnown = true;
+  try {
+    const way = await dueOnTheWay(istDateKey(now), now);
+    if (way) due.push(way);
+  } catch (err) {
+    wayKnown = false;
+    console.error("Works on the way not read:", err instanceof Error ? err.message : err);
+  }
+  const open = await prisma.alert.findMany({ where: { state: "open" }, select: { id: true, key: true, kind: true, facts: true, sendFrom: true, expiresAt: true } });
   const asked = new Set(open.map((a) => truthOf(a.key)));
   let made = 0;
   for (const d of due) {
@@ -155,6 +167,7 @@ export async function refreshAlerts(now: Date): Promise<{ made: number; closed: 
   const still = truths(due);
   let closed = 0;
   for (const a of open) {
+    if (a.kind === "onTheWay" && !wayKnown && a.expiresAt > now) continue;
     const d = still.get(truthOf(a.key));
     if (!d || a.expiresAt <= now) {
       closed += (await prisma.alert.updateMany({ where: { id: a.id, state: "open" }, data: { state: "closed", answeredAt: now } })).count;
@@ -226,6 +239,11 @@ export async function recipientsOf(db: Tx, a: AlertRow): Promise<Recipient[]> {
     if (a.programmeId) {
       const t = await db.trip.findUnique({ where: { programmeId: a.programmeId }, select: { driverId: true, people: { select: { personId: true } } } });
       const ids = [...(to.along ? (t?.people.map((p) => p.personId) ?? []) : []), ...(to.driver && t?.driverId ? [t.driverId] : [])];
+      if (ids.length) for (const p of await people({ id: { in: ids } })) addPerson(p);
+    } else if (a.kind === "onTheWay") {
+      // It tells where the member goes: only those who go along or drive that day.
+      const day = await peopleOnTheWay(db, istDateKey(a.sendFrom));
+      const ids = [...(to.along ? day.along : []), ...(to.driver ? day.drivers : [])];
       if (ids.length) for (const p of await people({ id: { in: ids } })) addPerson(p);
     } else {
       // Not about a trip: everybody of that kind in the list, because the Global Admin chose it.
@@ -340,7 +358,7 @@ export async function answerAlert(d: Doer, alertId: string, answer: AlertAnswer,
 
 /** The open alerts for ഇന്ന് (every login sees the same). */
 export async function openAlerts(now: Date) {
-  const rows = await prisma.alert.findMany({ where: { state: "open", sendFrom: { lte: now }, expiresAt: { gt: now }, kind: { notIn: ["weekly", "promise", "onTheWay"] } }, orderBy: { sendFrom: "asc" }, take: 30, select: { id: true, kind: true, programmeId: true, workId: true, fundId: true, facts: true } });
+  const rows = await prisma.alert.findMany({ where: { state: "open", sendFrom: { lte: now }, expiresAt: { gt: now }, kind: { notIn: ["weekly", "promise"] } }, orderBy: { sendFrom: "asc" }, take: 30, select: { id: true, kind: true, programmeId: true, workId: true, fundId: true, facts: true } });
   const known = rows.flatMap((r) => (isSentKind(r.kind) ? [{ ...r, kind: r.kind as SentKind, facts: factsOf(r.facts) }] : []));
   // What cannot wait stands first.
   return known.sort((a, b) => Number(b.kind === "leftYet") - Number(a.kind === "leftYet") || Number(AT_ONCE.has(b.kind)) - Number(AT_ONCE.has(a.kind)));

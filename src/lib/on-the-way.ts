@@ -256,33 +256,47 @@ export function worksOnTheWay(works: readonly WayWork[], way: readonly Point[], 
 /** The alert of a day. One for each IST day: works found later the same day wait for tomorrow. */
 export const onTheWayKey = (day: string) => `onTheWay:${day}`;
 
-/** Works not told yet today (each work at most once a day). */
-export const notTold = <T extends { id: string }>(found: readonly T[], told: ReadonlySet<string>): T[] => found.filter((f) => !told.has(f.id));
+/** One work as the message names it (amounts in paise). */
+export interface WayFact {
+  id: string;
+  name: string;
+  place: string | null;
+  km: number;
+  /** The way is long there: the message says "about". */
+  approx: boolean;
+  amount: number;
+  spent: number;
+  stage: string | null;
+  officer: string | null;
+}
 
-/** The flat facts an alert keeps (Json of the alert row): the works as `w0`…`w4` with name, place, km. */
+/** The flat facts an alert keeps (Json of the alert row): the works as `w0`…`w4` with their name, place, km and money. */
 export type WayFacts = Record<string, string | number | boolean | null>;
 
-export function wayFacts(day: string, radiusKm: number, found: readonly (Found & { name: string; place: string | null })[], more: number): WayFacts {
-  const f: WayFacts = { day, radius: radiusKm, count: found.length, more };
-  found.slice(0, MESSAGE_LIMIT).forEach((w, i) => {
+export function wayFacts(day: string, works: readonly WayFact[], more: number): WayFacts {
+  const f: WayFacts = { day, more };
+  works.slice(0, MESSAGE_LIMIT).forEach((w, i) => {
     f[`w${i}`] = w.id;
     f[`n${i}`] = w.name;
     f[`p${i}`] = w.place;
-    f[`k${i}`] = w.distanceKm;
-    f[`m${i}`] = w.detourMinutes;
+    f[`k${i}`] = w.km;
     f[`a${i}`] = w.approx;
+    f[`m${i}`] = w.amount;
+    f[`x${i}`] = w.spent;
+    f[`s${i}`] = w.stage;
+    f[`o${i}`] = w.officer;
   });
   return f;
 }
 
 /** The works named in an alert's facts, in the order they were kept; nothing for broken facts. */
-export function readWayFacts(f: WayFacts): { id: string; name: string; place: string | null; km: number; minutes: number; approx: boolean }[] {
-  const out: { id: string; name: string; place: string | null; km: number; minutes: number; approx: boolean }[] = [];
+export function readWayFacts(f: WayFacts): WayFact[] {
+  const out: WayFact[] = [];
+  const words = (v: unknown) => (typeof v === "string" && v ? v : null);
   for (let i = 0; i < MESSAGE_LIMIT; i++) {
-    const id = f[`w${i}`];
-    if (typeof id !== "string" || !id) break;
-    out.push({ id, name: String(f[`n${i}`] ?? ""), place: typeof f[`p${i}`] === "string" ? (f[`p${i}`] as string) : null, km: Number(f[`k${i}`] ?? 0), minutes: Number(f[`m${i}`] ?? 0), approx: f[`a${i}`] === true });
+    const id = words(f[`w${i}`]);
+    if (!id) break;
+    out.push({ id, name: String(f[`n${i}`] ?? ""), place: words(f[`p${i}`]), km: Number(f[`k${i}`] ?? 0), approx: f[`a${i}`] === true, amount: Number(f[`m${i}`] ?? 0), spent: Number(f[`x${i}`] ?? 0), stage: words(f[`s${i}`]), officer: words(f[`o${i}`]) });
   }
   return out;
 }
-

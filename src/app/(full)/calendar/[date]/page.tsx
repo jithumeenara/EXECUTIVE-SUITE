@@ -3,6 +3,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { signedIn } from "@/components/page-boundary";
 import { AddButton } from "@/components/ui/add-button";
+import { NearWorks } from "@/components/near-works";
+import { orNone, worksOfDay } from "@/server/on-the-way";
 import { DelhiDay } from "@/components/delhi-day";
 import { Icon } from "@/components/ui/icons";
 import { Timeline, TimelineItem } from "@/components/ui/timeline";
@@ -25,7 +27,7 @@ export default signedIn(async function DayPage({ params }: PageProps<"/calendar/
   const t = await getDictionary();
   const w = t.calendar;
   const today = todayKey();
-  const [cards, delhi, member] = await Promise.all([cardsOfDay(date, new Date()), delhiDays(date, date), getMember()]);
+  const [cards, delhi, member, way] = await Promise.all([cardsOfDay(date, new Date()), delhiDays(date, date), getMember(), date >= today ? orNone(worksOfDay(date)) : null]);
   return (
     <>
       <header className="page-head day-head">
@@ -69,6 +71,7 @@ export default signedIn(async function DayPage({ params }: PageProps<"/calendar/
             ))}
           </Timeline>
         )}
+        {way?.works.length ? <NearWorks title={t.nearWorks.day} works={way.works} more={way.more} /> : null}
       </div>
       <AddButton href={`/programmes/new?date=${date}&back=/calendar/${date}`} label={t.common.addProgramme} />
     </>

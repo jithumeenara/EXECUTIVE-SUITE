@@ -14,7 +14,7 @@ const FACTS: Record<SentKind, Facts> = {
   yearEnd: { fund: evil, left: 100000, days: 40 },
   workDone: { work: evil },
   weekly: { programmes: 3, waiting: 2, moving: 1, fund0: evil, left0: -500 },
-  onTheWay: {},
+  onTheWay: { day: "2026-12-18", more: 2, w0: ID, n0: evil, p0: evil, k0: 12.4, a0: true, m0: 50000000, x0: 100000, s0: evil, o0: evil, w1: ID, n1: "Road", p1: null, k1: 3, a1: false, m1: 100, x1: 0, s1: null, o1: null },
   leftYet: { title: evil, private: false, place: evil, startsAt: "2026-12-18T05:30:00.000Z", leaveBy: "2026-12-18T04:30:00.000Z", late: false, leg: null },
   followUp: { work: evil },
   promise: { text: evil },
@@ -24,12 +24,12 @@ const today = "2026-12-18";
 
 describe("messages", () => {
   for (const locale of ["en", "ml"] as const)
-    for (const kind of SENT_KINDS.filter((k) => k !== "onTheWay"))
+    for (const kind of SENT_KINDS)
       it(`${kind} (${locale}): typed text is escaped, no hole is left, buttons fit Telegram`, () => {
         const text = alertText(kind, FACTS[kind], reader({ locale }), today);
         expect(text.replace(/^<b>[^<]*<\/b>/, "")).not.toMatch(/<(?!\/?b>)|<a|<b>/);
         expect(text).not.toMatch(/\{\w+\}|undefined|null|NaN/);
-        for (const row of alertButtons(kind, ID, { workId: ID, fundId: ID }, reader({ locale }), "https://app.example"))
+        for (const row of alertButtons(kind, ID, { workId: ID, fundId: ID, facts: FACTS[kind] }, reader({ locale }), "https://app.example"))
           for (const b of row) if ("callback_data" in b) {
             expect(Buffer.byteLength(b.callback_data)).toBeLessThanOrEqual(64);
             expect(readButton(b.callback_data)?.deliveryId).toBe(ID);

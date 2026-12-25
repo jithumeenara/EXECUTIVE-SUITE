@@ -2,6 +2,7 @@ import { io } from "next/cache";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Icon } from "@/components/ui/icons";
+import { NearWorks } from "@/components/near-works";
 import { signedIn } from "@/components/page-boundary";
 import { BackLink, PageHeader } from "@/components/ui/page";
 import { StatusIcon, statusClass } from "@/components/ui/status";
@@ -13,6 +14,7 @@ import { isUuid } from "@/lib/ids";
 import { formatDate, formatTime, todayKey } from "@/lib/time";
 import { getMember } from "@/server/member";
 import { programmeFull } from "@/server/programmes";
+import { orNone, worksNearPlace } from "@/server/on-the-way";
 import { tripView } from "@/server/trips";
 import { PdfThumb } from "@/components/pdf-view";
 import { DeclineSheet, DeleteSheet, InviteAccept, MarkButtons, TodoAdd, TodoTick } from "../programme-parts";
@@ -42,7 +44,7 @@ export default signedIn(async function ProgrammePage({ params }: PageProps<"/pro
   const now = new Date();
   const p = await programmeFull(id, now);
   if (!p) notFound();
-  const [t, locale, member, trip] = await Promise.all([getDictionary(), getLocale(), getMember(), p.onSchedule ? tripView(p.id, now) : null]);
+  const [t, locale, member, trip, near] = await Promise.all([getDictionary(), getLocale(), getMember(), p.onSchedule ? tripView(p.id, now) : null, p.stored === "planned" && p.date >= todayKey() ? orNone(worksNearPlace(p)) : null]);
   const w = t.prog;
   const clock = (hhmm: string) => clockWords(hhmm, locale, { am: w.am, pm: w.pm, parts: t.dayPart });
   const picture = p.files.find((f) => f.contentType.startsWith("image/"));
@@ -180,6 +182,8 @@ export default signedIn(async function ProgrammePage({ params }: PageProps<"/pro
               </a>
             ) : null}
           </div>
+
+          {near?.works.length ? <NearWorks title={t.nearWorks.here} works={near.works} more={near.more} /> : null}
 
           {trip && travel ? (
             <div className="inf trip">
