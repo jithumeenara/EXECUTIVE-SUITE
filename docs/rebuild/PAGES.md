@@ -7,7 +7,7 @@ Old addresses that are merged redirect to the new home.
 | v1 page | Decision | New home |
 |---|---|---|
 | `/` Today | Keep | ഇന്ന് `/` |
-| `/calendar` | Keep | കലണ്ടർ `/calendar` (month, week; day full screen `/calendar/<date>`) |
+| `/calendar` | Keep | കലണ്ടർ `/calendar` (month with the chosen date's schedule below it, state pictures and Parliament days, week; day full screen `/calendar/<date>`) |
 | `/programmes` | Keep | പരിപാടികൾ `/programmes` |
 | `/programmes/new`, `/programmes/[id]/edit` | Keep | the one programme form |
 | `/programmes/[id]` | Keep | programme page, full screen; tabs Details, Travel, Promises |
@@ -29,7 +29,8 @@ Old addresses that are merged redirect to the new home.
 | `/settings` | Keep | സെറ്റിങ്സ് list |
 | `/settings/executives`, `/settings/executives/new`, `/settings/executives/[id]/edit` | Merge | one MP / MLA profile (Settings → MP / MLA, കാലാവധി; page പ്രൊഫൈൽ) |
 | `/settings/users`, `/settings/users/[id]`, `/settings/staff`, `/settings/staff/new`, `/settings/staff/[id]` | Merge | Settings → ആളുകളും വാഹനങ്ങളും (one list: people with or without a login and a driver's licence; vehicles with their papers) |
-| `/settings/bases` | New | Settings → Home and office |
+| `/settings/people/vehicle/<id>` | New | a vehicle with its papers: insurance, pollution, fitness, tax |
+| `/settings/bases` | New | Settings → Home and office (each with its main contact; staff are given an office under People) |
 | `/settings/profile` | Keep | `/profile/me`, second tab of പ്രൊഫൈൽ (own name, photo) |
 | `/settings/security` | Keep | Settings → സുരക്ഷ (password, two-step sign-in, signed-in devices with sign out) |
 | `/settings/telegram` | Keep | Settings → ടെലിഗ്രാം (link own chat, test) |
