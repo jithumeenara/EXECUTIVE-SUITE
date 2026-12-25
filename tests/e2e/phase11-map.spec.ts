@@ -270,12 +270,14 @@ test("“Use where I am now”: a typed name keeps its name and gets the phone's
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect.poll(async () => (await row(`SELECT "latitude" FROM "places" WHERE "id" = $1::uuid`, [lost]))[0].latitude).toBeCloseTo(LAT + 0.7, 4);
 
-  // The programme form: name and position together.
+  // The programme form: the name, and the position below it.
   await page.context().setGeolocation({ latitude: LAT + 0.8, longitude: LNG, accuracy: 9 });
   await page.goto("/programmes/new");
   await page.getByLabel("Place", { exact: true }).fill(name("temple ground"));
   await here.click();
-  await expect(page.getByLabel("Place", { exact: true })).toHaveValue(/temple ground @ \d+\.\d{6}, \d+\.\d{6}$/);
+  // The name stays as typed; the position goes into the link field below it (owner, 25 Dec 2026).
+  await expect(page.getByLabel("Place", { exact: true })).toHaveValue(name("temple ground"));
+  await expect(page.locator("#placeLink")).toHaveValue(/^\d+\.\d{6}, \d+\.\d{6}$/);
   await page.locator("#title").fill(name("from here"));
   await page.locator("#date").fill(`${YEAR}-07-07`);
   await page.locator("#start").fill("10:00");
@@ -285,5 +287,49 @@ test("“Use where I am now”: a typed name keeps its name and gets the phone's
   const [got] = await saved();
   expect(got.name).toBe(name("temple ground"));
   expect(got.latitude).toBeCloseTo(LAT + 0.8, 4);
+  clean();
+});
+
+test("a programme's place: the name as people say it and a pasted link, which a tap opens", async ({ browser }) => {
+  test.setTimeout(240_000);
+  const page = await signedInPage(browser, "one");
+  const clean = noConsoleErrors(page);
+  const spot = `https://www.google.com/maps/place/Bridge/@8.93,76.54,17z/data=!3m1!4b1!4m6!3m5!1s0x0:0x1!8m2!3d8.9312!4d76.5411`;
+  const saved = (title: string) => row(`SELECT g."id", g."version", p."name", p."link", p."latitude" FROM "programmes" g JOIN "places" p ON p."id" = g."placeId" WHERE g."title" = $1`, [name(title)]);
+  const save = () => page.locator(".prog-form > button[type=submit]").click();
+  await page.goto("/programmes/new");
+  await page.locator("#title").fill(name("bridge"));
+  await page.locator("#date").fill(`${YEAR}-07-09`);
+  await page.locator("#start").fill("10:00");
+  // Another site's address is refused, and what was typed stays.
+  await page.locator("#place").fill(name("just past the bridge"));
+  await page.locator("#placeLink").fill("https://maps.google.com.example.org/x");
+  await save();
+  await expect(page.getByText("This is not a Google Maps link.")).toBeVisible();
+  await expect(page.locator("#place")).toHaveValue(name("just past the bridge"));
+  await page.locator("#placeLink").fill(spot);
+  await save();
+  await expect.poll(async () => (await saved("bridge")).length).toBe(1);
+  const [got] = await saved("bridge");
+  expect(got.name).toBe(name("just past the bridge"));
+  expect(got.link).toBe(spot);
+  expect(got.latitude).toBeCloseTo(8.9312, 4);
+  await page.goto(`/programmes/${got.id}`);
+  await expect(page.locator(`a[href="${spot}"]`)).toHaveAttribute("rel", /noopener/);
+
+  // Editing shows both again; a new name keeps the link.
+  await page.goto(`/programmes/${got.id}/edit`);
+  await expect(page.locator("#placeLink")).toHaveValue(spot);
+  await page.locator("#place").fill(name("near the bridge"));
+  await save();
+  await expect.poll(async () => (await saved("bridge"))[0].name).toBe(name("near the bridge"));
+  expect((await saved("bridge"))[0].link).toBe(spot);
+  // Only the position changed: it is saved and stands in the history without the numbers.
+  await page.goto(`/programmes/${got.id}/edit`);
+  await page.locator("#placeLink").fill("8.950000, 76.550000");
+  await save();
+  await expect.poll(async () => (await saved("bridge"))[0].latitude).toBeCloseTo(8.95, 4);
+  await page.goto(`/programmes/${got.id}/history`);
+  await expect(page.locator(".history-row").first()).toContainText("Position on the map");
   clean();
 });

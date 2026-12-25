@@ -54,6 +54,25 @@ export function parseMapsLink(text: string): { url: URL; short: boolean } | null
   return null;
 }
 
+/** The pasted link as it is kept and opened: https, Google's own hosts only. Null when it is none. */
+export function keptLink(text: string): string | null {
+  const url = parseMapsLink(text)?.url;
+  if (!url) return null;
+  url.protocol = "https:";
+  return url.href.length <= 2000 ? url.href : null;
+}
+
+/** What a tap on a place opens: the pasted link, else the way to its position, else a search for its name. */
+export function placeHref(p: { place: string | null; link: string | null; latitude: number | null; longitude: number | null }): string | null {
+  if (p.link) return p.link;
+  if (p.latitude !== null && p.longitude !== null) return `https://www.google.com/maps/dir/?api=1&destination=${p.latitude},${p.longitude}`;
+  return p.place ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(p.place)}` : null;
+}
+
+/** What stands in the link field of a place that is there already: its link, else its position. */
+export const linkValue = (p: { link: string | null; latitude: number | null; longitude: number | null } | null): string =>
+  !p ? "" : (p.link ?? (p.latitude !== null && p.longitude !== null ? `${p.latitude.toFixed(6)}, ${p.longitude.toFixed(6)}` : ""));
+
 /** True for a host the server may follow a redirect to. */
 export function isFollowableHost(host: string): boolean {
   const h = host.toLowerCase();

@@ -14,7 +14,7 @@ export interface HistoryEntry {
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 /** The log keeps an id, or only that there was something: the field is named, no value is shown. */
-const NAME_ONLY = new Set(["description", "note", "phone", "file", "ticket", "pickup", "categoryId", "responsibleId", "driverId", "vehicleId", "people", "fromPlaceId"]);
+const NAME_ONLY = new Set(["description", "note", "phone", "position", "file", "ticket", "pickup", "categoryId", "responsibleId", "driverId", "vehicleId", "people", "fromPlaceId"]);
 const isEmpty = (v: unknown) => v === null || v === undefined || v === "" || (Array.isArray(v) && v.length === 0);
 
 export function historyLines(e: HistoryEntry, t: Dictionary): { title: string; lines: string[] } {

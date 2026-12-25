@@ -6,6 +6,7 @@ import { getDictionary } from "@/i18n/server";
 import { prisma } from "@/lib/db";
 import { FIELD, openField } from "@/lib/field-crypto";
 import { isUuid } from "@/lib/ids";
+import { linkValue } from "@/lib/maps-link";
 import { isKind } from "@/lib/programme-rules";
 import { toInputDateTime } from "@/lib/time";
 import { ProgrammeForm } from "../../programme-form";
@@ -15,7 +16,7 @@ export default signedIn(async function EditProgramme({ params }: PageProps<"/pro
   const { id } = await params;
   if (!isUuid(id)) notFound();
   const t = await getDictionary();
-  const p = await prisma.programme.findUnique({ where: { id }, include: { place: { select: { name: true } }, files: { select: { fileName: true }, orderBy: { createdAt: "asc" } } } });
+  const p = await prisma.programme.findUnique({ where: { id }, include: { place: { select: { name: true, link: true, latitude: true, longitude: true } }, files: { select: { fileName: true }, orderBy: { createdAt: "asc" } } } });
   if (!p) notFound();
   const s = toInputDateTime(p.startsAt);
   return (
@@ -32,6 +33,7 @@ export default signedIn(async function EditProgramme({ params }: PageProps<"/pro
             start: s.slice(11, 16),
             reach: p.reachAt ? toInputDateTime(p.reachAt).slice(11, 16) : "",
             place: p.place?.name ?? "",
+            placeLink: linkValue(p.place),
             contactName: p.contactName ?? "",
             contactPhone: openField(p.contactPhoneSealed, FIELD.programmeContactPhone) ?? "",
             description: p.description ?? "",

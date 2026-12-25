@@ -26,6 +26,7 @@ import { weekday } from "@/lib/calendar";
 import { cardStatusText, placeLine } from "@/lib/card-words";
 import { prisma } from "@/lib/db";
 import { durationText } from "@/lib/issue-text";
+import { placeHref } from "@/lib/maps-link";
 import { addDaysKey, formatTime, todayKey } from "@/lib/time";
 import { markProgramme } from "@/app/(full)/programmes/actions";
 import { alertCards } from "@/server/alert-cards";
@@ -164,7 +165,7 @@ async function Day({ t, locale, list, tomorrow, today, now }: { t: Dictionary; l
     const travel = trip && next.date === today ? [trip.departedAt ? fmt(t.trip.leftAt, { time: clock(formatTime(trip.departedAt)) }) : leave ? fmt(t.trip.leaveAt, { time: clock(formatTime(leave)) }) : null, !trip.departedAt && trip.km ? fmt(t.trip.kmOnly, { km: trip.km }) : null, trip.driver?.name].filter(Boolean).join(" · ") : "";
     const startsAt = day.programmes.find((p) => p.id === next.id)?.start ?? now;
     const left = Math.max(1, Math.round((startsAt.getTime() - now.getTime()) / 60000));
-    const directions = full && full.latitude !== null && full.longitude !== null ? `https://www.google.com/maps/dir/?api=1&destination=${full.latitude},${full.longitude}` : full?.place ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(full.place)}` : null;
+    const directions = full ? placeHref(full) : null;
     const priv = next.kind === "private";
     card = (
       <NowCard

@@ -16,7 +16,7 @@ import { audit } from "@/server/audit";
 import { prepareUpload, removeStoredFile, storeFile, UploadRejected, type PreparedFile } from "@/server/files";
 import { inheritCrew } from "@/server/day-crew";
 import { guarded } from "@/server/guarded";
-import { readPlace, placeRow } from "@/server/places";
+import { readNamedPlace, placeRow } from "@/server/places";
 import { clashLines } from "@/server/programme-plan";
 
 // Programmes and invitations (REBUILD.md 10 and 11). Every action: authorize, check, one
@@ -57,9 +57,10 @@ export async function saveProgramme(_: ActionState, form: FormData): Promise<Act
 
     // The place as it was is kept without a new look-up.
     const placeWas = str(form, "placeWas");
-    const keepPlace = editing && v.place !== null && v.place === placeWas;
-    const place = keepPlace ? ({ ok: true, found: null } as const) : await readPlace(v.place, user.id);
-    if (!place.ok) return refuse(place.say, ["place"]);
+    const placeLink = str(form, "placeLink").trim().slice(0, 2001);
+    const keepPlace = editing && v.place !== null && v.place === placeWas && placeLink === str(form, "linkWas");
+    const place = keepPlace ? ({ ok: true, found: null } as const) : await readNamedPlace(v.place, placeLink, user.id);
+    if (!place.ok) return refuse(place.say, [place.say === "linkInvalid" ? "placeLink" : "place"]);
 
     const file = await fileFrom(form);
     if (!file.ok) return file.result;
@@ -78,7 +79,7 @@ export async function saveProgramme(_: ActionState, form: FormData): Promise<Act
       if (cur && String(cur.version) !== str(form, "version")) return refuse("stale");
       if (cur && file.file && cur._count.files >= ATTACHMENTS_PER_PROGRAMME) return refuse("fileRefused", ["file"]);
 
-      const placeId = keepPlace ? cur!.placeId : v.place === null ? null : await placeRow(tx, place.found, user.id, v.kind === "private");
+      const placeId = keepPlace ? cur!.placeId : await placeRow(tx, place.found, user.id, v.kind === "private");
 
       if (!editing) {
         // The same title at the same time, just added by this person: the first tap counts.
@@ -131,14 +132,15 @@ export async function saveProgramme(_: ActionState, form: FormData): Promise<Act
         };
         const diff = changes(old, now);
         const phoneChanged = (oldPhone ?? null) !== (v.contactPhone ?? null);
+        const placeMoved = placeId !== cur.placeId && !diff.changed.includes("place");
         const descChanged = (cur.description ?? null) !== (v.description ?? null);
-        if (diff.changed.length === 0 && !phoneChanged && !descChanged && !file.file) {
+        if (diff.changed.length === 0 && !phoneChanged && !descChanged && !placeMoved && !file.file) {
           goTo = `/programmes/${cur.id}`;
           return { ok: true as const };
         }
         await tx.programme.update({ where: { id: cur.id }, data: { ...data, version: { increment: 1 } } });
         rowId = cur.id;
-        const what = [...diff.changed.map(String), ...(phoneChanged ? ["phone"] : []), ...(descChanged && !diff.changed.includes("description") ? ["description"] : []), ...(file.file ? ["file added"] : [])];
+        const what = [...diff.changed.map(String), ...(placeMoved ? ["position of the place"] : []), ...(phoneChanged ? ["phone"] : []), ...(descChanged && !diff.changed.includes("description") ? ["description"] : []), ...(file.file ? ["file added"] : [])];
         await audit(tx, actorOf(user), "app", {
           action: "programme.update",
           entityType: "programme",
@@ -146,7 +148,7 @@ export async function saveProgramme(_: ActionState, form: FormData): Promise<Act
           summary: `Programme changed: ${v.title} (${what.join(", ")})${anyway ? ", saved despite a clash" : ""}`,
           before: diff.before as never,
           // Never the number itself, only that it changed.
-          after: { ...diff.after, ...(phoneChanged ? { phone: "changed" } : {}), ...(descChanged ? { description: v.description ? "…" : null } : {}), ...(file.file ? { file: "added" } : {}) } as never,
+          after: { ...diff.after, ...(placeMoved ? { position: "changed" } : {}), ...(phoneChanged ? { phone: "changed" } : {}), ...(descChanged ? { description: v.description ? "…" : null } : {}), ...(file.file ? { file: "added" } : {}) } as never,
         });
       } else {
         const row = await tx.programme.create({

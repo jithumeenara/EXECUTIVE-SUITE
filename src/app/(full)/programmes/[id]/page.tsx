@@ -15,6 +15,7 @@ import { formatBytes } from "@/lib/attachment-rules";
 import { StayRow } from "@/components/stay-row";
 import { stayOf, stayProps } from "@/server/stays";
 import { CallLink, WhatsAppLink } from "@/components/ui/contact";
+import { placeHref } from "@/lib/maps-link";
 import { telDigits } from "@/lib/tel";
 import { isUuid } from "@/lib/ids";
 import { formatDate, formatTime, todayKey } from "@/lib/time";
@@ -37,11 +38,6 @@ function whatsappDigits(phone: string): string | null {
   if (/^91[6-9]\d{9}$/.test(d)) return d;
   if (phone.trim().startsWith("+") && d.length >= 8 && d.length <= 15) return d;
   return null;
-}
-
-function mapsLink(p: { place: string | null; latitude: number | null; longitude: number | null }) {
-  if (p.latitude !== null && p.longitude !== null) return `https://www.google.com/maps/dir/?api=1&destination=${p.latitude},${p.longitude}`;
-  return p.place ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(p.place)}` : null;
 }
 
 /** One programme (cal-05, cal-06): the invitation first, then the details, then what happened. */
@@ -81,7 +77,7 @@ export default signedIn(async function ProgrammePage({ params, searchParams, use
       </Link>
     );
   };
-  const directions = mapsLink(p);
+  const directions = placeHref(p);
   const wa = p.contactPhone ? whatsappDigits(p.contactPhone) : null;
   const pill =
     p.invitation === "open"

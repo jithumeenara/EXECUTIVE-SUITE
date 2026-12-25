@@ -165,6 +165,7 @@ export interface ProgrammeFull extends ProgrammeCard {
   contactPhone: string | null;
   latitude: number | null;
   longitude: number | null;
+  link: string | null;
   declineReply: string | null;
   movedFrom: { id: string; date: string } | null;
   movedToId: string | null;
@@ -185,7 +186,7 @@ export async function programmeFull(id: string, now: Date): Promise<ProgrammeFul
       contactName: true,
       contactPhoneSealed: true,
       declineReply: true,
-      place: { select: { name: true, latitude: true, longitude: true } },
+      place: { select: { name: true, latitude: true, longitude: true, link: true } },
       postponedFrom: { select: { id: true, startsAt: true } },
       postponedTo: { select: { id: true, startsAt: true } },
       files: { select: { id: true, fileName: true, contentType: true, sizeBytes: true }, orderBy: { createdAt: "asc" } },
@@ -201,6 +202,7 @@ export async function programmeFull(id: string, now: Date): Promise<ProgrammeFul
     contactPhone: openField(p.contactPhoneSealed, FIELD.programmeContactPhone),
     latitude: p.place?.latitude ?? null,
     longitude: p.place?.longitude ?? null,
+    link: p.place?.link ?? null,
     declineReply: p.declineReply,
     movedFrom: p.postponedFrom ? { id: p.postponedFrom.id, date: istDateKey(p.postponedFrom.startsAt) } : null,
     movedToId: p.postponedTo?.id ?? null,

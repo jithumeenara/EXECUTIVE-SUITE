@@ -380,3 +380,7 @@ These add to `REBUILD.md`. Where they differ, this file wins.
     correct and download, who answers questions, and what to do after a leak. What was looked up is not logged.
 51. **The nightly backup is shown on System (owner, 25 Dec 2026):** when, how big, red when it failed or is older
     than 26 hours. `deploy/backup.sh` writes the rows `backup` and `backup-failed` in `worker_heartbeats`.
+52. **A programme's place has a name and, below it, a link (owner, 25 Dec 2026):** "Neendakara harbour", "just past
+    the bridge", then a pasted Google Maps link or the phone's position. The link is kept as pasted (Google's own
+    https hosts only, `places.link`) and a tap opens it; no "fetch" button. It is read for the position while
+    the programme is saved; when it does not tell, the link is kept all the same. The organiser's form has both too.

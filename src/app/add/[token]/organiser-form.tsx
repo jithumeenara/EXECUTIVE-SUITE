@@ -39,8 +39,11 @@ export function OrganiserForm({ token, kind, today }: { token: string; kind: Org
         {o.reachHint}
       </p>
       <Field label={w.place} hint={o.hereHint} htmlFor="place">
-        <HereButton field="place">
-          <TextInput name="place" autoComplete="off" maxLength={300} placeholder={w.placeHint} hint required />
+        <TextInput name="place" autoComplete="off" maxLength={300} placeholder={w.placeHint} hint required />
+      </Field>
+      <Field label={w.placeLink} htmlFor="placeLink">
+        <HereButton field="placeLink">
+          <TextInput name="placeLink" autoComplete="off" maxLength={2000} placeholder={w.placeLinkHint} />
         </HereButton>
       </Field>
       <Field label={o.contactName} hint={o.contactHint} htmlFor="contactName">

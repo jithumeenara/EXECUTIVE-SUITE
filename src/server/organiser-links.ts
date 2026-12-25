@@ -9,7 +9,7 @@ import { isOrganiserKind, isToken, isValidFor, linkState, MAP_TRIES, OPEN_LINKS,
 import { parseMapsLink } from "@/lib/maps-link";
 import { checkProgramme } from "@/lib/programme-rules";
 import { appAudit, audit } from "@/server/audit";
-import { placeRow, readPlace } from "@/server/places";
+import { placeRow, readNamedPlace } from "@/server/places";
 
 // The one-time link for an organiser (DECISIONS 20). The token is the only key: 24 random bytes, kept
 // as SHA-256. What arrives is an invitation to decide, never a programme on the calendar, and the
@@ -103,10 +103,12 @@ export async function sendByLink(token: string, input: Record<string, unknown>):
   if (!v.contactName) return refuse("nameMissing", ["contactName"]);
   if (!v.contactPhone) return refuse("phoneInvalid", ["contactPhone"]);
   const invitedBy = plainText(input.invitedBy).trim().replace(/\s+/g, " ").slice(0, 200) || v.contactName;
-  // A map link may cost a look-up of the office's free amount: only in the first tries of a link.
-  if (parseMapsLink(v.place) !== null && (await prisma.organiserLink.count({ where: { tokenHash, tries: { lte: MAP_TRIES } } })) === 0) return refuse("placeUnsure", ["place"]);
-  const place = await readPlace(v.place, `organiser:${tokenHash.slice(0, 16)}`);
-  if (!place.ok) return refuse(place.say, ["place"]);
+  // Reading a map link may cost a look-up of the office's free amount: only in the first tries of a link.
+  const placeLink = plainText(input.placeLink).trim().slice(0, 2001);
+  const look = (parseMapsLink(v.place) === null && parseMapsLink(placeLink) === null) || (await prisma.organiserLink.count({ where: { tokenHash, tries: { lte: MAP_TRIES } } })) > 0;
+  if (!look && !placeLink) return refuse("placeUnsure", ["place"]);
+  const place = await readNamedPlace(v.place, placeLink, `organiser:${tokenHash.slice(0, 16)}`, look);
+  if (!place.ok) return refuse(place.say, [place.say === "linkInvalid" ? "placeLink" : "place"]);
 
   return prisma.$transaction(async (tx) => {
     const [l] = await tx.$queryRaw<{ id: string; usedAt: Date | null; endedAt: Date | null; expiresAt: Date; byName: string | null }[]>`

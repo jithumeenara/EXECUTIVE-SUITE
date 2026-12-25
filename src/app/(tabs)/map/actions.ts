@@ -29,13 +29,13 @@ export async function savePlace(_: ActionState, form: FormData): Promise<ActionR
       return refuse("invalid");
     }
     const { name, link } = p.data;
-    let spot: { latitude: number; longitude: number; googlePlaceId: string | null; address: string | null } | null = null;
+    let spot: { latitude: number; longitude: number; googlePlaceId: string | null; address: string | null; link: string | null } | null = null;
     if (link) {
       if (parseMapsLink(link) === null && coordsFromPlainText(link) === null) return refuse("placeUnsure", ["link"]);
       const r = await readPlace(link, user.id);
       if (!r.ok) return refuse(r.say, ["link"]);
       if (!r.found || r.found.latitude === null || r.found.longitude === null) return refuse("placeUnsure", ["link"]);
-      spot = { latitude: r.found.latitude, longitude: r.found.longitude, googlePlaceId: r.found.googlePlaceId, address: r.found.address };
+      spot = { latitude: r.found.latitude, longitude: r.found.longitude, googlePlaceId: r.found.googlePlaceId, address: r.found.address, link: r.found.link ?? null };
     }
     const ids = [...new Set(shown.map((x) => x.id))];
     return prisma.$transaction(async (tx) => {

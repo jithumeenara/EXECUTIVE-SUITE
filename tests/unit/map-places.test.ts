@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { coordsFromPlainText, keptLink, linkValue, placeHref } from "@/lib/maps-link";
 import { FIRST_FILTER, groupPlaces, pinsOf, shownPlaces, yearsOf, type MapProgramme, type MapWork, type PlaceRow } from "@/lib/map-places";
 
 const row = (id: string, name: string, latitude: number | null = null, longitude: number | null = null): PlaceRow => ({ id, name, latitude, longitude, updatedAt: "2026-12-01T00:00:00.000Z" });
@@ -42,5 +43,23 @@ describe("places of the map", () => {
   it("nothing at all, and a (0, 0) of nothing typed", () => {
     expect(groupPlaces([], [], [])).toEqual([]);
     expect(pinsOf(shownPlaces(groupPlaces([row("z", "Z", 0, 0)], [prog("p", "z", "2026-01-01")], []), FIRST_FILTER))).toEqual([]);
+  });
+});
+
+describe("the link of a place", () => {
+  it("keeps only Google's own https links, and opens them before anything else", () => {
+    expect(keptLink("Neendakara harbour https://maps.app.goo.gl/AbC123")).toBe("https://maps.app.goo.gl/AbC123");
+    expect(keptLink("http://www.google.com/maps/place/x")).toBe("https://www.google.com/maps/place/x");
+    for (const bad of ["https://evil.example/maps", "javascript:alert(1)", "https://google.com.evil.example/maps", "https://u:p@maps.google.com/x", "Neendakara", "8.9, 76.5"]) expect(keptLink(bad), bad).toBeNull();
+    const at = { place: "Neendakara", latitude: 8.93, longitude: 76.54 };
+    expect(placeHref({ ...at, link: "https://maps.app.goo.gl/AbC123" })).toBe("https://maps.app.goo.gl/AbC123");
+    expect(placeHref({ ...at, link: null })).toContain("destination=8.93,76.54");
+    expect(placeHref({ place: "Near the bridge", link: null, latitude: null, longitude: null })).toContain("query=Near%20the%20bridge");
+    expect(placeHref({ place: null, link: null, latitude: null, longitude: null })).toBeNull();
+  });
+  it("shows the link again when editing, else the position", () => {
+    expect(linkValue({ link: null, latitude: 9, longitude: 76.5 })).toBe("9.000000, 76.500000");
+    expect(coordsFromPlainText(linkValue({ link: null, latitude: 9, longitude: 76 }))).toMatchObject({ lat: 9, lng: 76 });
+    expect(linkValue(null)).toBe("");
   });
 });

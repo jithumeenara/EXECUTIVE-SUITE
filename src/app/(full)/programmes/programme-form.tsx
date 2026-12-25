@@ -17,7 +17,9 @@ export interface FormValues {
   start: string;
   /** The time asked for by the organisers; empty = at the start. */
   reach: string;
+  /** The name of the place, and below it its Google Maps link or position. */
   place: string;
+  placeLink?: string;
   contactName: string;
   contactPhone: string;
   description: string;
@@ -67,6 +69,7 @@ export function ProgrammeForm({ values, invitation = false }: { values: FormValu
           <input type="hidden" name="id" value={values.id} />
           <input type="hidden" name="version" value={values.version} />
           <input type="hidden" name="placeWas" value={values.place} />
+          <input type="hidden" name="linkWas" value={values.placeLink ?? ""} />
         </>
       ) : null}
       {invitation ? <input type="hidden" name="mode" value="invitation" /> : null}
@@ -94,8 +97,11 @@ export function ProgrammeForm({ values, invitation = false }: { values: FormValu
         {w.reachHint}
       </p>
       <Field label={w.place} htmlFor="place">
-        <HereButton field="place">
-          <TextInput name="place" defaultValue={values.place} autoComplete="off" maxLength={2000} placeholder={w.placeHint} />
+        <TextInput name="place" defaultValue={values.place} autoComplete="off" maxLength={300} placeholder={w.placeHint} />
+      </Field>
+      <Field label={w.placeLink} htmlFor="placeLink">
+        <HereButton field="placeLink">
+          <TextInput name="placeLink" defaultValue={values.placeLink} autoComplete="off" maxLength={2000} placeholder={w.placeLinkHint} />
         </HereButton>
       </Field>
       <Field label={w.contactName} htmlFor="contactName">

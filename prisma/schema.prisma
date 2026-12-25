@@ -323,6 +323,8 @@ model Place {
   longitude     Float?
   /// Google's own id of the place, when it came from a link.
   googlePlaceId String?     @db.VarChar(255)
+  /// The Google Maps link as pasted; a tap opens it.
+  link          String?
   createdAt     DateTime    @default(now())
   updatedAt     DateTime    @updatedAt
   updatedById   String?
