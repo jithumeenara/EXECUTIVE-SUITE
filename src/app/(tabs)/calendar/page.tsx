@@ -1,3 +1,7 @@
+import { Fragment } from "react";
+import { prisma } from "@/lib/db";
+import { WayLine } from "@/components/ui/way-line";
+import { clashesOfDays } from "@/server/programme-plan";
 import { io } from "next/cache";
 import Link from "next/link";
 import { signedIn } from "@/components/page-boundary";
@@ -12,6 +16,7 @@ import { SpotIcon } from "@/components/where-now";
 import { getDictionary, getLocale } from "@/i18n/server";
 import { clock12, clockWords, dmy, fmt, halfDay } from "@/i18n/format";
 import { addMonths, dayDots, isMonth, monthGrid, monthOf, weekDays, weekStart, weekday } from "@/lib/calendar";
+import { clashWords } from "@/lib/clash-words";
 import { cardStatusText, placeLine } from "@/lib/card-words";
 import { type Spot } from "@/lib/day-states";
 import { stateName } from "@/lib/state-names";
@@ -42,6 +47,7 @@ export default signedIn(async function CalendarPage({ searchParams }: PageProps<
   const from = istDayRange(days[0]).start;
   const to = istDayRange(days[days.length - 1]).end;
   const [cards, states, member] = await Promise.all([cardsBetween(from, to, now), dayStates(days[0], days[days.length - 1]), getMember()]);
+  const clashes = view === "m" ? await clashesOfDays(prisma, days) : new Map<string, never>();
   const byDay = new Map<string, ProgrammeCard[]>();
   for (const c of cards) byDay.set(c.date, [...(byDay.get(c.date) ?? []), c]);
 
@@ -86,7 +92,10 @@ export default signedIn(async function CalendarPage({ searchParams }: PageProps<
       list: list.length ? (
         <Timeline>
           {list.map((c) => (
-            <TimelineItem key={c.id} href={`/programmes/${c.id}`} status={c.status} time={clock12(c.start)} part={halfDay(c.start)} title={c.kind === "private" ? t.prog.privateBusy : c.title} place={placeLine(t, c, clockWords)} statusText={cardStatusText(t, c)} />
+            <Fragment key={c.id}>
+              {c.stored === "planned" && c.status === "next" ? <WayLine t={t} way={undefined} clock={clockWords} clash={clashWords(t, locale, clashes.get(c.id), list)} /> : null}
+              <TimelineItem href={`/programmes/${c.id}`} status={c.status} time={clock12(c.start)} part={halfDay(c.start)} title={c.kind === "private" ? t.prog.privateBusy : c.title} place={placeLine(t, c, clockWords)} statusText={cardStatusText(t, c)} />
+            </Fragment>
           ))}
         </Timeline>
       ) : (

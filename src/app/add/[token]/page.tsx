@@ -38,7 +38,7 @@ export default suspended(async function OrganiserPage({ params, searchParams }: 
   return (
     <LanguageProvider locale={locale} t={words}>
       <main className="add-page" lang={locale}>
-        <div className="login-top">
+        <div className="add-lang">
           <LanguageToggle />
         </div>
         {link.state === "open" && link.expiresAt ? (

@@ -9,7 +9,7 @@ export const metadata = { title: "Sign in · Executive Suite" };
 
 export default function LoginPage() {
   return (
-    <main className="login-page">
+    <main className="login-main">
       <Suspense fallback={null}>
         <Login />
       </Suspense>
@@ -21,20 +21,27 @@ async function Login() {
   if (await getCurrentUser()) redirect("/");
   const t = await getDictionary();
   return (
-    <div className="login-card">
-      <div className="login-top">
-        <LanguageToggle />
-      </div>
-      <div className="login-brand">
-        <span className="brand-mark" aria-hidden="true">
-          ES
-        </span>
-        <div>
+    <>
+      <div className="login-say">
+        <div className="login-brand">
+          <span className="login-mark" aria-hidden="true">
+            ES
+          </span>
           <h1>Executive Suite</h1>
-          <p>{t.login.lead}</p>
         </div>
+        <p className="login-motto">{t.login.motto}</p>
+        <p className="login-note">{t.login.mottoNote}</p>
       </div>
-      <LoginForm />
-    </div>
+      <section className="login-card" aria-labelledby="login-title">
+        <div className="login-top">
+          <div>
+            <h2 id="login-title">{t.login.welcome}</h2>
+            <p>{t.login.lead}</p>
+          </div>
+          <LanguageToggle />
+        </div>
+        <LoginForm />
+      </section>
+    </>
   );
 }

@@ -2,7 +2,7 @@ import { io } from "next/cache";
 import Link from "next/link";
 import { Fragment } from "react";
 import { WayLine } from "@/components/ui/way-line";
-import { dayWays } from "@/server/day-ways";
+import { dayLine } from "@/server/day-ways";
 import { redirect } from "next/navigation";
 import { QuickForm } from "@/components/form";
 import { signedIn } from "@/components/page-boundary";
@@ -24,6 +24,7 @@ import type { Locale } from "@/i18n/locale";
 import { getDictionary, getLocale } from "@/i18n/server";
 import type { CurrentUser } from "@/lib/authz";
 import { weekday } from "@/lib/calendar";
+import { clashWords } from "@/lib/clash-words";
 import { cardStatusText, placeLine } from "@/lib/card-words";
 import { calledAs } from "@/lib/alert-text";
 import { prisma } from "@/lib/db";
@@ -236,7 +237,7 @@ async function nextCard({ t, locale, list, today, now }: { t: Dictionary; locale
 /** The day: the card for now or next, the day's line, and one line for tomorrow. */
 async function Day({ t, locale, list, tomorrow, today, now }: { t: Dictionary; locale: Locale; list: ProgrammeCard[]; tomorrow: ProgrammeCard[]; today: string; now: Date }) {
   const clock = (hhmm: string) => clockWords(hhmm);
-  const [card, ways] = await Promise.all([nextCard({ t, locale, list, today, now }), dayWays(today)]);
+  const [card, { ways, clashes }] = await Promise.all([nextCard({ t, locale, list, today, now }), dayLine(today)]);
   const first = tomorrow.find((p) => p.stored === "planned") ?? tomorrow[0];
   return (
     <>
@@ -248,7 +249,7 @@ async function Day({ t, locale, list, tomorrow, today, now }: { t: Dictionary; l
         <Timeline icons>
           {list.map((p) => (
             <Fragment key={p.id}>
-            {p.stored === "planned" && p.status === "next" ? <WayLine t={t} way={ways.get(p.id)} clock={clock} /> : null}
+            {p.stored === "planned" && p.status === "next" ? <WayLine t={t} way={ways.get(p.id)} clock={clock} clash={clashWords(t, locale, clashes.get(p.id), list)} /> : null}
             <TimelineItem
               href={`/programmes/${p.id}`}
               status={p.status}

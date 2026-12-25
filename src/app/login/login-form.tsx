@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState, useSyncExternalStore, type FormEvent } from "react";
 import { authClient } from "@/lib/auth-client";
+import { Icon } from "@/components/ui/icons";
 import { useT } from "@/i18n/client";
 import { LoginCode } from "./login-code";
 
@@ -26,6 +27,7 @@ export function LoginForm() {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<Problem | null>(null);
   const [second, setSecond] = useState(false);
+  const [shown, setShown] = useState(false);
   // Until the page's script runs the button stays locked, so the browser never sends the form by
   // itself (that would put the password in the address).
   const ready = useSyncExternalStore(noChange, () => true, () => false);
@@ -61,11 +63,20 @@ export function LoginForm() {
     <form className="form" method="post" onSubmit={submit} aria-busy={busy || undefined}>
       <div className="field">
         <label htmlFor="username">{t.login.username}</label>
-        <input id="username" name="username" className="input" autoComplete="username" autoCapitalize="none" spellCheck={false} required maxLength={60} aria-invalid={problem === "wrong" || undefined} />
+        <span className="login-field">
+          <Icon name="profile" />
+          <input id="username" name="username" className="input" autoComplete="username" autoCapitalize="none" spellCheck={false} required maxLength={60} aria-invalid={problem === "wrong" || undefined} />
+        </span>
       </div>
       <div className="field">
         <label htmlFor="password">{t.login.password}</label>
-        <input id="password" name="password" type="password" className="input" autoComplete="current-password" required maxLength={128} aria-invalid={problem === "wrong" || undefined} />
+        <span className="login-field has-eye">
+          <Icon name="lock" />
+          <input id="password" name="password" type={shown ? "text" : "password"} className="input" autoComplete="current-password" autoCapitalize="none" spellCheck={false} required maxLength={128} aria-invalid={problem === "wrong" || undefined} />
+          <button type="button" className="press" aria-label={shown ? t.login.hide : t.login.show} aria-pressed={shown} onClick={() => setShown(!shown)}>
+            <Icon name={shown ? "eyeOff" : "eye"} />
+          </button>
+        </span>
       </div>
       {problem ? (
         <p className="form-answer is-error" role="alert">
@@ -73,6 +84,7 @@ export function LoginForm() {
         </p>
       ) : null}
       <button type="submit" className="btn-big btn-pri" disabled={busy || !ready}>
+        {busy ? <i className="login-spin" aria-hidden="true" /> : null}
         {busy ? t.login.working : t.login.submit}
       </button>
     </form>

@@ -2,7 +2,7 @@ import { io } from "next/cache";
 import Link from "next/link";
 import { Fragment } from "react";
 import { WayLine } from "@/components/ui/way-line";
-import { dayWays } from "@/server/day-ways";
+import { dayLine } from "@/server/day-ways";
 import { notFound } from "next/navigation";
 import { signedIn } from "@/components/page-boundary";
 import { AddButton } from "@/components/ui/add-button";
@@ -29,6 +29,7 @@ import { dayStates } from "@/server/where";
 import { inDelhi } from "@/lib/day-states";
 import { stateName } from "@/lib/state-names";
 import { showsDelhi } from "@/lib/term";
+import { clashWords } from "@/lib/clash-words";
 import { cardStatusText, placeLine } from "@/lib/card-words";
 
 // The full-screen day (cal-04): back to the calendar, the day before and after, the day's line.
@@ -40,7 +41,7 @@ export default signedIn(async function DayPage({ params }: PageProps<"/calendar/
   const clock = (hhmm: string) => clockWords(hhmm);
   const w = t.calendar;
   const today = todayKey();
-  const [ways, startStay, stay, cards, states, member, way] = await Promise.all([dayWays(date), stayOf(nightBefore(date)), stayOf(date), cardsOfDay(date, new Date()), dayStates(date, date), getMember(), date >= today ? orNone(visitedOn(prisma, date).then((v) => worksOfDay(date, undefined, v))) : null]);
+  const [{ ways, clashes }, startStay, stay, cards, states, member, way] = await Promise.all([dayLine(date), stayOf(nightBefore(date)), stayOf(date), cardsOfDay(date, new Date()), dayStates(date, date), getMember(), date >= today ? orNone(visitedOn(prisma, date).then((v) => worksOfDay(date, undefined, v))) : null]);
   const state = states.get(date);
   return (
     <>
@@ -85,7 +86,7 @@ export default signedIn(async function DayPage({ params }: PageProps<"/calendar/
           <Timeline>
             {cards.map((c) => (
               <Fragment key={c.id}>
-              {c.stored === "planned" && c.status === "next" ? <WayLine t={t} way={ways.get(c.id)} clock={clock} /> : null}
+              {c.stored === "planned" && c.status === "next" ? <WayLine t={t} way={ways.get(c.id)} clock={clock} clash={clashWords(t, locale, clashes.get(c.id), cards)} /> : null}
               <TimelineItem
                 href={`/programmes/${c.id}`}
                 status={c.status}
