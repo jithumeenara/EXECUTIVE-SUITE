@@ -19,14 +19,14 @@ export default signedIn(async function PrivacyPage() {
         <Note>{t.settings.gaNote}</Note>
 
         <SectionTitle icon="phone">{w.monthsTitle}</SectionTitle>
-        <MonthsForm key={`m${months}`} value={months} />
+        <MonthsForm value={months} />
 
         <SectionTitle icon="people">{w.findTitle}</SectionTitle>
         <Note>{w.findNote}</Note>
         <FindForm />
 
         <SectionTitle icon="profile">{w.contactTitle}</SectionTitle>
-        <ContactForm key={`c${contact}`} value={contact} />
+        <ContactForm value={contact} />
 
         <SectionTitle icon="shield">{w.leakTitle}</SectionTitle>
         <ol className="leak-steps">

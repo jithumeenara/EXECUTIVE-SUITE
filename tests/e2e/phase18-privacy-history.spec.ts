@@ -142,6 +142,7 @@ test("personal data: numbers go after the chosen months, one person is found, th
   expect(await row(`SELECT 1 FROM "system_settings" WHERE "key" = 'privacy.phoneMonths'`)).toHaveLength(0);
   await ask.getByRole("button", { name: "Delete them" }).click();
   await expect.poll(async () => (await row(`SELECT "value" FROM "system_settings" WHERE "key" = 'privacy.phoneMonths'`))[0]?.value).toBe("12");
+  await expect(ga.getByText("Saved", { exact: false }).first()).toBeVisible();
   work([{ do: "jobs" }]);
   expect(await phone()).toEqual({ s: null, n: `E2E Contact ${tag}` });
 
