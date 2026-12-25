@@ -10,4 +10,4 @@ set -euo pipefail
 [[ -f /srv/executive-suite/current/scripts/first-admin.mjs ]] || { echo "STOPPED: no version is running yet, or it has no scripts/first-admin.mjs" >&2; exit 1; }
 set -a; . /etc/executive-suite/migrate.env; set +a
 cd /srv/executive-suite/current
-exec runuser -u es --preserve-environment -- env HOME=/srv/executive-suite node scripts/first-admin.mjs "$1" "$2"
+exec runuser -u es-build --preserve-environment -- env HOME=/srv/executive-suite/build node scripts/first-admin.mjs "$1" "$2"

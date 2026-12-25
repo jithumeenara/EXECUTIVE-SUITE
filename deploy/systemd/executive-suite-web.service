@@ -39,8 +39,8 @@ SystemCallFilter=@system-service
 SystemCallFilter=~@privileged
 CapabilityBoundingSet=
 UMask=0077
-# Next.js keeps its cache under .next/cache of the version; uploads are the app's files.
-ReadWritePaths=/var/lib/executive-suite/uploads /srv/executive-suite/releases
+# Next.js keeps its cache under .next of the running version; uploads are the app's files.
+ReadWritePaths=/var/lib/executive-suite/uploads /srv/executive-suite/current/.next
 
 [Install]
 WantedBy=multi-user.target

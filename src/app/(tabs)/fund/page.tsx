@@ -96,7 +96,6 @@ export default signedIn(async function FundPage({ searchParams }: PageProps<"/fu
         ) : null}
         <Tabs
           label={w.title}
-          line
           current={tab}
           tabs={[
             { key: "year", label: w.year, href: href({ tab: "year" }) },

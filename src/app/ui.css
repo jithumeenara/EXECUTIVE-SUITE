@@ -1554,10 +1554,10 @@
   .wn-sheet .parliament path,
   .wn-sheet .parliament line {
     stroke-dasharray: 1;
-    animation: wn-draw 700ms var(--ease-out) both;
+    animation: wn-draw 480ms var(--ease-out) both;
   }
   .wn-sheet .wn-eyes {
-    animation: wn-glance-once 700ms ease-in-out 250ms 1;
+    animation: wn-glance-once 480ms ease-in-out 200ms 1;
   }
   .near-works {
     padding: 14px 0;
@@ -1680,6 +1680,31 @@
   .lang [aria-pressed="true"] {
     background: var(--ink);
     color: var(--bg);
+  }
+}
+
+/* ---- Page change (REBUILD.md, Motion 1 and 2) ----
+   Plain CSS on the content alone, so the header and the menu stay still and nothing waits for it.
+   React's <ViewTransition> was tried and taken out: it held back updates of the page (DECISIONS 22). */
+@layer components {
+  .page-frame .page-body {
+    animation: page-in 220ms var(--ease-out);
+  }
+  .page-frame .prog-page {
+    transform-origin: 50% var(--tap-y, 30vh);
+    animation: grow-in 280ms var(--ease-out);
+  }
+  @keyframes page-in {
+    from {
+      transform: translateY(10px);
+      opacity: 0;
+    }
+  }
+  @keyframes grow-in {
+    from {
+      transform: scale(0.92);
+      opacity: 0;
+    }
   }
 }
 

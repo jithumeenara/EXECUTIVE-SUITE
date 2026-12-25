@@ -29,7 +29,7 @@ export function MarkButtons({ id, version, stored, date }: { id: string; version
     <>
       <div className="mark-row" aria-busy={pending || undefined}>
         <form action={() => run(send(done ? "planned" : "attended"))}>
-          <button type="submit" className={`mark-btn ${statusClass("done")}`} aria-pressed={done} disabled={pending || put}>
+          <button type="submit" className={`mark-btn ${statusClass("done")}${done && state?.ok ? " just-marked" : ""}`} aria-pressed={done} disabled={pending || put}>
             <StatusIcon status="done" />
             {w.attended}
           </button>

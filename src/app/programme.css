@@ -214,6 +214,16 @@
     width: 20px;
     height: 20px;
   }
+  /* The tick draws itself, only when it was marked just now. */
+  .mark-btn.just-marked .si path {
+    stroke-dasharray: 1;
+    animation: tick-draw 420ms var(--ease-out) both;
+  }
+  @keyframes tick-draw {
+    from {
+      stroke-dashoffset: 1;
+    }
+  }
   .mark-btn[aria-pressed="true"] {
     background: var(--t);
     border-color: var(--k);

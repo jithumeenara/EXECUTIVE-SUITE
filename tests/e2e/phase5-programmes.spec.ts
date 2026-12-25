@@ -183,7 +183,7 @@ test("the form keeps working in Malayalam and the words are there", async ({ bro
   const clean = noConsoleErrors(page);
   await page.context().addCookies([{ name: "es-lang", value: "ml", url: process.env.E2E_BASE_URL! }]);
   await page.goto("/programmes/new");
-  await expect(page.getByRole("heading", { name: "പ്രോഗ്രാം ചേർക്കുക" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "പരിപാടി ചേർക്കുക" })).toBeVisible();
   await expect(page.getByText("ഔദ്യോഗികം")).toBeVisible();
   await page.getByRole("button", { name: "ചേർക്കുക", exact: true }).click();
   await expect(page.locator(".form-answer.is-error")).toContainText("പരിപാടിയുടെ പേര്");

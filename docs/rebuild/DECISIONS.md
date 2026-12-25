@@ -242,3 +242,10 @@ These add to `REBUILD.md`. Where they differ, this file wins.
       on the server.
     - 10 wrong codes lock the second step for 15 minutes. As the password was right, it is written in the
       history, shown on the Security page and sent to the person's own Telegram chat.
+22. **Motion (phase 12, 25 Dec 2026).** The five places of REBUILD.md stand, each under half a second,
+    nothing with "Reduce motion".
+    - Page change and the programme growing from the tapped row are plain CSS on the content. The brief
+      asked for React's `ViewTransition`; it held back updates of the page (the search in the map's list
+      stopped answering, `phase11-map.spec.ts`), so it is not used. Do not bring it back without that test.
+    - The tick draws only at the moment of marking, not when the page is opened later.
+    - "പരിപാടി" is the one word for a programme on every screen (owner), also on the add, edit and delete buttons.

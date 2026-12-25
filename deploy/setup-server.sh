@@ -95,7 +95,11 @@ fi
 
 say "3/9 The app's user and folders"
 id es >/dev/null 2>&1 || useradd --system --home-dir /srv/executive-suite --shell /usr/sbin/nologin es
-install -d -o es -g es -m 750 /srv/executive-suite
+# The app runs as es. Fetching, building and the database owner's steps run as es-build, so that a
+# hijacked app can neither change a version being built nor read the owner's password.
+id es-build >/dev/null 2>&1 || useradd --system --gid es --home-dir /srv/executive-suite/build --shell /usr/sbin/nologin es-build
+install -d -o root -g es -m 750 /srv/executive-suite
+install -d -o es-build -g es -m 700 /srv/executive-suite/build
 install -d -o root -g es -m 750 /srv/executive-suite/releases
 install -d -m 755 /var/lib/executive-suite
 install -d -o es -g es -m 700 /var/lib/executive-suite/uploads
@@ -142,7 +146,7 @@ echo "$PGPORT" > /etc/executive-suite-backup/pgport
 
 say "5/9 The code"
 if [[ "$REPO" != - ]]; then
-  [[ -d /srv/executive-suite/repo ]] || runuser -u es -- git clone -q --bare "$REPO" /srv/executive-suite/repo
+  [[ -d /srv/executive-suite/build/repo ]] || ( cd / && runuser -u es-build -- git clone -q --bare "$REPO" /srv/executive-suite/build/repo )
 fi
 install -m 755 "$HERE/release.sh" /usr/local/sbin/executive-suite-release
 install -m 755 "$HERE/backup.sh" /usr/local/sbin/executive-suite-backup

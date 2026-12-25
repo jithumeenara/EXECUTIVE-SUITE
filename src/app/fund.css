@@ -35,7 +35,7 @@
   .fund-bar i {
     background: var(--c);
     transform-origin: left;
-    animation: fund-grow 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+    animation: fund-grow 0.45s cubic-bezier(0.2, 0.8, 0.2, 1) both;
   }
   @keyframes fund-grow {
     from {

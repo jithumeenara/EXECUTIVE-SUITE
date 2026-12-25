@@ -1,5 +1,6 @@
 import { Suspense, type ReactNode } from "react";
 import { MainNav } from "@/components/shell/main-nav";
+import { TapOrigin } from "@/components/shell/tap-origin";
 import { LanguageToggle } from "@/components/shell/language-toggle";
 import { LanguageProvider } from "@/i18n/client";
 import { dictionaryFor, getLocale } from "@/i18n/server";
@@ -24,6 +25,7 @@ async function Shell({ children, full }: { children: ReactNode; full: boolean })
   return (
     <LanguageProvider locale={locale} t={dictionaryFor(locale)}>
       <div lang={locale} className={full ? "with-nav is-full" : "with-nav"}>
+        <TapOrigin />
         <main className="page-frame">{children}</main>
         <MainNav
           brand={

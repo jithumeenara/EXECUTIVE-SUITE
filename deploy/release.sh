@@ -22,7 +22,7 @@ die() { printf 'STOPPED: %s\n' "$*" >&2; exit 1; }
 exec 9>/run/lock/executive-suite-release
 flock -n 9 || die "another release is running"
 
-as_app() { runuser -u es -- env HOME="$ROOT" PATH="$PATH" "$@"; }
+as_build() { runuser -u es-build -- env HOME="$ROOT/build" PATH="$PATH" "$@"; }
 # The app's settings, only for the command that needs them (never printed).
 with_env() { local file="$1"; shift; ( set -a; . "$file"; set +a; "$@" ); }
 db() { ( cd / && runuser -u postgres -- psql -X -v ON_ERROR_STOP=1 -p "$(cat /etc/executive-suite-backup/pgport)" -d executive_suite_mp "$@" ); }
@@ -56,25 +56,25 @@ STAMP="$(date -u +%Y%m%d-%H%M%S)"
 if [[ "${1:-}" == --tar ]]; then
   TAR="${2:-}"; [[ -f "$TAR" ]] || die "give the file: --tar /path/to/code.tar.gz"
   NEW="$ROOT/releases/$STAMP-tar"
-  install -d -o es -g es -m 750 "$NEW"
-  as_app tar -xz -C "$NEW" < "$TAR"
+  install -d -o es-build -g es -m 750 "$NEW"
+  as_build tar -xz -C "$NEW" < "$TAR"
 else
   REF="${1:-mp-mla}"
   [[ "$REF" =~ ^[A-Za-z0-9._/-]+$ && "$REF" != -* ]] || die "that is not a branch, tag or commit"
-  [[ -d "$ROOT/repo" ]] || die "no repository on this server. Use --tar, or run setup-server.sh with a repo address."
+  [[ -d "$ROOT/build/repo" ]] || die "no repository on this server. Use --tar, or run setup-server.sh with a repo address."
   say "Getting $REF"
-  as_app git -C "$ROOT/repo" fetch -q --prune --tags origin '+refs/heads/*:refs/heads/*'
-  COMMIT="$(as_app git -C "$ROOT/repo" rev-parse --verify -q "$REF^{commit}")" || die "$REF is not in the repository"
+  as_build git -C "$ROOT/build/repo" fetch -q --prune --tags origin '+refs/heads/*:refs/heads/*'
+  COMMIT="$(as_build git -C "$ROOT/build/repo" rev-parse --verify -q "$REF^{commit}")" || die "$REF is not in the repository"
   NEW="$ROOT/releases/$STAMP-${COMMIT:0:8}"
-  install -d -o es -g es -m 750 "$NEW"
-  as_app git -C "$ROOT/repo" archive "$COMMIT" | as_app tar -x -C "$NEW"
+  install -d -o es-build -g es -m 750 "$NEW"
+  as_build git -C "$ROOT/build/repo" archive "$COMMIT" | as_build tar -x -C "$NEW"
 fi
 [[ -f "$NEW/package.json" && -f "$NEW/prisma/schema.prisma" ]] || die "that is not the Executive Suite code (no package.json or prisma/schema.prisma)"
 grep -q '"name": "executive-suite-mp"' "$NEW/package.json" || die "this is not the MP / MLA edition (package.json name)"
 
 migrate() {
   say "Database (migrate deploy, as the owner role)"
-  with_env /etc/executive-suite/migrate.env runuser -u es -- env HOME="$ROOT" PATH="$PATH" "$NEW/node_modules/.bin/prisma" migrate deploy --config "$NEW/prisma7.config.ts"
+  with_env /etc/executive-suite/migrate.env runuser -u es-build -- env HOME="$ROOT/build" PATH="$PATH" "$NEW/node_modules/.bin/prisma" migrate deploy --config "$NEW/prisma7.config.ts"
   # The audit log must stay append-only for the app's role: close it again and prove it.
   # Over the local socket as postgres: no password on a command line.
   local bad
@@ -85,15 +85,15 @@ migrate() {
 
 say "Installing (the app keeps running)"
 cd "$NEW"
-as_app npm ci --no-audit --no-fund --silent
+as_build npm ci --no-audit --no-fund --silent
 
 # On the very first release the database is empty: its tables must exist before a build that might read it.
 FIRST=0; [[ -z "$OLD" ]] && FIRST=1
 [[ $FIRST == 1 ]] && migrate
 
 say "Building"
-with_env /etc/executive-suite/app.env runuser -u es -- env HOME="$ROOT" PATH="$PATH" NODE_ENV=production npm run build
-if [[ -f scripts/check-browser-words.mjs ]]; then as_app node scripts/check-browser-words.mjs .next || die "the browser files name a hidden role, so nothing was changed"; fi
+with_env /etc/executive-suite/app.env runuser -u es-build -- env HOME="$ROOT/build" PATH="$PATH" NODE_ENV=production npm run build
+if [[ -f scripts/check-browser-words.mjs ]]; then as_build node scripts/check-browser-words.mjs .next || die "the browser files name a hidden role, so nothing was changed"; fi
 
 # From here on the running app can write only to .next: not to the scripts that are later run with the
 # database owner's settings.

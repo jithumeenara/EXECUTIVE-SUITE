@@ -1,4 +1,3 @@
-// DRAFT (belongs in the repo as scripts/first-admin.mjs; not added there yet).
 // Makes the very first Global Admin ("superadmin") login on a new server:
 //   node scripts/first-admin.mjs <user name> "<Full name>"        (see deploy/first-admin.sh)
 // Needs DATABASE_MIGRATE_URL (the owner role). The password is asked for on the terminal, twice,

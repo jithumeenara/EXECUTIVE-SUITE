@@ -9,4 +9,4 @@ set -euo pipefail
 [[ -f /srv/executive-suite/current/scripts/two-step-off.mjs ]] || { echo "STOPPED: no version is running yet" >&2; exit 1; }
 set -a; . /etc/executive-suite/migrate.env; set +a
 cd /srv/executive-suite/current
-exec runuser -u es --preserve-environment -- env HOME=/srv/executive-suite node scripts/two-step-off.mjs "$1"
+exec runuser -u es-build --preserve-environment -- env HOME=/srv/executive-suite/build node scripts/two-step-off.mjs "$1"

@@ -8,7 +8,7 @@ export type Status = (typeof STATUSES)[number];
 export const statusClass = (s: Status) => `st-${s}`;
 
 const STATUS_PATHS: Record<Status, React.ReactNode> = {
-  done: <path d="M3 8.5l3.2 3L13 4.5" />,
+  done: <path pathLength={1} d="M3 8.5l3.2 3L13 4.5" />,
   next: (
     <>
       <circle cx="8" cy="8" r="6" />

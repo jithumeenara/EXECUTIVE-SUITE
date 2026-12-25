@@ -13,7 +13,7 @@ async function paths(): Promise<string[]> {
   const [programme, invitation, work, fund, category, officer, person, vehicle, stage] = await Promise.all([
     id(`SELECT g."id" FROM "programmes" g LEFT JOIN "trips" t ON t."programmeId" = g."id" WHERE g."invitation" IS NULL ORDER BY (t."id" IS NULL), g."startsAt" DESC LIMIT 1`),
     id(`SELECT "id" FROM "programmes" WHERE "invitation" = 'open' ORDER BY "startsAt" DESC LIMIT 1`),
-    id(`SELECT "id" FROM "works" ORDER BY "createdAt" DESC LIMIT 1`),
+    id(`SELECT "id" FROM "works" WHERE "removedAt" IS NULL ORDER BY "createdAt" DESC LIMIT 1`),
     id(`SELECT "id" FROM "funds" ORDER BY "active" DESC LIMIT 1`),
     id(`SELECT "id" FROM "fund_categories" LIMIT 1`),
     id(`SELECT "id" FROM "officers" LIMIT 1`),
@@ -95,6 +95,7 @@ for (const width of WIDTHS)
         errors.length = 0;
         await page.goto(path);
         await expect(page.locator("main h1").first()).toBeVisible();
+        await expect(page.getByText(/Page not found|ഈ പേജ് കണ്ടില്ല/), path).toHaveCount(0);
         await page.waitForLoadState("networkidle");
         const f = [...(await faults(page, width)), ...errors.map((e) => `console: ${e}`)];
         if (f.length) bad[`${who} ${path.replace(/[0-9a-f]{8}-[0-9a-f-]{27}/, "<id>")}`] = f;

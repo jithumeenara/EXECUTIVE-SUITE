@@ -72,6 +72,8 @@ export const en = {
   common: {
     pageFailed: "This page could not be opened. Please try again.",
     tryAgain: "Try again",
+    pageMissing: "Page not found. It may have been removed.",
+    toToday: "Go to Today",
     addProgramme: "Add programme",
     back: "Back",
     close: "Close",
