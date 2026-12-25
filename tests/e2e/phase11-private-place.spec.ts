@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { query, signedInPage } from "./helpers";
+import { login, query, signedInPage } from "./helpers";
 
 // Security review 25 Dec 2026, M1: a place known only from a private programme never lends its name
 // to another programme at the same spot, by a pin, or by the same name.
@@ -16,7 +16,7 @@ test.afterAll(async () => {
 test("a private programme's place is not taken for another programme; a typed name is kept", async ({ browser }) => {
   test.setTimeout(240_000);
   const page = await signedInPage(browser, "one");
-  const [{ id }] = await query<{ id: string }>(`INSERT INTO "places" ("id","name","latitude","longitude","updatedAt") VALUES (gen_random_uuid(), $1, $2, $3, now()) RETURNING "id"`, [name("clinic"), LAT, LNG]);
+  const [{ id }] = await query<{ id: string }>(`INSERT INTO "places" ("id","name","latitude","longitude","updatedAt","updatedById") VALUES (gen_random_uuid(), $1, $2, $3, now(), (SELECT "id" FROM "user" WHERE "username" = $4)) RETURNING "id"`, [name("clinic"), LAT, LNG, login("one").username]);
   await query(`INSERT INTO "programmes" ("id","title","kind","status","startsAt","endsAt","placeId","updatedAt") VALUES (gen_random_uuid(), $1, 'private', 'planned', '2071-02-02 05:00', '2071-02-02 06:00', $2::uuid, now())`, [name("secret"), id]);
   const add = async (title: string, day: string, place: string) => {
     await page.goto("/programmes/new");

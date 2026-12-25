@@ -5,7 +5,8 @@ import { actorOf, type CurrentUser } from "@/lib/authz";
 import { prisma } from "@/lib/db";
 import { FIELD, sealField } from "@/lib/field-crypto";
 import { isUuid } from "@/lib/ids";
-import { isToken, isValidFor, linkState, OPEN_LINKS, ORGANISER_KINDS, plainText, TRIES, type LinkState } from "@/lib/organiser-link";
+import { isOrganiserKind, isToken, isValidFor, linkState, MAP_TRIES, OPEN_LINKS, plainText, TRIES, type LinkState, type OrganiserKind } from "@/lib/organiser-link";
+import { parseMapsLink } from "@/lib/maps-link";
 import { checkProgramme } from "@/lib/programme-rules";
 import { appAudit, audit } from "@/server/audit";
 import { placeRow, readPlace } from "@/server/places";
@@ -18,8 +19,10 @@ const hashOf = (token: string) => createHash("sha256").update(token).digest("hex
 const DAY = 86_400_000;
 
 /** Makes a link. `id` comes from the page, so the same tap twice makes one. */
-export async function makeLink(input: { id: string; minutes: number; forWhom: string }, user: CurrentUser): Promise<{ ok: true; token: string; expiresAt: Date } | { ok: false; result: ActionResult }> {
+export async function makeLink(input: { id: string; minutes: number; kind: string; forWhom: string }, user: CurrentUser): Promise<{ ok: true; token: string; expiresAt: Date } | { ok: false; result: ActionResult }> {
   if (!isUuid(input.id) || !isValidFor(input.minutes)) return { ok: false, result: refuse("invalid") };
+  const kind = input.kind;
+  if (!isOrganiserKind(kind)) return { ok: false, result: refuse("kindFirst", ["kind"]) };
   const token = randomBytes(24).toString("base64url");
   const forWhom = plainText(input.forWhom).trim().replace(/\s+/g, " ").slice(0, 120) || null;
   return prisma.$transaction(async (tx) => {
@@ -29,12 +32,12 @@ export async function makeLink(input: { id: string; minutes: number; forWhom: st
     const open = await tx.organiserLink.count({ where: { createdById: user.id, usedAt: null, endedAt: null, expiresAt: { gt: now } } });
     if (open >= OPEN_LINKS) return { ok: false as const, result: refuse("linkMany") };
     const expiresAt = new Date(now.getTime() + input.minutes * 60_000);
-    await tx.organiserLink.create({ data: { id: input.id, tokenHash: hashOf(token), forWhom, createdAt: now, expiresAt, createdById: user.id } });
+    await tx.organiserLink.create({ data: { id: input.id, tokenHash: hashOf(token), kind, forWhom, createdAt: now, expiresAt, createdById: user.id } });
     await audit(tx, actorOf(user), "app", {
       action: "organiserLink.create",
       entityType: "organiserLink",
       entityId: input.id,
-      summary: `Link for an organiser made${forWhom ? ` (${forWhom})` : ""}, works for ${input.minutes} minutes`,
+      summary: `Link for an organiser made (${kind}), works for ${input.minutes} minutes`,
     });
     return { ok: true as const, token, expiresAt };
   });
@@ -51,6 +54,7 @@ export async function endLink(id: string, user: CurrentUser): Promise<ActionResu
 
 export interface LinkRow {
   id: string;
+  kind: OrganiserKind;
   forWhom: string | null;
   by: string | null;
   state: LinkState;
@@ -65,15 +69,15 @@ export async function recentLinks(now: Date): Promise<LinkRow[]> {
     where: { createdAt: { gt: new Date(now.getTime() - 7 * DAY) } },
     orderBy: { createdAt: "desc" },
     take: 30,
-    select: { id: true, forWhom: true, expiresAt: true, usedAt: true, endedAt: true, createdBy: { select: { name: true } }, programme: { select: { id: true, title: true } } },
+    select: { id: true, kind: true, forWhom: true, expiresAt: true, usedAt: true, endedAt: true, createdBy: { select: { name: true } }, programme: { select: { id: true, title: true } } },
   });
-  return rows.map((r) => ({ id: r.id, forWhom: r.forWhom, by: r.createdBy?.name ?? null, state: linkState(r, now), expiresAt: r.expiresAt, usedAt: r.usedAt, programme: r.programme }));
+  return rows.map((r) => ({ id: r.id, kind: isOrganiserKind(r.kind) ? r.kind : "function", forWhom: r.forWhom, by: r.createdBy?.name ?? null, state: linkState(r, now), expiresAt: r.expiresAt, usedAt: r.usedAt, programme: r.programme }));
 }
 
 /** What the organiser's page needs. An unknown token reads as "over": nobody learns which ones exist. */
-export async function linkByToken(token: string, now: Date): Promise<{ state: LinkState; expiresAt: Date | null }> {
-  const l = isToken(token) ? await prisma.organiserLink.findUnique({ where: { tokenHash: hashOf(token) }, select: { usedAt: true, endedAt: true, expiresAt: true } }) : null;
-  return l ? { state: linkState(l, now), expiresAt: l.expiresAt } : { state: "over", expiresAt: null };
+export async function linkByToken(token: string, now: Date): Promise<{ state: LinkState; expiresAt: Date | null; kind: OrganiserKind }> {
+  const l = isToken(token) ? await prisma.organiserLink.findUnique({ where: { tokenHash: hashOf(token) }, select: { usedAt: true, endedAt: true, expiresAt: true, kind: true } }) : null;
+  return l ? { state: linkState(l, now), expiresAt: l.expiresAt, kind: isOrganiserKind(l.kind) ? l.kind : "function" } : { state: "over", expiresAt: null, kind: "function" };
 }
 
 /** The organiser sends the programme: it becomes one invitation to decide, and the link is used up. */
@@ -81,12 +85,14 @@ export async function sendByLink(token: string, input: Record<string, unknown>):
   if (!isToken(token)) return refuse("linkOver");
   const tokenHash = hashOf(token);
   const now = new Date();
-  // Each try counts before anything else is done (a link in the place field may cost a look-up).
+  // Each try counts before anything else is done.
   const { count } = await prisma.organiserLink.updateMany({ where: { tokenHash, usedAt: null, endedAt: null, expiresAt: { gt: now }, tries: { lt: TRIES } }, data: { tries: { increment: 1 } } });
-  if (!count) return refuse((await linkByToken(token, now)).state === "used" ? "linkUsed" : "linkOver");
+  const link = await linkByToken(token, now);
+  if (!count) return refuse(link.state === "used" ? "linkUsed" : "linkOver");
 
-  const clean = Object.fromEntries(["kind", "title", "date", "start", "end", "place", "contactName", "contactPhone", "description"].map((k) => [k, plainText(input[k])]));
-  if (!(ORGANISER_KINDS as readonly string[]).includes(clean.kind)) return refuse("invalid", ["kind"]);
+  // The kind is the one the office chose, whatever the form says.
+  const clean: Record<string, string> = Object.fromEntries(["title", "date", "start", "end", "place", "contactName", "contactPhone", "description"].map((k) => [k, plainText(input[k])]));
+  clean.kind = link.kind;
   const c = checkProgramme(clean);
   if (!c.ok) return refuse(c.say, c.fields);
   const v = c.value;
@@ -96,6 +102,8 @@ export async function sendByLink(token: string, input: Record<string, unknown>):
   if (!v.contactName) return refuse("nameMissing", ["contactName"]);
   if (!v.contactPhone) return refuse("phoneInvalid", ["contactPhone"]);
   const invitedBy = plainText(input.invitedBy).trim().replace(/\s+/g, " ").slice(0, 200) || v.contactName;
+  // A map link may cost a look-up of the office's free amount: only in the first tries of a link.
+  if (parseMapsLink(v.place) !== null && (await prisma.organiserLink.count({ where: { tokenHash, tries: { lte: MAP_TRIES } } })) === 0) return refuse("placeUnsure", ["place"]);
   const place = await readPlace(v.place, `organiser:${tokenHash.slice(0, 16)}`);
   if (!place.ok) return refuse(place.say, ["place"]);
 

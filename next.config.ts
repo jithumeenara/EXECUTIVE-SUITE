@@ -60,7 +60,11 @@ const nextConfig: NextConfig = {
   },
   async headers() {
     // The map's frame sets its own: Google's script runs only in there (src/app/api/map-frame).
-    return [{ source: "/((?!api/map-frame$).*)", headers: securityHeaders }];
+    return [
+      { source: "/((?!api/map-frame$).*)", headers: securityHeaders },
+      // The address of an organiser link holds its key: other requests never repeat it (server logs).
+      { source: "/add/:path*", headers: [{ key: "Referrer-Policy", value: "strict-origin" }] },
+    ];
   },
 };
 

@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useState, useSyncExternalStore, type FormEvent } from "react";
 import { authClient } from "@/lib/auth-client";
 import { useT } from "@/i18n/client";
+import { LoginCode } from "./login-code";
 
 type Problem = "wrong" | "locked" | "off" | "tooMany" | "failed";
 
@@ -24,6 +25,7 @@ export function LoginForm() {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<Problem | null>(null);
+  const [second, setSecond] = useState(false);
   // Until the page's script runs the button stays locked, so the browser never sends the form by
   // itself (that would put the password in the address).
   const ready = useSyncExternalStore(noChange, () => true, () => false);
@@ -35,10 +37,15 @@ export function LoginForm() {
     setBusy(true);
     setProblem(null);
     try {
-      const { error } = await authClient.signIn.username({ username: String(f.get("username") ?? "").trim(), password: String(f.get("password") ?? "") });
+      const { data, error } = await authClient.signIn.username({ username: String(f.get("username") ?? "").trim(), password: String(f.get("password") ?? "") });
       if (error) {
         setProblem(problemOf(error));
         setBusy(false);
+        return;
+      }
+      if ((data as { twoFactorRedirect?: boolean } | null)?.twoFactorRedirect) {
+        setBusy(false);
+        setSecond(true);
         return;
       }
       router.replace("/");
@@ -49,6 +56,7 @@ export function LoginForm() {
     }
   }
 
+  if (second) return <LoginCode onRestart={() => setSecond(false)} />;
   return (
     <form className="form" method="post" onSubmit={submit} aria-busy={busy || undefined}>
       <div className="field">

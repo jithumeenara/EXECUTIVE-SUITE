@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, type Browser, type Page } from "@playwright/test";
 import pg from "pg";
@@ -11,17 +11,27 @@ export function login(who: Who): { username: string; password: string } {
 
 type State = Awaited<ReturnType<import("@playwright/test").BrowserContext["storageState"]>>;
 // One sign-in per login and test worker: the app allows 5 sign-ins a minute from one address, and
-// the suite opens many pages. A kept session that no longer works is replaced by a new sign-in.
-const kept = new Map<Who, State>();
+// the suite opens many pages. Kept in .dev (not in git), so the worker that starts after a failed test
+// does not sign in again. A kept session that no longer works is replaced by a new sign-in.
+const keptFile = (who: Who) => join(process.cwd(), ".dev", `e2e-session-${who}.json`);
+const kept = {
+  get: (who: Who) => (existsSync(keptFile(who)) ? (JSON.parse(readFileSync(keptFile(who), "utf8")) as State) : undefined),
+  set: (who: Who, state: State) => writeFileSync(keptFile(who), JSON.stringify(state)),
+  delete: (who: Who) => rmSync(keptFile(who), { force: true }),
+};
 
 /** A new browser context signed in as `who`, through the sign-in page like a person (once per run). */
 export async function signedInPage(browser: Browser, who: Who): Promise<Page> {
   const state = kept.get(who);
   if (state) {
     const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, storageState: state });
-    const page = await ctx.newPage();
-    await page.goto("/more");
-    if (!new URL(page.url()).pathname.startsWith("/login")) return page;
+    // Asked directly: a page streams in first and is sent to the sign-in page a moment later.
+    const alive = await (await ctx.request.get("/api/auth/get-session")).json().catch(() => null);
+    if (alive?.user) {
+      const page = await ctx.newPage();
+      await page.goto("/more");
+      return page;
+    }
     await ctx.close();
     kept.delete(who);
   }

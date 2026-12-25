@@ -122,6 +122,7 @@ const en = {
     languageSet: "All right, English it is.",
     test: "Hello {to}. This is a test. Did it reach you?",
     testOk: "Thank you. Telegram works.",
+    codeLocked: "Somebody typed your right password for Executive Suite, then 10 wrong codes. If it was not you, change your password now.",
   },
   push: {
     fileStuck: "A file is waiting. Open the app to see it.",
@@ -252,6 +253,7 @@ const ml: AlertWords = {
     languageSet: "ശരി, ഇനി മലയാളത്തിൽ പറയാം.",
     test: "നമസ്കാരം {to}. ഇത് ഒരു പരീക്ഷണ മെസ്സേജാണ്. കിട്ടിയോ?",
     testOk: "നന്ദി. ടെലിഗ്രാം ശരിയായി കിട്ടുന്നുണ്ട്.",
+    codeLocked: "Executive Suite-ൽ ആരോ നിങ്ങളുടെ ശരിയായ പാസ്‌വേഡ് അടിച്ചു, പിന്നെ 10 തെറ്റായ കോഡും. നിങ്ങളല്ലെങ്കിൽ ഉടൻ പാസ്‌വേഡ് മാറ്റുക.",
   },
   push: {
     fileStuck: "ഒരു ഫയൽ നീങ്ങാതെ നിൽക്കുന്നു. ആപ്പ് തുറന്ന് നോക്കുക.",

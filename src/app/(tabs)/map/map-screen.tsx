@@ -273,8 +273,9 @@ function EditPlace({ place }: { place: MapPlace }) {
           <TextInput name="name" defaultValue={place.name} maxLength={300} autoComplete="off" />
         </Field>
         <Field label={w.link} hint={place.latitude === null ? w.linkHint : w.linkKept} htmlFor="link">
-          <TextInput name="link" inputMode="url" maxLength={2000} autoComplete="off" hint />
-          <HereButton field="link" />
+          <HereButton field="link">
+            <TextInput name="link" inputMode="url" maxLength={2000} autoComplete="off" hint />
+          </HereButton>
         </Field>
       </ActionForm>
     </>

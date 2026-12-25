@@ -244,6 +244,7 @@
   }
   .section-title a,
   .section-title button {
+    min-width: 44px;
     font-size: 14px;
     font-weight: 600;
     color: var(--red);
@@ -251,6 +252,7 @@
     margin: -10px 0;
     padding: 0 0 0 12px;
     display: flex;
+    justify-content: flex-end;
     align-items: center;
   }
   .page-body > .section-title:first-child {
@@ -619,6 +621,8 @@
   .chips > a,
   .chips > button {
     flex: none;
+    min-width: 48px;
+    justify-content: center;
     min-height: 44px;
     padding: 0 13px;
     border-radius: 22px;
@@ -1146,6 +1150,48 @@
     font-weight: 600;
     color: var(--blue);
   }
+  /* "Use where I am now": a light round button beside the field. */
+  .here-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .here-row .input {
+    flex: 1;
+    min-width: 0;
+  }
+  .here-icon {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 48px;
+    height: 48px;
+    border-radius: 50%;
+    background: var(--del);
+    color: var(--delI);
+  }
+  .here-icon .ic {
+    width: 24px;
+    height: 24px;
+  }
+  .here-icon[data-found] {
+    background: var(--doneT);
+    color: var(--doneI);
+  }
+  .here-icon[aria-busy] .ic {
+    animation: here-look 900ms linear infinite;
+  }
+  @keyframes here-look {
+    to {
+      transform: rotate(1turn);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .here-icon[aria-busy] .ic {
+      animation: none;
+      opacity: 0.5;
+    }
+  }
   .sheet .form {
     text-align: left;
   }
@@ -1165,6 +1211,9 @@
     font-size: 15px;
     font-weight: 600;
     margin: -4px 0 -6px;
+  }
+  .page-body > .form-answer {
+    margin: 4px 0 14px;
   }
   .form-answer.is-error {
     color: var(--noI);
@@ -1379,6 +1428,7 @@
     font-weight: 600;
     line-height: 1.35;
     overflow-wrap: anywhere;
+    padding-block: 3px;
   }
   .ask-btn {
     min-width: 52px;

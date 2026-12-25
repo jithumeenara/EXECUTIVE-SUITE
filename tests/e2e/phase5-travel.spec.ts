@@ -83,10 +83,10 @@ test("travel: leave time, the sheet, own minutes, clash, busy driver, left and a
   await page.getByRole("button", { name: "Change the driver, vehicle and people going along" }).click();
   await sheet.getByText("Distance and time").click();
   await sheet.getByLabel("Minutes").fill("150");
-  await sheet.getByLabel("Km").fill("abc");
+  await sheet.getByRole("textbox", { name: "Km" }).fill("abc");
   await sheet.getByRole("button", { name: "OK" }).click();
   await expect(sheet.locator(".form-answer.is-error")).toHaveText("Km must be a whole number up to 5000.");
-  await sheet.getByLabel("Km").fill("23");
+  await sheet.getByRole("textbox", { name: "Km" }).fill("23");
   await sheet.getByRole("button", { name: "OK" }).click();
   await expect(sheet).toBeHidden();
   await expect(travel.locator(".trip-sub")).toContainText("23 km · 2 hr 30 min");

@@ -21,7 +21,7 @@ export async function createOrganiserLink(_: LinkAnswer, form: FormData): Promis
   const result = await guarded(async () => {
     const user = await authorize();
     const id = str(form, "id");
-    const r = await makeLink({ id, minutes: Number(str(form, "minutes")), forWhom: str(form, "forWhom") }, user);
+    const r = await makeLink({ id, minutes: Number(str(form, "minutes")), kind: str(form, "kind"), forWhom: str(form, "forWhom") }, user);
     if (!r.ok) return r.result;
     made = { id, path: `/add/${r.token}${(await getLocale()) === "ml" ? "?l=ml" : ""}`, until: r.expiresAt.toISOString() };
     return { ok: true as const };

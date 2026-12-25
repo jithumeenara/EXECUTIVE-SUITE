@@ -115,7 +115,7 @@ wait for the owner's "yes" after each phase. These notes grow with every phase.
   everywhere; the address is X-Real-IP only, set by Nginx; wrong current passwords on the password
   change count too; counts in memory sit on `globalThis`); sessions are read without the cookie cache;
   a password the Global Admin sets or gives is checked against Have I Been Pwned (`breachedPassword`,
-  fails open). Production sends a strict CSP (`next.config.ts`). Only get-session, sign-in/username and sign-out are open
+  fails open). Production sends a strict CSP (`next.config.ts`). Only get-session, sign-in/username, its second step (two-factor/verify-totp and verify-backup-code) and sign-out are open
   under `/api/auth` (`src/lib/auth-paths.ts`). Logins are made only by the Global Admin
   (`src/server/accounts.ts`), switched off rather than deleted.
 - Pages: `signedIn(Content, power?)` from `src/components/page-boundary.tsx` (Suspense +
@@ -200,3 +200,5 @@ App: `npm run dev` on port **3002**. End-to-end tests: port **3200**, database
   the SHA-256, counts each try first and uses the link up in the transaction that makes the invitation.
   Never give that page an office query or a clash answer.
 - `placeRow(…, forPrivate)`: only a private programme may share a place known only from private ones.
+
+- Reports (phase 12): one page `/reports` (`src/app/(tabs)/reports`): day sheet, programmes, fund, answer times; month, year (April to March), term. PDF = the browser's print of the report view (`print.css` rules in `src/app/report.css`, `PrintBar`); Excel = `/api/reports` (`src/lib/xlsx.ts`, own writer, no package; cells starting = + - @ tab CR get a `'`, `src/lib/report-sheets.ts`; 20 downloads a minute per login). Reads are `src/server/reports.ts`: private programmes are left out in every query and again in the pure sums (`src/lib/report-stats.ts`), no phone, ticket or note is read; fund figures come from `fundOverview` / `allFundsTotals`, never own arithmetic. Query checked by `src/lib/report-params.ts` (Zod).

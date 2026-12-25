@@ -85,7 +85,7 @@ export default signedIn(async function SettingsPage({ user }) {
         <SectionTitle>{s.mine}</SectionTitle>
         <ListBox>
           <ListRow href="/settings/telegram" title={t.myAlerts.title} note={linked ? s.telegramOn : s.telegramNone} />
-          <ListRow href="/settings/password" title={s.password} note={s.passwordNote} />
+          <ListRow href="/settings/security" title={t.security.title} note={t.security.rowNote} />
           <SignOutButton />
         </ListBox>
 

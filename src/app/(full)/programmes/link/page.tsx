@@ -38,7 +38,7 @@ export default signedIn(async function OrganiserLinks() {
                   <Link key={l.id} href={`/programmes/${l.programme.id}`} className="list-row">
                     <span>
                       {l.programme.title}
-                      <small>{[l.forWhom, says(l)].filter(Boolean).join(" · ")}</small>
+                      <small>{[t.prog.kinds[l.kind], l.forWhom, says(l)].filter(Boolean).join(" · ")}</small>
                     </span>
                     <Arrow />
                   </Link>
@@ -46,7 +46,7 @@ export default signedIn(async function OrganiserLinks() {
                   <div key={l.id} className="list-row">
                     <span>
                       {l.forWhom ?? w.noName}
-                      <small>{[says(l), l.by].filter(Boolean).join(" · ")}</small>
+                      <small>{[t.prog.kinds[l.kind], says(l), l.by].filter(Boolean).join(" · ")}</small>
                     </span>
                     {l.state === "open" ? (
                       <QuickForm action={endOrganiserLink} values={{ id: l.id }} className="link-end press">

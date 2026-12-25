@@ -84,8 +84,9 @@ export function ProgrammeForm({ values, invitation = false }: { values: FormValu
         </Field>
       </div>
       <Field label={w.place} htmlFor="place">
-        <TextInput name="place" defaultValue={values.place} autoComplete="off" maxLength={2000} placeholder={w.placeHint} />
-        <HereButton field="place" />
+        <HereButton field="place">
+          <TextInput name="place" defaultValue={values.place} autoComplete="off" maxLength={2000} placeholder={w.placeHint} />
+        </HereButton>
       </Field>
       <Field label={w.contactName} htmlFor="contactName">
         <TextInput name="contactName" defaultValue={values.contactName} autoComplete="off" maxLength={120} />

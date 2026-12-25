@@ -167,8 +167,11 @@ test("the Global Admin adds a login and switches it off; it can then no longer s
   await ga.getByRole("button", { name: "Add login" }).click();
   await expect(ga.locator(".form-answer[role=status]")).toHaveText("Login added.");
   await ga.getByRole("link", { name: new RegExp(`E2E Temp ${stamp}`) }).click();
+  // A link for an organiser that this login made stops with it.
+  await query(`INSERT INTO "organiser_links" ("id","tokenHash","createdById","expiresAt") SELECT gen_random_uuid(), md5($1) || md5($1), "id", (now() AT TIME ZONE 'UTC') + interval '1 hour' FROM "user" WHERE "username" = $1`, [username]);
   await ga.getByRole("button", { name: "Switch off" }).click();
   await expect(ga.getByRole("button", { name: "Switch on" })).toBeVisible();
+  expect((await query<{ endedAt: Date | null }>(`SELECT l."endedAt" FROM "organiser_links" l JOIN "user" u ON u."id" = l."createdById" WHERE u."username" = $1`, [username]))[0].endedAt).not.toBeNull();
 
   // Sign-in is limited to 5 tries a minute per address: wait for a new minute.
   await new Promise((r) => setTimeout(r, 61_000));

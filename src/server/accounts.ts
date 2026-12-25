@@ -86,6 +86,8 @@ export async function setActive(by: CurrentUser, id: string, active: boolean): P
     if (!active) {
       await tx.session.deleteMany({ where: { userId: id } });
       await endAlertWays(tx, id, actorOf(by), "switched off");
+      // Links for organisers this login made stop too.
+      await tx.organiserLink.updateMany({ where: { createdById: id, usedAt: null, endedAt: null }, data: { endedAt: new Date() } });
     }
     await audit(tx, actorOf(by), "app", {
       action: active ? "login.on" : "login.off",

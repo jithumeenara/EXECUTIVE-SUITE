@@ -62,7 +62,10 @@ model User {
   /// Quiet hours, minutes from midnight in IST; both or none. "Left yet?" is not held back.
   quietFrom       Int?
   quietUntil      Int?
+  /// Two-step sign-in is on (the Global Admin; Settings → Security).
+  twoFactorEnabled Boolean  @default(false)
 
+  twoFactor         TwoFactor?
   sessions          Session[]
   accounts          Account[]
   auditLogs         AuditLog[]
@@ -112,6 +115,20 @@ model Account {
 
   @@index([userId])
   @@map("account")
+}
+
+/// Two-step sign-in: the code app's secret and the spare codes, encrypted by Better Auth.
+model TwoFactor {
+  id                      String    @id
+  secret                  String
+  backupCodes             String
+  userId                  String    @unique
+  verified                Boolean   @default(false)
+  failedVerificationCount Int       @default(0)
+  lockedUntil             DateTime?
+  user                    User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("two_factor")
 }
 
 model Verification {
@@ -325,6 +342,8 @@ model OrganiserLink {
   /// SHA-256 of the token in the address; the token itself is never kept.
   tokenHash   String     @unique @db.Char(64)
   forWhom     String?    @db.VarChar(120)
+  /// What it is for, chosen by the office: a programme kind, never "private".
+  kind        String     @default("function") @db.VarChar(20)
   /// Sends through it, refused ones too.
   tries       Int        @default(0)
   createdAt   DateTime   @default(now())

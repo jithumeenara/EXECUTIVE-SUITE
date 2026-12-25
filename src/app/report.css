@@ -1,0 +1,323 @@
+/* The Report page (app-17) and its print sheet. Rows, not tables: they read on a 360 px phone.
+   Tap targets are at least 44 px. Colours are the tokens, so light and dark both work; printing
+   always uses the light colours on white. */
+
+@layer components {
+  .rep-when {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin: 10px 0 2px;
+  }
+  .rep-when > b {
+    flex: 1;
+    text-align: center;
+    font-size: 16px;
+  }
+  .rep-when > a {
+    width: 44px;
+    height: 44px;
+    border-radius: 22px;
+    border: 1px solid var(--line);
+    display: grid;
+    place-items: center;
+    color: var(--ink);
+  }
+  .rep-when .ic {
+    width: 20px;
+    height: 20px;
+  }
+
+  /* ---- The four cards ---- */
+  .rep-card {
+    padding: 14px 14px 14px;
+  }
+  .rep-card + .rep-card {
+    border-top: 1px solid var(--line);
+  }
+  .rep-card-head {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 44px;
+    color: var(--ink);
+    text-decoration: none;
+  }
+  .rep-card-head > span {
+    flex: 1;
+  }
+  .rep-card-head b {
+    display: block;
+    font-size: 18px;
+    line-height: 1.3;
+  }
+  .rep-card-head small {
+    display: block;
+    font-size: 14px;
+    color: var(--mute);
+    font-weight: 400;
+  }
+  .rep-card-head .ar {
+    width: 15px;
+    height: 15px;
+    stroke: var(--mute);
+  }
+  .rep-btns {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    margin-top: 10px;
+  }
+  .rep-btns .btn-big {
+    min-height: 48px;
+    font-size: 15px;
+  }
+  .rep-day {
+    display: flex;
+    gap: 8px;
+    align-items: stretch;
+    margin-top: 8px;
+  }
+  .rep-day label {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    font-size: 13px;
+    color: var(--mute);
+  }
+  .rep-day input {
+    min-height: 48px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--bg);
+    color: var(--ink);
+    padding: 0 12px;
+    font: inherit;
+    font-size: 16px; /* 16 px: a phone does not zoom the page when the field is touched */
+  }
+  .rep-day .btn-big {
+    width: auto;
+    align-self: flex-end;
+    min-height: 48px;
+    padding: 0 18px;
+  }
+
+  /* ---- A report ---- */
+  .rep-title h2 {
+    font-size: 22px;
+    margin: 6px 0 2px;
+  }
+  .rep-title p {
+    font-size: 14px;
+    color: var(--mute);
+  }
+  .rep-sub {
+    font-size: 15px;
+    font-weight: 600;
+    margin: 12px 0 4px;
+  }
+  .rep-h {
+    font-size: 16px;
+    font-weight: 700;
+    margin: 20px 0 6px;
+  }
+  .rep-h2 {
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--mute);
+    margin: 14px 0 4px;
+  }
+  .rep-empty {
+    color: var(--mute);
+    text-align: center;
+    padding: 40px 16px;
+  }
+  .rep-rows {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    overflow: hidden;
+  }
+  .rep-row {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 11px 14px;
+    min-height: 44px;
+  }
+  .rep-row + .rep-row {
+    border-top: 1px solid var(--line);
+  }
+  .rep-row > b {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+  .rep-row.is-strong > b {
+    font-size: 18px;
+  }
+  .rep-items {
+    list-style: none;
+    margin: 10px 0 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .rep-items.is-tight {
+    gap: 0;
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    overflow: hidden;
+  }
+  .rep-item {
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 10px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    break-inside: avoid;
+  }
+  .rep-items.is-tight > .rep-item {
+    border: 0;
+    border-radius: 0;
+  }
+  .rep-items.is-tight > .rep-item + .rep-item {
+    border-top: 1px solid var(--line);
+  }
+  .rep-item-head {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 2px 8px;
+    font-size: 14px;
+    color: var(--mute);
+  }
+  .rep-time {
+    font-variant-numeric: tabular-nums;
+    font-weight: 600;
+    color: var(--ink);
+  }
+  .rep-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .rep-name {
+    font-size: 16px;
+  }
+  .rep-item small {
+    font-size: 14px;
+    color: var(--mute);
+  }
+  .rep-trip {
+    margin: 6px 0 0;
+    padding-top: 6px;
+    border-top: 1px dashed var(--line);
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .rep-trip > div {
+    display: flex;
+    gap: 8px;
+    font-size: 14px;
+  }
+  .rep-trip dt {
+    flex: none;
+    width: 96px;
+    color: var(--mute);
+  }
+  .rep-trip dd {
+    margin: 0;
+    flex: 1;
+  }
+  .rep-print {
+    margin: 18px 0 6px;
+  }
+  .rep-actions {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 10px;
+    margin-top: 14px;
+  }
+  .rep-fund {
+    break-inside: avoid-page;
+  }
+  .rep-made {
+    display: none;
+  }
+}
+
+/* ---- Printing (the PDF): no menu, no buttons, light colours on white ---- */
+@page {
+  size: A4;
+  margin: 14mm;
+}
+
+@media print {
+  :root,
+  :root[data-theme] {
+    color-scheme: light !important;
+  }
+  html,
+  body {
+    background: #fff !important;
+    color: #000 !important;
+    font-size: 12pt;
+  }
+  .main-nav,
+  .page-head,
+  .rep-noprint,
+  .where-now,
+  .fab,
+  nextjs-portal {
+    display: none !important;
+  }
+  .with-nav {
+    padding-left: 0 !important;
+  }
+  .with-nav .page-frame,
+  .page-frame {
+    max-width: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+  .page-body {
+    padding: 0 !important;
+  }
+  .rep-made {
+    display: block !important;
+  }
+  .rep-title h2 {
+    font-size: 18pt;
+  }
+  .rep-rows,
+  .rep-item,
+  .rep-items.is-tight {
+    border-color: #999 !important;
+  }
+  .rep-row + .rep-row,
+  .rep-items.is-tight > .rep-item + .rep-item {
+    border-color: #ccc !important;
+  }
+  .rep-name {
+    color: #000;
+  }
+  .rep-item small,
+  .rep-title p,
+  .rep-trip dt,
+  .rep-item-head,
+  .note {
+    color: #333 !important;
+  }
+  .rep-h {
+    break-after: avoid;
+  }
+}

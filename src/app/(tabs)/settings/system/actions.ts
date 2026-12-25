@@ -55,7 +55,7 @@ export async function saveGoogleKey(_: ActionState, form: FormData): Promise<Act
       } else {
         // The map key goes to browsers: it must never be the server's key.
         const other = await getSecret(KEYS[which === "server" ? "browser" : "server"]).catch(() => null);
-        if (other === value || (which === "browser" && process.env.GOOGLE_MAPS_API_KEY === value)) return refuse("keySame", ["key"]);
+        if (other === value || (which === "browser" && process.env.GOOGLE_MAPS_API_KEY?.trim() === value)) return refuse("keySame", ["key"]);
         const sealed = sealSecret(value, KEY);
         await tx.systemSetting.upsert({ where: { key: KEY }, create: { key: KEY, value: sealed, secret: true, updatedById: user.id }, update: { value: sealed, secret: true, updatedById: user.id } });
       }

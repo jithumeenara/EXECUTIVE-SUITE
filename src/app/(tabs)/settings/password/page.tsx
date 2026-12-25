@@ -7,7 +7,7 @@ export default signedIn(async function PasswordPage() {
   const t = await getDictionary();
   return (
     <>
-      <PageHeader title={t.password.title} leading={<BackLink href="/settings" label={t.common.back} />} />
+      <PageHeader title={t.password.title} leading={<BackLink href="/settings/security" label={t.common.back} />} />
       <PageBody>
         <OwnPasswordForm />
       </PageBody>

@@ -7,6 +7,9 @@ describe("open auth paths", () => {
     expect(isOpenAuthPath("POST", "/api/auth/sign-in/username")).toBe(true);
     expect(isOpenAuthPath("POST", "/api/auth/sign-out")).toBe(true);
     expect(isOpenAuthPath("GET", "/api/auth/get-session")).toBe(true);
+    // The second step of signing in.
+    expect(isOpenAuthPath("POST", "/api/auth/two-factor/verify-totp")).toBe(true);
+    expect(isOpenAuthPath("POST", "/api/auth/two-factor/verify-backup-code")).toBe(true);
   });
 
   it("closes everything else", () => {
@@ -22,6 +25,13 @@ describe("open auth paths", () => {
       "/api/auth/list-sessions",
       "/api/auth/revoke-sessions",
       "/api/auth/admin/set-role",
+      "/api/auth/two-factor/enable",
+      "/api/auth/two-factor/disable",
+      "/api/auth/two-factor/get-totp-uri",
+      "/api/auth/two-factor/generate-backup-codes",
+      "/api/auth/two-factor/view-backup-codes",
+      "/api/auth/two-factor/send-otp",
+      "/api/auth/two-factor/verify-otp",
     ]) {
       expect(isOpenAuthPath("POST", p)).toBe(false);
       expect(isOpenAuthPath("GET", p)).toBe(false);

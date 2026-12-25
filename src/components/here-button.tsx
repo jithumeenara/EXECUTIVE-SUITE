@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Icon } from "@/components/ui/icons";
 import { useT } from "@/i18n/client";
 import { fmt } from "@/i18n/format";
@@ -11,10 +11,10 @@ const EXACT_M = 200;
 type State = { say: "found"; m: number } | { say: "finding" | "denied" | "unsure" | "failed" } | null;
 
 /**
- * "Use where I am now": asks the phone for its position once and writes it into the place field,
+ * "Use where I am now", a round icon beside the place field (`children`): asks the phone for its position once and writes it into the place field,
  * after the name typed there. Nothing is sent or stored until the person saves the form.
  */
-export function HereButton({ field }: { field: string }) {
+export function HereButton({ field, children }: { field: string; children: ReactNode }) {
   const w = useT().here;
   const [state, setState] = useState<State>(null);
   const finding = state?.say === "finding";
@@ -35,11 +35,14 @@ export function HereButton({ field }: { field: string }) {
   };
   return (
     <>
-      <button type="button" className="here-btn press" onClick={find} disabled={finding} aria-busy={finding || undefined}>
-        <Icon name="map" /> {finding ? w.finding : w.button}
-      </button>
+      <div className="here-row">
+        {children}
+        <button type="button" className="here-icon press" aria-label={w.button} title={w.button} onClick={find} disabled={finding} aria-busy={finding || undefined} data-found={state?.say === "found" || undefined}>
+          <Icon name="here" />
+        </button>
+      </div>
       <small className={`field-hint ${state && state.say !== "found" && !finding ? "is-bad" : ""}`} role="status">
-        {!state || finding ? null : state.say === "found" ? fmt(w.found, { m: state.m }) : w[state.say as "denied" | "unsure" | "failed"]}
+        {!state ? null : finding ? w.finding : state.say === "found" ? fmt(w.found, { m: state.m }) : w[state.say as "denied" | "unsure" | "failed"]}
       </small>
     </>
   );

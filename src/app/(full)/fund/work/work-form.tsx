@@ -93,8 +93,9 @@ export function WorkForm({
         </Field>
       )}
       <Field label={w.place} htmlFor="place">
-        <TextInput name="place" defaultValue={work?.place} placeholder={w.placeHint} maxLength={500} autoComplete="off" />
-        <HereButton field="place" />
+        <HereButton field="place">
+          <TextInput name="place" defaultValue={work?.place} placeholder={w.placeHint} maxLength={500} autoComplete="off" />
+        </HereButton>
       </Field>
       {work ? null : (
         <>

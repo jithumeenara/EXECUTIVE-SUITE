@@ -11,10 +11,14 @@ export const isValidFor = (n: number): boolean => (VALID_FOR as readonly number[
 
 /** Sends (also refused ones) one link takes, so that it cannot be used to try things out. */
 export const TRIES = 30;
+/** Up to this try a map link in the place field is looked up. */
+export const MAP_TRIES = 6;
 /** Links one login can have open at the same time. */
 export const OPEN_LINKS = 20;
 /** An organiser never sends a private programme. */
 export const ORGANISER_KINDS = KINDS.filter((k): k is Exclude<Kind, "private"> => k !== "private");
+export type OrganiserKind = (typeof ORGANISER_KINDS)[number];
+export const isOrganiserKind = (v: unknown): v is OrganiserKind => (ORGANISER_KINDS as readonly unknown[]).includes(v);
 
 /** base64url of 24 random bytes. */
 export const isToken = (v: unknown): v is string => typeof v === "string" && /^[A-Za-z0-9_-]{32}$/.test(v);

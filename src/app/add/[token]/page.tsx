@@ -41,7 +41,7 @@ export default suspended(async function OrganiserPage({ params, searchParams }: 
           <>
             <h1>{member ? fmt(o.titleFor, { member: member.name }) : o.title}</h1>
             <p className="note">{fmt(o.lead, { time: untilText(link.expiresAt, new Date(), locale, t) })}</p>
-            <OrganiserForm token={token} today={todayKey()} />
+            <OrganiserForm token={token} kind={link.kind} today={todayKey()} />
           </>
         ) : (
           <>

@@ -46,8 +46,13 @@ export interface Found {
   typed?: true;
 }
 
-/** Not a place known only from private programmes: its name must not appear on another one. */
-const NOT_SECRET = { OR: [{ programmes: { none: {} } }, { programmes: { some: { kind: { not: "private" } } } }] };
+/**
+ * Only a place somebody of the office wrote is taken again. One an organiser sent in (updatedById
+ * null) may have a wrong position: it stays with their invitation until the office edits it on the map.
+ */
+const OURS = { updatedById: { not: null } };
+/** And one known from something that is not private: a private programme's place name must not appear on another one. */
+const NOT_SECRET = { OR: [{ programmes: { some: { kind: { not: "private" } } } }, { tripsFrom: { some: { programme: { kind: { not: "private" } } } } }] };
 
 /**
  * The place row for what was found: the same Google place, the same pin, or the same name.
@@ -56,7 +61,7 @@ const NOT_SECRET = { OR: [{ programmes: { none: {} } }, { programmes: { some: { 
 export async function placeRow(tx: Tx, found: Found | null, userId: string | null, forPrivate = false): Promise<string | null> {
   if (!found) return null;
   const { typed, ...data } = found;
-  const open = forPrivate ? {} : NOT_SECRET;
+  const open = forPrivate ? OURS : { ...OURS, ...NOT_SECRET };
   if (found.googlePlaceId) {
     const same = await tx.place.findFirst({ where: { googlePlaceId: found.googlePlaceId, ...open }, select: { id: true } });
     if (same) return same.id;
@@ -69,7 +74,9 @@ export async function placeRow(tx: Tx, found: Found | null, userId: string | nul
     if (near) return near.id;
   } else {
     const rows = await tx.$queryRaw<{ id: string }[]>`SELECT "id" FROM "places" WHERE lower("name") = lower(${found.name})
-      AND (${forPrivate} OR NOT EXISTS (SELECT 1 FROM "programmes" g WHERE g."placeId" = "places"."id") OR EXISTS (SELECT 1 FROM "programmes" g WHERE g."placeId" = "places"."id" AND g."kind" <> 'private'))
+      AND "updatedById" IS NOT NULL
+      AND (${forPrivate} OR EXISTS (SELECT 1 FROM "programmes" g WHERE g."placeId" = "places"."id" AND g."kind" <> 'private')
+        OR EXISTS (SELECT 1 FROM "trips" t JOIN "programmes" g ON g."id" = t."programmeId" WHERE t."fromPlaceId" = "places"."id" AND g."kind" <> 'private'))
       ORDER BY ("latitude" IS NULL), "createdAt" LIMIT 1`;
     if (rows[0]) return rows[0].id;
   }

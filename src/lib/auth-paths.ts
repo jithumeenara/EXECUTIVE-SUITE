@@ -12,7 +12,7 @@ export function normalizeAuthPath(pathname: string): string | null {
 }
 
 const OPEN_GET = new Set(["/api/auth/get-session"]);
-const OPEN_POST = new Set(["/api/auth/sign-in/username", "/api/auth/sign-out"]);
+const OPEN_POST = new Set(["/api/auth/sign-in/username", "/api/auth/sign-out", "/api/auth/two-factor/verify-totp", "/api/auth/two-factor/verify-backup-code"]);
 
 export function isOpenAuthPath(method: "GET" | "POST", pathname: string): boolean {
   const p = normalizeAuthPath(pathname);

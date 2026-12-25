@@ -425,6 +425,8 @@ export async function deleteProgramme(_: ActionState, form: FormData): Promise<A
       });
       if (String(p.version) !== str(form, "version")) return refuse("stale");
       keys = p.files.map((f) => f.storageKey);
+      // Alerts of promises on a private programme keep its id, so reports still leave them out.
+      if (p.kind === "private") await tx.$executeRaw`UPDATE "alerts" SET "programmeId" = ${id}::uuid WHERE "programmeId" IS NULL AND "todoId" IN (SELECT "id" FROM "todos" WHERE "programmeId" = ${id}::uuid)`;
       await tx.programme.delete({ where: { id } });
       const date = istDateKey(p.startsAt);
       await audit(tx, actorOf(user), "app", {

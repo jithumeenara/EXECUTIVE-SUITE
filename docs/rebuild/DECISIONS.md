@@ -222,8 +222,23 @@ These add to `REBUILD.md`. Where they differ, this file wins.
 20. **Link for the organiser (owner, 25 Dec 2026).**
     - Any office login makes a link that works once, for 15 or 20 minutes, 1 hour or 1 day, and sends
       it themselves (WhatsApp or copy). The app sends nothing. It can be ended before it is used.
-    - The organiser needs no login: kind, name, day, times, place (also "Use where I am now"), their
-      name and phone, what it is about. They see the member's name and nothing else of the office,
+    - The office chooses the kind of programme before it makes the link; the organiser only sees it
+      (owner, 25 Dec 2026). The name and phone asked for are those of the contact person of the
+      programme (coordinator), who need not be the one filling it in.
+    - "Use where I am now" is a round light icon beside the place field, on every form.
+    - The organiser needs no login: name, day, times, place (also "Use where I am now"), the contact
+      person and their phone, what it is about. They see the member's name and nothing else of the office,
       not even whether the time is free.
     - What they send is an invitation to decide, never a programme on the calendar. Never private.
-    - Only a hash of the link is kept. 30 tries a link, 20 sends a minute from one address.
+    - Only a hash of the link is kept. 30 tries a link. Switching a login off ends
+      its links.
+    - A place an organiser sent in is used for that invitation only, never for a later programme of the
+      same name, until the office edits it on the map.
+21. **Security page (phase 12, 25 Dec 2026).** Settings → Security: password, signed-in devices, two-step.
+    - Everybody sees the devices signed in with their own login and can sign one or all others out.
+    - Two-step sign-in is for the Global Admin, who turns it on (recommended, not forced): a code app,
+      and ten spare codes shown once. A code is asked at every sign-in; there is no "trust this device".
+    - Turning it off needs the password and a code. Lost phone and lost codes: `scripts/two-step-off.mjs`
+      on the server.
+    - 10 wrong codes lock the second step for 15 minutes. As the password was right, it is written in the
+      history, shown on the Security page and sent to the person's own Telegram chat.
