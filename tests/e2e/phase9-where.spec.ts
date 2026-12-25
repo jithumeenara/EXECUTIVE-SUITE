@@ -125,6 +125,8 @@ test("Delhi days: from a programme's place, by hand for several days, taken away
   for (const i of [0, 1, 2]) {
     await page.goto(`/calendar/${ist(n + i)}`);
     await page.getByRole("button", { name: "Take the Delhi mark away" }).click();
+    // Decision 44: taking something away asks in a popup first.
+    await page.getByRole("alertdialog", { name: "Remove this?" }).getByRole("button", { name: "OK" }).click();
     await expect(page.getByRole("button", { name: "Mark as Delhi day" })).toBeVisible();
   }
   clean();

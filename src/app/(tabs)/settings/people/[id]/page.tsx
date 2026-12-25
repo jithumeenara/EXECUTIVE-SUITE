@@ -33,7 +33,7 @@ export default signedIn(async function PersonPage({ params, user }: PageProps<"/
       <PageHeader title={p.name} leading={<BackLink href="/settings/people" label={t.common.back} />} />
       <PageBody>
         {p.active ? null : <p className="tag tag-off people-off">{w.off}</p>}
-        <PersonForm key={p.version} today={todayKey()} person={{ id: p.id, name: p.name, phone: openField(p.phoneSealed, FIELD.personPhone) ?? "", photo: photoUrl(p), mayPhoto: !p.userId || ga, drives: p.role === "driver", ownStaff: p.ownStaff, designation: p.designation ?? "", standIn: p.standIn, until: p.untilDay?.toISOString().slice(0, 10) ?? "", version: p.version }} />
+        <PersonForm today={todayKey()} person={{ id: p.id, name: p.name, phone: openField(p.phoneSealed, FIELD.personPhone) ?? "", photo: photoUrl(p), mayPhoto: !p.userId || ga, drives: p.role === "driver", ownStaff: p.ownStaff, designation: p.designation ?? "", standIn: p.standIn, until: p.untilDay?.toISOString().slice(0, 10) ?? "", version: p.version }} />
         {p.active ? (
           <>
             <SectionTitle>{w.telegram}</SectionTitle>

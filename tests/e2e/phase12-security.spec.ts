@@ -51,7 +51,10 @@ test("signed-in devices: one's own only, and a signed-out one is out at once", a
   // Somebody else's session id is not touched.
   const [ga] = await query<{ id: string }>(`INSERT INTO "session" ("id","token","userId","expiresAt","updatedAt") SELECT gen_random_uuid()::text, md5(random()::text), "id", (now() AT TIME ZONE 'UTC') + interval '1 hour', now() FROM "user" WHERE "role" = 'superadmin' RETURNING "id"`);
   // The request itself is changed: a value written into the page would be put back by React.
-  const own = await list.locator('input[name="id"]').first().inputValue();
+  // Decision 44: the sign-out asks in a popup first; the id sits in the popup's form.
+  await list.getByRole("button", { name: /Sign out/ }).first().click();
+  const ask = page.getByRole("alertdialog", { name: "Sign out there?" });
+  const own = await ask.locator('input[name="id"]').inputValue();
   let sent = false;
   await page.route("**/settings/security", async (route) => {
     const body = route.request().postDataBuffer()?.toString("latin1");
@@ -60,7 +63,7 @@ test("signed-in devices: one's own only, and a signed-out one is out at once", a
     return route.continue({ postData: Buffer.from(body.replaceAll(own, ga.id), "latin1") });
   });
   const answered = page.waitForResponse((r) => r.request().method() === "POST" && r.url().endsWith("/settings/security"));
-  await list.getByRole("button", { name: /Sign out/ }).first().click();
+  await ask.getByRole("button", { name: "OK" }).click();
   await answered;
   expect(sent).toBe(true);
   await page.unroute("**/settings/security");
