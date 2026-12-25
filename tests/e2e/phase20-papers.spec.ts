@@ -98,8 +98,16 @@ test("a new vehicle goes on to its papers: added once, renewed, opened, taken of
   await page.goto("/settings/people");
   await expect(page.getByRole("link", { name: new RegExp(name("car")) })).toContainText("Papers: over");
 
-  // Taken off after a question.
+  // Renewed by somebody else while the page was open: not taken off.
   await page.goto(`/settings/people/vehicle/${id}`);
+  await row(`UPDATE "vehicle_papers" SET "version" = "version" + 1 WHERE "vehicleId" = $1::uuid AND "kind" = 'pollution'`, [id]);
+  await page.getByRole("button", { name: "Take off: Pollution" }).click();
+  await page.getByRole("alertdialog", { name: "Remove this?" }).getByRole("button", { name: "OK" }).click();
+  await expect(page.locator(".form-answer.is-error:visible, [role=alert]:visible").first()).toBeVisible();
+  expect(await papers()).toHaveLength(3);
+
+  // Taken off after a question.
+  await page.reload();
   await page.getByRole("button", { name: "Take off: Pollution" }).click();
   expect(await papers()).toHaveLength(3);
   await page.getByRole("alertdialog", { name: "Remove this?" }).getByRole("button", { name: "OK" }).click();

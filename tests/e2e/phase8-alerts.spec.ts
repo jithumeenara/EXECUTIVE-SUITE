@@ -74,11 +74,14 @@ test("Global Admin: the bot, labels, limits; others are refused", async ({ brows
 
   await ga.goto("/settings/alerts");
   await expect(ga.getByText("Not reached by Telegram")).toBeVisible();
-  await ga.getByLabel(/Ask “Left yet\?”/).fill("2");
-  await ga.getByRole("button", { name: "Save", exact: true }).click();
+  // The time of the day's schedule has a form of its own on this page.
+  const left = ga.getByLabel(/Ask “Left yet\?”/);
+  const save = ga.locator("form").filter({ has: left }).getByRole("button", { name: "Save", exact: true });
+  await left.fill("2");
+  await save.click();
   await expect(ga.getByText("Give a whole number, or leave it empty.")).toBeVisible();
-  await ga.getByLabel(/Ask “Left yet\?”/).fill("20");
-  await ga.getByRole("button", { name: "Save", exact: true }).click();
+  await left.fill("20");
+  await save.click();
   await expect(ga.getByText("Saved.")).toBeVisible();
   clean();
 
