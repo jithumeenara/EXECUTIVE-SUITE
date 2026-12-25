@@ -33,7 +33,7 @@ test("greets, the clock runs, the figures are the database's, and Today is one t
   await expect(hero).toContainText(ist);
 
   const m = await one<{ a: string; p: string }>(`SELECT
-    (SELECT count(*) FROM "programmes" g, "members" m WHERE g."status" = 'attended' AND (g."invitation" IS NULL OR g."invitation" = 'accepted') AND ((g."startsAt" AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Kolkata')::date BETWEEN m."termFrom" AND m."termTo") AS "a",
+    (SELECT count(*) FROM "programmes" g, "member" m WHERE g."status" = 'attended' AND (g."invitation" IS NULL OR g."invitation" = 'accepted') AND ((g."startsAt" AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Kolkata')::date BETWEEN m."termFrom" AND m."termTo") AS "a",
     (SELECT count(*) FROM "todos" WHERE "doneAt" IS NULL) AS "p"`);
   await expect(tile(page, "Programmes attended")).toHaveText(inr(Number(m.a)));
   await expect(tile(page, "Promises to do")).toHaveText(inr(Number(m.p)));
