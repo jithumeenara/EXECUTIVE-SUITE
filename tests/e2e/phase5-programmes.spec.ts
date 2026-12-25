@@ -38,7 +38,7 @@ async function addProgramme(page: Page, v: { title: string; date: string; start:
   await page.getByLabel("Name of the programme").fill(v.title);
   if (v.invitedBy) await page.getByLabel("Invited by").fill(v.invitedBy);
   await page.getByLabel("Date").fill(v.date);
-  await page.getByLabel("Start").fill(v.start);
+  await page.locator("#start").fill(v.start);
   await expect(page.locator("#end")).toHaveCount(0);
   if (v.reach) await page.getByLabel("Be there by").fill(v.reach);
   if (v.place) await page.getByLabel("Place").fill(v.place);

@@ -307,6 +307,7 @@ test("a programme's place: the name as people say it and a pasted link, which a 
   await save();
   await expect(page.getByText("This is not a Google Maps link.")).toBeVisible();
   await expect(page.locator("#place")).toHaveValue(name("just past the bridge"));
+  await page.getByRole("alertdialog").getByRole("button", { name: "OK", exact: true }).click();
   await page.locator("#placeLink").fill(spot);
   await save();
   await expect.poll(async () => (await saved("bridge")).length).toBe(1);

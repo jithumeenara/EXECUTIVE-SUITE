@@ -25,7 +25,7 @@ test("times: opens on the chosen one, AM and PM, the same time follows the start
   await page.goto("/programmes/new");
   await page.locator("#title").fill(name("times"));
   await page.locator("#date").fill(`${YEAR}-03-03`);
-  const start = page.getByLabel("Official start");
+  const start = page.locator("#start");
   const reach = page.getByLabel("Be there by");
   await expect(start).toHaveValue("10:00 AM");
   await start.click();
@@ -78,7 +78,7 @@ test("types: added in the form and in Settings, renamed, taken off; old programm
     await page.getByText("+ Add a type").click();
     await save(page);
     await page.getByRole("alertdialog").getByRole("button", { name: "OK", exact: true }).click();
-    await page.getByLabel("Name of the type").fill(name("Festival"));
+    await page.getByRole("textbox", { name: "Name of the type" }).fill(name("Festival"));
   });
   const first = await got("festival");
   expect(first.type).toBe(name("Festival"));
@@ -88,11 +88,11 @@ test("types: added in the form and in Settings, renamed, taken off; old programm
 
   await page.goto("/settings/kinds");
   await page.getByRole("link", { name: "Add a type" }).click();
-  await page.getByLabel("Name of the type").fill(name("festival").toUpperCase());
+  await page.getByRole("textbox", { name: "Name of the type" }).fill(name("festival").toUpperCase());
   await page.getByRole("button", { name: "Add a type" }).click();
   await expect(page.getByText("This type is there already.")).toBeVisible();
   await page.goto(`/settings/kinds/${first.kind}`);
-  await page.getByLabel("Name of the type").fill(name("Utsavam"));
+  await page.getByRole("textbox", { name: "Name of the type" }).fill(name("Utsavam"));
   await page.getByRole("button", { name: "Save", exact: true }).dblclick();
   await page.waitForURL(/\/settings\/kinds$/);
   await expect(page.getByText(name("Utsavam"))).toBeVisible();

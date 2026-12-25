@@ -102,7 +102,7 @@ test("driver, vehicle and people go on until the evening; the first trip asks wh
   await page.goto("/programmes/new");
   await page.getByLabel("Name of the programme").fill(`Crew D ${tag}`);
   await page.getByLabel("Date").fill(day);
-  await page.getByLabel("Official start").fill("18:00");
+  await page.locator("#start").fill("18:00");
   await page.getByRole("button", { name: "Add", exact: true }).click();
   await page.waitForURL(/\/programmes\/[0-9a-f-]{36}$/);
   const d = page.url().split("/").pop()!;

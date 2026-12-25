@@ -25,7 +25,7 @@ test("a programme: the official start and the time to be there, no end", async (
     await page.goto("/programmes/new");
     await page.getByLabel("Name of the programme").fill(name);
     await page.getByLabel("Date").fill(day);
-    await page.getByLabel("Official start").fill(start);
+    await page.locator("#start").fill(start);
     await page.getByLabel("Be there by").fill(reach);
   };
 
@@ -35,7 +35,7 @@ test("a programme: the official start and the time to be there, no end", async (
   await page.getByRole("button", { name: "Add", exact: true }).click();
   await expect(refusal(page)).toHaveText("That is more than 6 hours from the start. Check the time.");
   await page.getByRole("button", { name: "OK", exact: true }).click();
-  await expect(page.getByLabel("Official start")).toHaveValue("10:00 AM");
+  await expect(page.locator("#start")).toHaveValue("10:00 AM");
   await page.getByLabel("Be there by").fill("09:30");
   await page.getByRole("button", { name: "Add", exact: true }).dblclick();
   await page.waitForURL(PAGE, { timeout: 45_000 });

@@ -67,14 +67,14 @@ test("every change of a programme and of a work can be read by an office login",
   const clean = noConsoleErrors(one);
   await one.goto("/programmes/new?date=2029-03-05");
   await one.getByLabel("Name of the programme").fill(`E2E history ${tag}`);
-  await one.getByLabel("Official start").fill("10:00");
+  await one.locator("#start").fill("10:00");
   await one.getByLabel("Contact person").fill(`E2E Contact ${tag}`);
   await one.getByLabel("Phone number").fill("9447012345");
   await one.locator(".prog-form > button[type=submit]").click();
   await expect.poll(async () => (await row(`SELECT "id" FROM "programmes" WHERE "title" = $1`, [`E2E history ${tag}`])).length, { timeout: 30_000 }).toBe(1);
   const id = String((await row(`SELECT "id" FROM "programmes" WHERE "title" = $1`, [`E2E history ${tag}`]))[0].id);
   await one.goto(`/programmes/${id}/edit`);
-  await one.getByLabel("Official start").fill("11:00");
+  await one.locator("#start").fill("11:00");
   await one.getByLabel("Phone number").fill("9447099999");
   await one.locator(".prog-form > button[type=submit]").click();
   await expect.poll(async () => (await row(`SELECT "version" FROM "programmes" WHERE "id" = $1::uuid`, [id]))[0].version, { timeout: 30_000 }).toBe(2);

@@ -28,7 +28,7 @@ async function add(page: Page, title: string, day: string, start: string, place 
   await page.goto("/programmes/new");
   await page.getByLabel("Name of the programme").fill(title);
   await page.getByLabel("Date").fill(day);
-  await page.getByLabel("Official start").fill(start);
+  await page.locator("#start").fill(start);
   if (place) await page.getByLabel("Place").fill(place);
   await page.getByRole("button", { name: "Add", exact: true }).click();
 }
@@ -150,7 +150,7 @@ test("home and office, a stay on a programme: the next days start there with the
   await page.getByText("Private", { exact: true }).click();
   await page.getByLabel("Name of the programme").fill(`E2E Secret ${tag}`);
   await page.getByLabel("Date").fill(ist(off + 4));
-  await page.getByLabel("Official start").fill("09:00");
+  await page.locator("#start").fill("09:00");
   await page.getByLabel("Place").fill(home);
   await page.getByRole("button", { name: "Add", exact: true }).click();
   await page.waitForURL(PAGE);
@@ -295,7 +295,7 @@ test("the programme form: a message over the page, and the file box", async ({ b
   // Left empty: every name at once; OK closes it and goes to the first field.
   await page.goto("/programmes/new");
   await page.getByLabel("Date").fill("");
-  await page.getByLabel("Official start").fill("");
+  await page.locator("#start").fill("");
   await page.getByRole("button", { name: "Add", exact: true }).click();
   await expect(popup(page)).toContainText("Name of the programme");
   await expect(popup(page)).toContainText("Date");
@@ -313,7 +313,7 @@ test("the programme form: a message over the page, and the file box", async ({ b
   await page.goto("/programmes/new");
   await page.getByLabel("Name of the programme").fill(b);
   await page.getByLabel("Date").fill(day);
-  await page.getByLabel("Official start").fill("10:30");
+  await page.locator("#start").fill("10:30");
   const file = page.getByLabel("Attachment", { exact: true });
   await file.setInputFiles({ name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("x") });
   await expect(page.locator(".fp [role=alert]")).toContainText("Use a photo");
