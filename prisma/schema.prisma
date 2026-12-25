@@ -249,6 +249,7 @@ model MemberBase {
   updatedBy   User?       @relation(fields: [updatedById], references: [id], onDelete: SetNull)
   startOf     Member[]
   nights      NightStay[]
+  staff       Person[]
 
   @@map("member_bases")
 }
@@ -284,7 +285,7 @@ model WhereMark {
   @@map("where_marks")
 }
 
-/// A day marked by hand as a Delhi day (a Parliament session).
+/// A Parliament day, marked by hand: the member is in Delhi.
 model DelhiDay {
   day       DateTime @id @db.Date
   byId      String?
@@ -492,6 +493,11 @@ model Person {
   /// Driving licence, only of somebody who drives: number sealed with FIELD.licence, and its last day.
   licenceSealed   String?
   licenceUntil    DateTime?       @db.Date
+  /// The home or office where they work, and whether they answer the phone there (one for each,
+  /// people_one_main_contact).
+  baseId          String?         @db.Uuid
+  base            MemberBase?     @relation(fields: [baseId], references: [id], onDelete: SetNull)
+  mainContact     Boolean         @default(false)
   /// Only without a login: with one the photo is on the login (user.photoKey), one for each person.
   photoKey        String?
   photoType       String?

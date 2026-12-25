@@ -9,10 +9,10 @@ import { Parliament } from "@/components/where-now";
 import { useT } from "@/i18n/client";
 
 /**
- * The day's Delhi mark. By a programme's place it stands by itself; a day without one is marked by
- * hand, and several days at once for a Parliament session. Not shown for a member of the assembly.
+ * A Parliament day: added by hand, a whole session at once, and taken away one by one. The member
+ * is in Delhi that day. Not shown for a member of the assembly.
  */
-export function DelhiDay({ date, mark }: { date: string; mark: "hand" | "place" | null }) {
+export function DelhiDay({ date, mark }: { date: string; mark: "hand" | null }) {
   const t = useT();
   const w = t.where;
   const [open, setOpen] = useState(false);
@@ -21,11 +21,9 @@ export function DelhiDay({ date, mark }: { date: string; mark: "hand" | "place" 
       <div className="delhi-day">
         <Parliament />
         <span>{w.delhiDay}</span>
-        {mark === "hand" ? (
-          <AskForm action={markDelhiDays} ask={t.ask.remove} about={w.delhiDay} values={{ from: date, until: date, on: "0" }} label={w.delhiRemove} className="icon-btn is-remove press">
-            <Icon name="remove" />
-          </AskForm>
-        ) : null}
+        <AskForm action={markDelhiDays} ask={t.ask.remove} about={w.delhiDay} values={{ from: date, until: date, on: "0" }} label={w.delhiRemove} className="icon-btn is-remove press">
+          <Icon name="remove" />
+        </AskForm>
       </div>
     );
   return (
@@ -36,7 +34,7 @@ export function DelhiDay({ date, mark }: { date: string; mark: "hand" | "place" 
       </button>
       <Sheet open={open} onClose={() => setOpen(false)} label={w.delhiMark}>
         <h2 className="sheet-title">{w.delhiMark}</h2>
-        <ActionForm action={markDelhiDays} submit={w.delhiSave} working={w.saving}>
+        <ActionForm action={markDelhiDays} submit={w.delhiSave} working={w.saving} keep>
           <div className="two">
             <Field label={w.from} htmlFor="from">
               <TextInput name="from" type="date" defaultValue={date} required />
@@ -45,6 +43,10 @@ export function DelhiDay({ date, mark }: { date: string; mark: "hand" | "place" 
               <TextInput name="until" type="date" defaultValue={date} required />
             </Field>
           </div>
+          <label className="fs-check">
+            <input type="checkbox" name="weekdays" value="1" defaultChecked />
+            <span>{w.weekdays}</span>
+          </label>
         </ActionForm>
       </Sheet>
     </>

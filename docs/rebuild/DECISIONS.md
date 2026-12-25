@@ -400,3 +400,18 @@ These add to `REBUILD.md`. Where they differ, this file wins.
     the place of the old one. Somebody who drives, a guest too, has a licence number (sealed, never in the history)
     and its last day; both go when they no longer drive or are deleted. Within 30 days of a last day, and when it
     is over, the list says so. Every office login. No message is sent about it yet (`src/server/vehicle-papers.ts`).
+56. **A picture for every state (owner, 25 Dec 2026).** Each state and union territory has its own small drawing
+    (`src/components/state-icon.tsx`; Kerala keeps the Kathakali face, a Parliament day the Parliament building). The
+    picture at the top right and the one on each date of the calendar change by themselves with the schedule: places
+    of programmes, where flights and trains arrive, a night's stay, "now in ..." said by the office, Parliament days
+    (`dayStates`, `src/lib/day-states.ts`). A private programme gives no state away, and a member of the assembly
+    never sees Delhi. The name is always said with the picture.
+57. **The calendar shows the chosen date's schedule under the month (owner, 25 Dec 2026).** A tap on a date
+    shows it at once, without a new page; the corner arrows open that date alone on the full screen, where a swipe
+    goes to the next or the previous date. The add button takes the chosen date along (`MonthBoard`).
+58. **Parliament days, and who works at which office (owner, 25 Dec 2026).** For a member of Parliament a session is
+    added from the calendar, without Saturdays and Sundays unless wanted (the days marked "Delhi" before are these
+    days now). The night before such a day is taken as spent at the home or office in Delhi unless another is chosen.
+    Everybody under People may have an office from "Homes and offices", and each office one main contact
+    (`people.baseId`, `mainContact`): shown with a call button on days in Delhi, whose staff also come first in the
+    lists of drivers and people. An office taken off the list leaves its staff without one.

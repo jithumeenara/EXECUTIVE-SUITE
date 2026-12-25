@@ -4,12 +4,15 @@ import { Icon } from "@/components/ui/icons";
 import { ListBox, ListRow } from "@/components/ui/list-box";
 import { BackLink, Empty, Note, PageBody, PageHeader } from "@/components/ui/page";
 import { getDictionary } from "@/i18n/server";
+import { fmt } from "@/i18n/format";
+import { prisma } from "@/lib/db";
 import { getBases } from "@/server/stays";
 import "@/app/fund-settings.css";
 
 // Settings → homes and offices, one or more of each: from where a day starts (DECISIONS 28, 47).
 export default signedIn(async function BasesPage() {
   const [t, bases] = await Promise.all([getDictionary(), getBases()]);
+  const contacts = new Map((await prisma.person.findMany({ where: { mainContact: true, active: true }, select: { name: true, baseId: true } })).map((p) => [p.baseId, p.name]));
   const w = t.stay;
   return (
     <>
@@ -32,7 +35,7 @@ export default signedIn(async function BasesPage() {
                         {b.id === bases.usual.base?.id ? <span className="tag">{w.usualTag}</span> : null}
                       </>
                     }
-                    note={b.place.latitude === null ? `${b.place.name} · ${w.noPosition}` : b.place.name}
+                    note={[b.place.name, b.place.latitude === null ? w.noPosition : null, contacts.has(b.id) ? fmt(w.contact, { name: contacts.get(b.id)! }) : null].filter(Boolean).join(" · ")}
                   />
                 ))}
               </ListBox>

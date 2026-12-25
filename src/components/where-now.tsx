@@ -4,12 +4,15 @@ import Link from "next/link";
 import { useActionState, useState } from "react";
 import { sayWhere } from "@/app/(tabs)/where-actions";
 import { Answer, QuickForm } from "@/components/form";
+import { StateIcon } from "@/components/state-icon";
 import { Sheet } from "@/components/ui/sheet";
 import { useT } from "@/i18n/client";
 import { fmt } from "@/i18n/format";
+import type { Spot } from "@/lib/day-states";
+import type { StateCode } from "@/lib/state-names";
 
 // "Where now" (REBUILD.md section 9): Kerala = Kathakali face, Parliament = the building, another
-// state = a pin with its name, not known = a faded pin. A tap opens a sheet with the place, when it
+// state = its own picture (state-icon.tsx) with its name, not known = a faded pin. A tap opens a sheet with the place, when it
 // was known and the next programme. The two drawings are the prototype's (calendar.html).
 // Shown only after sign-in; for an MLA nothing about Delhi appears.
 
@@ -19,6 +22,8 @@ export interface Where {
   kind: WhereKind;
   /** The state's name, only for kind "state". */
   state?: string;
+  /** Its code, for its picture. */
+  code?: StateCode;
   /** The place as written; empty when a person only said the state, or nothing is known. */
   place: string;
   /** When it was known, already in words; empty when nothing is known. */
@@ -86,9 +91,16 @@ function Pin({ faded, className }: { faded?: boolean; className?: string }) {
   );
 }
 
-function Picture({ kind, className }: { kind: WhereKind; className?: string }) {
-  if (kind === "kerala") return <Kathakali className={className} />;
-  if (kind === "parliament" || kind === "delhi") return <Parliament className={className} />;
+/** The picture of a state, or of the Parliament ("PARL"). The name is always said beside it. */
+export function SpotIcon({ spot, className }: { spot: Spot; className?: string }) {
+  if (spot === "KL") return <Kathakali className={className} />;
+  if (spot === "PARL") return <Parliament className={className} />;
+  return <StateIcon code={spot} className={className} />;
+}
+
+function Picture({ kind, code, className }: { kind: WhereKind; code?: StateCode; className?: string }) {
+  const spot: Spot | undefined = kind === "kerala" ? "KL" : kind === "parliament" ? "PARL" : kind === "delhi" ? "DL" : kind === "state" ? code : undefined;
+  if (spot) return <SpotIcon spot={spot} className={className} />;
   return <Pin faded={kind === "unknown"} className={className} />;
 }
 
@@ -103,13 +115,13 @@ export function WhereNow({ where }: { where: Where }) {
   return (
     <>
       <button type="button" className={`where-now press wn-${where.kind}`} aria-label={fmt(w.open, { where: title })} onClick={() => setOpen(true)}>
-        <Picture kind={where.kind} />
+        <Picture kind={where.kind} code={where.code} />
         {known ? <span className="wn-live" aria-hidden="true" /> : null}
       </button>
       <Sheet open={open} onClose={() => setOpen(false)} label={title}>
         {open ? (
           <div className="wn-sheet">
-            <Picture kind={where.kind} className="wn-big" />
+            <Picture kind={where.kind} code={where.code} className="wn-big" />
             <h2>{title}</h2>
             <p>
               {line}

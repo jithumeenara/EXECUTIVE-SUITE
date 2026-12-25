@@ -8,7 +8,7 @@ import { actorOf, authorize } from "@/lib/authz";
 import { prisma } from "@/lib/db";
 import { isUuid } from "@/lib/ids";
 import { BASE_LABEL_MAX, isBaseKind, isStayKind, nightsOf, type StayKind } from "@/lib/stay-rules";
-import { todayKey } from "@/lib/time";
+import { addDaysKey, todayKey } from "@/lib/time";
 import { audit } from "@/server/audit";
 import { endBase, saveBase } from "@/server/bases";
 import { guarded } from "@/server/guarded";
@@ -92,7 +92,9 @@ export async function saveStay(_: ActionState, form: FormData): Promise<ActionRe
       if (others.length && text(form, "anyway", 1) !== "1") return { ok: false as const, say: "stayTaken" as const, confirm: true, lines: others.map((r) => dmy(r.night.toISOString().slice(0, 10))) };
       const before = others.length ? { nightsReplaced: others.map((r) => r.night.toISOString().slice(0, 10)) } : undefined;
       const range = nights.length > 1 ? `nights ${nights[0]} to ${nights[nights.length - 1]}` : `night of ${night}`;
-      if (!away && (member.startBaseId ? baseId === member.startBaseId : !baseId && kind === member.dayStart)) {
+      // Before a Parliament day the usual is Delhi, so the choice itself is kept.
+      const sitting = await tx.delhiDay.count({ where: { day: { in: nights.map((n) => new Date(`${addDaysKey(n, 1)}T00:00:00Z`)) } } });
+      if (!away && !sitting && (member.startBaseId ? baseId === member.startBaseId : !baseId && kind === member.dayStart)) {
         // As usual again: nothing needs to be kept.
         const { count } = await tx.nightStay.deleteMany({ where: { night: { in: days } } });
         if (count) await audit(tx, actorOf(user), "app", { action: "stay.usual", entityType: "stay", entityId: night, summary: `Stay for the ${range}: as usual (${kind})`, before });

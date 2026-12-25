@@ -97,7 +97,7 @@ test("worked out from what was attended; a private programme is never used; work
   clean();
 });
 
-test("Delhi days: from a programme's place, by hand for several days, taken away again", async ({ browser }) => {
+test("Parliament days: from a programme's place, by hand for several days, taken away again", async ({ browser }) => {
   test.setTimeout(300_000);
   const page = await signedInPage(browser, "one");
   const clean = noConsoleErrors(page);
@@ -106,28 +106,33 @@ test("Delhi days: from a programme's place, by hand for several days, taken away
   while (Number(ist(n).slice(8)) > 24 || (await query(`SELECT 1 FROM "delhi_days" WHERE "day" BETWEEN $1::date AND $2::date`, [ist(n), ist(n + 3)])).length) n++;
   const cell = (k: string) => page.locator(`.cal-cell[href="/calendar/${k}"]`);
   await page.goto(`/calendar/${ist(n)}`);
-  await page.getByRole("button", { name: "Mark as Delhi day" }).click();
+  await page.getByRole("button", { name: "Add Parliament days" }).click();
+  await page.getByLabel("Leave out Saturdays and Sundays").uncheck();
   await page.getByLabel("Until").fill(ist(n + 90));
-  await page.getByRole("button", { name: "Mark", exact: true }).click();
+  await page.getByRole("button", { name: "Add", exact: true }).click();
   await expect(page.locator(".form-answer.is-error")).toContainText("at most 62");
+  await page.getByRole("alertdialog").getByRole("button", { name: "OK", exact: true }).click();
   await page.getByLabel("Until").fill(ist(n + 2));
-  await page.getByRole("button", { name: "Mark", exact: true }).dblclick();
-  await expect(page.locator(".delhi-day")).toContainText("Delhi day");
+  await page.getByRole("button", { name: "Add", exact: true }).dblclick();
+  await expect(page.locator(".delhi-day")).toContainText("Parliament day");
   expect(await query(`SELECT 1 FROM "delhi_days" WHERE "day" BETWEEN $1::date AND $2::date`, [ist(n), ist(n + 3)])).toHaveLength(3);
   await attended(`E2E Where ${tag} Delhi meeting`, "official", 28.63, 77.22, n + 3, "planned");
   await page.goto(`/calendar?m=${ist(n).slice(0, 7)}`);
-  for (const i of [0, 1, 2, 3]) await expect(cell(ist(n + i)).locator(".cal-delhi")).toHaveCount(1);
-  await expect(cell(ist(n))).toHaveAttribute("aria-label", /Delhi day/);
-  // By a programme's place it cannot be taken away by hand.
+  for (const i of [0, 1, 2]) await expect(cell(ist(n + i)).locator(".cal-delhi")).toHaveCount(1);
+  await expect(cell(ist(n))).toHaveAttribute("aria-label", /Parliament/);
+  // Only a programme in Delhi: the state's own picture, and nothing to take away by hand.
+  await expect(cell(ist(n + 3)).locator("[data-state=DL]")).toHaveCount(1);
+  await expect(cell(ist(n + 3))).toHaveAttribute("aria-label", /Delhi/);
   await page.goto(`/calendar/${ist(n + 3)}`);
-  await expect(page.locator(".delhi-day")).toHaveCount(1);
-  await expect(page.getByRole("button", { name: "Take the Delhi mark away" })).toHaveCount(0);
+  await expect(page.locator(".day-where")).toContainText("Delhi");
+  await expect(page.locator(".delhi-day")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Take the Parliament day away" })).toHaveCount(0);
   for (const i of [0, 1, 2]) {
     await page.goto(`/calendar/${ist(n + i)}`);
-    await page.getByRole("button", { name: "Take the Delhi mark away" }).click();
+    await page.getByRole("button", { name: "Take the Parliament day away" }).click();
     // Decision 44: taking something away asks in a popup first.
     await page.getByRole("alertdialog", { name: "Remove this?" }).getByRole("button", { name: "OK" }).click();
-    await expect(page.getByRole("button", { name: "Mark as Delhi day" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Add Parliament days" })).toBeVisible();
   }
   clean();
 });
@@ -144,12 +149,12 @@ test("a member of the assembly: nothing about Delhi, and the server refuses it",
   const before = await marks();
   const old = await page.context().newPage();
   await old.goto(`/calendar/${day}`);
-  await old.getByRole("button", { name: "Mark as Delhi day" }).click();
+  await old.getByRole("button", { name: "Add Parliament days" }).click();
   await setPost("MLA");
   try {
     await page.getByRole("button", { name: "Parliament", exact: true }).click();
     await expect(page.locator(".wn-sheet .form-answer.is-error")).toBeVisible();
-    await old.getByRole("button", { name: "Mark", exact: true }).click();
+    await old.getByRole("button", { name: "Add", exact: true }).click();
     await expect(old.locator(".form-answer.is-error")).toBeVisible();
     expect(await marks()).toBe(before);
     expect(await query(`SELECT 1 FROM "delhi_days" WHERE "day" = $1::date`, [day])).toHaveLength(0);

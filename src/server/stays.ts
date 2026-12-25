@@ -1,5 +1,9 @@
 import "server-only";
 import { prisma } from "@/lib/db";
+import { showsDelhi } from "@/lib/term";
+import { addDaysKey } from "@/lib/time";
+import { getMember } from "@/server/member";
+import { baseRegion } from "@/server/where";
 import { isBaseKind, isStayKind, nightBefore, type BaseKind, type StayKind } from "@/lib/stay-rules";
 
 // The member's homes and offices (one or more of each, DECISIONS 47), and where they sleep a night
@@ -45,6 +49,13 @@ export async function getBases(): Promise<Bases | null> {
 /** The home or office of a night: the one noted, else the first of that kind. */
 const baseOf = (bases: Bases, kind: BaseKind, id: string | null) => (id ? bases.all.find((b) => b.id === id) : undefined) ?? bases.list.find((b) => b.kind === kind) ?? null;
 
+/** The home in Delhi, else the office there; never for a member of the assembly. */
+async function delhiBase(bases: Bases): Promise<Base | null> {
+  const member = await getMember();
+  if (!member || !showsDelhi(member.post)) return null;
+  return bases.list.find((b) => baseRegion({ label: b.label, place: { ...b.place, address: null } })?.state === "DL") ?? null;
+}
+
 export interface StayView {
   night: string;
   kind: StayKind;
@@ -64,10 +75,13 @@ export interface StayView {
 
 /** Where the night `night` is spent; null before the member is filled in. */
 export async function stayOf(night: string): Promise<StayView | null> {
-  const [bases, row] = await Promise.all([getBases(), prisma.nightStay.findUnique({ where: { night: new Date(`${night}T00:00:00Z`) }, include: { place } })]);
+  const [bases, sitting, row] = await Promise.all([getBases(), prisma.delhiDay.findUnique({ where: { day: new Date(`${addDaysKey(night, 1)}T00:00:00Z`) }, select: { day: true } }), prisma.nightStay.findUnique({ where: { night: new Date(`${night}T00:00:00Z`) }, include: { place } })]);
   if (!bases) return null;
-  const kind: StayKind = row && isStayKind(row.kind) ? row.kind : bases.usual.kind;
-  const base = kind === "away" ? null : row ? baseOf(bases, kind, row.baseId) : bases.usual.base;
+  // The night before a Parliament day is spent in Delhi, unless somebody says otherwise.
+  const there = !row && sitting ? await delhiBase(bases) : null;
+  const usual = there ? { kind: there.kind, base: there } : bases.usual;
+  const kind: StayKind = row && isStayKind(row.kind) ? row.kind : usual.kind;
+  const base = kind === "away" ? null : row ? baseOf(bases, kind, row.baseId) : usual.base;
   const at = kind === "away" ? (row?.place ?? null) : (base?.place ?? null);
   return { night, kind, name: kind === "away" ? (at?.name ?? null) : base?.label || null, base, place: at, note: row?.note ?? null, usual: !row, noPosition: at === null || at.latitude === null || at.longitude === null, version: row?.updatedAt.toISOString() ?? "", bases };
 }

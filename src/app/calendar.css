@@ -86,24 +86,116 @@
     width: 5px;
     height: 5px;
   }
-  /* Delhi day: the small Parliament building at the corner of the date. */
+  /* The state of a day: its small picture at the corner of the date. */
+  .cal-spot,
+  .cal-key {
+    width: 17px;
+    height: 17px;
+    flex: none;
+  }
   .cal-delhi {
-    width: 16px;
-    height: 16px;
     color: var(--delI);
   }
   .cal-delhi line,
   .cal-delhi path {
     stroke-width: 6;
   }
-  .cal-cell .cal-delhi {
+  .cal-cell .cal-spot {
     position: absolute;
     top: 0;
-    left: calc(50% + 8px);
+    left: calc(50% + 7px);
     border-radius: 50%;
-    background: var(--del);
-    padding: 1px;
+    background: var(--bg);
     box-shadow: 0 0 0 2px var(--bg);
+  }
+  /* The date whose schedule stands below. */
+  .cal-cell.is-day b {
+    outline: 2px solid var(--red);
+    outline-offset: 2px;
+  }
+  .cal-day {
+    border-top: 1px solid var(--line);
+    padding-top: 6px;
+  }
+  .cal-day-head {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 56px;
+    font-weight: 400;
+  }
+  .cal-day-head > span:first-child {
+    flex: 1;
+    min-width: 0;
+  }
+  .cal-day-head b {
+    display: block;
+    font-size: 18px;
+    font-weight: 700;
+    line-height: 1.25;
+    font-variant-numeric: tabular-nums;
+  }
+  .cal-day-head small {
+    font-size: 13px;
+    color: var(--mute);
+  }
+  .cal-day-where {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    max-width: 50%;
+  }
+  .cal-day-where .pic {
+    width: 26px;
+    height: 26px;
+    flex: none;
+  }
+  .cal-day-list {
+    animation: cal-day-in 200ms var(--ease-out) both;
+  }
+  .cal-day-list .delhi-add,
+  .cal-day-list .delhi-day {
+    margin-top: 12px;
+  }
+  @keyframes cal-day-in {
+    from {
+      opacity: 0;
+      transform: translateY(6px);
+    }
+  }
+  .day-where {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 14px;
+    margin-bottom: 12px;
+    font-size: 15px;
+    font-weight: 600;
+  }
+  .day-where span {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .day-where .pic {
+    width: 30px;
+    height: 30px;
+  }
+  .delhi-who a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+  .day-body > .stay-row .btn-call {
+    flex: none;
+    width: auto;
+    margin: 0;
+    padding: 0 16px;
+    color: inherit;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .cal-day-list {
+      animation: none;
+    }
   }
   .delhi-day,
   .delhi-add {
@@ -184,7 +276,7 @@
     font-size: 13px;
     color: var(--mute);
   }
-  .cal-days .cal-delhi {
+  .cal-days .cal-spot {
     top: 20px;
   }
   .cal-week {

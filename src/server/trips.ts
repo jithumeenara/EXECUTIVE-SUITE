@@ -8,10 +8,15 @@ import { markFrom, MARK_UNTIL_HOURS, nextStep, overlaps, type PersonRole, type T
 import { dueAt, fromAt } from "@/lib/programme-rules";
 import type { BaseKind, StayKind } from "@/lib/stay-rules";
 import { getBases, startOf } from "@/server/stays";
+import { baseRegion, dayStates } from "@/server/where";
+import { inDelhi } from "@/lib/day-states";
 import { BUFFER_MIN, dayAnalysis } from "@/server/programme-plan";
 
 // What the programme page shows under "യാത്ര" (app-18), and the choices of the sheet (app-19).
 // The travel time comes from the same day plan as the clash check, so both always agree.
+
+/** Where somebody works, for the order of the pickers on a day in Delhi. */
+const BASE = { select: { label: true, place: { select: { name: true, address: true, latitude: true, longitude: true } } } } as const;
 
 export interface Choice {
   id: string;
@@ -137,15 +142,20 @@ export async function tripView(programmeId: string, now: Date): Promise<TripView
   }
 
   const [drivers, vehicles, everyone] = await Promise.all([
-    prisma.person.findMany({ where: { OR: [{ active: true, role: "driver" }, ...(t?.driverId ? [{ id: t.driverId }] : [])] }, select: { id: true, name: true, role: true }, orderBy: { name: "asc" } }),
+    prisma.person.findMany({ where: { OR: [{ active: true, role: "driver" }, ...(t?.driverId ? [{ id: t.driverId }] : [])] }, select: { id: true, name: true, role: true, base: BASE }, orderBy: { name: "asc" } }),
     prisma.vehicle.findMany({ where: { OR: [{ active: true }, ...(t?.vehicleId ? [{ id: t.vehicleId }] : [])] }, select: { id: true, name: true, defaultDriverId: true }, orderBy: { name: "asc" } }),
     prisma.person.findMany({
       // The member's own login is not somebody who goes along.
       where: { NOT: { user: { is: { alertLabel: "executive" } } }, OR: [{ active: true }, ...(t && t.people.length ? [{ id: { in: t.people.map((x) => x.personId) } }] : [])] },
-      select: { id: true, name: true, role: true },
+      select: { id: true, name: true, role: true, base: BASE },
       orderBy: [{ role: "asc" }, { name: "asc" }],
     }),
   ]);
+
+  // On a day in Delhi the staff of the office there come first.
+  const away = inDelhi((await dayStates(dateKey, dateKey)).get(dateKey));
+  const there = (x: { base: Parameters<typeof baseRegion>[0] | null }) => (away && x.base && baseRegion(x.base)?.state === "DL" ? 0 : 1);
+  const thereFirst = (a: { base: Parameters<typeof baseRegion>[0] | null }, b: typeof a) => there(a) - there(b);
 
   // Is the driver on another trip at the same time (from leaving until that programme ends)?
   const driverBusy: (string | null)[] = [];
@@ -199,9 +209,9 @@ export async function tripView(programmeId: string, now: Date): Promise<TripView
       return landing !== null && landing > due.getTime() - BUFFER_MIN * 60_000 ? new Date(landing) : null;
     })(),
     choices: {
-      drivers: drivers.map((d) => ({ ...d, role: d.role as PersonRole })),
+      drivers: drivers.sort(thereFirst).map((d) => ({ id: d.id, name: d.name, role: d.role as PersonRole })),
       vehicles: vehicles.map((v) => ({ id: v.id, name: v.name, driverId: v.defaultDriverId })),
-      people: everyone.map((d) => ({ ...d, role: d.role as PersonRole })),
+      people: everyone.sort(thereFirst).map((d) => ({ id: d.id, name: d.name, role: d.role as PersonRole })),
     },
   };
 }

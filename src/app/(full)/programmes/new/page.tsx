@@ -10,7 +10,7 @@ import { toChoose } from "@/lib/kinds";
 import { kindRows } from "@/server/kinds";
 import { ProgrammeForm } from "../programme-form";
 
-const BACK = /^\/(calendar(\/\d{4}-\d{2}-\d{2})?|programmes|)$/;
+const BACK = /^\/(calendar(\/\d{4}-\d{2}-\d{2}|\?m=\d{4}-\d{2}&d=\d{4}-\d{2}-\d{2})?|programmes|)$/;
 
 /** Add a programme, or an invitation (?invitation=1). A day can be given: ?date=YYYY-MM-DD. */
 export default signedIn(async function NewProgramme({ searchParams }: PageProps<"/programmes/new">) {

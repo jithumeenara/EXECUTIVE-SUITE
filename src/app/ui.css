@@ -1631,6 +1631,25 @@
     height: 34px;
     animation: wn-in 420ms var(--ease-out) both;
   }
+  /* A state's picture (state-icon.tsx): a white drawing on its coloured disc. */
+  .state-pic g {
+    fill: #fff;
+  }
+  .state-pic .ln {
+    fill: none;
+    stroke: #fff;
+    stroke-width: 5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .state-pic .cut {
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 4;
+  }
+  .state-pic .cutf {
+    fill: currentColor;
+  }
   .pin.faded {
     opacity: 0.35;
   }

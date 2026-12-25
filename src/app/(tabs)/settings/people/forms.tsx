@@ -24,6 +24,8 @@ export interface PersonValues {
   until: string;
   licence: string;
   licenceUntil: string;
+  base: string;
+  mainContact: boolean;
   version: number;
 }
 
@@ -43,7 +45,7 @@ function Tick({ name, label, hint, checked, onChange }: { name: string; label: s
 }
 
 /** One form for everybody (DECISIONS 36): what is ticked opens its own fields. `mayLogin`: the Global Admin, when adding. */
-export function PersonForm({ person, mayLogin = false, executiveTaken = false, today }: { person?: PersonValues; mayLogin?: boolean; executiveTaken?: boolean; today: string }) {
+export function PersonForm({ person, mayLogin = false, executiveTaken = false, today, bases }: { person?: PersonValues; /** The homes and offices, to choose where they work. */ bases: { id: string; name: string }[]; mayLogin?: boolean; executiveTaken?: boolean; today: string }) {
   const t = useT();
   const w = t.people;
   const photoOf = t.profile.photoLater;
@@ -51,6 +53,8 @@ export function PersonForm({ person, mayLogin = false, executiveTaken = false, t
   const [own, setOwn] = useState(person?.ownStaff ?? false);
   const [standIn, setStandIn] = useState(person?.standIn ?? false);
   const [login, setLogin] = useState(false);
+  const [base, setBase] = useState(person?.base ?? "");
+  const [main, setMain] = useState(person?.mainContact ?? false);
   return (
     <ActionForm action={sendPerson} submit={person ? w.save : w.addPerson} working={w.saving} className="form-card" keep>
       {person ? (
@@ -86,6 +90,19 @@ export function PersonForm({ person, mayLogin = false, executiveTaken = false, t
           </Field>
         </>
       ) : null}
+      {bases.length ? (
+        <Field label={w.base} htmlFor="base" hint={w.baseHint}>
+          <select id="base" name="base" value={base} onChange={(e) => setBase(e.target.value)} aria-describedby="base-hint">
+            <option value="">{w.baseNone}</option>
+            {bases.map((b) => (
+              <option key={b.id} value={b.id}>
+                {b.name}
+              </option>
+            ))}
+          </select>
+        </Field>
+      ) : null}
+      {base ? <Tick name="mainContact" label={w.mainContact} hint={w.mainContactHint} checked={main} onChange={setMain} /> : null}
       <Tick name="ownStaff" label={w.ownStaff} hint={w.ownStaffHint} checked={own} onChange={setOwn} />
       {own ? (
         <Field label={w.designation} htmlFor="designation" hint={w.designationHint}>

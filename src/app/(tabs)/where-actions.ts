@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { done, refuse, type ActionResult, type ActionState } from "@/lib/action-result";
 import { actorOf, authorize } from "@/lib/authz";
 import { prisma } from "@/lib/db";
+import { isWeekend } from "@/lib/day-states";
 import { STATE_CODES, stateName, type StateCode } from "@/lib/state-names";
 import { showsDelhi } from "@/lib/term";
 import { addDaysKey, parseDateKey, todayKey } from "@/lib/time";
@@ -12,7 +13,7 @@ import { audit } from "@/server/audit";
 import { guarded } from "@/server/guarded";
 import { getMember } from "@/server/member";
 
-// The Kerala / Delhi icon: one tap corrects it, and Delhi days are marked in the calendar. Every
+// The Kerala / Delhi icon: one tap corrects it, and Parliament days are added in the calendar. Every
 // office login may. For a member of the assembly nothing about Delhi is taken.
 
 const text = (f: FormData, k: string) => {
@@ -42,7 +43,7 @@ export async function sayWhere(_: ActionState, form: FormData): Promise<ActionRe
   return r;
 }
 
-/** Marks days as Delhi days, or takes the mark away (`on` = "0"). */
+/** Adds Parliament days, or takes the mark away (`on` = "0"). */
 export async function markDelhiDays(_: ActionState, form: FormData): Promise<ActionResult> {
   const r = await guarded(async () => {
     const user = await authorize();
@@ -54,10 +55,13 @@ export async function markDelhiDays(_: ActionState, form: FormData): Promise<Act
     const today = todayKey();
     if (!parseDateKey(from) || !parseDateKey(until) || until < from || until > addDaysKey(from, MAX_DELHI_DAYS - 1) || from < addDaysKey(today, -DELHI_REACH_DAYS) || until > addDaysKey(today, DELHI_REACH_DAYS)) return refuse("delhiDaysWrong", ["until"]);
     const days: Date[] = [];
-    for (let d = from; d <= until; d = addDaysKey(d, 1)) days.push(new Date(`${d}T00:00:00Z`));
+    // A session leaves out Saturdays and Sundays; one day chosen by itself may be one.
+    const weekdays = on && until > from && text(form, "weekdays") === "1";
+    for (let d = from; d <= until; d = addDaysKey(d, 1)) if (!weekdays || !isWeekend(d)) days.push(new Date(`${d}T00:00:00Z`));
+    if (!days.length) return refuse("delhiDaysWrong", ["until"]);
     await prisma.$transaction(async (tx) => {
       const { count } = on ? await tx.delhiDay.createMany({ data: days.map((day) => ({ day, byId: user.id })), skipDuplicates: true }) : await tx.delhiDay.deleteMany({ where: { day: { in: days } } });
-      if (count) await audit(tx, actorOf(user), "app", { action: on ? "delhi.mark" : "delhi.unmark", entityType: "where", entityId: from, summary: `Delhi ${from === until ? from : `${from} to ${until}`}: ${on ? "marked" : "mark taken away"}`, after: { days: count } });
+      if (count) await audit(tx, actorOf(user), "app", { action: on ? "delhi.mark" : "delhi.unmark", entityType: "where", entityId: from, summary: `Parliament days ${from === until ? from : `${from} to ${until}`}: ${on ? "marked" : "mark taken away"}`, after: { days: count } });
     });
     return done("saved");
   });

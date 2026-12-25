@@ -26,7 +26,8 @@ export async function submitPerson(_: ActionState, form: FormData): Promise<Acti
   const r = await guarded(async () => {
     const user = await authorize();
     const id = str(form, "id");
-    if (id && !Uuid.safeParse(id).success) return refuse("invalid");
+    const base = str(form, "base");
+    if ((id && !Uuid.safeParse(id).success) || (base && !Uuid.safeParse(base).success)) return refuse("invalid");
     const on = (k: string) => form.get(k) === "1";
     const r = await savePerson(user, {
       id: id || undefined,
@@ -40,6 +41,8 @@ export async function submitPerson(_: ActionState, form: FormData): Promise<Acti
       until: str(form, "until"),
       licence: str(form, "licence"),
       licenceUntil: str(form, "licenceUntil"),
+      base,
+      mainContact: on("mainContact"),
       version: str(form, "version"),
       photo: form.get("file"),
       login: !id && on("login") ? loginOf(form) : undefined,

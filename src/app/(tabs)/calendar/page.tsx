@@ -6,22 +6,27 @@ import { AddButton } from "@/components/ui/add-button";
 import { Arrow, Icon } from "@/components/ui/icons";
 import { PageHeader } from "@/components/ui/page";
 import { StatusDot, StatusIcon, statusClass, type Status } from "@/components/ui/status";
-import { LineCard } from "@/components/ui/tint-card";
-import { Parliament } from "@/components/where-now";
+import { DayMark, MonthBoard, type BoardDay } from "@/components/month-board";
+import { Timeline, TimelineItem } from "@/components/ui/timeline";
+import { SpotIcon } from "@/components/where-now";
 import { getDictionary, getLocale } from "@/i18n/server";
-import { clock12, dmy, fmt, halfDay } from "@/i18n/format";
+import { clock12, clockWords, dmy, fmt, halfDay } from "@/i18n/format";
 import { addMonths, dayDots, isMonth, monthGrid, monthOf, weekDays, weekStart, weekday } from "@/lib/calendar";
-import { durationText } from "@/lib/issue-text";
+import { cardStatusText, placeLine } from "@/lib/card-words";
+import { type Spot } from "@/lib/day-states";
+import { stateName } from "@/lib/state-names";
+import { showsDelhi } from "@/lib/term";
 import { addDaysKey, istDayRange, parseDateKey, todayKey } from "@/lib/time";
-import { cardsBetween, nextProgramme, type ProgrammeCard } from "@/server/programmes";
-import { delhiDays } from "@/server/where";
+import { cardsBetween, type ProgrammeCard } from "@/server/programmes";
+import { getMember } from "@/server/member";
+import { dayStates } from "@/server/where";
 
 const MORE_AFTER = 4;
 /** Dates waiting on each side of the seven of the week view. */
 const AROUND = 14;
 
 // കലണ്ടർ (cal-01 month, cal-03 week). The week opens on its Sunday and moves date by date with a
-// sideways scroll (DayStrip), so ?w= is any date: the first of the seven shown. A tap on a date opens the full-screen day.
+// sideways scroll (DayStrip), so ?w= is any date: the first of the seven shown. In the month a tap on a date shows its schedule below (?d=, MonthBoard).
 export default signedIn(async function CalendarPage({ searchParams }: PageProps<"/calendar">) {
   await io();
   const q = await searchParams;
@@ -36,7 +41,7 @@ export default signedIn(async function CalendarPage({ searchParams }: PageProps<
   const days = view === "m" ? monthGrid(month).flat().filter((d): d is string => d !== null) : Array.from({ length: 7 + 2 * AROUND }, (_, i) => addDaysKey(askedWeek, i - AROUND));
   const from = istDayRange(days[0]).start;
   const to = istDayRange(days[days.length - 1]).end;
-  const [cards, delhi, next] = await Promise.all([cardsBetween(from, to, now), delhiDays(days[0], days[days.length - 1]), nextProgramme(now)]);
+  const [cards, states, member] = await Promise.all([cardsBetween(from, to, now), dayStates(days[0], days[days.length - 1]), getMember()]);
   const byDay = new Map<string, ProgrammeCard[]>();
   for (const c of cards) byDay.set(c.date, [...(byDay.get(c.date) ?? []), c]);
 
@@ -62,8 +67,35 @@ export default signedIn(async function CalendarPage({ searchParams }: PageProps<
   const countText = (n: number) => (n === 1 ? w.countOne : fmt(w.count, { n }));
   const week = weekDays(askedWeek);
   const weekCount = week.some((k) => byDay.has(k));
-  const cell = (key: string, inWeek = false) => {
-    const aside = inWeek && !week.includes(key);
+  const spotName = (x: Spot) => (x === "PARL" ? t.where.inParliament : stateName(x, locale));
+  const whereOf = (key: string) => (states.get(key)?.spots ?? []).map(spotName).join(", ");
+  const labelOf = (key: string) => fmt(w.dayLabel, { date: dmy(key), weekday: t.days[weekday(key)], n: byDay.has(key) ? countText(byDay.get(key)!.length) : t.common.none }) + (whereOf(key) ? `, ${whereOf(key)}` : "");
+  // The states seen this month, for the line under it.
+  const seen = [...new Set(days.flatMap((k) => states.get(k)?.spots ?? []))];
+  const asked = typeof q.d === "string" && days.includes(q.d) ? q.d : null;
+  const chosen = asked ?? (days.includes(today) ? today : (days.find((k) => byDay.has(k)) ?? days[0]));
+  const board = (key: string): BoardDay => {
+    const list = byDay.get(key) ?? [];
+    return {
+      dots: dayDots(list.map((c) => c.status)),
+      has: list.length > 0,
+      label: labelOf(key),
+      spots: states.get(key)?.spots ?? [],
+      where: whereOf(key),
+      parliament: states.get(key)?.parliament ?? false,
+      list: list.length ? (
+        <Timeline>
+          {list.map((c) => (
+            <TimelineItem key={c.id} href={`/programmes/${c.id}`} status={c.status} time={clock12(c.start)} part={halfDay(c.start)} title={c.kind === "private" ? t.prog.privateBusy : c.title} place={placeLine(t, c, clockWords)} statusText={cardStatusText(t, c)} />
+          ))}
+        </Timeline>
+      ) : (
+        <div className="empty">{w.noDay}</div>
+      ),
+    };
+  };
+  const cell = (key: string) => {
+    const aside = !week.includes(key);
     const list = byDay.get(key) ?? [];
     const d = Number(key.slice(8));
     return (
@@ -71,16 +103,16 @@ export default signedIn(async function CalendarPage({ searchParams }: PageProps<
         key={key}
         href={`/calendar/${key}`}
         className={`cal-cell${list.length ? " has" : ""}${key === today ? " today" : ""}`}
-        aria-label={fmt(w.dayLabel, { date: dmy(key), weekday: t.days[weekday(key)], n: list.length ? countText(list.length) : t.common.none }) + (delhi.has(key) ? `, ${t.where.delhiDay}` : "")}
+        aria-label={labelOf(key)}
         aria-current={key === today ? "date" : undefined}
-        data-week={inWeek || undefined}
+        data-week
         // Beside the seven shown: reached by scrolling or the arrows, not by Tab.
         tabIndex={aside ? -1 : undefined}
         aria-hidden={aside || undefined}
       >
-        {inWeek ? <small>{t.daysShort[weekday(key)]}</small> : null}
+        <small>{t.daysShort[weekday(key)]}</small>
         <b>{d}</b>
-        {delhi.has(key) ? <Parliament className="cal-delhi" /> : null}
+        <DayMark spots={states.get(key)?.spots ?? []} />
         <span className="cal-dots" aria-hidden="true">
           {dayDots(list.map((c) => c.status)).map((s, i) => (
             <StatusDot key={i} status={s} />
@@ -112,49 +144,40 @@ export default signedIn(async function CalendarPage({ searchParams }: PageProps<
       </PageHeader>
       <div className="cal-body">
         {view === "m" ? (
-          <>
-            <div className="cal-wk" aria-hidden="true">
-              {t.daysShort.map((d) => (
-                <span key={d}>{d}</span>
-              ))}
-            </div>
-            {monthGrid(month).map((row, i) => (
-              <div key={i} className="cal-row">
-                {row.map((k, j) => (k ? cell(k) : <span key={j} className="cal-cell is-empty" />))}
-              </div>
-            ))}
-            <p className="cal-legend">
-              {(
-                [
-                  ["done", w.legendDone],
-                  ["next", w.legendNext],
-                  ["ask", w.legendAsk],
-                  ["no", w.legendNo],
-                ] as [Status, string][]
-              ).map(([s, l]) => (
-                <span key={s}>
-                  <StatusDot status={s} />
-                  {l}
-                </span>
-              ))}
-              {delhi.size ? (
-                <span>
-                  <Parliament className="cal-delhi" />
-                  {t.where.delhiDay}
-                </span>
-              ) : null}
-            </p>
-            {next ? (
-              <LineCard
-                status="next"
-                href={`/programmes/${next.id}`}
-                kicker={next.date === today ? fmt(w.nextLeft, { left: durationText(Math.max(1, Math.round((next.due.getTime() - now.getTime()) / 60000)), locale) }) : fmt(w.nextOn, { date: dmy(next.date) })}
-                title={next.kind === "private" ? t.prog.privateBusy : next.title}
-              />
-            ) : null}
-          </>
+          <MonthBoard
+            key={`${month}:${asked ?? ""}`}
+            month={month}
+            rows={monthGrid(month)}
+            days={Object.fromEntries(days.map((k) => [k, board(k)]))}
+            first={chosen}
+            today={today}
+            sessions={!!member && showsDelhi(member.post)}
+            legend={
+              <p className="cal-legend">
+                {(
+                  [
+                    ["done", w.legendDone],
+                    ["next", w.legendNext],
+                    ["ask", w.legendAsk],
+                    ["no", w.legendNo],
+                  ] as [Status, string][]
+                ).map(([x, l]) => (
+                  <span key={x}>
+                    <StatusDot status={x} />
+                    {l}
+                  </span>
+                ))}
+                {seen.map((x) => (
+                  <span key={x}>
+                    <SpotIcon spot={x} className="cal-key" />
+                    {spotName(x)}
+                  </span>
+                ))}
+              </p>
+            }
+          />
         ) : (
-          <DayStrip days={days} start={askedWeek} label={w.week} cells={days.map((k) => cell(k, true))}>
+          <DayStrip days={days} start={askedWeek} label={w.week} cells={days.map(cell)}>
             {weekCount ? null : <div className="empty">{w.noWeek}</div>}
             {week
               .filter((k) => byDay.has(k))
@@ -195,7 +218,7 @@ export default signedIn(async function CalendarPage({ searchParams }: PageProps<
           </DayStrip>
         )}
       </div>
-      <AddButton href={`/programmes/new?back=/calendar`} label={t.common.addProgramme} />
+      {view === "w" ? <AddButton href={`/programmes/new?back=/calendar`} label={t.common.addProgramme} /> : null}
     </>
   );
 });

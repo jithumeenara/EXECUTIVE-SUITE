@@ -94,6 +94,8 @@ export async function endBase(user: CurrentUser, id: string, version: string): P
       if (await tx.memberBase.count({ where: { endedAt: null, id: { not: id } } })) return refuse("baseIsUsual");
       await tx.member.update({ where: { id: 1 }, data: { startBaseId: null, updatedById: user.id } });
     }
+    // Nobody works there any more.
+    await tx.person.updateMany({ where: { baseId: id }, data: { baseId: null, mainContact: false, version: { increment: 1 } } });
     if (used) await tx.memberBase.update({ where: { id }, data: { endedAt: new Date(), updatedById: user.id } });
     else {
       await tx.memberBase.delete({ where: { id } });
