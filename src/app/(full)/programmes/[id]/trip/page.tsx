@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { signedIn } from "@/components/page-boundary";
 import { BackLink, PageHeader } from "@/components/ui/page";
 import { clockWords, dmy, fmt } from "@/i18n/format";
-import { getDictionary, getLocale } from "@/i18n/server";
+import { getDictionary } from "@/i18n/server";
 import { CallLink } from "@/components/ui/contact";
 import { isUuid } from "@/lib/ids";
 import { formatTime, istDateKey, toInputDateTime } from "@/lib/time";
@@ -19,12 +19,12 @@ export default signedIn(async function TripPage({ params }: PageProps<"/programm
   if (!isUuid(id)) notFound();
   const p = await tripPage(id);
   if (!p) notFound();
-  const [t, locale] = await Promise.all([getDictionary(), getLocale()]);
+  const t = await getDictionary();
   const w = t.trip;
   const day = istDateKey(p.startsAt);
   // A time on the programme's own day shows the time only; another day shows the date too.
   const when = (d: Date) => {
-    const time = clockWords(formatTime(d), locale, { am: t.prog.am, pm: t.prog.pm, parts: t.dayPart });
+    const time = clockWords(formatTime(d));
     return istDateKey(d) === day ? time : `${dmy(istDateKey(d)).slice(0, 5)} ${time}`;
   };
 

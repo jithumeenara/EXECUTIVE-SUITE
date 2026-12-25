@@ -9,7 +9,7 @@ import { StatusDot, StatusIcon, statusClass, type Status } from "@/components/ui
 import { LineCard } from "@/components/ui/tint-card";
 import { Parliament } from "@/components/where-now";
 import { getDictionary, getLocale } from "@/i18n/server";
-import { clock12, dmy, fmt } from "@/i18n/format";
+import { clock12, dmy, fmt, halfDay } from "@/i18n/format";
 import { addMonths, dayDots, isMonth, monthGrid, monthOf, weekDays, weekStart, weekday } from "@/lib/calendar";
 import { durationText } from "@/lib/issue-text";
 import { addDaysKey, istDayRange, parseDateKey, todayKey } from "@/lib/time";
@@ -174,7 +174,10 @@ export default signedIn(async function CalendarPage({ searchParams }: PageProps<
                     <div className="wk-list">
                       {list.slice(0, MORE_AFTER).map((c) => (
                         <Link key={c.id} href={`/programmes/${c.id}`} className={`wk-item ${statusClass(c.status)}`}>
-                          <time>{clock12(c.start)}</time>
+                          <time>
+                            {clock12(c.start)}
+                            <small>{halfDay(c.start)}</small>
+                          </time>
                           <span className={c.status === "no" || c.status === "put" ? "is-off" : undefined}>{c.kind === "private" ? t.prog.privateBusy : c.title}</span>
                           <StatusIcon status={c.status} />
                           <Arrow />

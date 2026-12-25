@@ -252,11 +252,16 @@
     background: var(--t);
     color: var(--k);
     border-radius: 9px;
-    height: 32px;
+    height: 38px;
     display: grid;
     place-items: center;
     font-weight: 700;
+    line-height: 1.05;
     font-variant-numeric: tabular-nums;
+  }
+  .wk-item time small {
+    font-size: 10px;
+    font-weight: 600;
   }
   .wk-item > span {
     font-weight: 600;

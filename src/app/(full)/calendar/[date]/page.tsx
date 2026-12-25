@@ -11,8 +11,8 @@ import { orNone, worksOfDay } from "@/server/on-the-way";
 import { DelhiDay } from "@/components/delhi-day";
 import { Icon } from "@/components/ui/icons";
 import { Timeline, TimelineItem } from "@/components/ui/timeline";
-import { getDictionary, getLocale } from "@/i18n/server";
-import { clock12, clockWords, dayPart, dmy } from "@/i18n/format";
+import { getDictionary } from "@/i18n/server";
+import { clock12, clockWords, halfDay, dmy } from "@/i18n/format";
 import { monthOf, weekday } from "@/lib/calendar";
 import { addDaysKey, parseDateKey, todayKey } from "@/lib/time";
 import { cardsOfDay } from "@/server/programmes";
@@ -30,8 +30,8 @@ export default signedIn(async function DayPage({ params }: PageProps<"/calendar/
   await io();
   const { date } = await params;
   if (!parseDateKey(date)) notFound();
-  const [t, locale] = await Promise.all([getDictionary(), getLocale()]);
-  const clock = (hhmm: string) => clockWords(hhmm, locale, { am: t.prog.am, pm: t.prog.pm, parts: t.dayPart });
+  const t = await getDictionary();
+  const clock = (hhmm: string) => clockWords(hhmm);
   const w = t.calendar;
   const today = todayKey();
   const [ways, startStay, stay, cards, delhi, member, way] = await Promise.all([dayWays(date), stayOf(nightBefore(date)), stayOf(date), cardsOfDay(date, new Date()), delhiDays(date, date), getMember(), date >= today ? orNone(worksOfDay(date)) : null]);
@@ -72,7 +72,7 @@ export default signedIn(async function DayPage({ params }: PageProps<"/calendar/
                 href={`/programmes/${c.id}`}
                 status={c.status}
                 time={clock12(c.start)}
-                part={t.dayPart[dayPart(c.start)]}
+                part={halfDay(c.start)}
                 title={c.kind === "private" ? t.prog.privateBusy : c.title}
                 place={placeLine(t, c, clock)}
                 statusText={cardStatusText(t, c)}

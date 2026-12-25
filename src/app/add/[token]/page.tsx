@@ -32,7 +32,7 @@ export default suspended(async function OrganiserPage({ params, searchParams }: 
   const member = link.state === "open" ? await getMember() : null;
   // Only the words of this page go to a visitor's browser.
   const shown = clientWords(t, null);
-  const words = { common: t.common, prog: t.prog, organiser: o, here: t.here, refusals: shown.refusals } as unknown as Dictionary;
+  const words = { common: t.common, prog: t.prog, time: t.time, organiser: o, here: t.here, refusals: shown.refusals } as unknown as Dictionary;
   return (
     <LanguageProvider locale={locale} t={words}>
       <main className="add-page" lang={locale}>
@@ -42,7 +42,7 @@ export default suspended(async function OrganiserPage({ params, searchParams }: 
         {link.state === "open" && link.expiresAt ? (
           <>
             <h1>{member ? fmt(o.titleFor, { member: member.name }) : o.title}</h1>
-            <p className="note">{fmt(o.lead, { time: untilText(link.expiresAt, new Date(), locale, t) })}</p>
+            <p className="note">{fmt(o.lead, { time: untilText(link.expiresAt, new Date()) })}</p>
             <OrganiserForm token={token} kind={link.kind} today={todayKey()} />
           </>
         ) : (

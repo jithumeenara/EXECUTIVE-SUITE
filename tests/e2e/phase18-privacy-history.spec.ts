@@ -84,7 +84,7 @@ test("every change of a programme and of a work can be read by an office login",
   const list = one.locator(".history-row");
   await expect(list).toHaveCount(2);
   await expect(list.first()).toContainText("Programme changed");
-  await expect(list.first()).toContainText("Official start: 10:00 → 11:00");
+  await expect(list.first()).toContainText("Official start: 10:00 AM → 11:00 AM");
   await expect(list.first()).toContainText("Phone number");
   await expect(list.last()).toContainText("Programme added");
   // Loaded by itself: the browser keeps the programme page (with its call button) behind this one.

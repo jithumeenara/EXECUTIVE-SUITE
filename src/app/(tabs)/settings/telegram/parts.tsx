@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useActionState, useEffect, useState, useSyncExternalStore } from "react";
 import { ActionForm, Field, AskForm, TextInput } from "@/components/form";
+import { TimeField } from "@/components/time-field";
 import { useT } from "@/i18n/client";
 import type { ActionResult } from "@/lib/action-result";
 import { addBrowser, endLink, pushKey, removeBrowser, saveQuiet, startLink, testTelegram } from "./actions";
@@ -93,10 +94,10 @@ export function QuietForm({ from, until }: { from: string; until: string }) {
     <ActionForm action={saveQuiet} submit={w.save} working={w.working} className="form-card" keep>
       <div className="two">
         <Field label={w.from} htmlFor="from">
-          <TextInput name="from" type="time" defaultValue={from} />
+          <TimeField name="from" value={from} />
         </Field>
         <Field label={w.until} htmlFor="until">
-          <TextInput name="until" type="time" defaultValue={until} />
+          <TimeField name="until" value={until} />
         </Field>
       </div>
     </ActionForm>

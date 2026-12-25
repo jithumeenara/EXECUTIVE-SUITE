@@ -1,5 +1,4 @@
 // The one-time link for an organiser (DECISIONS 20). Pure: rules shared by the pages and the server.
-import type { Dictionary } from "@/i18n/dictionaries/en";
 import { clockWords, dmy } from "@/i18n/format";
 import { KINDS, type Kind } from "@/lib/programme-rules";
 import { istDateKey, toInputDateTime } from "@/lib/time";
@@ -30,9 +29,9 @@ export function linkState(l: { usedAt: Date | null; endedAt: Date | null; expire
 }
 
 /** "10:48 am", with the day when it is not today. */
-export function untilText(until: Date, now: Date, locale: string, t: Dictionary): string {
+export function untilText(until: Date, now: Date): string {
   const [day, time] = toInputDateTime(until).split("T");
-  const clock = clockWords(time, locale, { am: t.prog.am, pm: t.prog.pm, parts: t.dayPart });
+  const clock = clockWords(time);
   return day === istDateKey(now) ? clock : `${dmy(day).slice(0, 5)} ${clock}`;
 }
 

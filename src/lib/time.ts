@@ -1,6 +1,8 @@
 // Time helpers. The database stores UTC; people see India Standard Time.
 // IST is a fixed UTC+05:30 offset with no daylight saving, so conversion is exact.
 
+import { clockWords } from "@/i18n/format";
+
 export const APP_TIME_ZONE = "Asia/Kolkata";
 const IST_OFFSET_MIN = 330;
 const MS_MIN = 60_000;
@@ -100,8 +102,8 @@ export const formatDate = (d: Date) => dateFmt.format(d);
 export const formatDay = (d: Date) => dayFmt.format(d);
 /** "Thursday, 10 December 2026" */
 export const formatLongDay = (d: Date) => longDayFmt.format(d);
-/** "10 Dec 2026, 09:30" */
-export const formatDateTime = (d: Date) => `${formatDate(d)}, ${formatTime(d)}`;
+/** "10 Dec 2026, 9:30 AM" */
+export const formatDateTime = (d: Date) => `${formatDate(d)}, ${clockWords(formatTime(d))}`;
 /** "December 2026" for a year + 0-based month */
 export const formatMonth = (year: number, month: number) => monthFmt.format(new Date(Date.UTC(year, month, 1)));
 

@@ -42,7 +42,7 @@ describe("issue wording", () => {
   it("leave-by advice stays when leaving earlier would still work", () => {
     const tight = analyseDay([prog("a", "A", "09:00", "10:00", "v1"), prog("b", "B", "11:00", "12:00", "v2")], [], 15, { "a>b": { minutes: 70, detail: "70 km" } as never });
     const i = tight.issues.find((x) => x.kind === "IMPOSSIBLE_TRAVEL" || x.kind === "TIGHT_BUFFER")!;
-    expect(issueText(i, "en").detail).toContain("Leave “A” by 09:35");
+    expect(issueText(i, "en").detail).toContain("Leave “A” by 9:35 AM");
   });
 
   it("a long road trip that cannot be made suggests a train or flight; a short one or a train does not", () => {

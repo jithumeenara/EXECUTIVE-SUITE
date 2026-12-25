@@ -2,6 +2,7 @@
 
 import { FilePick, withFile } from "@/components/file-pick";
 import { ActionForm, Field, TextInput, useInvalid } from "@/components/form";
+import { TimeField } from "@/components/time-field";
 import { HereButton } from "@/components/here-button";
 import { useT } from "@/i18n/client";
 import { ATTACHMENT_ACCEPT } from "@/lib/attachment-rules";
@@ -87,10 +88,10 @@ export function ProgrammeForm({ values, invitation = false }: { values: FormValu
       </Field>
       <div className="two">
         <Field label={w.start} htmlFor="start">
-          <TextInput name="start" type="time" defaultValue={values.start} required />
+          <TimeField name="start" value={values.start} required />
         </Field>
         <Field label={w.reach} htmlFor="reach">
-          <TextInput name="reach" type="time" defaultValue={values.reach} aria-describedby="reach-hint" />
+          <TimeField name="reach" value={values.reach} sameAs="start" describedBy="reach-hint" />
         </Field>
       </div>
       <p id="reach-hint" className="field-hint two-hint">

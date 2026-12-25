@@ -6,7 +6,7 @@ import { signedIn } from "@/components/page-boundary";
 import { Arrow } from "@/components/ui/icons";
 import { BackLink, PageBody, PageHeader, SectionTitle } from "@/components/ui/page";
 import { clockWords, dmy, fmt } from "@/i18n/format";
-import { getDictionary, getLocale } from "@/i18n/server";
+import { getDictionary } from "@/i18n/server";
 import { toInputDateTime } from "@/lib/time";
 import { getMember } from "@/server/member";
 import type { CurrentUser } from "@/lib/authz";
@@ -19,11 +19,11 @@ import { LinkForm } from "./link-form";
 export default signedIn(async function OrganiserLinks({ user }: { user: CurrentUser }) {
   const shown = await nameFor(user);
   await io();
-  const [t, locale, links, member] = await Promise.all([getDictionary(), getLocale(), recentLinks(new Date()), getMember()]);
+  const [t, links, member] = await Promise.all([getDictionary(), recentLinks(new Date()), getMember()]);
   const w = t.organiser;
   const at = (d: Date) => {
     const [day, time] = toInputDateTime(d).split("T");
-    return `${dmy(day).slice(0, 5)} ${clockWords(time, locale, { am: t.prog.am, pm: t.prog.pm, parts: t.dayPart })}`;
+    return `${dmy(day).slice(0, 5)} ${clockWords(time)}`;
   };
   const says = (l: LinkRow) => (l.state === "open" ? fmt(w.openUntil, { time: at(l.expiresAt) }) : l.state === "used" && l.usedAt ? fmt(w.cameAt, { time: at(l.usedAt) }) : w.over);
   return (

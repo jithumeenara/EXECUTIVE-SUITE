@@ -2,6 +2,7 @@
 // Pure (no server or browser code), so screens, tests and later Telegram can share it.
 // Every issue gets a one-line title (shown first) and a short detail (shown when opened).
 
+import { clockWords } from "@/i18n/format";
 import type { Locale } from "@/i18n/locale";
 import type { Issue, IssueFacts } from "./conflicts";
 import { formatTime } from "./time";
@@ -29,7 +30,7 @@ const q = (s: string | undefined) => `“${s ?? ""}”`;
 export function issueText(issue: Pick<Issue, "kind" | "facts">, locale: Locale): IssueText {
   const f: IssueFacts = issue.facts ?? {};
   const d = (n: number | undefined) => durationText(n ?? 0, locale);
-  const t = (x: Date | null | undefined) => (x ? formatTime(x) : "–");
+  const t = (x: Date | null | undefined) => (x ? clockWords(formatTime(x)) : "–");
   const a = q(f.a);
   const b = q(f.b);
   // Same place, so only the tea break takes time.

@@ -1,5 +1,5 @@
 import type { Dictionary } from "@/i18n/dictionaries/en";
-import { dmy, fmt } from "@/i18n/format";
+import { clockWords, dmy, fmt } from "@/i18n/format";
 import { formatDateTime } from "@/lib/time";
 
 // One entry of the change history in the reader's language: what was done, and the old and new
@@ -28,6 +28,7 @@ export function historyLines(e: HistoryEntry, t: Dictionary): { title: string; l
     if (key === "mode") return pick(t.trip.modes, v);
     if (typeof v !== "string") return String(v);
     if (/^\d{4}-\d\d-\d\d$/.test(v)) return dmy(v);
+    if (/^\d\d:\d\d$/.test(v)) return clockWords(v);
     return /^\d{4}-\d\d-\d\dT[\d:.]+Z$/.test(v) ? formatDateTime(new Date(v)) : v;
   };
   const before = isObject(e.before) ? e.before : {};

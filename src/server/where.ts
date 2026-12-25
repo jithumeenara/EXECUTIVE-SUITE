@@ -8,7 +8,6 @@ import { hasPosition } from "@/lib/on-the-way";
 import { STATE_CODES, stateName, type StateCode } from "@/lib/state-names";
 import { showsDelhi } from "@/lib/term";
 import { clockWords, dmy } from "@/i18n/format";
-import { dictionaryFor } from "@/i18n/server";
 import { addDaysKey, istDateKey, istDayRange, toInputDateTime } from "@/lib/time";
 import { haversineKm } from "@/lib/travel-estimate";
 import { KNOWN_HOURS, pickWhere, stateOfStop, type Maybe, type Sighting } from "@/lib/where-now";
@@ -106,11 +105,10 @@ export const whereNow = cache(async (locale: Locale): Promise<Where | null> => {
   ]);
   const found = pickWhere(seen, maybes, now);
   const last = found.last;
-  const t = dictionaryFor(locale);
   // For a member of the assembly not even the name of a Delhi place is shown.
   const hide = !delhi && !!last && (last.region?.state === "DL" || /delhi|ഡൽഹി|ദില്ലി|parliament|പാർലമെന്റ്/iu.test(last.place));
   const day = last ? istDateKey(last.at) : "";
-  const time = last ? clockWords(toInputDateTime(last.at).slice(11, 16), locale, { am: t.prog.am, pm: t.prog.pm, parts: t.dayPart }) : "";
+  const time = last ? clockWords(toInputDateTime(last.at).slice(11, 16)) : "";
   const base = {
     place: hide ? "" : (last?.place ?? ""),
     when: !last || hide ? "" : day === istDateKey(now) ? time : `${dmy(day)}, ${time}`,

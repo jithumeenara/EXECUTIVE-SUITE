@@ -18,7 +18,7 @@ import { Timeline, TimelineItem } from "@/components/ui/timeline";
 import { NowCard } from "@/components/ui/tint-card";
 import { AlertAnswers } from "@/components/alert-answers";
 import type { Dictionary } from "@/i18n/dictionaries/en";
-import { clock12, clockWords, dayPart, dmy, fmt } from "@/i18n/format";
+import { clock12, clockWords, halfDay, dmy, fmt } from "@/i18n/format";
 import type { Locale } from "@/i18n/locale";
 import { getDictionary, getLocale } from "@/i18n/server";
 import type { CurrentUser } from "@/lib/authz";
@@ -138,7 +138,7 @@ function AskRow({ t, p, today }: { t: Dictionary; p: ProgrammeCard; today: strin
     <div className="list-row ask-row">
       <Link href={`/programmes/${p.id}`}>
         {p.kind === "private" ? t.prog.privateBusy : p.title}
-        <small>{`${p.date === today ? "" : `${dmy(p.date).slice(0, 5)} `}${t.dayPart[dayPart(p.start)]}`}</small>
+        <small>{`${p.date === today ? "" : `${dmy(p.date).slice(0, 5)} `}${halfDay(p.start)}`}</small>
       </Link>
       {mark("attended", t.today.yes, t.today.attended)}
       {mark("missed", t.today.no, t.today.notAttended)}
@@ -155,7 +155,7 @@ async function Day({ t, locale, list, tomorrow, today, now }: { t: Dictionary; l
   const live = list.filter((p) => p.stored === "planned" && p.status === "next").sort((a, b) => due(a).localeCompare(due(b)));
   const on = live.find((p) => p.date === today && (p.reach ?? p.start) <= hm(now));
   const next = on ?? live[0];
-  const clock = (hhmm: string) => clockWords(hhmm, locale, { am: t.prog.am, pm: t.prog.pm, parts: t.dayPart });
+  const clock = (hhmm: string) => clockWords(hhmm);
   const ways = await dayWays(today);
   let card = null;
   if (next) {
@@ -238,7 +238,7 @@ async function Day({ t, locale, list, tomorrow, today, now }: { t: Dictionary; l
               status={p.status}
               icon={kindIcon(p.kind)}
               time={clock12(p.start)}
-              part={t.dayPart[dayPart(p.start)]}
+              part={halfDay(p.start)}
               title={p.kind === "private" ? t.prog.privateBusy : p.title}
               place={placeLine(t, p, clock)}
               statusText={cardStatusText(t, p)}

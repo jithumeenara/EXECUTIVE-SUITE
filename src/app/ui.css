@@ -1185,6 +1185,84 @@
     color: var(--blue);
   }
   /* "Use where I am now": a light round button beside the field. */
+  .time-field {
+    position: relative;
+  }
+  .time-field .input {
+    width: 100%;
+    font-variant-numeric: tabular-nums;
+    cursor: pointer;
+  }
+  .time-field.has-same .input {
+    padding-inline-end: 48px;
+  }
+  .time-same {
+    position: absolute;
+    inset: 0 0 0 auto;
+    width: 48px;
+    display: grid;
+    place-items: center;
+    color: var(--mute);
+  }
+  .time-same .ic {
+    box-sizing: content-box;
+    width: 20px;
+    height: 20px;
+    padding: 5px;
+    border-radius: 50%;
+    background: var(--del);
+    color: var(--delI);
+  }
+  .time-same[aria-pressed="true"] .ic {
+    background: var(--doneT);
+    color: var(--doneI);
+  }
+  .time-pick {
+    display: grid;
+    gap: 14px;
+    justify-items: stretch;
+  }
+  .time-now {
+    font-size: 34px;
+    font-weight: 700;
+    line-height: 1.1;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+  }
+  .time-now small {
+    font-size: 18px;
+  }
+  .time-half,
+  .time-btns {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: 1fr;
+    gap: 8px;
+  }
+  .time-grid {
+    display: grid;
+    grid-template-columns: repeat(6, 1fr);
+    gap: 6px;
+  }
+  .time-grid > small {
+    grid-column: 1 / -1;
+    color: var(--mute);
+    text-align: start;
+  }
+  .time-half button,
+  .time-grid button {
+    min-height: 46px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+  .time-half button[aria-pressed="true"],
+  .time-grid button[aria-pressed="true"] {
+    background: var(--fill);
+    border-color: var(--fill);
+    color: #fff;
+  }
   .here-row {
     display: flex;
     align-items: center;

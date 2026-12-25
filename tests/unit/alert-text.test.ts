@@ -74,7 +74,7 @@ describe("messages", () => {
   it("answers: who, what and until when", () => {
     const base = { state: "answered", at: new Date("2026-12-18T04:30:00Z"), name: "Anu <x>", facts: { until: "2026-12-21", movedTo: "Tender" } };
     const later = { ...base, answer: "later", value: 15, unit: "minutes" as const };
-    expect(answeredLine(later, "en")).toBe("Anu &lt;x&gt;: 15 min more. I will ask again at 10:15 am.");
+    expect(answeredLine(later, "en")).toBe("Anu &lt;x&gt;: 15 min more. I will ask again at 10:15 AM.");
     expect(answeredLine({ ...base, answer: "later", value: 3, unit: "days" }, "en")).toContain("21/12/2026");
     expect(thanksLine({ ...base, answer: "moved", value: null, unit: "days" }, "en")).toContain("Tender");
     expect(lateLine(later, reader({ name: "Biju" }))).toContain("15 min");

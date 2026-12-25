@@ -31,10 +31,10 @@ describe("calendar", () => {
     expect(dayDots(["done", "next", "ask", "no"])).toEqual(["done", "next", "ask"]);
   });
   it("says times as people do", () => {
-    const w = { am: "am", pm: "pm", parts: { morning: "രാവിലെ", noon: "ഉച്ച", evening: "വൈകിട്ട്", night: "രാത്രി" } };
-    expect(clockWords("10:00", "ml", w)).toBe("രാവിലെ 10:00");
-    expect(clockWords("18:05", "ml", w)).toBe("വൈകിട്ട് 6:05");
-    expect(clockWords("00:30", "en", w)).toBe("12:30 am");
-    expect(clockWords("12:15", "en", w)).toBe("12:15 pm");
+    // AM and PM in both languages (owner, 25 Dec 2026).
+    expect(clockWords("10:00")).toBe("10:00 AM");
+    expect(clockWords("18:05")).toBe("6:05 PM");
+    expect(clockWords("00:30")).toBe("12:30 AM");
+    expect(clockWords("12:15")).toBe("12:15 PM");
   });
 });

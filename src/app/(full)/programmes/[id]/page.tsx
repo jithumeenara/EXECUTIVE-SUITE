@@ -9,7 +9,7 @@ import { NearWorks } from "@/components/near-works";
 import { signedIn } from "@/components/page-boundary";
 import { BackLink, PageHeader } from "@/components/ui/page";
 import { StatusIcon, statusClass } from "@/components/ui/status";
-import { getDictionary, getLocale } from "@/i18n/server";
+import { getDictionary } from "@/i18n/server";
 import { clockWords, dmy, fmt, minutesText } from "@/i18n/format";
 import { formatBytes } from "@/lib/attachment-rules";
 import { StayRow } from "@/components/stay-row";
@@ -49,9 +49,9 @@ export default signedIn(async function ProgrammePage({ params, searchParams, use
   const p = await programmeFull(id, now);
   if (!p) notFound();
   const shown = await nameFor(user);
-  const [stay, t, locale, member, trip, near] = await Promise.all([p.onSchedule ? stayOf(p.date) : null, getDictionary(), getLocale(), getMember(), p.onSchedule ? tripView(p.id, now) : null, p.stored === "planned" && p.date >= todayKey() ? orNone(worksNearPlace(p)) : null]);
+  const [stay, t, member, trip, near] = await Promise.all([p.onSchedule ? stayOf(p.date) : null, getDictionary(), getMember(), p.onSchedule ? tripView(p.id, now) : null, p.stored === "planned" && p.date >= todayKey() ? orNone(worksNearPlace(p)) : null]);
   const w = t.prog;
-  const clock = (hhmm: string) => clockWords(hhmm, locale, { am: w.am, pm: w.pm, parts: t.dayPart });
+  const clock = (hhmm: string) => clockWords(hhmm);
   const picture = p.files.find((f) => f.contentType.startsWith("image/"));
   // Without a picture, the first PDF is the letter: a small first-page picture under the title.
   const letterPdf = picture ? undefined : p.files.find((f) => f.contentType === "application/pdf");

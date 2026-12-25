@@ -2,7 +2,6 @@
 // Everything people typed is escaped (tg-html.ts). A button carries only a short id: 64 bytes at most.
 import { alertWords, type AlertWords } from "@/i18n/alert-messages";
 import { clockWords, dmy, fmt } from "@/i18n/format";
-import type { DayPart } from "@/i18n/format";
 import type { Locale } from "@/i18n/locale";
 import { QUICK, type AlertAnswer, type SentKind } from "./alerts";
 import type { Facts } from "./alert-due";
@@ -22,10 +21,6 @@ export interface Reader {
 }
 
 const HONOR: Record<Locale, Record<Honorific, string>> = { en: { sir: "Sir", madam: "Madam" }, ml: { sir: "സാർ", madam: "മാഡം" } };
-const PARTS: Record<Locale, Record<DayPart, string>> = {
-  en: { morning: "morning", noon: "noon", evening: "evening", night: "night" },
-  ml: { morning: "രാവിലെ", noon: "ഉച്ചയ്ക്ക്", evening: "വൈകിട്ട്", night: "രാത്രി" },
-};
 
 /** One line of what somebody typed: no line breaks, not endless. */
 const line = (v: unknown, max = 160) => {
@@ -42,7 +37,7 @@ export const minutesWords = (n: number, w: AlertWords) => {
   return !h ? fmt(w.units.min, { n: m }) : m ? fmt(w.units.hrMin, { h, m }) : fmt(w.units.hr, { h });
 };
 export const daysWords = (n: number, w: AlertWords) => (n === 1 ? w.units.day : fmt(w.units.days, { n }));
-export const timeWords = (d: Date, locale: Locale) => clockWords(toInputDateTime(d).slice(11, 16), locale, { ...alertWords(locale).clock, parts: PARTS[locale] });
+export const timeWords = (d: Date) => clockWords(toInputDateTime(d).slice(11, 16));
 
 const date = (v: unknown) => new Date(String(v));
 
@@ -68,7 +63,7 @@ export function alertTitle(kind: SentKind, f: Facts, r: Pick<Reader, "locale" | 
     case "taskDone":
       return plain(w.taskDone.title, { text: f.text });
     case "leftYet":
-      return plain(w.leftYet.title, { time: timeWords(date(f.startsAt), r.locale), what: f.private ? w.leftYet.private : f.title });
+      return plain(w.leftYet.title, { time: timeWords(date(f.startsAt)), what: f.private ? w.leftYet.private : f.title });
     case "onTheWay": {
       const works = readWayFacts(f);
       const n = works.length + Number(f.more ?? 0);
@@ -115,12 +110,12 @@ function alertBody(kind: SentKind, f: Facts, r: Reader, today: string): string {
         ...[0, 1, 2].filter((i) => f[`fund${i}`]).map((i) => (Number(f[`left${i}`]) < 0 ? say(w.weekly.over, { fund: f[`fund${i}`], over: rupees(Number(f[`left${i}`])) }) : say(w.weekly.fund, { fund: f[`fund${i}`], left: rupees(Number(f[`left${i}`])) }))),
       ].join("\n");
     case "leftYet": {
-      const time = timeWords(date(f.startsAt), r.locale);
+      const time = timeWords(date(f.startsAt));
       const place = f.place && !(f.private && r.outside) ? f.place : null;
       const lines = [say(w.leftYet.body, { to }), place ? say(w.leftYet.due, { place, time }) : say(w.leftYet.dueNoPlace, { time })];
-      if (f.leg) lines.push(say(w.leftYet.legs[f.leg as "flight"], { time: timeWords(date(f.legAt), r.locale) }));
+      if (f.leg) lines.push(say(w.leftYet.legs[f.leg as "flight"], { time: timeWords(date(f.legAt)) }));
       // Only while it is still true: after that time nobody can arrive on time by leaving "by" it.
-      else if (f.leaveBy && !f.late) lines.push(say(w.leftYet.leave, { time: timeWords(date(f.leaveBy), r.locale) }));
+      else if (f.leaveBy && !f.late) lines.push(say(w.leftYet.leave, { time: timeWords(date(f.leaveBy)) }));
       return lines.join("\n");
     }
     case "onTheWay": {
@@ -246,7 +241,7 @@ function answerValues(a: Answered, locale: Locale) {
     name: a.name ?? w.theOffice,
     stage: a.facts.movedTo ?? "",
     n: a.unit === "minutes" ? minutesWords(n, w) : daysWords(n, w),
-    time: timeWords(a.answer === "left" ? (a.at ?? new Date()) : againAt(a), locale),
+    time: timeWords(a.answer === "left" ? (a.at ?? new Date()) : againAt(a)),
     date: dmy(String(a.facts.until ?? istDateKey(a.at ?? new Date()))),
   };
 }

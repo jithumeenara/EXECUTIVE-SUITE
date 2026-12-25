@@ -7,7 +7,7 @@ import { Arrow, Icon } from "@/components/ui/icons";
 import { ListBox } from "@/components/ui/list-box";
 import { BackLink, Empty, PageBody, PageHeader } from "@/components/ui/page";
 import { clockWords, dmy, fmt } from "@/i18n/format";
-import { getDictionary, getLocale } from "@/i18n/server";
+import { getDictionary } from "@/i18n/server";
 import { fyLabel } from "@/lib/fund-sums";
 import { PERIODS, REPORTS, periodOf, readReportQuery, reportHref, shiftAt, type Period, type ReportKind, type ReportQuery } from "@/lib/report-params";
 import { houseOf } from "@/lib/term";
@@ -23,7 +23,7 @@ import { PrintBar } from "./print-bar";
 // buttons are hidden when printing); Excel = /api/reports. A private programme is in none of it.
 export default signedIn(async function ReportsPage({ searchParams }: PageProps<"/reports">) {
   await io();
-  const [t, locale] = await Promise.all([getDictionary(), getLocale()]);
+  const t = await getDictionary();
   const w = t.reports;
   const today = todayKey();
   const q = readReportQuery(await searchParams, today, false);
@@ -62,10 +62,10 @@ export default signedIn(async function ReportsPage({ searchParams }: PageProps<"
               {member.name} · {t.member.titles[houseOf(member.post)]}
             </p>
             {q.r === "day" ? null : <p>{when}</p>}
-            <p className="rep-made">{fmt(w.madeOn, { date: `${dmy(istDateKey(now))}, ${clockWords(toInputDateTime(now).slice(11, 16), locale, { am: t.prog.am, pm: t.prog.pm, parts: t.dayPart })}` })}</p>
+            <p className="rep-made">{fmt(w.madeOn, { date: `${dmy(istDateKey(now))}, ${clockWords(toInputDateTime(now).slice(11, 16))}` })}</p>
           </header>
-          {q.r === "day" ? <DaySheetView d={await daySheet(q.d, now)} t={t} locale={locale} /> : null}
-          {q.r === "programmes" ? <ProgrammesView r={await programmesReport(period, now)} t={t} locale={locale} cap={PROGRAMMES_COUNTED} /> : null}
+          {q.r === "day" ? <DaySheetView d={await daySheet(q.d, now)} t={t} /> : null}
+          {q.r === "programmes" ? <ProgrammesView r={await programmesReport(period, now)} t={t} cap={PROGRAMMES_COUNTED} /> : null}
           {q.r === "funds" ? <FundsView r={await fundsReport(period, term, today)} t={t} whole={q.p === "term"} fy={fyLabel(period.fy)} /> : null}
           {q.r === "answers" ? <AnswersView a={await answersReport(period)} t={t} /> : null}
           <div className="rep-actions rep-noprint">

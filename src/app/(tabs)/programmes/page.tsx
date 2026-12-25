@@ -6,8 +6,8 @@ import { FilterChips } from "@/components/ui/chips";
 import { Arrow, Icon } from "@/components/ui/icons";
 import { PageBody, PageHeader } from "@/components/ui/page";
 import { DateHead, Timeline, TimelineItem } from "@/components/ui/timeline";
-import { getDictionary, getLocale } from "@/i18n/server";
-import { clock12, clockWords, dayPart, dmy, fmt } from "@/i18n/format";
+import { getDictionary } from "@/i18n/server";
+import { clock12, clockWords, halfDay, dmy, fmt } from "@/i18n/format";
 import { weekday } from "@/lib/calendar";
 import { cardStatusText, placeLine } from "@/lib/card-words";
 import { todayKey } from "@/lib/time";
@@ -20,7 +20,7 @@ import { DeclineSheet, InviteAccept } from "@/app/(full)/programmes/programme-pa
 export default signedIn(async function ProgrammesPage({ searchParams }: PageProps<"/programmes">) {
   await io();
   const sp = await searchParams;
-  const [t, locale] = await Promise.all([getDictionary(), getLocale()]);
+  const t = await getDictionary();
   const w = t.programmes;
   const now = new Date();
   const today = todayKey();
@@ -48,7 +48,7 @@ export default signedIn(async function ProgrammesPage({ searchParams }: PageProp
     </PageHeader>
   );
 
-  const clock = (hhmm: string) => clockWords(hhmm, locale, { am: t.prog.am, pm: t.prog.pm, parts: t.dayPart });
+  const clock = (hhmm: string) => clockWords(hhmm);
   if (f === "invitations" && !q) {
     const [list, member] = await Promise.all([openInvitations(now), getMember()]);
     return (
@@ -119,7 +119,7 @@ export default signedIn(async function ProgrammesPage({ searchParams }: PageProp
                     href={`/programmes/${r.id}`}
                     status={r.invitation === "open" ? "next" : r.invitation === "declined" ? "no" : r.status}
                     time={clock12(r.start)}
-                    part={t.dayPart[dayPart(r.start)]}
+                    part={halfDay(r.start)}
                     title={r.kind === "private" ? t.prog.privateBusy : r.title}
                     place={placeLine(t, r, clock)}
                     statusText={r.invitation === "open" ? t.prog.invitation : r.invitation === "declined" ? t.prog.declined : cardStatusText(t, r)}

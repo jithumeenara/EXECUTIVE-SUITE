@@ -35,12 +35,12 @@ test("a programme: the official start and the time to be there, no end", async (
   await page.getByRole("button", { name: "Add", exact: true }).click();
   await expect(refusal(page)).toHaveText("That is more than 6 hours from the start. Check the time.");
   await page.getByRole("button", { name: "OK", exact: true }).click();
-  await expect(page.getByLabel("Official start")).toHaveValue("10:00");
+  await expect(page.getByLabel("Official start")).toHaveValue("10:00 AM");
   await page.getByLabel("Be there by").fill("09:30");
   await page.getByRole("button", { name: "Add", exact: true }).dblclick();
   await page.waitForURL(PAGE, { timeout: 45_000 });
   const url = page.url();
-  await expect(page.locator(".prog-reach:visible")).toContainText("Be there at 9:30");
+  await expect(page.locator(".prog-reach:visible")).toContainText("Be there at 9:30 AM");
   const stored = await query<{ s: string; r: string; e: string }>(
     `SELECT to_char("startsAt" AT TIME ZONE 'UTC' AT TIME ZONE 'Asia/Kolkata','HH24:MI') s, to_char("reachAt" AT TIME ZONE 'UTC' AT TIME ZONE 'Asia/Kolkata','HH24:MI') r, to_char("endsAt" AT TIME ZONE 'UTC' AT TIME ZONE 'Asia/Kolkata','HH24:MI') e FROM "programmes" WHERE "title" = $1`,
     [title],
@@ -50,7 +50,7 @@ test("a programme: the official start and the time to be there, no end", async (
   // The day and the list say it too.
   for (const at of [`/calendar/${day}`, `/programmes?q=${encodeURIComponent(title)}`]) {
     await page.goto(at);
-    await expect(page.locator(".tl-item:visible").filter({ hasText: title })).toContainText("Be there at 9:30");
+    await expect(page.locator(".tl-item:visible").filter({ hasText: title })).toContainText("Be there at 9:30 AM");
   }
 
   // The asked time counts for a clash: 11:30 is free, but being there at 10:30 is not.
@@ -60,7 +60,7 @@ test("a programme: the official start and the time to be there, no end", async (
 
   // Emptied again: at the start.
   await page.goto(`${url}/edit`);
-  await expect(page.getByLabel("Be there by")).toHaveValue("09:30");
+  await expect(page.getByLabel("Be there by")).toHaveValue("9:30 AM");
   await page.getByLabel("Be there by").fill("");
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await page.waitForURL(url, { timeout: 45_000 });

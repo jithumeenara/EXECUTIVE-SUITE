@@ -2,6 +2,7 @@
 
 import { ActionForm, Field, TextInput } from "@/components/form";
 import { HereButton } from "@/components/here-button";
+import { TimeField } from "@/components/time-field";
 import { useT } from "@/i18n/client";
 import type { OrganiserKind } from "@/lib/organiser-link";
 import { sendProgramme } from "./actions";
@@ -29,10 +30,10 @@ export function OrganiserForm({ token, kind, today }: { token: string; kind: Org
       </Field>
       <div className="two">
         <Field label={w.start} htmlFor="start">
-          <TextInput name="start" type="time" required />
+          <TimeField name="start" required />
         </Field>
         <Field label={w.reach} htmlFor="reach">
-          <TextInput name="reach" type="time" aria-describedby="reach-hint" />
+          <TimeField name="reach" sameAs="start" describedBy="reach-hint" />
         </Field>
       </div>
       <p id="reach-hint" className="field-hint two-hint">

@@ -5,7 +5,6 @@ import type { Locale } from "./locale";
 
 const en = {
   units: { min: "{n} min", hr: "{h} hr", hrMin: "{h} hr {m} min", day: "1 day", days: "{n} days" },
-  clock: { am: "am", pm: "pm" },
   open: "Open in the app",
   buttons: {
     moved: "File moved",
@@ -139,7 +138,6 @@ export type AlertWords = Words<typeof en>;
 
 const ml: AlertWords = {
   units: { min: "{n} മിനിറ്റ്", hr: "{h} മണിക്കൂർ", hrMin: "{h} മണിക്കൂർ {m} മിനിറ്റ്", day: "1 ദിവസം", days: "{n} ദിവസം" },
-  clock: { am: "am", pm: "pm" },
   open: "ആപ്പിൽ കാണുക",
   buttons: {
     moved: "ഫയൽ നീങ്ങി",

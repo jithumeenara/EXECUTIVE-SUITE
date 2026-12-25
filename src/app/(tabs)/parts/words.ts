@@ -1,5 +1,5 @@
 import type { Dictionary } from "@/i18n/dictionaries/en";
-import { clock12, dayPart, fmt } from "@/i18n/format";
+import { clock12, halfDay, fmt } from "@/i18n/format";
 import { addDaysKey, todayKey } from "@/lib/time";
 import type { SampleProgramme } from "./sample";
 
@@ -11,7 +11,7 @@ export function statusText(t: Dictionary, p: SampleProgramme): string {
 }
 
 export function timeParts(t: Dictionary, hhmm: string) {
-  return { time: clock12(hhmm), part: t.dayPart[dayPart(hhmm)] };
+  return { time: clock12(hhmm), part: halfDay(hhmm) };
 }
 
 /** "24/12/2026" and the weekday for a day counted from today (IST). */

@@ -13,7 +13,7 @@ import { minutesWords } from "@/lib/report-sheets";
 const STATUS_OF: Record<Bucket, Status> = { attended: "done", upcoming: "next", unmarked: "ask", missed: "no", cancelled: "no", postponed: "put" };
 
 /** Times as the rest of the app says them. */
-const clockIn = (t: Dictionary, locale: string) => (hhmm: string) => clockWords(hhmm, locale, { am: t.prog.am, pm: t.prog.pm, parts: t.dayPart });
+const clock = clockWords;
 
 /** One label and one value on a line. */
 function Row({ label, value, strong = false }: { label: ReactNode; value: ReactNode; strong?: boolean }) {
@@ -37,8 +37,7 @@ const weekday = (key: string, days: readonly string[]) => days[new Date(`${key}T
 
 // ---- Day sheet ----
 
-export function DaySheetView({ d, t, locale }: { d: DaySheetData; t: Dictionary; locale: string }) {
-  const clock = clockIn(t, locale);
+export function DaySheetView({ d, t }: { d: DaySheetData; t: Dictionary }) {
   const w = t.reports;
   const role = (r: string) => (t.trip.roles as Record<string, string>)[r] ?? r;
   const kind = (k: string) => (t.prog.kinds as Record<string, string>)[k] ?? k;
@@ -135,8 +134,7 @@ export function DaySheetView({ d, t, locale }: { d: DaySheetData; t: Dictionary;
 
 // ---- Programmes ----
 
-export function ProgrammesView({ r, t, locale, cap }: { r: ProgrammesReportData; t: Dictionary; locale: string; cap: number }) {
-  const clock = clockIn(t, locale);
+export function ProgrammesView({ r, t, cap }: { r: ProgrammesReportData; t: Dictionary; cap: number }) {
   const w = t.reports;
   const s = r.stats;
   const kind = (k: string) => (t.prog.kinds as Record<string, string>)[k] ?? k;
