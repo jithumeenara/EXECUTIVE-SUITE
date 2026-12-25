@@ -8,7 +8,7 @@ const tag = Math.random().toString(36).slice(2, 8);
 const name = (s: string) => `E2E T20 ${s} ${tag}`;
 const row = (sql: string, p: unknown[] = []) => query<Record<string, unknown>>(sql, p);
 const ist = (days: number) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date(Date.now() + days * 86_400_000));
-const dmy = (k: string) => k.split("-").reverse().join("-");
+const dmy = (k: string) => k.split("-").reverse().join("/");
 const jpg = (r: number) => sharp({ create: { width: 300, height: 200, channels: 3, background: { r, g: 90, b: 40 } } }).jpeg().withExif({ IFD0: { Copyright: "hidden-note" } }).toBuffer();
 test.use({ actionTimeout: 20_000 });
 test.afterAll(async () => {
@@ -35,7 +35,8 @@ test("a new vehicle goes on to its papers: added once, renewed, opened, taken of
   // Nothing filled in: refused. Then a day and a photo; a double tap makes one.
   await page.getByRole("button", { name: "Add: Insurance" }).click();
   await save().click();
-  await page.getByRole("alertdialog").getByRole("button", { name: "OK", exact: true }).click();
+  await expect(sheet.getByRole("alert")).toHaveText("Add the last day, or a photo or PDF.");
+  expect(await papers()).toHaveLength(0);
   await sheet.getByLabel("Valid until").fill(ist(10));
   await sheet.locator("#file").setInputFiles({ name: "policy.jpg", mimeType: "image/jpeg", buffer: await jpg(200) });
   await save().dblclick();
@@ -73,7 +74,7 @@ test("a new vehicle goes on to its papers: added once, renewed, opened, taken of
   await row(`UPDATE "vehicle_papers" SET "version" = "version" + 1, "validUntil" = $2::date WHERE "id" = $1::uuid`, [first.id, ist(500)]);
   await sheet.getByLabel("Valid until").fill(ist(600));
   await save().click();
-  await page.getByRole("alertdialog").getByRole("button", { name: "OK", exact: true }).click();
+  await expect(sheet.getByRole("alert")).toBeVisible();
   expect((await papers())[0].until).toBe(ist(500));
 
   // One that is over, another paper with its own name, and a page dressed up as a photo.
@@ -86,7 +87,7 @@ test("a new vehicle goes on to its papers: added once, renewed, opened, taken of
   await sheet.getByLabel("What paper is it").fill("Permit");
   await sheet.locator("#file").setInputFiles({ name: "x.jpg", mimeType: "image/jpeg", buffer: Buffer.from("<script>alert(1)</script>") });
   await save().click();
-  await page.getByRole("alertdialog").getByRole("button", { name: "OK", exact: true }).click();
+  await expect(sheet.getByRole("alert")).toBeVisible();
   expect(await papers()).toHaveLength(2);
   await sheet.getByRole("button", { name: "Remove" }).click();
   await sheet.getByLabel("Valid until").fill(ist(100));
@@ -121,7 +122,7 @@ test("a guest driver's licence: number and last day, sealed, gone when they no l
   await page.locator("#licence").fill("no number");
   await page.locator("#licenceUntil").fill(ist(5));
   await page.getByRole("button", { name: "Add a person" }).click();
-  await page.getByRole("alertdialog").getByRole("button", { name: "OK", exact: true }).click();
+  await expect(page.locator(".form-answer.is-error")).toContainText("Check the licence number");
   expect(await who()).toHaveLength(0);
   await page.locator("#licence").fill("kl02 20110012345");
   await page.getByRole("button", { name: "Add a person" }).dblclick();

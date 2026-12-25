@@ -111,7 +111,6 @@ test("Parliament days: from a programme's place, by hand for several days, taken
   await page.getByLabel("Until").fill(ist(n + 90));
   await page.getByRole("button", { name: "Add", exact: true }).click();
   await expect(page.locator(".form-answer.is-error")).toContainText("at most 62");
-  await page.getByRole("alertdialog").getByRole("button", { name: "OK", exact: true }).click();
   await page.getByLabel("Until").fill(ist(n + 2));
   await page.getByRole("button", { name: "Add", exact: true }).dblclick();
   await expect(page.locator(".delhi-day")).toContainText("Parliament day");

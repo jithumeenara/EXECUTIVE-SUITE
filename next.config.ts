@@ -62,6 +62,12 @@ const nextConfig: NextConfig = {
     // The map's frame sets its own: Google's script runs only in there (src/app/api/map-frame).
     return [
       { source: "/((?!api/map-frame$).*)", headers: securityHeaders },
+      // Uploaded files and photos: nothing in them may run. These headers win over the ones a Route
+      // Handler sets, so the stricter rule has to stand here, after the general one.
+      ...["/api/files/:id", "/api/member-photo", "/api/my-photo", "/api/person-photo/:id"].map((source) => ({
+        source,
+        headers: [{ key: "Content-Security-Policy", value: "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'none'; sandbox" }],
+      })),
       // The address of an organiser link holds its key: other requests never repeat it (server logs).
       { source: "/add/:path*", headers: [{ key: "Referrer-Policy", value: "strict-origin" }] },
     ];

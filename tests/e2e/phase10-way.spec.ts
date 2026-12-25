@@ -139,16 +139,18 @@ test("a day at one place sends nothing; a flight is not a way to stop on; the se
   const clean = noConsoleErrors(ga);
   await ga.goto("/settings/alerts");
   const km = ga.getByLabel("Works on the way: how many km from it");
+  // The time of the day's schedule has a form of its own on this page.
+  const save = ga.locator("form").filter({ has: km }).getByRole("button", { name: "Save", exact: true });
   for (const bad of ["0", "301", "5.5", "-3"]) {
     await km.fill(bad);
-    await ga.getByRole("button", { name: "Save", exact: true }).click();
+    await save.click();
     await expect(ga.getByText("Give a whole number, or leave it empty."), bad).toBeVisible();
     expect(await row(`SELECT 1 FROM "system_settings" WHERE "key" = 'alerts.wayKm'`), bad).toHaveLength(0);
     await ga.reload();
   }
   await km.fill("4");
   await ga.getByLabel("Finished works on the way too").selectOption("1");
-  await ga.getByRole("button", { name: "Save", exact: true }).dblclick();
+  await save.dblclick();
   await expect(ga.getByText("Saved.")).toBeVisible();
   await again();
   const f = await facts();
@@ -156,7 +158,7 @@ test("a day at one place sends nothing; a flight is not a way to stop on; the se
   await ga.reload();
   await km.fill("");
   await ga.getByLabel("Finished works on the way too").selectOption("");
-  await ga.getByRole("button", { name: "Save", exact: true }).click();
+  await save.click();
   await expect(ga.getByText("Saved.")).toBeVisible();
   clean();
 

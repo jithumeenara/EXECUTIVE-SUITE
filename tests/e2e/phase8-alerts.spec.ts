@@ -70,7 +70,7 @@ test("Global Admin: the bot, labels, limits; others are refused", async ({ brows
   await expect(ga.getByRole("button", { name: /^Member of (Parliament|Legislative Assembly)$/ })).toHaveAttribute("aria-pressed", "true");
   await ga.goto(`/settings/logins/${await user("two")}`);
   await ga.getByRole("button", { name: /^Member of (Parliament|Legislative Assembly)$/ }).click();
-  await expect(ga.locator(".form-answer.is-error")).toContainText("Another login already gets alerts as the executive.");
+  await expect(ga.locator(".form-answer.is-error")).toContainText("Another login already gets the member's alerts.");
 
   await ga.goto("/settings/alerts");
   await expect(ga.getByText("Not reached by Telegram")).toBeVisible();

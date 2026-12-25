@@ -415,3 +415,18 @@ These add to `REBUILD.md`. Where they differ, this file wins.
     Everybody under People may have an office from "Homes and offices", and each office one main contact
     (`people.baseId`, `mainContact`): shown with a call button on days in Delhi, whose staff also come first in the
     lists of drivers and people. An office taken off the list leaves its staff without one.
+59. **The day's schedule on Telegram (owner, 25 Dec 2026).** Every morning at a set time (Settings → Alerts, 7:00 AM
+    until changed) the whole day goes to the member and to the people ticked there, or to everybody. It says times,
+    places and trips; it never says who goes along. A person without a login gets it only when ticked.
+60. **"schedule" in the chat (owner, 25 Dec 2026).** The bot asks with buttons: today, this month or a date. For a date
+    it shows how to write it (25/12/2026) and answers with that day. A login may ask for any day; a ticked person
+    without a login only for today; nobody else gets an answer about the schedule.
+61. **A work on the way can become a stop (owner, 25 Dec 2026).** When a work under way lies within the set km of the
+    day's way, the question goes out on its own: "stop there?". On yes it offers the gaps between the programmes
+    where the stop fits, or a time of one's own, and adds it as a programme after the usual clash check
+    (`programmes.workId`, `src/server/visits.ts`). The same is offered on the day's page. Nothing is added by itself.
+62. **The member's own login and the name of the post (owner, 25 Dec 2026).** Settings has a row for the member's
+    login (Global Admin only). Profile, menus and lists say the post chosen in Settings in full ("Member of
+    Parliament", "Member of Legislative Assembly"), never "Executive" (`src/lib/member-title.ts`).
+63. **Uploaded files keep their own security header.** The general headers in `next.config.ts` win over those of a Route
+    Handler, so the strict rule for files and photos stands there too.
