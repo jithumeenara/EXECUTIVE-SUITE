@@ -1,6 +1,6 @@
 import "server-only";
 import { done, refuse, type ActionResult } from "@/lib/action-result";
-import { actorOf, type CurrentUser } from "@/lib/authz";
+import { actorOf, type CurrentUser } from "@/lib/current-user";
 import { prisma } from "@/lib/db";
 import { amountOf, cleanText, dayOf, isUnique } from "@/lib/fund-input";
 import { earlierProblem, fyLabel, fyOf, rupees, termYears, type Earlier } from "@/lib/fund-sums";

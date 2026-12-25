@@ -3,7 +3,7 @@
 import { ActionForm, Field, QuickForm, TextInput } from "@/components/form";
 import { useT } from "@/i18n/client";
 import { PERSON_ROLES } from "@/lib/people";
-import { submitPerson, submitVehicle, togglePerson, toggleVehicle } from "./actions";
+import { endPersonLink, submitPerson, submitVehicle, togglePerson, toggleVehicle } from "./actions";
 
 export function PersonForm({ person }: { person?: { id: string; name: string; role: string; phone: string; version: number } }) {
   const t = useT();
@@ -75,5 +75,14 @@ export function SwitchButton({ kind, id, active }: { kind: "person" | "vehicle";
         {active ? t.people.switchOff : t.people.switchOn}
       </QuickForm>
     </div>
+  );
+}
+
+export function EndLinkButton({ id }: { id: string }) {
+  const w = useT().people;
+  return (
+    <QuickForm action={endPersonLink} values={{ id }} className="prog-delete press">
+      {w.telegramEnd}
+    </QuickForm>
   );
 }

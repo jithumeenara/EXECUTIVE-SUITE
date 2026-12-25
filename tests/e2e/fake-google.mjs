@@ -4,6 +4,7 @@ import https from "node:https";
 import { createHash } from "node:crypto";
 import { syncBuiltinESMExports } from "node:module";
 import { EventEmitter } from "node:events";
+import { appendFileSync, existsSync, readFileSync } from "node:fs";
 
 // Only ever inside the test server: refuse to load beside any other database.
 if (!/\/executive_suite_mp_e2e$/.test(process.env.DATABASE_URL ?? "")) throw new Error("fake-google.mjs is for the e2e test server only");
@@ -26,9 +27,30 @@ function answer(url, key, body) {
   return [404, {}];
 }
 
+// A phone's push service: what it gets is written down (it cannot be read: only the browser can open it).
+const PUSH_HOST = "fcm.googleapis.com";
+function push(url, onReply) {
+  const req = new EventEmitter();
+  req.write = () => true;
+  req.destroy = () => req;
+  req.end = (body) => {
+    const status = url.pathname.includes("gone") ? 410 : url.pathname.includes("trouble") ? 503 : 201;
+    appendFileSync(`${process.env.E2E_TELEGRAM_DIR}/push.jsonl`, `${JSON.stringify({ path: url.pathname, bytes: body?.length ?? 0, status })}\n`);
+    setTimeout(() => {
+      const res = new EventEmitter();
+      Object.assign(res, { statusCode: status, headers: {}, resume() {}, destroy() {} });
+      onReply(res);
+      req.emit("close");
+    }, 20);
+    return req;
+  };
+  return req;
+}
+
 const real = https.request;
 https.request = function request(target, options, onReply) {
   const url = target instanceof URL ? target : null;
+  if (url?.hostname === PUSH_HOST) return push(url, onReply);
   if (!url || !HOSTS.includes(url.hostname)) return real.apply(this, arguments);
   const req = new EventEmitter();
   let sent = "";
@@ -70,3 +92,30 @@ globalThis.fetch = function fetch(input) {
   if (prefix === breachedHash.slice(0, 5)) lines.push(`${breachedHash.slice(5)}:5`);
   return Promise.resolve(new Response(lines.join("\r\n"), { status: 200, headers: { "content-type": "text/plain" } }));
 };
+
+// Telegram, the same way: no test ever writes to a real chat. Every call of the test server and the
+// test worker is written to a file, and what "people" send is read from another (tests/e2e/telegram.ts).
+const TG_DIR = process.env.E2E_TELEGRAM_DIR;
+const withoutTelegram = globalThis.fetch;
+globalThis.fetch = function fetch(input, init) {
+  const href = typeof input === "string" ? input : input instanceof URL ? input.href : input?.url;
+  const m = /^https:\/\/api\.telegram\.org\/bot([^/]+)\/(\w+)$/.exec(String(href));
+  if (!m) return withoutTelegram.apply(this, arguments);
+  const params = JSON.parse(String(init?.body ?? "{}"));
+  const reply = (result) => Promise.resolve(Response.json({ ok: true, result }));
+  const no = (code, description) => Promise.resolve(Response.json({ ok: false, error_code: code, description }, { status: code }));
+  if (!TG_DIR) return no(500, "no test folder");
+  // Telegram cannot be reached while this file is there (tests/e2e/telegram.ts, telegramDown).
+  if (existsSync(`${TG_DIR}/down`)) return Promise.reject(new TypeError("fetch failed"));
+  if (m[2] === "getMe") return m[1].includes("wrong") ? no(401, "Unauthorized") : reply({ id: 1, is_bot: true, username: "es_test_bot" });
+  if (m[2] === "getUpdates") {
+    const inbox = existsSync(`${TG_DIR}/inbox.json`) ? JSON.parse(readFileSync(`${TG_DIR}/inbox.json`, "utf8")) : [];
+    return reply(inbox.filter((u) => u.update_id >= (params.offset ?? 0)));
+  }
+  // Chats that end in 403 have blocked the bot.
+  if (String(params.chat_id ?? "").endsWith("403")) return no(403, "Forbidden: bot was blocked by the user");
+  const message_id = Math.floor(performance.timeOrigin % 1e6) * 1000 + tgCount++;
+  appendFileSync(`${TG_DIR}/sent.jsonl`, `${JSON.stringify({ method: m[2], ...params, result_id: message_id })}\n`);
+  return reply(m[2] === "sendMessage" ? { message_id } : true);
+};
+let tgCount = 1;

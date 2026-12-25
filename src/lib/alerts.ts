@@ -30,3 +30,65 @@ export const isAudience = (v: unknown): v is Audience => typeof v === "string" &
 export function recipientsFor(key: AlertKey, saved?: Recipients | null): Recipients {
   return { ...(saved ?? DEFAULT_RECIPIENTS[key]) };
 }
+
+// ---- What is sent (phase 8) ----
+
+/** The nine alerts, and two reminders that go to one person or the PAs. */
+export const SENT_KINDS = [...ALERT_KEYS, "followUp", "promise"] as const;
+export type SentKind = (typeof SENT_KINDS)[number];
+export const isSentKind = (v: unknown): v is SentKind => typeof v === "string" && (SENT_KINDS as readonly string[]).includes(v);
+
+/** Sent at once; the rest join the one morning message. */
+export const AT_ONCE: ReadonlySet<SentKind> = new Set(["fileStuck", "lastDate", "fundUsed", "leftYet", "promise"]);
+/** Also sent as the app's own web push. */
+export const PUSHED: ReadonlySet<SentKind> = new Set(["fileStuck", "lastDate", "leftYet"]);
+/** The morning message, and the first time of a day that anything counted in days is sent (IST). */
+export const MORNING = "08:00";
+/** The evening before a promise is due. */
+export const EVENING = "18:00";
+
+/** The quick times on the buttons, and the unit of "another time". */
+export const QUICK: Partial<Record<SentKind, { unit: "minutes" | "days"; values: readonly number[] }>> = {
+  fileStuck: { unit: "days", values: [3, 5, 7, 10, 15, 30] },
+  fileStill: { unit: "days", values: [1, 3, 7] },
+  lastDate: { unit: "days", values: [1, 2] },
+  yearEnd: { unit: "days", values: [7, 15, 30] },
+  workDone: { unit: "days", values: [1, 3, 7] },
+  leftYet: { unit: "minutes", values: [5, 10, 15, 20, 30, 60] },
+};
+
+export type AlertAnswer = { type: "left" } | { type: "later"; value: number } | { type: "moved"; stageId: string } | { type: "call" } | { type: "pa" } | { type: "no" };
+
+/** May this alert be answered like this? */
+export function mayAnswer(kind: SentKind, a: AlertAnswer): boolean {
+  switch (a.type) {
+    case "left":
+      return kind === "leftYet";
+    case "moved":
+      return kind === "fileStuck" || kind === "fileStill";
+    case "call":
+    case "pa":
+      return kind === "fileStill";
+    case "no":
+      return kind === "workDone";
+    case "later": {
+      const q = QUICK[kind];
+      return !!q && Number.isInteger(a.value) && a.value >= 1 && a.value <= (q.unit === "minutes" ? 720 : 365);
+    }
+  }
+}
+
+/** One question for each start of a programme: another day or time asks anew. */
+export const leftYetKey = (programmeId: string, startsAt: Date) => `leftYet:${programmeId}:${startsAt.toISOString().slice(0, 16)}`;
+
+/** "fileStuck:x:0" → "fileStuck:x:0#1" → "…#2": the same question asked again later. */
+export function nextRound(key: string): string {
+  const m = /^(.*)#(\d+)$/.exec(key);
+  return m ? `${m[1]}#${Number(m[2]) + 1}` : `${key}#1`;
+}
+
+/** What has to be still true for this alert (its rounds share it; the year's end, its months too). */
+export function truthOf(key: string): string {
+  const base = key.replace(/#\d+$/, "");
+  return base.startsWith("yearEnd:") ? base.split(":").slice(0, 2).join(":") : base;
+}

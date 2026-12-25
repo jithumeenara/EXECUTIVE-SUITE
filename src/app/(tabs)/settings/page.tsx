@@ -20,6 +20,7 @@ import "@/app/fund-settings.css";
 export default signedIn(async function SettingsPage({ user }) {
   const t = await getDictionary();
   const s = t.settings;
+  const linked = await prisma.telegramLink.count({ where: { userId: user.id } });
   const member = await getMember();
   const ga = may(user.role, "accounts");
   const logins = ga ? await prisma.user.count() : 0;
@@ -83,6 +84,7 @@ export default signedIn(async function SettingsPage({ user }) {
 
         <SectionTitle>{s.mine}</SectionTitle>
         <ListBox>
+          <ListRow href="/settings/telegram" title={t.myAlerts.title} note={linked ? s.telegramOn : s.telegramNone} />
           <ListRow href="/settings/password" title={s.password} note={s.passwordNote} />
           <SignOutButton />
         </ListBox>

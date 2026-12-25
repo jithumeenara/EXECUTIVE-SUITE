@@ -21,6 +21,34 @@
     padding: 0;
     list-style: none;
   }
+  .tg-link {
+    display: grid;
+    justify-items: center;
+    gap: 12px;
+    text-align: center;
+  }
+  .tg-link img {
+    border-radius: 14px;
+    background: #fff;
+  }
+  .sys-usage .tg-browser {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .tg-browser > span {
+    display: grid;
+    min-width: 0;
+  }
+  .tg-off {
+    min-height: 44px;
+    padding: 0 16px;
+    border: 1px solid var(--line);
+    border-radius: 22px;
+    font-size: 15px;
+    font-weight: 600;
+  }
   .sys-stop {
     color: var(--red) !important;
     font-weight: 600;

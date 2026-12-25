@@ -123,7 +123,7 @@ wait for the owner's "yes" after each phase. These notes grow with every phase.
   `ActionResult` whose `say` is a key of the `refusals` dictionary (both languages). Forms:
   `ActionForm` / `QuickForm` in `src/components/form.tsx` (lock on the first tap); a form posts what
   it showed (`was` or a version) and a changed value is refused as stale.
-- The Global Admin pages (`/settings/alerts`, `/settings/logins`, `/settings/history`) are also
+- The Global Admin pages (`/settings/alerts`, `/settings/logins`, `/settings/history`, `/settings/system`) are also
   closed in `src/proxy.ts` with a real 404 for everybody else; write its matcher as literal paths.
   The action check is the real gate (`tests/unit/ga-actions.test.ts`).
 - Every change writes `audit(tx, actor, channel, entry)` (`src/server/audit.ts`) in the same
@@ -145,6 +145,17 @@ wait for the owner's "yes" after each phase. These notes grow with every phase.
   km/minutes win), shown by `tripView` (`src/server/trips.ts`); rules in `src/lib/trip-rules.ts`;
   actions `saveTrip`, `markTrip`, `undoTripMark` lock the programme row and post the trip version
   (or the step shown). Postponing copies the driver, vehicle and people to the new day.
+- Alerts (phase 8, DECISIONS 15): the worker (`npm run worker`, `scripts/worker.ts`, its own process
+  next to the web app) runs `runAlertJobs` every minute: `refreshAlerts` (what is true now, pure rules
+  in `src/lib/alert-due.ts`), `addDeliveries` (who, `recipientsOf`), `sendAlerts` / `showAnswers`
+  (`src/server/alert-send.ts`), `pushAlerts` (`src/server/push.ts`). One row per alert with a unique
+  `key`, one delivery per person, claimed before sending. Every answer, app or Telegram, goes through
+  `answerAlert` (`src/server/alerts.ts`; the first one counts); marking a trip or moving a file in the
+  app settles its alerts in the same transaction (`settleAlerts`). Words: `src/i18n/alert-messages.ts`
+  (never in the browser) and `src/lib/alert-text.ts`; everything typed goes through `esc`. Bot:
+  `src/server/telegram/` (`handleUpdate`; long polling, no webhook). The worker must not import
+  `src/lib/authz.ts` or anything from `next/navigation`: use `src/lib/current-user.ts`.
+  Tests: `tests/e2e/telegram.ts` plays Telegram; no test writes to a real chat.
 - e2e: `signedInPage` signs each login in once per worker (the app allows 5 sign-ins a minute);
   Next keeps the page left behind hidden in the DOM, so after a navigation use `:visible`. Replayed
   Server Action requests keep the root field `0` last (`tests/e2e/attack-travel.spec.ts`).
@@ -156,7 +167,7 @@ Development database: its own PostgreSQL cluster in `.dev/pgdata`, port **5434**
 App: `npm run dev` on port **3002**. End-to-end tests: port **3200**, database
 `executive_suite_mp_e2e`. Never touch the old app's database (port 5433) or port 3000.
 
-`npm run dev` · `npm run typecheck` · `npm run lint` · `npm test` · `npm run db:start` / `db:stop` ·
+`npm run dev` · `npm run worker` · `npm run typecheck` · `npm run lint` · `npm test` · `npm run db:start` / `db:stop` ·
 `npm run db:migrate` · `npm run db:e2e:create` (once) / `db:e2e:migrate` · `node scripts/e2e-db.mjs npx playwright test`
 (the test logins are made in the e2e database only, passwords in `.dev/e2e-logins.json`).
 

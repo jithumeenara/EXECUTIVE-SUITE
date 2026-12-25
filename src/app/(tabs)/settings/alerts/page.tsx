@@ -1,8 +1,14 @@
 import { signedIn } from "@/components/page-boundary";
-import { BackLink, Note, PageBody, PageHeader } from "@/components/ui/page";
+import { ListBox, ListRow } from "@/components/ui/list-box";
+import { BackLink, Note, PageBody, PageHeader, SectionTitle } from "@/components/ui/page";
 import { getDictionary } from "@/i18n/server";
 import { ALERT_KEYS, AUDIENCES } from "@/lib/alerts";
 import { allRecipients } from "@/server/alert-recipients";
+import { prisma } from "@/lib/db";
+import { LIMIT_KEYS, usualLimit } from "@/server/alerts";
+import { getMember } from "@/server/member";
+import { unreached } from "@/server/telegram/settings";
+import { LimitsForm } from "./limits";
 import { RecipientSwitch } from "./switch";
 
 // Who gets which alert (fund-19). Global Admin only: "not found" for every other login, and the
@@ -10,7 +16,8 @@ import { RecipientSwitch } from "./switch";
 export default signedIn(async function AlertsPage() {
   const t = await getDictionary();
   const w = t.alertsPage;
-  const all = await allRecipients();
+  const [all, missing, member, saved] = await Promise.all([allRecipients(), unreached(), getMember(), prisma.systemSetting.findMany({ where: { key: { in: LIMIT_KEYS.map((k) => `alerts.${k}`) } }, select: { key: true, value: true } })]);
+  const limits = LIMIT_KEYS.map((key) => ({ key, value: saved.find((s) => s.key === `alerts.${key}`)?.value ?? "", usual: usualLimit(key, member?.post ?? "MLA") }));
   return (
     <>
       <PageHeader title={w.title} leading={<BackLink href="/settings" label={t.common.back} />} />
@@ -28,6 +35,21 @@ export default signedIn(async function AlertsPage() {
             </section>
           ))}
         </div>
+
+        {missing.length ? (
+          <>
+            <SectionTitle>{w.unreached}</SectionTitle>
+            <ListBox small>
+              {missing.map((m) => (
+                <ListRow key={m.key} href={m.login ? `/settings/logins/${m.key}` : `/settings/people/${m.key}`} title={m.name} note={w[m.why]} />
+              ))}
+            </ListBox>
+          </>
+        ) : null}
+
+        <SectionTitle>{w.limits}</SectionTitle>
+        <Note>{w.limitsNote}</Note>
+        <LimitsForm limits={limits} />
       </PageBody>
     </>
   );

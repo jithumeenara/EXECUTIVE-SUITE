@@ -50,13 +50,6 @@
     color: var(--mute);
     overflow-wrap: anywhere;
   }
-  .trip-card em {
-    font-style: normal;
-    font-weight: 600;
-    font-size: 15px;
-    color: var(--red);
-    flex: none;
-  }
   .trip-mark {
     display: grid;
     gap: 6px;
@@ -149,16 +142,6 @@
     font-size: 16px;
     font-weight: 700;
     overflow-wrap: anywhere;
-  }
-  .leg-edit {
-    flex: none;
-    min-height: 44px;
-    padding: 6px 4px 6px 12px;
-    background: none;
-    border: 0;
-    color: var(--red);
-    font-weight: 600;
-    font-size: 15px;
   }
   .leg-times {
     display: flex;

@@ -1,0 +1,156 @@
+import "server-only";
+import { AT_ONCE, isSentKind, type SentKind } from "@/lib/alerts";
+import { alertButtons, alertText, answeredLine, lateLine, morningMessage, thanksLine } from "@/lib/alert-text";
+import { prisma } from "@/lib/db";
+import { heldUntil } from "@/lib/quiet-hours";
+import { istDateKey } from "@/lib/time";
+import { answeredOf, factsOf, readerOf, recipientsOf } from "@/server/alerts";
+import { chatGone, telegramCall, telegramDown, TelegramError, telegramSlow } from "@/server/telegram/api";
+
+// Sends the alerts to Telegram and keeps the messages right: once somebody has answered, every
+// other message says who and what, and its buttons go. Each message is claimed in the database
+// first, so two workers or a restart do not send it twice.
+
+const MAX_TRIES = 7;
+const CLAIM_MS = 2 * 60_000;
+/** After a failure the next try waits longer each time: 2, 4, 8 … minutes, so a short trouble does not use them all up. */
+const nextTry = (tries: number) => new Date(Date.now() + 2 ** Math.min(tries, 6) * 60_000 - CLAIM_MS);
+/** A chat gets at most this many messages in one run. */
+const PER_CHAT = 5;
+/** Up to this many "at once" alerts get a message each. */
+const SEPARATE = 3;
+
+export const appUrl = () => (process.env.BETTER_AUTH_URL ?? "http://localhost:3002").replace(/\/+$/, "");
+
+const PERSON = { select: { id: true, name: true, locale: true, active: true, telegramLink: { select: { id: true, chatId: true, refusedAt: true } } } } as const;
+const USER = { select: { id: true, name: true, locale: true, active: true, alertLabel: true, quietFrom: true, quietUntil: true, telegramLink: { select: { id: true, chatId: true, refusedAt: true } } } } as const;
+
+/** Messages whose question is over keep their words; only these lose their buttons when settled. */
+const ASKS: ReadonlySet<string> = new Set<SentKind>(["fileStuck", "fileStill", "lastDate", "yearEnd", "workDone", "leftYet"]);
+
+/** Telegram will not take messages for this chat any more: remembered, and shown to the Global Admin. */
+export const refusedChat = (chatId: string) => prisma.telegramLink.updateMany({ where: { chatId, refusedAt: null }, data: { refusedAt: new Date() } });
+
+const send = (token: string, chatId: string, text: string, buttons: unknown[][]) =>
+  telegramCall<{ message_id: number }>("sendMessage", { chat_id: chatId, text, link_preview_options: { is_disabled: true }, ...(buttons.length ? { reply_markup: { inline_keyboard: buttons } } : {}) }, { token });
+
+/** Sends what is due. Returns how many messages went out and how many could not. */
+export async function sendAlerts(token: string, now = new Date()): Promise<{ sent: number; failed: number }> {
+  const rows = await prisma.alertDelivery.findMany({
+    where: {
+      sentAt: null,
+      sendFrom: { lte: now },
+      attempts: { lt: MAX_TRIES },
+      AND: [{ OR: [{ claimedAt: null }, { claimedAt: { lt: new Date(now.getTime() - CLAIM_MS) } }] }, { OR: [{ user: { active: true, telegramLink: { refusedAt: null } } }, { person: { active: true, telegramLink: { refusedAt: null } } }] }],
+      alert: { state: "open", sendFrom: { lte: now }, expiresAt: { gt: now } },
+    },
+    select: { id: true, attempts: true, claimedAt: true, user: USER, person: PERSON, alert: { select: { id: true, kind: true, workId: true, fundId: true, facts: true, sendFrom: true } } },
+    orderBy: { sendFrom: "asc" },
+    take: 300,
+  });
+  const chats = new Map<string, typeof rows>();
+  for (const r of rows) {
+    const chatId = (r.user ?? r.person)?.telegramLink?.chatId;
+    if (!chatId || !isSentKind(r.alert.kind)) continue;
+    // Quiet hours hold everything but "left yet?".
+    if (r.alert.kind !== "leftYet" && heldUntil(now, r.user)) continue;
+    chats.set(chatId, [...(chats.get(chatId) ?? []), r]);
+  }
+
+  const today = istDateKey(now);
+  let sent = 0;
+  let failed = 0;
+  // "Left yet?" cannot wait behind other people's messages.
+  const urgent = (list: typeof rows) => Number(list.some((r) => r.alert.kind === "leftYet"));
+  for (const [chatId, list] of [...chats].sort((a, b) => urgent(b[1]) - urgent(a[1]))) {
+    const reader = await readerOf(list[0]);
+    const now1 = list.filter((r) => AT_ONCE.has(r.alert.kind as SentKind));
+    // Many at one time (the first day of a new installation) become one list, not a flood.
+    const flood = now1.filter((r) => r.alert.kind !== "leftYet").length > SEPARATE;
+    const once = flood ? now1.filter((r) => r.alert.kind === "leftYet") : now1;
+    const morning = list.filter((r) => !once.includes(r));
+    // Two or more of the rest become one message.
+    const groups = [...once.sort((a, b) => Number(b.alert.kind === "leftYet") - Number(a.alert.kind === "leftYet")).map((r) => [r]), ...(morning.length ? [morning.slice(0, 20)] : [])].slice(0, PER_CHAT);
+    for (const group of groups) {
+      const ids: string[] = [];
+      for (const r of group) {
+        const { count } = await prisma.alertDelivery.updateMany({ where: { id: r.id, sentAt: null, claimedAt: r.claimedAt, alert: { state: "open" } }, data: { claimedAt: now, attempts: { increment: 1 } } });
+        if (count) ids.push(r.id);
+      }
+      const mine = group.filter((r) => ids.includes(r.id));
+      if (!mine.length) continue;
+      const items = mine.map((r) => ({ deliveryId: r.id, kind: r.alert.kind as SentKind, facts: factsOf(r.alert.facts) }));
+      const one = items.length === 1 ? items[0] : null;
+      const m = one ? { text: alertText(one.kind, one.facts, reader, today), buttons: alertButtons(one.kind, one.deliveryId, mine[0].alert, reader, appUrl()) } : morningMessage(items, reader, today);
+      try {
+        const { message_id } = await send(token, chatId, m.text, m.buttons);
+        await prisma.alertDelivery.updateMany({ where: { id: { in: ids } }, data: { chatId, messageId: message_id, sentAt: new Date(), problem: null, shownState: one ? "open" : "list" } });
+        sent++;
+      } catch (err) {
+        failed++;
+        if (telegramDown(err)) {
+          // Not this message's fault: the try is given back, and the next run starts again.
+          await prisma.alertDelivery.updateMany({ where: { id: { in: ids }, sentAt: null }, data: { problem: "failed", claimedAt: null, attempts: { decrement: 1 } } });
+          console.error("Telegram alert not sent:", err instanceof Error ? err.message : err);
+          return { sent, failed };
+        }
+        const gone = chatGone(err);
+        await prisma.alertDelivery.updateMany({ where: { id: { in: ids } }, data: { problem: gone ? "refused" : "failed", ...(gone ? {} : { claimedAt: nextTry(mine[0].attempts + 1) }) } });
+        if (gone) {
+          await refusedChat(chatId);
+          break;
+        }
+        console.error("Telegram alert not sent:", err instanceof Error ? err.message : err);
+        // Telegram answers too slowly: the others wait for the next run.
+        if (telegramSlow(err)) return { sent, failed };
+      }
+    }
+  }
+  return { sent, failed };
+}
+
+/**
+ * Messages that still show an open question that is over: the buttons go and one line says who
+ * answered what. "Late" is told to the others in a message of its own, because a changed message
+ * makes no sound. Only a chat that is still linked to that person is written to.
+ */
+export async function showAnswers(token: string, alertId?: string): Promise<number> {
+  const rows = await prisma.alertDelivery.findMany({
+    where: { ...(alertId ? { alertId } : {}), shownState: "open", messageId: { not: null }, editTries: { lt: MAX_TRIES }, alert: { state: { not: "open" }, answeredAt: { gt: new Date(Date.now() - 2 * 86_400_000) }, kind: { in: [...ASKS] } } },
+    include: { user: USER, person: PERSON, alert: true },
+    take: 200,
+  });
+  let shown = 0;
+  for (const r of rows) {
+    const { count } = await prisma.alertDelivery.updateMany({ where: { id: r.id, shownState: "open" }, data: { shownState: r.alert.state } });
+    if (!count) continue;
+    // The link ended or moved to another phone: nothing more is written there.
+    const who = r.user ?? r.person;
+    if (!who?.active || who.telegramLink?.chatId !== r.chatId) continue;
+    // Taken off the trip or the list meanwhile: the buttons go, but nothing new is told.
+    if (!(await recipientsOf(prisma, r.alert)).some((x) => x.userId === r.userId && x.personId === r.personId)) {
+      await telegramCall("editMessageReplyMarkup", { chat_id: r.chatId, message_id: r.messageId, reply_markup: { inline_keyboard: [] } }, { token }).catch(() => undefined);
+      continue;
+    }
+    const reader = await readerOf(r);
+    const a = answeredOf(r.alert);
+    const kind = r.alert.kind as SentKind;
+    const own = a.state === "answered" && ((!!r.userId && r.userId === r.alert.answeredById) || (!!r.personId && r.personId === r.alert.answeredByPersonId));
+    const text = `${alertText(kind, a.facts, reader, istDateKey(r.sentAt ?? new Date()))}\n\n${own ? thanksLine(a, reader.locale) : answeredLine(a, reader.locale)}`;
+    try {
+      await telegramCall("editMessageText", { chat_id: r.chatId, message_id: r.messageId, text }, { token });
+      shown++;
+    } catch (err) {
+      const same = err instanceof TelegramError && err.code === 400 && /not modified|message to edit not found|can't be edited/i.test(err.description);
+      if (telegramDown(err)) {
+        await prisma.alertDelivery.updateMany({ where: { id: r.id }, data: { shownState: "open" } });
+        break;
+      }
+      if (!same && !chatGone(err)) await prisma.alertDelivery.updateMany({ where: { id: r.id }, data: { shownState: "open", editTries: { increment: 1 } } });
+      if (!same) continue;
+    }
+    if (kind === "leftYet" && a.answer === "later" && a.state === "answered" && !own)
+      await send(token, r.chatId!, lateLine(a, reader), []).catch((err) => console.error("Telegram note not sent:", err instanceof Error ? err.message : err));
+  }
+  return shown;
+}

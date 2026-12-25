@@ -5,13 +5,14 @@ import { refuse, type ActionResult, type ActionState } from "@/lib/action-result
 import { actorOf, authorize } from "@/lib/authz";
 import { prisma } from "@/lib/db";
 import { isUuid } from "@/lib/ids";
-import { onSchedule } from "@/lib/programme-rules";
 import { FIELD, sealField } from "@/lib/field-crypto";
 import { parseISTDateTime } from "@/lib/time";
-import { checkLeg, checkTrip, freePosition, mayMark, type TripStep } from "@/lib/trip-rules";
+import { checkLeg, checkTrip, freePosition, type TripStep } from "@/lib/trip-rules";
+import { askAgain, inApp } from "@/server/alert-settle";
 import { audit } from "@/server/audit";
 import { guarded } from "@/server/guarded";
 import { placeRow, readPlace } from "@/server/places";
+import { liveProgramme, lockedProgramme, markTripIn } from "@/server/trip-marks";
 
 // The travel of a programme (app-18, app-19): who drives, which vehicle, who goes along, the
 // office's own km and minutes, and "Left" / "Arrived". Every action: authorize, check, one
@@ -22,17 +23,6 @@ const str = (form: FormData, k: string) => {
   const v = form.get(k);
   return typeof v === "string" ? v : "";
 };
-
-type Tx = Parameters<Parameters<typeof prisma.$transaction>[0]>[0];
-
-/** The programme, locked, if its travel may be changed. */
-async function lockedProgramme(tx: Tx, id: string) {
-  const rows = await tx.$queryRaw<{ id: string }[]>`SELECT "id" FROM "programmes" WHERE "id" = ${id}::uuid FOR UPDATE`;
-  if (!rows[0]) return null;
-  return tx.programme.findUniqueOrThrow({ where: { id }, select: { id: true, title: true, startsAt: true, endsAt: true, status: true, invitation: true } });
-}
-
-const live = (p: { status: string; invitation: string | null }) => onSchedule(p) && p.status !== "cancelled" && p.status !== "postponed";
 
 /** ശരി in the travel sheet. */
 export async function saveTrip(_: ActionState, form: FormData): Promise<ActionResult> {
@@ -51,7 +41,7 @@ export async function saveTrip(_: ActionState, form: FormData): Promise<ActionRe
     return prisma.$transaction(async (tx) => {
       const p = await lockedProgramme(tx, id);
       if (!p) return refuse("gone");
-      if (!live(p)) return refuse("tripNotLive");
+      if (!liveProgramme(p)) return refuse("tripNotLive");
       const trip = await tx.trip.findUnique({ where: { programmeId: id }, include: { people: { select: { personId: true } } } });
       if (String(trip?.version ?? 0) !== str(form, "version")) return refuse("stale");
 
@@ -103,30 +93,8 @@ export async function markTrip(_: ActionState, form: FormData): Promise<ActionRe
     const shown = str(form, "step") as TripStep;
     if (!isUuid(id) || (shown !== "left" && shown !== "arrived")) return refuse("invalid");
     return prisma.$transaction(async (tx) => {
-      const p = await lockedProgramme(tx, id);
-      if (!p) return refuse("gone");
-      if (!live(p)) return refuse("tripNotLive");
-      const now = new Date();
-      const trip = await tx.trip.findUnique({ where: { programmeId: id }, select: { id: true, departedAt: true, arrivedAt: true } });
-      // A repeated tap (or a second phone) finds it marked already: nothing changes the second time.
-      if ((shown === "left" && trip?.departedAt) || (shown === "arrived" && trip?.arrivedAt)) return { ok: true as const };
-      const ok = mayMark(shown, trip, p, now);
-      if (!ok.ok) return refuse(ok.say);
-      if (shown === "left") {
-        const mark = { departedAt: now, departedById: user.id, departedVia: "app", updatedById: user.id };
-        if (trip) await tx.trip.update({ where: { id: trip.id }, data: { ...mark, version: { increment: 1 } } });
-        else await tx.trip.create({ data: { ...mark, programmeId: id, createdById: user.id } });
-      } else {
-        await tx.trip.update({ where: { id: trip!.id }, data: { arrivedAt: now, arrivedById: user.id, arrivedVia: "app", updatedById: user.id, version: { increment: 1 } } });
-      }
-      await audit(tx, actorOf(user), "app", {
-        action: shown === "left" ? "trip.left" : "trip.arrived",
-        entityType: "programme",
-        entityId: id,
-        summary: `${p.title}: ${shown === "left" ? "left" : "arrived"}`,
-        after: { at: now.toISOString() },
-      });
-      return { ok: true as const, say: shown === "left" ? ("leftSaved" as const) : ("arrivedSaved" as const) };
+      const r = await markTripIn(tx, inApp(user), id, shown);
+      return r.ok ? { ok: true as const, say: r.say } : r;
     });
   });
   if (result.ok) revalidatePath("/", "layout");
@@ -152,6 +120,7 @@ export async function undoTripMark(_: ActionState, form: FormData): Promise<Acti
           ? { arrivedAt: null, arrivedById: null, arrivedByPersonId: null, arrivedVia: null }
           : { departedAt: null, departedById: null, departedByPersonId: null, departedVia: null };
       await tx.trip.update({ where: { id: trip.id }, data: { ...data, updatedById: user.id, version: { increment: 1 } } });
+      if (what === "left") await askAgain(tx, p);
       await audit(tx, actorOf(user), "app", {
         action: "trip.undo",
         entityType: "programme",
@@ -176,7 +145,7 @@ export async function saveLeg(_: ActionState, form: FormData): Promise<ActionRes
     return prisma.$transaction(async (tx) => {
       const p = await lockedProgramme(tx, id);
       if (!p) return refuse("gone");
-      if (!live(p)) return refuse("tripNotLive");
+      if (!liveProgramme(p)) return refuse("tripNotLive");
       const trip = await tx.trip.findUnique({
         where: { programmeId: id },
         include: { legs: { select: { id: true, position: true, mode: true, fromText: true, toText: true, departsAt: true, arrivesAt: true, carrier: true, ticketSealed: true, pickupPersonId: true, pickupName: true } } },

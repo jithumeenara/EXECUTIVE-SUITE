@@ -1,6 +1,8 @@
 import { io } from "next/cache";
 import Link from "next/link";
 import "@/app/profile.css";
+import { ProfileCover } from "@/components/profile-cover";
+import { Icon } from "@/components/ui/icons";
 import { signedIn } from "@/components/page-boundary";
 import { ListBox } from "@/components/ui/list-box";
 import { Empty, BackLink, PageBody, PageHeader, SectionTitle } from "@/components/ui/page";
@@ -95,6 +97,7 @@ export default signedIn(async function ProfilePage({ searchParams }: PageProps<"
       <PageBody>
         <div className="profile-wrap">
           <div className="profile-top">
+            <ProfileCover />
             {member.photo ? (
               // eslint-disable-next-line @next/next/no-img-element -- served by our own signed-in route, not optimised
               <img className="profile-photo is-img" src={`/api/member-photo?v=${member.photo}`} alt={fmt(p.photoLater, { name: member.name })} width={128} height={128} />
@@ -125,8 +128,8 @@ export default signedIn(async function ProfilePage({ searchParams }: PageProps<"
               {dmy(member.from)} – {dmy(member.to)}
               {left ? ` · ${spanText(left, t.units)} ${t.fund.left}` : ""}
             </p>
-            <Link href="/settings/member" className="profile-edit press">
-              {p.edit}
+            <Link href="/settings/member" className="icon-btn profile-edit press" aria-label={p.edit} title={p.edit}>
+              <Icon name="edit" />
             </Link>
           </div>
 

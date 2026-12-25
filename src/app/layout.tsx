@@ -13,7 +13,7 @@ const anek = Anek_Malayalam({ variable: "--font-ml", subsets: ["malayalam", "lat
 
 export const metadata: Metadata = {
   title: { default: "Executive Suite", template: "%s · Executive Suite" },
-  description: "Programmes, travel and constituency funds for the office of a Member of Parliament or of the Legislative Assembly.",
+  description: "Programmes, travel and constituency funds for the office.",
   robots: { index: false, follow: false },
 };
 

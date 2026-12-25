@@ -158,6 +158,43 @@
   .head-back {
     margin-left: -10px;
   }
+  /* Edit (pencil) and remove (bin): one picture each, everywhere; the words are its label. */
+  .icon-btn {
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    flex: none;
+    color: var(--delI);
+    background: color-mix(in srgb, var(--del) 40%, var(--bg));
+    background-clip: content-box;
+    padding: 3px;
+  }
+  .icon-btn.is-remove {
+    color: var(--noI);
+    background-color: color-mix(in srgb, var(--noT) 80%, var(--bg));
+  }
+  .icon-btn .ic {
+    width: 19px;
+    height: 19px;
+  }
+  .btn-remove,
+  .prog-delete:has(.ic) {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    color: var(--noI);
+  }
+  .btn-remove {
+    background: color-mix(in srgb, var(--noT) 80%, var(--bg));
+  }
+  .btn-remove .ic,
+  .prog-delete .ic {
+    width: 19px;
+    height: 19px;
+  }
   .head-link {
     min-height: 44px;
     padding: 0 4px 0 12px;
@@ -223,6 +260,10 @@
     font-size: 13px;
     color: var(--mute);
     margin-top: 10px;
+  }
+  .note + .form,
+  .note + .pick-grid {
+    margin-top: 14px;
   }
   .empty {
     text-align: center;
@@ -423,6 +464,7 @@
   }
   .tl-item time small {
     display: block;
+    white-space: nowrap;
     font-size: 13px;
     font-weight: 400;
     color: var(--mute);
@@ -445,7 +487,9 @@
     border-radius: 14px;
     padding: 10px 10px 10px 14px;
     min-height: 62px;
-    background: var(--t);
+    /* A breath of the status colour, so that a full day stays calm. */
+    background: color-mix(in srgb, var(--t) 45%, var(--bg));
+    border: 1px solid var(--t);
   }
   .tl-flat .tl-card {
     margin-left: 0;
@@ -460,6 +504,7 @@
   .st-put .tl-card b {
     text-decoration: line-through;
     text-decoration-thickness: 1px;
+    color: var(--mute);
   }
   .tl-line {
     display: flex;
@@ -477,6 +522,9 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+  .tl-card .ar {
+    stroke: var(--mute);
   }
   .tl-status {
     display: flex;
@@ -666,6 +714,58 @@
   .sheet .btn-big + .btn-big,
   .sheet .btn-big {
     margin-top: 8px;
+  }
+  .alert-sheet h2 {
+    font-size: 20px;
+    margin-bottom: 8px;
+    overflow-wrap: anywhere;
+  }
+  .alert-sheet h3 {
+    margin: 18px 0 10px;
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--mute);
+  }
+  .alert-sheet p {
+    margin: 0 0 6px;
+    overflow-wrap: anywhere;
+  }
+  .quick-times {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+  }
+  .quick-times .pick {
+    width: 100%;
+    color: var(--ink);
+  }
+  .other-time {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 8px;
+    margin-top: 12px;
+  }
+  .other-time .input {
+    width: 100%;
+    min-width: 0;
+    min-height: 44px;
+    padding: 0 14px;
+    border: 1px solid var(--line);
+    border-radius: 22px;
+    background: var(--bg);
+    color: var(--ink);
+    font: inherit;
+    font-size: 16px;
+  }
+  .other-time .pick {
+    padding: 0 18px;
+    color: var(--ink);
+  }
+  @media (min-width: 1024px) {
+    .sheet {
+      max-width: 620px;
+      margin-inline: auto;
+    }
   }
   @keyframes sheet-up {
     from {
@@ -1192,6 +1292,61 @@
     width: 100%;
     color: var(--red);
     font-weight: 700;
+  }
+  /* A row that opens a sheet (an alert on ഇന്ന്): the row's own look, not the red of "Sign out". */
+  .alert-rows {
+    margin: 14px 0;
+  }
+  .alert-rows .row-button {
+    color: inherit;
+    font-weight: inherit;
+    text-align: left;
+    overflow-wrap: anywhere;
+  }
+
+  /* "Attended?": plain rows with two quiet buttons, so that twenty of them stay calm. */
+  .ask-list {
+    margin-bottom: 14px;
+  }
+  .ask-list details > .list-row,
+  .ask-list details {
+    border-top: 1px solid var(--line);
+  }
+  .ask-list details > summary {
+    border-top: 0;
+    cursor: pointer;
+    list-style: none;
+    font-size: 15px;
+    color: var(--mute);
+  }
+  .ask-list details > summary::-webkit-details-marker,
+  .ask-list details[open] > summary {
+    display: none;
+  }
+  .ask-list details[open] {
+    border-top: 0;
+  }
+  .ask-row {
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .ask-row > a {
+    flex: 1 1 0;
+    min-width: 130px;
+    font-size: 15px;
+    font-weight: 600;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+  }
+  .ask-btn {
+    min-width: 52px;
+    min-height: 44px;
+    padding: 0 10px;
+    background: color-mix(in srgb, var(--t) 80%, var(--bg));
+    color: var(--k);
+    border-radius: 12px;
+    font-size: 14px;
+    font-weight: 600;
   }
 
   /* ---- Sign-in page ---- */

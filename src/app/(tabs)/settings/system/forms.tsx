@@ -1,9 +1,10 @@
 "use client";
 
+import { Icon } from "@/components/ui/icons";
 import { ActionForm, Field, QuickForm, TextInput } from "@/components/form";
 import { useT } from "@/i18n/client";
 import { fmt } from "@/i18n/format";
-import { saveGoogleKey, setDailyLimit, setGoogleOn } from "./actions";
+import { saveBot, saveGoogleKey, setDailyLimit, setGoogleOn } from "./actions";
 
 /** The server key: typed once, never shown again. */
 export function KeyForm({ set, was }: { set: boolean; was: string }) {
@@ -20,7 +21,7 @@ export function KeyForm({ set, was }: { set: boolean; was: string }) {
       </ActionForm>
       {set ? (
         <QuickForm action={saveGoogleKey} values={{ remove: "1", was }} className="prog-delete press">
-          {w.removeKey}
+          <Icon name="remove" /> {w.removeKey}
         </QuickForm>
       ) : null}
     </>
@@ -47,5 +48,25 @@ export function LimitForm({ limit, free, was }: { limit: string; free: number; w
         <TextInput name="limit" inputMode="numeric" maxLength={4} defaultValue={limit} hint />
       </Field>
     </ActionForm>
+  );
+}
+
+/** The Telegram bot's token: typed once, never shown again. */
+export function BotForm({ set, was }: { set: boolean; was: string }) {
+  const w = useT().system;
+  return (
+    <>
+      <ActionForm action={saveBot} submit={set ? w.replaceBot : w.saveBot} working={w.saving}>
+        <input type="hidden" name="was" value={was} />
+        <Field label={w.botToken} hint={w.botTokenHint} htmlFor="token">
+          <TextInput name="token" type="password" autoComplete="off" spellCheck={false} maxLength={200} hint placeholder={set ? w.keyKept : ""} />
+        </Field>
+      </ActionForm>
+      {set ? (
+        <QuickForm action={saveBot} values={{ remove: "1", was }} className="prog-delete press">
+          <Icon name="remove" /> {w.removeBot}
+        </QuickForm>
+      ) : null}
+    </>
   );
 }

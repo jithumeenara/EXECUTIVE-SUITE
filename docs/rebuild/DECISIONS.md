@@ -142,3 +142,40 @@ These add to `REBUILD.md`. Where they differ, this file wins.
       System (Global Admin), kept locked, never shown again; calls a day are capped (free amount).
     - Still to come: messages to the driver and people going along (phase 8). To ask the owner: the starting place of a day (the member's
       home?), a return trip with no programme after it, the tea break.
+15. **Alerts** (phase 8, owner's yes 25 Dec; how the open points of brief section 7 were built):
+    - The worker reads Telegram itself (long polling): there is no address on the internet that takes
+      Telegram's messages. One bot can be read by one program only, so the old app and this one can
+      never share a bot.
+    - A login links its chat in Settings → ടെലിഗ്രാമും അലർട്ടും: password again, then a code that
+      works once for 10 minutes. Somebody without a login (driver, gunman …) opens the bot and
+      shares the phone number; it must be the number saved for exactly one switched-on person.
+    - The link ends when the login is switched off, the password changes, the person's phone
+      changes, or by /stop. Own quiet hours and phone alerts are on the same page.
+    - Which login is "executive" or "PA" is chosen by the Global Admin on the login's page. It only
+      decides alerts. One executive at most.
+    - "3 more days" counts from today. "I will call" and "Let the PA see to it" are asked again
+      after 3 days. "Still not moved" goes to the PA first, to the executive the next day.
+    - What can wait joins one message at 08:00. More than three files at once become one list.
+    - "Late" never changes the programme's official time. The others are told in a message of their own.
+    - Quiet hours hold everything but "left yet?".
+    - Phone alerts (web push) are a second way for: file not moving, last date near, left yet. They
+      show no name, place or time.
+    - Time limits (decision 45 days, completion 365 days, no payment: off, "left yet?" 15 minutes
+      before) are changed by the Global Admin; for a member of the assembly the first two are off
+      until a number is given.
+    - On ഇന്ന് → മറുപടി വേണ്ടത് every office login may answer; the first answer counts.
+    - "Work on the way" is in the list but not sent yet: phase 10.
+16. **Lighter colour (owner, 25 Dec 2026: many tiles at once were too much, but the colours stay).** This
+    wins over the pictures.
+    - Programme rows (ഇന്ന്, calendar day, പരിപാടികൾ) and works have a very light form of their status
+      colour with a thin edge. The one card for "now or next" keeps its full tint.
+    - മറുപടി വേണ്ടത്: only "left yet?" is a full card. Everything else is a row with a small dot.
+      "Attended?" is one list with അതെ (light green) / ഇല്ല (light red); five show, the rest open with
+      one tap.
+    - Edit is a pencil and remove is a bin, everywhere (`.icon-btn`); the words are the button's label.
+      Large remove buttons in settings have the bin beside the words. Removing still asks first where
+      it did before.
+    - Lighter once more the same day: the tint tokens themselves (`--doneT` and the others in
+      globals.css) are lighter than the prototype's.
+    - പ്രൊഫൈൽ: a calm, slowly moving backwater picture stands behind the photo
+      (`src/components/profile-cover.tsx`), still with reduced motion.

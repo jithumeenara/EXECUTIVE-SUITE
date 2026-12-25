@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { startTransition, useActionState, useState, type FormEvent } from "react";
 import type { ActionState } from "@/lib/action-result";
+import { Icon } from "@/components/ui/icons";
 import { QuickForm } from "@/components/form";
 import { Sheet } from "@/components/ui/sheet";
 import { useT } from "@/i18n/client";
@@ -76,7 +77,9 @@ export function TripCard(props: TripCardProps) {
           <b>{props.head}</b>
           <small>{props.sub}</small>
         </span>
-        <em>{w.change}</em>
+        <i className="icon-btn" title={w.change}>
+          <Icon name="edit" />
+        </i>
       </button>
       {state && state.ok && state.say ? (
         <p className="form-answer is-ok" role="status">

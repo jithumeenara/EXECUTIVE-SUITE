@@ -2,7 +2,7 @@
 
 import { ActionForm, Field, QuickForm, TextInput } from "@/components/form";
 import { useT } from "@/i18n/client";
-import { addLogin, newPassword, renameLogin, switchLogin } from "./actions";
+import { addLogin, labelLogin, newPassword, renameLogin, switchLogin } from "./actions";
 
 export function AddLoginForm() {
   const t = useT();
@@ -55,5 +55,19 @@ export function PasswordForm({ id }: { id: string }) {
         <TextInput name="password" type="password" minLength={10} maxLength={128} autoComplete="new-password" required hint />
       </Field>
     </ActionForm>
+  );
+}
+
+/** Which alerts this login gets. */
+export function LabelPicker({ id, label }: { id: string; label: string }) {
+  const w = useT().logins;
+  return (
+    <div className="pick-grid">
+      {(["executive", "pa", "none"] as const).map((k) => (
+        <QuickForm key={k} action={labelLogin} values={{ id, label: k, was: label }} className="pick" pressed={k === label}>
+          {w.labels[k]}
+        </QuickForm>
+      ))}
+    </div>
   );
 }

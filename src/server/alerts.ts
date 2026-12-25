@@ -1,0 +1,347 @@
+import "server-only";
+import type { Prisma } from "@/generated/prisma/client";
+import type { Locale } from "@/i18n/locale";
+import { AT_ONCE, MORNING, QUICK, isSentKind, mayAnswer, nextRound, recipientsFor, truthOf, type AlertAnswer, type AlertKey, type SentKind } from "@/lib/alerts";
+import { at, dueForFund, dueForPromise, dueForTrip, dueForWork, dueWeekly, truths, type Due, type DueWork, type Facts, type Limits } from "@/lib/alert-due";
+import type { Answered, Reader } from "@/lib/alert-text";
+import { prisma } from "@/lib/db";
+import { fyOf } from "@/lib/fund-sums";
+import { addDaysKey, istDateKey, istDayRange } from "@/lib/time";
+import { holdOf } from "@/lib/work-rules";
+import { loginId, personId, type Doer } from "@/server/alert-settle";
+import { audit } from "@/server/audit";
+import { activeFunds, electionPeriods, fundOverview, toMoves } from "@/server/funds";
+import { getMember } from "@/server/member";
+import { getSetting } from "@/server/system-settings";
+import { markTripIn } from "@/server/trip-marks";
+import { tripView } from "@/server/trips";
+import { addHoldDaysIn, moveFileIn } from "@/server/works";
+
+// The alerts of REBUILD.md 7: which are true now, who gets them, and what an answer does. The words
+// are in src/lib/alert-text.ts, sending is in src/server/alert-send.ts. Run every minute by the
+// worker. The unique key of an alert means that a restart, a second worker or a retry makes nothing
+// twice; the first answer (row locks) counts, whether it comes from the app or from Telegram.
+
+type Tx = Prisma.TransactionClient;
+const json = (f: Facts) => f as Prisma.InputJsonObject;
+export const factsOf = (v: unknown) => (v && typeof v === "object" ? (v as Facts) : {});
+
+/** Minutes before the time to leave that "left yet?" is asked. */
+export const LEAD_DEFAULT = 15;
+
+const whole = (v: string | null, fallback: number | null, min: number, max: number) => (!v ? fallback : /^\d{1,4}$/.test(v) && Number(v) >= min && Number(v) <= max ? Number(v) : null);
+
+/** The settings of the alerts, with the number used when nothing is saved (null: no alert). */
+export const LIMIT_KEYS = ["decisionDays", "completionDays", "noPaymentDays", "leadMinutes"] as const;
+export type LimitKey = (typeof LIMIT_KEYS)[number];
+export const usualLimit = (key: LimitKey, post: string): number | null => (key === "leadMinutes" ? LEAD_DEFAULT : key === "noPaymentDays" || post === "MLA" ? null : key === "decisionDays" ? 45 : 365);
+
+/** The time limits of the settings; starting values only for a member of parliament (6.4a). */
+export async function alertLimits(post: string): Promise<Limits & { lead: number }> {
+  const [decision, completion, payment, lead] = await Promise.all(LIMIT_KEYS.map((k) => getSetting(`alerts.${k}`)));
+  return {
+    decisionDays: whole(decision, usualLimit("decisionDays", post), 1, 3650),
+    completionDays: whole(completion, usualLimit("completionDays", post), 1, 3650),
+    noPaymentDays: whole(payment, usualLimit("noPaymentDays", post), 1, 3650),
+    lead: whole(lead, LEAD_DEFAULT, 5, 180) ?? LEAD_DEFAULT,
+  };
+}
+
+/** Every alert that is true now; null before the member is filled in. */
+export async function dueNow(now: Date): Promise<Due[] | null> {
+  const member = await getMember();
+  if (!member) return null;
+  const today = istDateKey(now);
+  const [limits, election, funds] = await Promise.all([alertLimits(member.post), electionPeriods(), activeFunds()]);
+  const out: Due[] = [];
+
+  const works = await prisma.work.findMany({
+    where: { removedAt: null, category: { fund: { active: true } } },
+    select: {
+      id: true,
+      name: true,
+      spent: true,
+      followUpOn: true,
+      plans: { where: { mode: { not: "skipped" }, expectedOn: { not: null } }, select: { stageId: true, expectedOn: true, stage: { select: { name: true } } } },
+      moves: { select: { id: true, onDay: true, createdAt: true, stage: { select: { id: true, name: true, alertDays: true, mark: true } }, officer: { select: { id: true, name: true } }, extensions: { select: { days: true } } } },
+    },
+  });
+  let waiting = 0;
+  let moving = 0;
+  for (const w of works) {
+    const moves = toMoves(w.moves);
+    const hold = holdOf(moves, today, election);
+    if (hold?.state === "ask") waiting++;
+    else if (hold?.state === "next") moving++;
+    const reached = new Set(moves.map((m) => m.stage.id));
+    const work: DueWork = {
+      id: w.id,
+      name: w.name,
+      moves,
+      hold,
+      spent: Number(w.spent),
+      followUpOn: w.followUpOn?.toISOString().slice(0, 10) ?? null,
+      ahead: w.plans.filter((p) => !reached.has(p.stageId)).map((p) => ({ stageId: p.stageId, name: p.stage.name, on: p.expectedOn!.toISOString().slice(0, 10) })),
+    };
+    out.push(...dueForWork(work, today, now, election, limits));
+  }
+
+  const fy = fyOf(today);
+  const week: Facts = {};
+  for (const [i, f] of funds.entries()) {
+    const v = await fundOverview(f.id, member, today, fy);
+    if (!v) continue;
+    out.push(...dueForFund({ id: f.id, name: f.name, fy, limit: v.year.limit, used: v.year.used, left: v.year.balance }, today, now));
+    if (i < 3 && v.year.balance !== null) {
+      week[`fund${i}`] = f.name;
+      week[`left${i}`] = v.year.balance;
+    }
+  }
+  const { start } = istDayRange(today);
+  const programmes = await prisma.programme.count({ where: { startsAt: { gte: start, lt: istDayRange(addDaysKey(today, 7)).start }, status: "planned", OR: [{ invitation: null }, { invitation: "accepted" }] } });
+  const monday = dueWeekly(today, { programmes, waiting, moving, ...week });
+  if (monday) out.push(monday);
+
+  // Programmes of the coming day, and those whose flight or train leaves soon.
+  const soon = await prisma.programme.findMany({
+    where: {
+      status: "planned",
+      endsAt: { gt: now },
+      AND: [
+        { OR: [{ invitation: null }, { invitation: "accepted" }] },
+        { OR: [{ startsAt: { lt: new Date(now.getTime() + 24 * 3_600_000) } }, { trip: { legs: { some: { departsAt: { gt: now, lt: new Date(now.getTime() + 4 * 3_600_000) } } } } }] },
+      ],
+      NOT: { trip: { departedAt: { not: null } } },
+    },
+    select: { id: true, title: true, kind: true, startsAt: true, endsAt: true, place: { select: { name: true } } },
+    orderBy: { startsAt: "asc" },
+    take: 40,
+  });
+  for (const p of soon) {
+    const t = await tripView(p.id, now);
+    if (!t) continue;
+    const leg = t.legs.find((l) => l.departsAt < p.startsAt) ?? null;
+    const d = dueForTrip({ programmeId: p.id, title: p.title, private: p.kind === "private", place: p.place?.name ?? null, startsAt: p.startsAt, endsAt: p.endsAt, leaveBy: t.leaveBy, noTravel: t.minutes === 0, departed: !!t.departedAt, leg }, now, limits.lead);
+    if (d) out.push(d);
+  }
+
+  const promises = await prisma.todo.findMany({ where: { doneAt: null, dueOn: { gte: new Date(`${today}T00:00:00Z`), lte: new Date(`${addDaysKey(today, 1)}T00:00:00Z`) } }, select: { id: true, text: true, dueOn: true } });
+  for (const p of promises) {
+    const d = dueForPromise({ id: p.id, text: p.text, dueOn: p.dueOn!.toISOString().slice(0, 10) }, today, now);
+    if (d) out.push(d);
+  }
+  return out;
+}
+
+/** After the time to leave, "leaving by … gets us there" is no longer said. */
+const withLate = (f: Facts, sendFrom: Date): Facts => (typeof f.leaveBy === "string" ? { ...f, late: sendFrom >= new Date(f.leaveBy) } : f);
+
+/** Makes the alerts that are true and new, brings the waiting ones up to date, closes the rest. */
+export async function refreshAlerts(now: Date): Promise<{ made: number; closed: number }> {
+  const due = await dueNow(now);
+  if (!due) return { made: 0, closed: 0 };
+  const open = await prisma.alert.findMany({ where: { state: "open" }, select: { id: true, key: true, facts: true, sendFrom: true, expiresAt: true } });
+  const asked = new Set(open.map((a) => truthOf(a.key)));
+  let made = 0;
+  for (const d of due) {
+    // The same question is open already (an earlier round, or last month's).
+    if (!d.fresh || asked.has(truthOf(d.key))) continue;
+    const { count } = await prisma.alert.createMany({
+      data: [{ key: d.key, kind: d.kind, programmeId: d.programmeId, workId: d.workId, fundId: d.fundId, todoId: d.todoId, facts: json(withLate(d.facts, d.sendFrom)), sendFrom: d.sendFrom, expiresAt: d.expiresAt }],
+      skipDuplicates: true,
+    });
+    made += count;
+  }
+  const still = truths(due);
+  let closed = 0;
+  for (const a of open) {
+    const d = still.get(truthOf(a.key));
+    if (!d || a.expiresAt <= now) {
+      closed += (await prisma.alert.updateMany({ where: { id: a.id, state: "open" }, data: { state: "closed", answeredAt: now } })).count;
+      continue;
+    }
+    const facts = withLate(d.facts, a.sendFrom);
+    // jsonb keeps its own key order, so the parts are compared, not the text.
+    const old = factsOf(a.facts);
+    if (Object.keys(facts).some((k) => facts[k] !== old[k])) await prisma.alert.updateMany({ where: { id: a.id, state: "open" }, data: { facts: json(facts) } });
+  }
+  return { made, closed };
+}
+
+export interface Recipient {
+  userId: string | null;
+  personId: string | null;
+  sendFrom: Date;
+}
+
+interface AlertRow {
+  id: string;
+  kind: string;
+  programmeId: string | null;
+  workId: string | null;
+  sendFrom: Date;
+}
+
+/** Who gets this alert, as the Global Admin chose; somebody on the trip who has a login counts once. */
+export async function recipientsOf(db: Tx, a: AlertRow): Promise<Recipient[]> {
+  if (!isSentKind(a.kind)) return [];
+  const out = new Map<string, Recipient>();
+  const add = (r: { userId?: string | null; personId?: string | null }, sendFrom = a.sendFrom) => {
+    const k = r.userId ? `u${r.userId}` : `p${r.personId}`;
+    if (!out.has(k)) out.set(k, { userId: r.userId ?? null, personId: r.userId ? null : (r.personId ?? null), sendFrom });
+  };
+  const logins = await db.user.findMany({ where: { active: true, alertLabel: { in: ["executive", "pa"] } }, select: { id: true, alertLabel: true } });
+  const pas = logins.filter((u) => u.alertLabel === "pa");
+  // A person of the list: their login when they have one that is switched on, else themself.
+  const addPerson = (p: { id: string; active: boolean; userId: string | null; userActive: boolean }) => {
+    if (!p.active) return;
+    if (p.userId) return p.userActive ? add({ userId: p.userId }) : undefined;
+    add({ personId: p.id });
+  };
+  const people = async (where: Prisma.PersonWhereInput) => {
+    const rows = await db.person.findMany({ where, select: { id: true, active: true, userId: true } });
+    const ids = rows.flatMap((r) => (r.userId ? [r.userId] : []));
+    const on = new Set((await db.user.findMany({ where: { id: { in: ids }, active: true }, select: { id: true } })).map((u) => u.id));
+    return rows.map((r) => ({ ...r, userActive: !!r.userId && on.has(r.userId) }));
+  };
+
+  if (a.kind === "promise") for (const u of pas) add({ userId: u.id });
+  if (a.kind === "followUp") {
+    const w = a.workId ? await db.work.findUnique({ where: { id: a.workId }, select: { responsibleId: true } }) : null;
+    if (w?.responsibleId) for (const p of await people({ id: w.responsibleId })) addPerson(p);
+    // Nobody is responsible, or that person has left: the PAs.
+    if (out.size === 0) for (const u of pas) add({ userId: u.id });
+  }
+  if (a.kind === "promise" || a.kind === "followUp") return [...out.values()];
+
+  const row = await db.alertRecipient.findUnique({ where: { alert: a.kind }, select: { executive: true, pa: true, along: true, driver: true } });
+  const to = recipientsFor(a.kind as AlertKey, row);
+  if (to.pa) for (const u of pas) add({ userId: u.id });
+  if (to.executive) {
+    // "Still not moved": the PA first, the executive the next day.
+    const from = a.kind === "fileStill" && to.pa && pas.length > 0 ? at(addDaysKey(istDateKey(a.sendFrom), 1), MORNING) : a.sendFrom;
+    for (const u of logins) if (u.alertLabel === "executive") add({ userId: u.id }, from);
+  }
+  if (to.along || to.driver) {
+    if (a.programmeId) {
+      const t = await db.trip.findUnique({ where: { programmeId: a.programmeId }, select: { driverId: true, people: { select: { personId: true } } } });
+      const ids = [...(to.along ? (t?.people.map((p) => p.personId) ?? []) : []), ...(to.driver && t?.driverId ? [t.driverId] : [])];
+      if (ids.length) for (const p of await people({ id: { in: ids } })) addPerson(p);
+    } else {
+      // Not about a trip: everybody of that kind in the list, because the Global Admin chose it.
+      const roles: Prisma.PersonWhereInput[] = [...(to.driver ? [{ role: "driver" }] : []), ...(to.along ? [{ role: { not: "driver" } }] : [])];
+      for (const p of await people({ active: true, OR: roles })) addPerson(p);
+    }
+  }
+  return [...out.values()];
+}
+
+/** One delivery for each person of every alert that may go out now; people taken off are dropped. */
+export async function addDeliveries(now: Date): Promise<void> {
+  const due = await prisma.alert.findMany({ where: { state: "open", sendFrom: { lte: now }, expiresAt: { gt: now } }, select: { id: true, kind: true, programmeId: true, workId: true, sendFrom: true, deliveries: { select: { id: true, userId: true, personId: true, sentAt: true, pushedAt: true } } } });
+  for (const a of due) {
+    const want = await recipientsOf(prisma, a);
+    const has = (r: Recipient) => a.deliveries.some((d) => d.userId === r.userId && d.personId === r.personId);
+    const missing = want.filter((r) => !has(r));
+    if (missing.length) await prisma.alertDelivery.createMany({ data: missing.map((r) => ({ alertId: a.id, userId: r.userId, personId: r.personId, sendFrom: r.sendFrom })), skipDuplicates: true });
+    const gone = a.deliveries.filter((d) => !d.sentAt && !d.pushedAt && !want.some((r) => r.userId === d.userId && r.personId === d.personId)).map((d) => d.id);
+    if (gone.length) await prisma.alertDelivery.deleteMany({ where: { id: { in: gone }, sentAt: null, pushedAt: null } });
+  }
+}
+
+/** How a message speaks to this person. */
+export async function readerOf(who: { user: { name: string; locale: string; alertLabel: string } | null; person: { name: string; locale: string } | null }): Promise<Reader> {
+  const p = who.user ?? who.person;
+  const locale: Locale = p?.locale === "en" ? "en" : "ml";
+  const honorific = who.user?.alertLabel === "executive" ? ((await getMember())?.honorific ?? "sir") : null;
+  return { honorific, name: p?.name ?? "", locale, outside: !who.user };
+}
+
+export type AnswerResult = { ok: true; answered: Answered } | { ok: false; why: "gone" | "answered" | "settled" | "tooLate"; name: string | null };
+
+const unitOf = (kind: string) => (isSentKind(kind) ? (QUICK[kind]?.unit ?? "days") : "days");
+
+export const answeredOf = (a: { kind: string; state: string; answer: string | null; answerValue: number | null; answeredAt: Date | null; answeredName: string | null; facts: unknown }): Answered => ({ state: a.state, answer: a.answer, value: a.answerValue, at: a.answeredAt, name: a.answeredName, facts: factsOf(a.facts), unit: unitOf(a.kind) });
+
+/** Days until "I will call" or "the PA will see to it" is asked about again. */
+const CALL_AGAIN_DAYS = 3;
+
+/**
+ * One answer, from the app or from Telegram. The caller has checked that this person may give it
+ * (a login, or somebody this alert was sent to). The first one counts; every later one changes
+ * nothing and is told who answered. "Late" never changes the programme's official time.
+ */
+export async function answerAlert(d: Doer, alertId: string, answer: AlertAnswer, now = new Date()): Promise<AnswerResult> {
+  const today = istDateKey(now);
+  const ok = await prisma.$transaction(async (tx): Promise<boolean | "tooLate"> => {
+    const a = await tx.alert.findUnique({ where: { id: alertId } });
+    if (!a || a.state !== "open" || !isSentKind(a.kind) || !mayAnswer(a.kind, answer)) return false;
+    const facts = factsOf(a.facts);
+
+    if (answer.type === "left") {
+      const r = await markTripIn(tx, d, a.programmeId!, "left", now);
+      if (!r.ok) return "tooLate";
+      // Marked before this alert was made: it is settled, not answered by this person.
+      if (r.already) await tx.alert.updateMany({ where: { id: a.id, state: "open" }, data: { state: "closed", answeredAt: now } });
+      return !r.already;
+    }
+
+    const file = a.kind === "fileStuck" || a.kind === "fileStill";
+    if (file) {
+      // The work row first, as the app does; then this alert is read again under the lock.
+      await tx.$queryRaw`SELECT "id" FROM "works" WHERE "id" = ${a.workId}::uuid FOR UPDATE`;
+      const again = await tx.alert.findUnique({ where: { id: alertId }, select: { state: true } });
+      if (again?.state !== "open") return false;
+      if (answer.type === "moved") {
+        const r = await moveFileIn(tx, d, { workId: a.workId!, was: String(facts.moveId), stageId: answer.stageId, officerId: "", day: today, spent: "", note: "" });
+        return r.ok ? true : "tooLate";
+      }
+      if (answer.type === "later") {
+        const w = await tx.work.findUnique({ where: { id: a.workId! }, select: { moves: { select: { id: true, onDay: true, createdAt: true, stage: { select: { id: true, name: true, alertDays: true, mark: true } }, officer: { select: { id: true, name: true } }, extensions: { select: { days: true } } } } } });
+        const hold = w ? holdOf(toMoves(w.moves), today, await electionPeriods()) : null;
+        if (!hold || hold.move.id !== facts.moveId) return "tooLate";
+        // "3 more days" counts from today, so the days already over are added too.
+        const add = Math.max(0, hold.days - hold.limit) + answer.value;
+        const r = await addHoldDaysIn(tx, d, a.workId!, hold.move.id, hold.move.added, add, answer.value);
+        return r.ok ? true : "tooLate";
+      }
+    }
+
+    const [row] = await tx.$queryRaw<{ state: string }[]>`SELECT "state" FROM "alerts" WHERE "id" = ${a.id}::uuid FOR UPDATE`;
+    if (row?.state !== "open") return false;
+    const minutes = answer.type === "later" && unitOf(a.kind) === "minutes";
+    const days = answer.type === "later" ? answer.value : answer.type === "no" ? null : CALL_AGAIN_DAYS;
+    const next = minutes ? new Date(now.getTime() + (answer as { value: number }).value * 60_000) : days === null ? null : at(addDaysKey(today, days), MORNING);
+    const said: Facts = { ...facts, ...(next && !minutes ? { until: istDateKey(next) } : {}) };
+    await tx.alert.update({
+      where: { id: a.id },
+      data: { state: "answered", answer: answer.type, answerValue: answer.type === "later" ? answer.value : null, answeredAt: now, answeredById: loginId(d), answeredByPersonId: personId(d), answeredName: d.actor.name.slice(0, 200), answeredVia: d.via, facts: json(said) },
+    });
+    const ends = minutes ? a.expiresAt : a.kind === "yearEnd" ? a.expiresAt : at(addDaysKey(today, (days ?? 0) + 14), MORNING);
+    if (next && next < ends)
+      await tx.alert.createMany({ data: [{ key: nextRound(a.key), kind: a.kind, programmeId: a.programmeId, workId: a.workId, fundId: a.fundId, todoId: a.todoId, facts: json(withLate(facts, next)), sendFrom: next, expiresAt: ends }], skipDuplicates: true });
+    const what = { left: "", moved: "", later: minutes ? `${(answer as { value: number }).value} more minutes` : `${days} more days`, call: "will call", pa: "the PA will see to it", no: "not now" }[answer.type];
+    await audit(tx, d.actor, d.via, {
+      action: `alert.${answer.type}`,
+      entityType: a.programmeId ? "programme" : a.workId ? "work" : a.fundId ? "fund" : "alert",
+      entityId: a.programmeId ?? a.workId ?? a.fundId ?? a.id,
+      summary: `${a.kind === "leftYet" ? "Left yet?" : a.kind === "fileStill" ? "File still not moved" : a.kind === "lastDate" ? "Date near" : a.kind === "yearEnd" ? "Year ending" : "Work finished"}: ${what}`,
+      after: { answer: answer.type, ...(next ? { askAgain: next.toISOString() } : {}) },
+    });
+    return true;
+  });
+
+  const a = await prisma.alert.findUnique({ where: { id: alertId } });
+  if (!a) return { ok: false, why: "gone", name: null };
+  if (ok === true) return { ok: true, answered: answeredOf(a) };
+  if (a.state === "answered") return { ok: false, why: "answered", name: a.answeredName };
+  return { ok: false, why: ok === "tooLate" ? "tooLate" : "settled", name: null };
+}
+
+/** The open alerts for ഇന്ന് (every login sees the same). */
+export async function openAlerts(now: Date) {
+  const rows = await prisma.alert.findMany({ where: { state: "open", sendFrom: { lte: now }, expiresAt: { gt: now }, kind: { notIn: ["weekly", "promise", "onTheWay"] } }, orderBy: { sendFrom: "asc" }, take: 30, select: { id: true, kind: true, programmeId: true, workId: true, fundId: true, facts: true } });
+  const known = rows.flatMap((r) => (isSentKind(r.kind) ? [{ ...r, kind: r.kind as SentKind, facts: factsOf(r.facts) }] : []));
+  // What cannot wait stands first.
+  return known.sort((a, b) => Number(b.kind === "leftYet") - Number(a.kind === "leftYet") || Number(AT_ONCE.has(b.kind)) - Number(AT_ONCE.has(a.kind)));
+}

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
+import { Icon } from "@/components/ui/icons";
 import { ActionForm, Field, QuickForm, TextInput } from "@/components/form";
 import { Sheet } from "@/components/ui/sheet";
 import { useT } from "@/i18n/client";
@@ -132,14 +133,14 @@ export function AddDaysSheet({ workId, moveId, shown }: { workId: string; moveId
   );
 }
 
-/** A quiet red line that asks once more before taking the work off. */
+/** The bin in the header: asks once more before taking the work off. */
 export function RemoveWorkSheet({ id, version, name }: { id: string; version: number; name: string }) {
   const w = useT().work;
   const [open, setOpen] = useState(false);
   return (
     <>
-      <button type="button" className="work-remove press" onClick={() => setOpen(true)}>
-        {w.remove}
+      <button type="button" className="icon-btn is-remove press" aria-label={w.remove} title={w.remove} onClick={() => setOpen(true)}>
+        <Icon name="remove" />
       </button>
       <Sheet open={open} onClose={() => setOpen(false)} label={w.remove}>
         <h2 className="sheet-title">{w.remove}</h2>

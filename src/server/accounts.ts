@@ -1,12 +1,15 @@
 import "server-only";
 import { createHash, randomUUID } from "node:crypto";
 import { hashPassword } from "better-auth/crypto";
+import type { Prisma } from "@/generated/prisma/client";
 import { refuse, done, type ActionResult } from "@/lib/action-result";
-import { actorOf, type CurrentUser } from "@/lib/authz";
+import { actorOf, type CurrentUser } from "@/lib/current-user";
 import { prisma } from "@/lib/db";
+import { isUnique } from "@/lib/fund-input";
 import { PASSWORD_MAX, PASSWORD_MIN, USERNAME_RE, cleanUsername, loginEmail } from "@/lib/login-name";
-import { audit } from "@/server/audit";
+import { audit, type Actor } from "@/server/audit";
 import { forgetAddressLocks } from "@/server/sign-in-guard";
+import { dropLink } from "@/server/telegram/links";
 
 // Logins, made and changed by the Global Admin only (the actions call authorize("accounts")).
 // Never deleted: a login is switched off, so the history keeps its name. Passwords never go into
@@ -64,6 +67,12 @@ export async function createLogin(by: CurrentUser, input: { name: unknown; usern
   return made ? done("loginAdded") : refuse("nameTaken", ["username"]);
 }
 
+/** Ends the Telegram chat and the browsers that get this login's alerts. */
+export async function endAlertWays(tx: Prisma.TransactionClient, userId: string, by: Actor, why: string) {
+  await dropLink(tx, { userId }, by, "app", why);
+  await tx.pushSubscription.deleteMany({ where: { userId } });
+}
+
 /** Switch a login off or on. Not one's own, not the Global Admin. Switching off ends every session. */
 export async function setActive(by: CurrentUser, id: string, active: boolean): Promise<ActionResult> {
   if (id === by.id) return refuse("notSelf");
@@ -74,7 +83,10 @@ export async function setActive(by: CurrentUser, id: string, active: boolean): P
     // Already as asked (a second tap): nothing to do.
     if (u.active === active) return done(active ? "switchedOn" : "switchedOff");
     await tx.user.update({ where: { id }, data: { active, switchedOffAt: active ? null : new Date() } });
-    if (!active) await tx.session.deleteMany({ where: { userId: id } });
+    if (!active) {
+      await tx.session.deleteMany({ where: { userId: id } });
+      await endAlertWays(tx, id, actorOf(by), "switched off");
+    }
     await audit(tx, actorOf(by), "app", {
       action: active ? "login.on" : "login.off",
       entityType: "user",
@@ -85,6 +97,29 @@ export async function setActive(by: CurrentUser, id: string, active: boolean): P
     });
     return done(active ? "switchedOn" : "switchedOff");
   });
+}
+
+const LABELS = ["executive", "pa", "none"] as const;
+
+/** Which alerts this login gets: as the executive, as a PA, or none. No rights come with it. */
+export async function setAlertLabel(by: CurrentUser, id: string, label: unknown, was: unknown): Promise<ActionResult> {
+  if (typeof label !== "string" || !(LABELS as readonly string[]).includes(label)) return refuse("invalid");
+  try {
+    return await prisma.$transaction(async (tx) => {
+      const [u] = await tx.$queryRaw<{ name: string; role: string; alertLabel: string }[]>`SELECT "name", "role", "alertLabel" FROM "user" WHERE "id" = ${id} FOR UPDATE`;
+      if (!u) return refuse("notAllowed");
+      if (u.role === "superadmin") return refuse("notGa");
+      if (u.alertLabel === label) return done("saved");
+      if (u.alertLabel !== was) return refuse("stale");
+      await tx.user.update({ where: { id }, data: { alertLabel: label } });
+      await audit(tx, actorOf(by), "app", { action: "login.alerts", entityType: "user", entityId: id, summary: `${u.name}: alerts as ${label}`, before: { alertLabel: u.alertLabel }, after: { alertLabel: label } });
+      return done("saved");
+    });
+  } catch (err) {
+    // Only one login is the executive (unique index one_executive_login).
+    if (isUnique(err)) return refuse("executiveTaken");
+    throw err;
+  }
 }
 
 /** A new password from the Global Admin; the person is signed out everywhere. */
@@ -102,6 +137,8 @@ export async function setPassword(by: CurrentUser, id: string, password: unknown
     if (changed.count === 0) await tx.account.create({ data: { id: randomUUID(), accountId: id, providerId: "credential", userId: id, password: hash } });
     await tx.session.deleteMany({ where: { userId: id } });
     await tx.user.update({ where: { id }, data: { failedSignIns: 0, lockedUntil: null } });
+    // Whoever knew the old password may have linked a chat or a browser of their own.
+    await endAlertWays(tx, id, actorOf(by), "new password");
     if (u.username) forgetAddressLocks(u.username);
     await audit(tx, actorOf(by), "app", { action: "login.password", entityType: "user", entityId: id, summary: `${u.name}: new password set; signed out everywhere` });
     return done("passwordSet");

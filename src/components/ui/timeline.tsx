@@ -43,7 +43,7 @@ export function TimelineItem({
         <span>
           <b>{title}</b>
           <span className="tl-line">
-            <em>{place}</em>
+            {place ? <em>{place}</em> : null}
             <span className="tl-status">
               <StatusIcon status={status} />
               {statusText}

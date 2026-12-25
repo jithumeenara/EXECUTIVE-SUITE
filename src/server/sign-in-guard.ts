@@ -18,14 +18,34 @@ export const LOCKOUT_MINUTES = 15;
 const MAX_KEPT = 5000;
 
 type Counts = Map<string, { count: number; until: number }>;
+type Kept = { fromAddress: Counts; unknownNames: Counts; tries?: Map<string, Promise<unknown>> };
 // In memory (one office server), kept on globalThis: the sign-in route and the password change's
 // Server Action can each load their own copy of this module, and both must see the same counts.
-const kept = globalThis as unknown as { esSignInGuard?: { fromAddress: Counts; unknownNames: Counts } };
+const kept = globalThis as unknown as { esSignInGuard?: Kept };
 kept.esSignInGuard ??= { fromAddress: new Map(), unknownNames: new Map() };
 /** Wrong passwords per name and address. */
 const fromAddress = kept.esSignInGuard.fromAddress;
 /** Names nobody has, counted like real ones, so the "locked" answer does not tell which exist. */
 const unknownNames = kept.esSignInGuard.unknownNames;
+
+const tries = (kept.esSignInGuard.tries ??= new Map());
+
+/**
+ * Typing one's own password again (Telegram link, new password): tries for one name wait for each
+ * other, so many sent at the same moment cannot all be checked before the first wrong one counts.
+ */
+export async function oneTryAtATime<T>(username: string, check: () => Promise<T>): Promise<T> {
+  const name = cleanUsername(username);
+  const before = tries.get(name) ?? Promise.resolve();
+  const mine = before.then(check, check);
+  const settled = mine.catch(() => undefined);
+  tries.set(name, settled);
+  try {
+    return await mine;
+  } finally {
+    if (tries.get(name) === settled) tries.delete(name);
+  }
+}
 
 /**
  * The caller's address as Nginx gives it (never the client's own X-Forwarded-For). An IPv6 address

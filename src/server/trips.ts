@@ -6,7 +6,7 @@ import { istDateKey, istDayRange } from "@/lib/time";
 import { pairKey, routePair } from "@/lib/road-route";
 import { estimateTravel } from "@/lib/travel-estimate";
 import { askRoadsLater, keptRoads } from "@/server/road-routes";
-import { MARK_FROM_HOURS, MARK_UNTIL_HOURS, nextStep, overlaps, type PersonRole, type TripStep } from "@/lib/trip-rules";
+import { markFrom, MARK_UNTIL_HOURS, nextStep, overlaps, type PersonRole, type TripStep } from "@/lib/trip-rules";
 import { BUFFER_MIN, dayAnalysis } from "@/server/programme-plan";
 
 // What the programme page shows under "യാത്ര" (app-18), and the choices of the sheet (app-19).
@@ -167,7 +167,7 @@ export async function tripView(programmeId: string, now: Date): Promise<TripView
     departedAt: t?.departedAt ?? null,
     arrivedAt: t?.arrivedAt ?? null,
     step: nextStep(t ?? null),
-    markable: now.getTime() >= p.startsAt.getTime() - MARK_FROM_HOURS * 3_600_000 && now.getTime() <= p.endsAt.getTime() + MARK_UNTIL_HOURS * 3_600_000,
+    markable: now >= markFrom(p.startsAt, t?.legs) && now.getTime() <= p.endsAt.getTime() + MARK_UNTIL_HOURS * 3_600_000,
     driverBusy,
     legs: t?.legs ?? [],
     legsLate: (() => {

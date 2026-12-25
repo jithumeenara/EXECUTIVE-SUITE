@@ -4,19 +4,12 @@ import { headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
 import { AuthorizationError } from "@/lib/authz-error";
+import { actorOf, type CurrentUser } from "@/lib/current-user";
 import { prisma } from "@/lib/db";
-import { isRole, may, type Power, type Role } from "@/lib/roles";
+import { isRole, may, type Power } from "@/lib/roles";
 
 // Every page, Server Action and Route Handler calls one of these. Server Actions are public POST
 // endpoints, so the check happens inside each one, never only by hiding a button.
-
-export interface CurrentUser {
-  id: string;
-  name: string;
-  username: string;
-  role: Role;
-  locale: string;
-}
 
 /** The signed-in login for this request, or null. Read from the database on every request. */
 export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
@@ -48,7 +41,4 @@ export async function authorize(power?: Power): Promise<CurrentUser> {
 
 export const isGlobalAdmin = (user: CurrentUser) => user.role === "superadmin";
 
-/** The login as the actor of a history entry. */
-export const actorOf = (user: CurrentUser) => ({ kind: "user" as const, id: user.id, name: user.name });
-
-export { AuthorizationError };
+export { actorOf, AuthorizationError, type CurrentUser };

@@ -1,10 +1,11 @@
 import "server-only";
 import { refuse, done, type ActionResult } from "@/lib/action-result";
-import { actorOf, type CurrentUser } from "@/lib/authz";
+import { actorOf, type CurrentUser } from "@/lib/current-user";
 import { prisma } from "@/lib/db";
 import { FIELD, sealField } from "@/lib/field-crypto";
 import { PHONE_RE, cleanPersonName, cleanVehicleNumber, isPersonRole } from "@/lib/people";
 import { audit } from "@/server/audit";
+import { dropLink } from "@/server/telegram/links";
 
 // People and vehicles that have no login (driver, gunman, PA, photographer, staff, other).
 // Never deleted: switched off, so old trips keep their names. A phone is sealed and never goes into
@@ -52,6 +53,8 @@ export async function savePerson(by: CurrentUser, input: PersonInput): Promise<A
         where: { id: input.id },
         data: { name, role, ...(phoneChanged ? { phoneSealed: sealField(phone, FIELD.personPhone) } : {}), version: { increment: 1 }, updatedById: by.id },
       });
+      // The chat was linked by the old number.
+      if (phoneChanged) await dropLink(tx, { personId: input.id }, actorOf(by), "app", "phone changed");
       // A driver who is no longer a driver is no longer anybody's usual driver.
       if (role !== "driver") await tx.vehicle.updateMany({ where: { defaultDriverId: input.id }, data: { defaultDriverId: null, version: { increment: 1 } } });
       await audit(tx, actorOf(by), "app", {
@@ -78,6 +81,7 @@ export async function switchPerson(by: CurrentUser, id: string, active: boolean)
     await tx.person.update({ where: { id }, data: { active, version: { increment: 1 }, updatedById: by.id } });
     let cleared = 0;
     if (!active) {
+      await dropLink(tx, { personId: id }, actorOf(by), "app", "switched off");
       const r = await tx.vehicle.updateMany({ where: { defaultDriverId: id }, data: { defaultDriverId: null, version: { increment: 1 } } });
       cleared = r.count;
     }

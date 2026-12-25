@@ -9,12 +9,14 @@ import { ListBox, ListRow } from "@/components/ui/list-box";
 import { Empty, PageBody, PageHeader, SectionTitle } from "@/components/ui/page";
 import { Tabs } from "@/components/ui/tabs";
 import { Timeline, TimelineItem } from "@/components/ui/timeline";
-import { AskCard, NowCard } from "@/components/ui/tint-card";
+import { NowCard } from "@/components/ui/tint-card";
+import { AlertAnswers } from "@/components/alert-answers";
 import { WhereNow } from "@/components/where-now";
 import type { Dictionary } from "@/i18n/dictionaries/en";
 import { clock12, clockWords, dayPart, dmy, fmt } from "@/i18n/format";
 import type { Locale } from "@/i18n/locale";
 import { getDictionary, getLocale } from "@/i18n/server";
+import type { CurrentUser } from "@/lib/authz";
 import { weekday } from "@/lib/calendar";
 import { cardStatusText } from "@/lib/card-words";
 import { prisma } from "@/lib/db";
@@ -22,6 +24,7 @@ import { telDigits } from "@/lib/field-crypto";
 import { durationText } from "@/lib/issue-text";
 import { addDaysKey, formatTime, todayKey } from "@/lib/time";
 import { markProgramme } from "@/app/(full)/programmes/actions";
+import { alertCards } from "@/server/alert-cards";
 import { getMember } from "@/server/member";
 import { dayAnalysis } from "@/server/programme-plan";
 import { cardsOfDay, countOpenInvitations, dueTodos, listCards, programmeFull, type ProgrammeCard } from "@/server/programmes";
@@ -30,22 +33,26 @@ import { whereNow } from "@/server/where";
 
 // ഇന്ന് with two tabs (DECISIONS 6/7): the day itself, and what waits for an answer. On a wide
 // screen both stand side by side. A new installation starts with the first setup.
-export default signedIn(async function TodayPage({ searchParams }: PageProps<"/">) {
-  if (!(await getMember())) redirect("/setup");
+export default signedIn(async function TodayPage({ searchParams, user }: PageProps<"/"> & { user: CurrentUser }) {
+  const member = await getMember();
+  if (!member) redirect("/setup");
   await io();
   const [t, locale] = await Promise.all([getDictionary(), getLocale()]);
   const tab = (await searchParams).tab === "answers" ? "answers" : "day";
   const today = todayKey();
   const now = new Date();
-  const [list, tomorrow, asks, invites, due, where] = await Promise.all([
+  const me = await prisma.user.findUniqueOrThrow({ where: { id: user.id }, select: { name: true, alertLabel: true } });
+  const reader = { honorific: me.alertLabel === "executive" ? member.honorific : null, name: me.name, locale, outside: false };
+  const [list, tomorrow, asks, invites, due, where, alerts] = await Promise.all([
     cardsOfDay(today, now),
     cardsOfDay(addDaysKey(today, 1), now),
-    listCards("ask", "", now, 20),
+    listCards("ask", "", now, 200),
     countOpenInvitations(),
     dueTodos(today),
     whereNow(locale),
+    alertCards(now, reader),
   ]);
-  const waiting = asks.length + invites + due.length;
+  const waiting = asks.length + invites + due.length + alerts.length;
   const photo = (
     <Link href="/profile" className="avatar-btn press" aria-label={t.common.profile}>
       <span className="avatar" style={{ width: 36, height: 36 }}>
@@ -76,32 +83,33 @@ export default signedIn(async function TodayPage({ searchParams }: PageProps<"/"
             <SectionTitle className="split-aside-title">
               {t.today.replies} {waiting ? <span className="tab-count">{waiting}</span> : null}
             </SectionTitle>
+            <AlertAnswers items={alerts} />
             {waiting === 0 ? <Empty>{t.today.nothingWaits}</Empty> : null}
-            {asks.map((p) => (
-              <AskCard
-                key={p.id}
-                href={`/programmes/${p.id}`}
-                kicker={`${p.date === today ? "" : `${dmy(p.date).slice(0, 5)} `}${t.dayPart[dayPart(p.start)]} · ${t.today.attendedQ}`}
-                title={p.kind === "private" ? t.prog.privateBusy : p.title}
-                actions={
-                  <>
-                    <QuickForm action={markProgramme} values={{ id: p.id, version: String(p.version), mark: "attended" }}>
-                      {t.today.attended}
-                    </QuickForm>
-                    <QuickForm action={markProgramme} values={{ id: p.id, version: String(p.version), mark: "missed" }}>
-                      {t.today.notAttended}
-                    </QuickForm>
-                  </>
-                }
-              />
-            ))}
             {invites || due.length ? (
-              <ListBox small className="mt-[14px]">
+              <ListBox small className="alert-rows">
                 {invites ? <ListRow href="/programmes?f=invitations" dot="next" title={invites === 1 ? t.today.oneToDecide : fmt(t.today.invitesToDecide, { n: invites })} /> : null}
                 {due.map((x) => (
                   <ListRow key={x.id} href={x.programme ? `/programmes/${x.programme.id}` : "/todo"} dot="ask" title={x.text} note={fmt(t.today.promiseNote, { date: dmy(x.dueOn!).slice(0, 5) })} />
                 ))}
               </ListBox>
+            ) : null}
+            {asks.length ? (
+              <>
+                <SectionTitle>{t.today.attendedQ}</SectionTitle>
+                <div className="list-box small-rows ask-list">
+                  {asks.slice(0, ASKS_SHOWN).map((p) => (
+                    <AskRow key={p.id} t={t} p={p} today={today} />
+                  ))}
+                  {asks.length > ASKS_SHOWN ? (
+                    <details>
+                      <summary className="list-row">{fmt(t.today.moreAsks, { n: asks.length - ASKS_SHOWN })}</summary>
+                      {asks.slice(ASKS_SHOWN).map((p) => (
+                        <AskRow key={p.id} t={t} p={p} today={today} />
+                      ))}
+                    </details>
+                  ) : null}
+                </div>
+              </>
             ) : null}
           </aside>
         </div>
@@ -110,6 +118,28 @@ export default signedIn(async function TodayPage({ searchParams }: PageProps<"/"
     </>
   );
 });
+
+/** So many are shown at once; the rest open with one tap. */
+const ASKS_SHOWN = 5;
+
+/** "Attended?" as one plain row: many of them stay calm, and one tap answers. */
+function AskRow({ t, p, today }: { t: Dictionary; p: ProgrammeCard; today: string }) {
+  const mark = (to: "attended" | "missed", word: string, full: string) => (
+    <QuickForm action={markProgramme} values={{ id: p.id, version: String(p.version), mark: to }} label={`${word}: ${full}`} className={`ask-btn press ${to === "attended" ? "st-done" : "st-no"}`}>
+      {word}
+    </QuickForm>
+  );
+  return (
+    <div className="list-row ask-row">
+      <Link href={`/programmes/${p.id}`}>
+        {p.kind === "private" ? t.prog.privateBusy : p.title}
+        <small>{`${p.date === today ? "" : `${dmy(p.date).slice(0, 5)} `}${t.dayPart[dayPart(p.start)]}`}</small>
+      </Link>
+      {mark("attended", t.today.yes, t.today.attended)}
+      {mark("missed", t.today.no, t.today.notAttended)}
+    </div>
+  );
+}
 
 const hm = (d: Date) => new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(d);
 

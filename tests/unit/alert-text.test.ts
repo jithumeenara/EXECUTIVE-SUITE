@@ -1,0 +1,101 @@
+import { describe, expect, it } from "vitest";
+import { alertWords } from "@/i18n/alert-messages";
+import { SENT_KINDS, type SentKind } from "@/lib/alerts";
+import { alertButtons, alertText, alertTitle, answeredLine, buttonData, lateLine, morningMessage, readButton, stageButtons, thanksLine, type Reader } from "@/lib/alert-text";
+import type { Facts } from "@/lib/alert-due";
+
+const ID = "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b";
+const evil = `<b>Road</b> & "x"\n<a href="https://bad.example">tap</a>`;
+const FACTS: Record<SentKind, Facts> = {
+  fileStuck: { work: evil, stage: evil, officer: evil, days: 9 },
+  fileStill: { work: evil, stage: evil, officer: null, days: 12 },
+  lastDate: { work: evil, stage: evil, what: "stage", date: "2026-12-20" },
+  fundUsed: { fund: evil, level: "80", percent: 83, left: 100000 },
+  yearEnd: { fund: evil, left: 100000, days: 40 },
+  workDone: { work: evil },
+  weekly: { programmes: 3, waiting: 2, moving: 1, fund0: evil, left0: -500 },
+  onTheWay: {},
+  leftYet: { title: evil, private: false, place: evil, startsAt: "2026-12-18T05:30:00.000Z", leaveBy: "2026-12-18T04:30:00.000Z", late: false, leg: null },
+  followUp: { work: evil },
+  promise: { text: evil },
+};
+const reader = (x: Partial<Reader> = {}): Reader => ({ honorific: null, name: evil, locale: "en", outside: false, ...x });
+const today = "2026-12-18";
+
+describe("messages", () => {
+  for (const locale of ["en", "ml"] as const)
+    for (const kind of SENT_KINDS.filter((k) => k !== "onTheWay"))
+      it(`${kind} (${locale}): typed text is escaped, no hole is left, buttons fit Telegram`, () => {
+        const text = alertText(kind, FACTS[kind], reader({ locale }), today);
+        expect(text.replace(/^<b>[^<]*<\/b>/, "")).not.toMatch(/<(?!\/?b>)|<a|<b>/);
+        expect(text).not.toMatch(/\{\w+\}|undefined|null|NaN/);
+        for (const row of alertButtons(kind, ID, { workId: ID, fundId: ID }, reader({ locale }), "https://app.example"))
+          for (const b of row) if ("callback_data" in b) {
+            expect(Buffer.byteLength(b.callback_data)).toBeLessThanOrEqual(64);
+            expect(readButton(b.callback_data)?.deliveryId).toBe(ID);
+          }
+      });
+
+  it("speaks to the member as Sir or Madam, to others by name", () => {
+    expect(alertText("fileStuck", { ...FACTS.fileStuck, work: "Road" }, reader({ honorific: "sir", locale: "ml" }), today)).toContain("സാർ");
+    expect(alertText("workDone", { work: "Road" }, reader({ honorific: "madam" }), today)).toContain("Madam,");
+    expect(alertText("workDone", { work: "Road" }, reader({ name: "Anu" }), today)).toContain("Anu,");
+  });
+
+  it("a private programme: no name, and for somebody without a login no place", () => {
+    const f = { ...FACTS.leftYet, private: true, title: "Family matter", place: "Clinic" };
+    expect(alertText("leftYet", f, reader({ name: "Anu" }), today)).not.toContain("Family matter");
+    expect(alertText("leftYet", f, reader({ name: "Anu", outside: true }), today)).not.toContain("Clinic");
+    expect(alertTitle("leftYet", f, { locale: "ml", outside: false })).not.toContain("Family matter");
+  });
+
+  it("no link into the app for somebody without a login, nor over plain http", () => {
+    const urls = (r: Reader, app: string) => JSON.stringify(alertButtons("lastDate", ID, { workId: ID, fundId: null }, r, app)).includes("url");
+    expect(urls(reader(), "https://a.example")).toBe(true);
+    expect(urls(reader({ outside: true }), "https://a.example")).toBe(false);
+    expect(urls(reader(), "http://localhost:3002")).toBe(false);
+  });
+
+  it("the morning message: the week first, a button for each other item", () => {
+    const m = morningMessage([{ deliveryId: ID, kind: "workDone", facts: { work: "Road" } }, { deliveryId: ID, kind: "weekly", facts: FACTS.weekly }], reader({ name: "Anu" }), today);
+    expect(m.text.indexOf("This week")).toBeLessThan(m.text.indexOf("1. "));
+    expect(m.buttons).toHaveLength(1);
+  });
+
+  it("answers: who, what and until when", () => {
+    const base = { state: "answered", at: new Date("2026-12-18T04:30:00Z"), name: "Anu <x>", facts: { until: "2026-12-21", movedTo: "Tender" } };
+    const later = { ...base, answer: "later", value: 15, unit: "minutes" as const };
+    expect(answeredLine(later, "en")).toBe("Anu &lt;x&gt;: 15 min more. I will ask again at 10:15 am.");
+    expect(answeredLine({ ...base, answer: "later", value: 3, unit: "days" }, "en")).toContain("21/12/2026");
+    expect(thanksLine({ ...base, answer: "moved", value: null, unit: "days" }, "en")).toContain("Tender");
+    expect(lateLine(later, reader({ name: "Biju" }))).toContain("15 min");
+    expect(answeredLine({ ...later, state: "closed" }, "en")).toBe("This is settled.");
+  });
+});
+
+describe("buttons that are not ours are refused", () => {
+  for (const bad of [undefined, 5, "", "a:", `a:${ID}:L`, `a:${ID.replaceAll("-", "")}:L1`, `a:${ID.replaceAll("-", "")}:T`, `a:${ID.replaceAll("-", "")}:Tab`, `a:${ID.replaceAll("-", "")}:S12`, `a:${ID.replaceAll("-", "")}:L\n`, "x".repeat(500)])
+    it(JSON.stringify(bad)?.slice(0, 60) ?? "undefined", () => expect(readButton(bad)).toBeNull());
+  it("reads its own", () => {
+    expect(readButton(buttonData(ID, "T15"))?.pressed).toEqual({ type: "answer", answer: { type: "later", value: 15 } });
+    const [row] = stageButtons(ID, [{ id: ID, name: "Tender" }], "en");
+    expect(readButton((row[0] as { callback_data: string }).callback_data)?.pressed).toEqual({ type: "stage", id8: ID.slice(-8) });
+  });
+});
+
+describe("the words", () => {
+  const texts = (tree: unknown, path = ""): [string, string][] => (typeof tree === "string" ? [[path, tree]] : Object.entries(tree as object).flatMap(([k, v]) => texts(v, `${path}.${k}`)));
+  const en = new Map(texts(alertWords("en")));
+  const ml = new Map(texts(alertWords("ml")));
+  it("both languages have the same sentences with the same holes", () => {
+    expect([...ml.keys()]).toEqual([...en.keys()]);
+    const holes = (s: string) => [...new Set(s.match(/\{\w+\}/g) ?? [])].sort();
+    for (const [k, v] of en) expect(holes(ml.get(k)!), k).toEqual(holes(v));
+  });
+  it("never say MP or MLA, nor words of the old money pages", () => {
+    for (const [k, v] of [...en, ...ml]) {
+      expect(v, k).not.toMatch(/\bM\.?P\b|\bM\.?L\.?A\b|എം\.?\s?പി|എം\.?\s?എൽ\.?\s?എ/);
+      expect(v, k).not.toMatch(/financ|expense|receipt|ധനകാര്യ|അഡ്വാൻസ്|ബാലൻസ്/i);
+    }
+  });
+});

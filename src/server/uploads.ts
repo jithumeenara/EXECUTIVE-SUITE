@@ -1,7 +1,7 @@
 import "server-only";
 import { createHash } from "node:crypto";
 import { done, refuse, type ActionResult } from "@/lib/action-result";
-import { actorOf, type CurrentUser } from "@/lib/authz";
+import { actorOf, type CurrentUser } from "@/lib/current-user";
 import { prisma } from "@/lib/db";
 import { audit } from "@/server/audit";
 import { prepareUpload, readStoredFile, removeStoredFile, storeFile, UploadRejected, type PreparedFile } from "@/server/files";

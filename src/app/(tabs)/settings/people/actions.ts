@@ -3,10 +3,12 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
-import { refuse, type ActionResult, type ActionState } from "@/lib/action-result";
-import { authorize } from "@/lib/authz";
+import { done, refuse, type ActionResult, type ActionState } from "@/lib/action-result";
+import { actorOf, authorize } from "@/lib/authz";
+import { prisma } from "@/lib/db";
 import { guarded } from "@/server/guarded";
 import { savePerson, saveVehicle, switchPerson, switchVehicle } from "@/server/people";
+import { dropLink } from "@/server/telegram/links";
 
 // People and vehicles: every office login (authorize() with no power: signed in, active, known role).
 
@@ -65,5 +67,17 @@ export async function toggleVehicle(_: ActionState, form: FormData): Promise<Act
     const r = await switchVehicle(user, id.data, on === "1");
     revalidatePath("/", "layout");
     return r;
+  });
+}
+
+/** Ends the Telegram chat of somebody without a login (a lost phone, a wrong number). */
+export async function endPersonLink(_: ActionState, form: FormData): Promise<ActionResult> {
+  return guarded(async () => {
+    const user = await authorize();
+    const id = z.uuid().safeParse(form.get("id"));
+    if (!id.success) return refuse("invalid");
+    await prisma.$transaction((tx) => dropLink(tx, { personId: id.data }, actorOf(user), "app", "by the office"));
+    revalidatePath("/settings", "layout");
+    return done("telegramEnded");
   });
 }

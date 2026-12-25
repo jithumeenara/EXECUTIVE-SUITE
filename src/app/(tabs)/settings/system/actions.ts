@@ -8,6 +8,8 @@ import { prisma } from "@/lib/db";
 import { sealSecret } from "@/lib/secret-box";
 import { audit } from "@/server/audit";
 import { guarded } from "@/server/guarded";
+import { telegramCall, TelegramError } from "@/server/telegram/api";
+import { BOT_NAME } from "@/server/telegram/settings";
 import { wakeRoads } from "@/server/road-routes";
 
 // System configuration, Google part (Global Admin only, checked here). The key is sealed with
@@ -122,5 +124,45 @@ export async function setDailyLimit(_: ActionState, form: FormData): Promise<Act
     wakeRoads();
     revalidatePath("/settings", "layout");
   }
+  return result;
+}
+
+const BOT = "telegram.botToken";
+const BOT_TOKEN = /^\d{5,15}:[A-Za-z0-9_-]{30,80}$/;
+const BotInput = z.object({ token: z.string().max(200).optional(), remove: z.enum(["1"]).optional(), was: z.string().max(40) });
+
+/** Saves (or with remove=1 takes away) the Telegram bot; Telegram is asked for its name first. */
+export async function saveBot(_: ActionState, form: FormData): Promise<ActionResult> {
+  const result = await guarded(async () => {
+    const user = await authorize("system");
+    const p = BotInput.safeParse(Object.fromEntries(form));
+    if (!p.success) return refuse("invalid");
+    const remove = p.data.remove === "1";
+    const token = (p.data.token ?? "").trim();
+    let name = "";
+    if (!remove) {
+      if (!BOT_TOKEN.test(token)) return refuse("botWrong", ["token"]);
+      try {
+        const me = await telegramCall<{ username?: string }>("getMe", {}, { token });
+        if (!me.username || !/^\w{3,64}$/.test(me.username)) return refuse("botWrong", ["token"]);
+        name = me.username;
+      } catch (err) {
+        const code = err instanceof TelegramError ? err.code : 0;
+        return code === 401 || code === 404 ? refuse("botWrong", ["token"]) : refuse("botNoReach");
+      }
+    }
+    return prisma.$transaction(async (tx) => {
+      if ((await shown(tx, BOT)) !== p.data.was) return refuse("stale");
+      const had = (await tx.systemSetting.findUnique({ where: { key: BOT }, select: { secret: true } }))?.secret ?? false;
+      if (remove && !had) return done("botRemoved");
+      const old = (await tx.systemSetting.findUnique({ where: { key: BOT_NAME }, select: { value: true } }))?.value ?? "";
+      const value = remove ? "" : sealSecret(token, BOT);
+      await tx.systemSetting.upsert({ where: { key: BOT }, create: { key: BOT, value, secret: !remove, updatedById: user.id }, update: { value, secret: !remove, updatedById: user.id } });
+      await tx.systemSetting.upsert({ where: { key: BOT_NAME }, create: { key: BOT_NAME, value: name, updatedById: user.id }, update: { value: name, updatedById: user.id } });
+      await audit(tx, actorOf(user), "app", { action: remove ? "system.bot.remove" : "system.bot.save", entityType: "setting", entityId: BOT, summary: remove ? "Telegram bot removed" : `Telegram bot saved: @${name}`, before: { bot: old || "none" }, after: { bot: name || "none" } });
+      return done(remove ? "botRemoved" : "botSaved");
+    });
+  });
+  if (result.ok) revalidatePath("/settings", "layout");
   return result;
 }

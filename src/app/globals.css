@@ -1,6 +1,6 @@
 @import "tailwindcss";
 
-/* Colour tokens, taken as they are from the :root blocks of docs/rebuild/prototypes/app.html.
+/* Colour tokens, taken from the :root blocks of docs/rebuild/prototypes/app.html.
    White, charcoal and one red; colour only for status. Light and dark come from light-dark(),
    and data-theme on <html> (src/lib/theme.ts) can fix one of them. */
 :root {
@@ -13,21 +13,22 @@
   --red: light-dark(#c8102e, #ff6b7e);
   --fill: #c8102e;
 
-  /* Status: main colour, tint (card background) and ink (text on the tint). */
+  /* Status: main colour, tint (card background; lighter than the prototype, DECISIONS 16) and
+     ink (text on the tint). */
   --done: light-dark(#2fa866, #4fcf8b);
-  --doneT: light-dark(#def5e8, #17382a);
+  --doneT: light-dark(#ebf9f1, #162b24);
   --doneI: light-dark(#17703f, #6fe0a3);
   --next: light-dark(#e8b400, #f5cb3d);
-  --nextT: light-dark(#fff3c9, #3d3410);
+  --nextT: light-dark(#fff9e3, #2d2814);
   --nextI: light-dark(#7d5a00, #f7d25a);
   --ask: light-dark(#ee7a12, #ff9d4a);
-  --askT: light-dark(#ffe6cf, #452c14);
+  --askT: light-dark(#fff2e5, #322417);
   --askI: light-dark(#a04a00, #ffb070);
   --no: light-dark(#dc2f45, #ff6b7e);
-  --noT: light-dark(#fde3e7, #45202a);
+  --noT: light-dark(#fef0f2, #321c24);
   --noI: light-dark(#b3152d, #ff8f9d);
   --put: light-dark(#6a6fd8, #a5a9ff);
-  --putT: light-dark(#e8e9fc, #292b4d);
+  --putT: light-dark(#f2f3fe, #212339);
   --putI: light-dark(#4146a8, #b9bcff);
   /* Delhi / Parliament mark. */
   --del: light-dark(#dde6f6, #27324b);

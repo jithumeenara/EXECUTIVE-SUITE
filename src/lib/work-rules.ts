@@ -64,6 +64,22 @@ export function electionDaysIn(from: string, to: string, periods: readonly Span[
 
 export const inElection = (day: string, periods: readonly Span[]) => periods.some((p) => p.from <= day && day <= p.to);
 
+/** The last day of `limit` days counted from `from`, moved on by every election day inside them. */
+export function limitDay(from: string, limit: number, election: readonly Span[]): string {
+  let until = from;
+  let left = limit;
+  for (const p of joined(election)) {
+    if (left === 0) break;
+    if (p.to <= until) continue;
+    // Free days between the day reached and the period (none when it has started already).
+    const free = p.from > until ? daysBetween(until, p.from) - 1 : 0;
+    if (free >= left) break;
+    left -= free;
+    until = p.to;
+  }
+  return addDays(until, left);
+}
+
 export interface Move {
   id: string;
   onDay: string;
@@ -99,19 +115,7 @@ export function holdOf(moves: readonly Move[], today: string, election: readonly
   if (!move) return null;
   const limit = move.stage.alertDays + move.added;
   const days = daysBetween(move.onDay, today) - electionDaysIn(move.onDay, today, election);
-  // The last day of the limit, moved on by every election day inside it.
-  let until = move.onDay;
-  let left = limit;
-  for (const p of joined(election)) {
-    if (left === 0) break;
-    if (p.to <= until) continue;
-    // Free days between the day reached and the period (none when it has started already).
-    const free = p.from > until ? daysBetween(until, p.from) - 1 : 0;
-    if (free >= left) break;
-    left -= free;
-    until = p.to;
-  }
-  until = addDays(until, left);
+  const until = limitDay(move.onDay, limit, election);
   const state: WorkState = isFinished(move) ? "done" : days > limit && !inElection(today, election) ? "ask" : "next";
   return { move, days, limit, until, state };
 }

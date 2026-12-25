@@ -42,7 +42,7 @@ and the map colours `--sea`, `--land`, `--road`, `--blue`.
 | Tinted card, large (now / next) | `NowCard` | `.nw` |
 | Tinted card that asks for an answer | `AskCard` | `.rq` |
 | One tinted line (next programme under the month) | `LineCard` | `.nx` |
-| Day timeline and the date-grouped list | `Timeline`, `TimelineItem`, `DateHead` | `.tl .e .cd`, `#ll`, `.dh` |
+| Day timeline and the date-grouped list (very light status colour, DECISIONS 16) | `Timeline`, `TimelineItem`, `DateHead` | `.tl .e .cd`, `#ll`, `.dh` |
 | Box of rows | `ListBox`, `ListRow` | `.box .row`, `.aw` |
 | Filter chips (scroll sideways, links) | `FilterChips` | `.ch` |
 | Tabs (red line under the chosen one, links) | `Tabs` | `.seg` |

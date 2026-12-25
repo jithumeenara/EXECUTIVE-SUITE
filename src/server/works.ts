@@ -1,11 +1,13 @@
 import "server-only";
 import { done, refuse, type ActionResult } from "@/lib/action-result";
-import { actorOf, type CurrentUser } from "@/lib/authz";
+import { actorOf, type CurrentUser } from "@/lib/current-user";
 import { prisma } from "@/lib/db";
 import { amountOf, cleanText, dayOf, esakshiOf, extraDaysOf } from "@/lib/fund-input";
 import { fyOf, rupees, termYears } from "@/lib/fund-sums";
 import { categoryStages, planMode, workStages } from "@/lib/stage-list";
 import { todayKey } from "@/lib/time";
+import { limitDay } from "@/lib/work-rules";
+import { inApp, loginId, settleAlerts, type Doer } from "@/server/alert-settle";
 import { audit } from "@/server/audit";
 import { getMember } from "@/server/member";
 import { readPlace } from "@/server/places";
@@ -183,7 +185,10 @@ export interface MoveInput {
 }
 
 /** "File moved": a new row with stage, officer, date, spent so far, note and who recorded it. */
-export async function moveFile(by: CurrentUser, input: MoveInput): Promise<ActionResult> {
+export const moveFile = (by: CurrentUser, input: MoveInput) => prisma.$transaction((tx) => moveFileIn(tx, inApp(by), input));
+
+/** The same inside a transaction, for the app and Telegram alike; it answers the open alerts about the file. */
+export async function moveFileIn(tx: Tx, d: Doer, input: MoveInput): Promise<ActionResult> {
   if (typeof input.stageId !== "string" || !input.stageId) return refuse("stageMissing", ["stageId"]);
   const officerId = typeof input.officerId === "string" && input.officerId ? input.officerId : null;
   const today = todayKey();
@@ -194,35 +199,34 @@ export async function moveFile(by: CurrentUser, input: MoveInput): Promise<Actio
   if (spent === "bad") return refuse("badAmount", ["spent"]);
   const note = cleanText(input.note, 500) || null;
   if (note && note.length > 500) return refuse("invalid", ["note"]);
-  return prisma.$transaction(async (tx) => {
-    const [w] = await tx.$queryRaw<{ name: string; categoryId: string; spent: bigint; removedAt: Date | null }[]>`SELECT "name", "categoryId", "spent", "removedAt" FROM "works" WHERE "id" = ${input.workId}::uuid FOR UPDATE`;
-    if (!w || w.removedAt) return refuse("gone");
-    const last = await tx.workMove.findFirst({ where: { workId: input.workId }, orderBy: [{ onDay: "desc" }, { createdAt: "desc" }], select: { id: true, onDay: true, stageId: true, stage: { select: { name: true } }, officer: { select: { name: true } } } });
-    // A second tap, or a page that showed an older move, changes nothing.
-    if ((last?.id ?? "") !== input.was) return refuse("stale");
-    if (last && day < dayKey(last.onDay)) return refuse("dayBeforeLast", ["day"]);
-    const [s] = await tx.$queryRaw<{ name: string }[]>`SELECT "name" FROM "work_stages" WHERE "id" = ${input.stageId as string}::uuid AND "active" FOR SHARE`;
-    if (!s) return refuse("tripChoiceGone", ["stageId"]);
-    // Only a stage of this work; the one it is at now stays possible (another officer, same stage).
-    if (input.stageId !== last?.stageId && !(await stageData(tx, w.categoryId, input.workId)).list.some((x) => x.id === input.stageId)) return refuse("tripChoiceGone", ["stageId"]);
-    let officerName: string | null = null;
-    if (officerId) {
-      const [o] = await tx.$queryRaw<{ name: string }[]>`SELECT "name" FROM "officers" WHERE "id" = ${officerId}::uuid AND "active" FOR SHARE`;
-      if (!o) return refuse("tripChoiceGone", ["officerId"]);
-      officerName = o.name;
-    }
-    await tx.workMove.create({ data: { workId: input.workId, stageId: input.stageId as string, officerId, onDay: dbDay(day), spent: spent === null ? null : BigInt(spent), note, byId: by.id, byName: by.name } });
-    await tx.work.update({ where: { id: input.workId }, data: { ...(spent === null ? {} : { spent: BigInt(spent) }), version: { increment: 1 }, updatedById: by.id } });
-    await audit(tx, actorOf(by), "app", {
-      action: "work.move",
-      entityType: "work",
-      entityId: input.workId,
-      summary: `File moved: ${w.name} → ${s.name}${officerName ? `, ${officerName}` : ""}`.slice(0, 500),
-      before: last ? { stage: last.stage.name, officer: last.officer?.name ?? null, spent: rupees(Number(w.spent)) } : undefined,
-      after: { stage: s.name, officer: officerName, day, spent: spent === null ? rupees(Number(w.spent)) : rupees(spent), note: note ? "given" : null },
-    });
-    return done("fileMoved");
+  const [w] = await tx.$queryRaw<{ name: string; categoryId: string; spent: bigint; removedAt: Date | null }[]>`SELECT "name", "categoryId", "spent", "removedAt" FROM "works" WHERE "id" = ${input.workId}::uuid FOR UPDATE`;
+  if (!w || w.removedAt) return refuse("gone");
+  const last = await tx.workMove.findFirst({ where: { workId: input.workId }, orderBy: [{ onDay: "desc" }, { createdAt: "desc" }], select: { id: true, onDay: true, stageId: true, stage: { select: { name: true } }, officer: { select: { name: true } } } });
+  // A second tap, or a page that showed an older move, changes nothing.
+  if ((last?.id ?? "") !== input.was) return refuse("stale");
+  if (last && day < dayKey(last.onDay)) return refuse("dayBeforeLast", ["day"]);
+  const [s] = await tx.$queryRaw<{ name: string }[]>`SELECT "name" FROM "work_stages" WHERE "id" = ${input.stageId as string}::uuid AND "active" FOR SHARE`;
+  if (!s) return refuse("tripChoiceGone", ["stageId"]);
+  // Only a stage of this work; the one it is at now stays possible (another officer, same stage).
+  if (input.stageId !== last?.stageId && !(await stageData(tx, w.categoryId, input.workId)).list.some((x) => x.id === input.stageId)) return refuse("tripChoiceGone", ["stageId"]);
+  let officerName: string | null = null;
+  if (officerId) {
+    const [o] = await tx.$queryRaw<{ name: string }[]>`SELECT "name" FROM "officers" WHERE "id" = ${officerId}::uuid AND "active" FOR SHARE`;
+    if (!o) return refuse("tripChoiceGone", ["officerId"]);
+    officerName = o.name;
+  }
+  await tx.workMove.create({ data: { workId: input.workId, stageId: input.stageId as string, officerId, onDay: dbDay(day), spent: spent === null ? null : BigInt(spent), note, byId: loginId(d), byName: d.actor.name } });
+  await tx.work.update({ where: { id: input.workId }, data: { ...(spent === null ? {} : { spent: BigInt(spent) }), version: { increment: 1 }, updatedById: loginId(d) } });
+  await audit(tx, d.actor, d.via, {
+    action: "work.move",
+    entityType: "work",
+    entityId: input.workId,
+    summary: `File moved: ${w.name} → ${s.name}${officerName ? `, ${officerName}` : ""}`.slice(0, 500),
+    before: last ? { stage: last.stage.name, officer: last.officer?.name ?? null, spent: rupees(Number(w.spent)) } : undefined,
+    after: { stage: s.name, officer: officerName, day, spent: spent === null ? rupees(Number(w.spent)) : rupees(spent), note: note ? "given" : null },
   });
+  await settleAlerts(tx, { workId: input.workId }, ["fileStuck", "fileStill"], d, { type: "moved", facts: { movedTo: s.name } });
+  return done("fileMoved");
 }
 
 export interface StagePlanInput {
@@ -283,19 +287,30 @@ export async function saveStagePlan(by: CurrentUser, input: StagePlanInput): Pro
 export async function addHoldDays(by: CurrentUser, workId: string, moveId: string, shown: unknown, daysText: unknown): Promise<ActionResult> {
   const days = extraDaysOf(daysText);
   if (days === null) return refuse("daysWrong", ["days"]);
-  return prisma.$transaction(async (tx) => {
-    const [w] = await tx.$queryRaw<{ name: string; removedAt: Date | null }[]>`SELECT "name", "removedAt" FROM "works" WHERE "id" = ${workId}::uuid FOR UPDATE`;
-    if (!w || w.removedAt) return refuse("gone");
-    const last = await tx.workMove.findFirst({ where: { workId }, orderBy: [{ onDay: "desc" }, { createdAt: "desc" }], select: { id: true, stage: { select: { name: true, mark: true } }, extensions: { select: { days: true } } } });
-    // A finished work waits for nobody: there is no hold to lengthen.
-    if (!last || last.stage.mark === "finished" || last.stage.mark === "billPassed") return refuse("noOpenHold");
-    const added = last.extensions.reduce((a, x) => a + x.days, 0);
-    if (last.id !== moveId || String(added) !== String(shown)) return refuse("stale");
-    await tx.workExtension.create({ data: { moveId, days, byId: by.id, byName: by.name } });
-    await tx.work.update({ where: { id: workId }, data: { version: { increment: 1 } } });
-    await audit(tx, actorOf(by), "app", { action: "work.days", entityType: "work", entityId: workId, summary: `Days added: ${w.name}, ${last.stage.name}, +${days}`.slice(0, 500), after: { days, total: added + days } });
-    return done("daysAdded");
-  });
+  return prisma.$transaction((tx) => addHoldDaysIn(tx, inApp(by), workId, moveId, shown, days));
+}
+
+/**
+ * The same inside a transaction, for the app and Telegram alike; it answers the open alerts about
+ * the file. `asked` is what the person said when it is not the number added (Telegram: "3 more days"
+ * counts from today, so the days already over are added too).
+ */
+export async function addHoldDaysIn(tx: Tx, d: Doer, workId: string, moveId: string, shown: unknown, days: number, asked = days): Promise<ActionResult> {
+  const [w] = await tx.$queryRaw<{ name: string; removedAt: Date | null }[]>`SELECT "name", "removedAt" FROM "works" WHERE "id" = ${workId}::uuid FOR UPDATE`;
+  if (!w || w.removedAt) return refuse("gone");
+  const last = await tx.workMove.findFirst({ where: { workId }, orderBy: [{ onDay: "desc" }, { createdAt: "desc" }], select: { id: true, onDay: true, stage: { select: { name: true, mark: true, alertDays: true } }, extensions: { select: { days: true } } } });
+  // A finished work waits for nobody: there is no hold to lengthen.
+  if (!last || last.stage.mark === "finished" || last.stage.mark === "billPassed") return refuse("noOpenHold");
+  const added = last.extensions.reduce((a, x) => a + x.days, 0);
+  if (last.id !== moveId || String(added) !== String(shown)) return refuse("stale");
+  // One entry holds at most 365 days (work_extensions_days_check).
+  for (let rest = days; rest > 0; rest -= 365) await tx.workExtension.create({ data: { moveId, days: Math.min(rest, 365), byId: loginId(d), byName: d.actor.name } });
+  await tx.work.update({ where: { id: workId }, data: { version: { increment: 1 } } });
+  const election = (await tx.electionPeriod.findMany({ select: { fromDay: true, toDay: true } })).map((p) => ({ from: dayKey(p.fromDay), to: dayKey(p.toDay) }));
+  const until = limitDay(dayKey(last.onDay), last.stage.alertDays + added + days, election);
+  await settleAlerts(tx, { workId }, ["fileStuck", "fileStill"], d, { type: "later", value: asked, facts: { until } });
+  await audit(tx, d.actor, d.via, { action: "work.days", entityType: "work", entityId: workId, summary: `Days added: ${w.name}, ${last.stage.name}, +${days}`.slice(0, 500), after: { days, total: added + days, until } });
+  return done("daysAdded");
 }
 
 /** Takes a work off the fund; its history stays. */

@@ -140,3 +140,12 @@ describe("legJourneys", () => {
     expect(legJourneys(p, "prev", [])).toEqual([]);
   });
 });
+
+it("“Left” counts from 12 hours before the first flight or train, not only before the programme", () => {
+  const p = { startsAt: new Date("2026-12-24T05:30:00Z"), endsAt: new Date("2026-12-24T07:30:00Z"), status: "planned" };
+  const evening = new Date("2026-12-23T13:00:00Z");
+  expect(mayMark("left", null, p, evening)).toEqual({ ok: false, say: "tripTooEarly" });
+  const legs = [{ departsAt: new Date("2026-12-24T12:00:00Z") }, { departsAt: new Date("2026-12-23T15:00:00Z") }];
+  expect(mayMark("left", null, { ...p, legs }, evening)).toEqual({ ok: true });
+  expect(mayMark("left", null, { ...p, legs }, new Date("2026-12-23T02:59:00Z"))).toEqual({ ok: false, say: "tripTooEarly" });
+});

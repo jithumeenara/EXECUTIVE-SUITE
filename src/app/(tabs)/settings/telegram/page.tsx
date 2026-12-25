@@ -1,0 +1,70 @@
+import { io } from "next/cache";
+import { signedIn } from "@/components/page-boundary";
+import "@/app/system.css";
+import { BackLink, Note, PageBody, PageHeader, SectionTitle } from "@/components/ui/page";
+import { dmy, fmt } from "@/i18n/format";
+import { getDictionary } from "@/i18n/server";
+import { prisma } from "@/lib/db";
+import { timeOf } from "@/lib/quiet-hours";
+import { istDateKey } from "@/lib/time";
+import { botName } from "@/server/telegram/settings";
+import { LinkForm, LinkedButtons, PushButton, QuietForm, RemoveBrowser } from "./parts";
+
+// One's own Telegram chat, quiet hours and phone alerts. Everybody with a login; who receives which
+// alert is the Global Admin's page (/settings/alerts).
+export default signedIn(async function MyAlertsPage({ user }) {
+  await io();
+  const t = await getDictionary();
+  const w = t.myAlerts;
+  const [me, bot] = await Promise.all([
+    prisma.user.findUniqueOrThrow({ where: { id: user.id }, select: { quietFrom: true, quietUntil: true, telegramLink: { select: { username: true, linkedAt: true, refusedAt: true, testOkAt: true } }, pushBrowsers: { select: { id: true, label: true, createdAt: true }, orderBy: { createdAt: "asc" } } } }),
+    botName(),
+  ]);
+  const link = me.telegramLink;
+  return (
+    <>
+      <PageHeader title={w.title} leading={<BackLink href="/settings" label={t.common.back} />} />
+      <PageBody>
+        <SectionTitle>{w.telegram}</SectionTitle>
+        {!bot ? (
+          <Note>{w.notSetUp}</Note>
+        ) : link ? (
+          <>
+            <p className="sys-state">
+              <b>{link.refusedAt ? w.refused : w.linked}</b>
+              <small>
+                {link.username ? `@${link.username} · ` : ""}
+                {dmy(istDateKey(link.linkedAt))}
+                {link.testOkAt ? ` · ${w.testOk}` : ""}
+              </small>
+            </p>
+            <LinkedButtons />
+          </>
+        ) : (
+          <LinkForm />
+        )}
+
+        <SectionTitle>{w.quiet}</SectionTitle>
+        <Note>{w.quietNote}</Note>
+        <QuietForm from={timeOf(me.quietFrom)} until={timeOf(me.quietUntil)} />
+
+        <SectionTitle>{w.push}</SectionTitle>
+        <Note>{w.pushNote}</Note>
+        {me.pushBrowsers.length ? (
+          <ul className="sys-usage">
+            {me.pushBrowsers.map((b) => (
+              <li key={b.id} className="tg-browser">
+                <span>
+                  <b>{b.label}</b>
+                  <small>{fmt(w.since, { date: dmy(istDateKey(b.createdAt)) })}</small>
+                </span>
+                <RemoveBrowser id={b.id} label={b.label} />
+              </li>
+            ))}
+          </ul>
+        ) : null}
+        <PushButton />
+      </PageBody>
+    </>
+  );
+});

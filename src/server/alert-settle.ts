@@ -1,0 +1,57 @@
+import "server-only";
+import type { Prisma } from "@/generated/prisma/client";
+import type { CurrentUser } from "@/lib/current-user";
+import { leftYetKey, nextRound, type SentKind } from "@/lib/alerts";
+import type { Actor, Channel } from "@/server/audit";
+
+// Who does something that may also be done from Telegram, and the alerts it answers. The change
+// itself and its alerts are settled in one transaction, so the app and Telegram always agree.
+
+type Tx = Prisma.TransactionClient;
+const ASK_AGAIN_MIN = 5;
+
+export interface Doer {
+  actor: Exclude<Actor, { kind: "app" }>;
+  via: Extract<Channel, "app" | "telegram">;
+}
+
+export const inApp = (u: CurrentUser): Doer => ({ actor: { kind: "user", id: u.id, name: u.name }, via: "app" });
+export const loginId = (d: Doer) => (d.actor.kind === "user" ? d.actor.id : null);
+export const personId = (d: Doer) => (d.actor.kind === "staff" ? d.actor.id : null);
+
+/**
+ * Marks the open alerts about this programme or work as answered; the messages follow later
+ * (src/server/alerts.ts). The caller holds the lock on the programme or work row.
+ */
+export async function settleAlerts(tx: Tx, about: { programmeId: string } | { workId: string }, kinds: SentKind[], d: Doer, answer: { type: string; value?: number; facts?: Record<string, string> }) {
+  const facts = JSON.stringify(answer.facts ?? {});
+  const [column, id] = "programmeId" in about ? ["programmeId", about.programmeId] : ["workId", about.workId];
+  // The column name is one of the two words above, never input.
+  await tx.$executeRawUnsafe(
+    `UPDATE "alerts" SET "state" = 'answered', "answer" = $2, "answerValue" = $3, "answeredAt" = now() AT TIME ZONE 'UTC', "answeredById" = $4, "answeredByPersonId" = $5::uuid, "answeredName" = $6, "answeredVia" = $7, "facts" = "facts" || $8::jsonb
+     WHERE "${column}" = $1::uuid AND "state" = 'open' AND "kind" = ANY($9::text[])`,
+    id,
+    answer.type,
+    answer.value ?? null,
+    loginId(d),
+    personId(d),
+    d.actor.name.slice(0, 200),
+    d.via,
+    facts,
+    kinds,
+  );
+}
+
+/**
+ * "Left" was a mistake and is taken back: the question that it answered comes again in a few minutes
+ * (long enough to mark it right). The caller holds the lock on the programme.
+ */
+export async function askAgain(tx: Tx, p: { id: string; startsAt: Date }, now = new Date()) {
+  const last = await tx.alert.findFirst({ where: { programmeId: p.id, kind: "leftYet", key: { startsWith: leftYetKey(p.id, p.startsAt) } }, orderBy: [{ createdAt: "desc" }, { id: "desc" }] });
+  const sendFrom = new Date(now.getTime() + ASK_AGAIN_MIN * 60_000);
+  if (!last || last.state === "open" || last.expiresAt <= sendFrom) return;
+  await tx.alert.createMany({
+    data: [{ key: nextRound(last.key), kind: "leftYet", programmeId: p.id, facts: last.facts as Prisma.InputJsonObject, sendFrom, expiresAt: last.expiresAt }],
+    skipDuplicates: true,
+  });
+}

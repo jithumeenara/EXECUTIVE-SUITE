@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { Icon } from "@/components/ui/icons";
 import { ActionForm, Field, QuickForm, TextInput } from "@/components/form";
 import { useT } from "@/i18n/client";
 import { STAGE_MARKS } from "@/lib/work-rules";
@@ -67,8 +68,8 @@ export function StartNine() {
 export function RemoveStage({ id, version }: { id: string; version: number }) {
   const t = useT();
   return (
-    <QuickForm action={deleteStage} values={{ id, version: String(version) }} className="btn-big btn-sec">
-      {t.fundSet.stageRemove}
+    <QuickForm action={deleteStage} values={{ id, version: String(version) }} className="btn-big btn-sec btn-remove">
+      <Icon name="remove" /> {t.fundSet.stageRemove}
     </QuickForm>
   );
 }

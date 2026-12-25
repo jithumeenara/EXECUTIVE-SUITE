@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { refuse, type ActionResult, type ActionState } from "@/lib/action-result";
 import { authorize } from "@/lib/authz";
-import { createLogin, rename, setActive, setPassword } from "@/server/accounts";
+import { createLogin, rename, setActive, setAlertLabel, setPassword } from "@/server/accounts";
 import { guarded } from "@/server/guarded";
 
 // Logins: Global Admin only, checked here (authorize("accounts")), never only by hiding buttons.
@@ -48,6 +48,17 @@ export async function renameLogin(_: ActionState, form: FormData): Promise<Actio
     if (!id.success) return refuse("invalid");
     const r = await rename(user, id.data, form.get("name"), form.get("was"));
     revalidatePath("/", "layout");
+    return r;
+  });
+}
+
+export async function labelLogin(_: ActionState, form: FormData): Promise<ActionResult> {
+  return guarded(async () => {
+    const user = await authorize("accounts");
+    const id = Id.safeParse(form.get("id"));
+    if (!id.success) return refuse("invalid");
+    const r = await setAlertLabel(user, id.data, form.get("label"), form.get("was"));
+    revalidatePath("/settings", "layout");
     return r;
   });
 }

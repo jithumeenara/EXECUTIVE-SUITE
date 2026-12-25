@@ -15,6 +15,8 @@ export const ICONS = {
   close: "M6 6l12 12M18 6L6 18",
   prev: "M15 5l-7 7 7 7",
   next: "M9 5l7 7-7 7",
+  edit: "M4 20h4L19 9l-4-4L4 16zM12.5 7.5l4 4",
+  remove: "M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13M10.5 11v5M13.5 11v5",
 } as const;
 export type IconName = keyof typeof ICONS;
 

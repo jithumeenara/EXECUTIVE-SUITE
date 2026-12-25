@@ -56,12 +56,22 @@ model User {
   // 5 wrong passwords in a row lock sign-in for 15 minutes (src/server/sign-in-guard.ts).
   failedSignIns   Int       @default(0)
   lockedUntil     DateTime?
+  /// Which alerts this login gets: "executive", "pa" or "none". A label for delivery only, never a
+  /// right (user_alert_label_check; at most one "executive").
+  alertLabel      String    @default("pa")
+  /// Quiet hours, minutes from midnight in IST; both or none. "Left yet?" is not held back.
+  quietFrom       Int?
+  quietUntil      Int?
 
   sessions          Session[]
   accounts          Account[]
   auditLogs         AuditLog[]
   memberUpdated     Member[]
   recipientsUpdated AlertRecipient[]
+  telegramLink      TelegramLink?
+  telegramCode      TelegramCode?
+  pushBrowsers      PushSubscription[]
+  alertDeliveries   AlertDelivery[]
 
   @@map("user")
 }
@@ -158,26 +168,26 @@ model AuditLog {
 // The MP or MLA of this installation: one row only (id = 1). The term dates drive every term sum.
 
 model Member {
-  id          Int      @id @default(1)
+  id          Int       @id @default(1)
   name        String
   /// "MLA", "LS" (Lok Sabha MP) or "RS" (Rajya Sabha MP), src/lib/term.ts.
   post        String
   /// How messages address the member: "sir" or "madam" (DECISIONS.md 11).
-  honorific   String   @default("sir")
+  honorific   String    @default("sir")
   /// Free text, such as "Minister" or "Speaker".
   designation String?
   /// Constituency, or the state for a Rajya Sabha MP.
   seat        String
-  termFrom    DateTime @db.Date
-  termTo      DateTime @db.Date
+  termFrom    DateTime  @db.Date
+  termTo      DateTime  @db.Date
   /// The member's photo: a random file name under UPLOAD_DIR (re-encoded, no metadata), served
   /// only after sign-in by /api/member-photo.
   photoKey    String?
   photoType   String?
   photoAt     DateTime?
-  updatedAt   DateTime @updatedAt
+  updatedAt   DateTime  @updatedAt
   updatedById String?
-  updatedBy   User?    @relation(fields: [updatedById], references: [id], onDelete: SetNull)
+  updatedBy   User?     @relation(fields: [updatedById], references: [id], onDelete: SetNull)
 
   @@map("member")
 }
@@ -327,26 +337,30 @@ model Todo {
 /// A person who drives or goes along: driver, gunman, PA, photographer, staff or other. Most have
 /// no login (Telegram only, later); one with a login is linked by userId.
 model Person {
-  id          String     @id @default(uuid(7)) @db.Uuid
-  name        String
+  id              String          @id @default(uuid(7)) @db.Uuid
+  name            String
   /// "driver", "gunman", "pa", "photographer", "staff" or "other" (people_role_check).
-  role        String     @default("staff")
+  role            String          @default("staff")
   /// Sealed with FIELD.personPhone (src/lib/field-crypto.ts). Never logged.
-  phoneSealed String?
-  userId      String?    @unique
-  active      Boolean    @default(true)
-  version     Int        @default(1)
-  createdById String?
-  updatedById String?
-  createdAt   DateTime   @default(now())
-  updatedAt   DateTime   @updatedAt
-  drives      Trip[]     @relation("TripDriver")
-  departed    Trip[]     @relation("TripDepartedBy")
-  arrived     Trip[]     @relation("TripArrivedBy")
-  trips       TripPerson[]
-  pickups     TripLeg[]
-  vehicles    Vehicle[]
-  works       Work[]
+  phoneSealed     String?
+  userId          String?         @unique
+  active          Boolean         @default(true)
+  /// Language of Telegram for somebody without a login: "ml" or "en".
+  locale          String          @default("ml") @db.VarChar(5)
+  version         Int             @default(1)
+  createdById     String?
+  updatedById     String?
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+  telegramLink    TelegramLink?
+  alertDeliveries AlertDelivery[]
+  drives          Trip[]          @relation("TripDriver")
+  departed        Trip[]          @relation("TripDepartedBy")
+  arrived         Trip[]          @relation("TripArrivedBy")
+  trips           TripPerson[]
+  pickups         TripLeg[]
+  vehicles        Vehicle[]
+  works           Work[]
 
   @@index([active, role])
   @@map("people")
@@ -575,20 +589,20 @@ model ElectionPeriod {
 /// A stage of a work, such as "sanction". Five fixed marks must each sit on one stage, because the
 /// rules count from them: recommend, sanction, started, finished, billPassed (DECISIONS.md 2).
 model WorkStage {
-  id          String     @id @default(uuid(7)) @db.Uuid
+  id          String              @id @default(uuid(7)) @db.Uuid
   name        String
-  position    Int        @default(0)
+  position    Int                 @default(0)
   /// Days a file may stay at this stage before the alert.
-  alertDays   Int        @default(6)
+  alertDays   Int                 @default(6)
   mark        String?
   /// In the usual list. Off: only for the categories and works that add it.
-  usual       Boolean    @default(true)
-  active      Boolean    @default(true)
-  version     Int        @default(1)
+  usual       Boolean             @default(true)
+  active      Boolean             @default(true)
+  version     Int                 @default(1)
   createdById String?
   updatedById String?
-  createdAt   DateTime   @default(now())
-  updatedAt   DateTime   @updatedAt
+  createdAt   DateTime            @default(now())
+  updatedAt   DateTime            @updatedAt
   moves       WorkMove[]
   categories  FundCategoryStage[]
   plans       WorkStagePlan[]
@@ -648,9 +662,9 @@ model Officer {
 
 /// A work paid from a fund.
 model Work {
-  id            String       @id @default(uuid(7)) @db.Uuid
-  categoryId    String       @db.Uuid
-  category      FundCategory @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  id            String          @id @default(uuid(7)) @db.Uuid
+  categoryId    String          @db.Uuid
+  category      FundCategory    @relation(fields: [categoryId], references: [id], onDelete: Restrict)
   name          String
   place         String?
   latitude      Float?
@@ -658,24 +672,24 @@ model Work {
   /// The financial year it belongs to, chosen when added.
   fy            Int
   /// The day it counts from for a category with its own dates.
-  since         DateTime     @db.Date
+  since         DateTime        @db.Date
   sanctioned    BigInt
-  spent         BigInt       @default(0)
+  spent         BigInt          @default(0)
   /// "sc" or "st": a work for a Scheduled Caste or Scheduled Tribe area.
   area          String?
   /// The work number on the eSAKSHI portal (an MP's fund).
-  esakshi       String?      @db.VarChar(40)
-  followUpOn    DateTime?    @db.Date
-  responsibleId String?      @db.Uuid
-  responsible   Person?      @relation(fields: [responsibleId], references: [id], onDelete: SetNull)
+  esakshi       String?         @db.VarChar(40)
+  followUpOn    DateTime?       @db.Date
+  responsibleId String?         @db.Uuid
+  responsible   Person?         @relation(fields: [responsibleId], references: [id], onDelete: SetNull)
   note          String?
   removedAt     DateTime?
   removedById   String?
-  version       Int          @default(1)
+  version       Int             @default(1)
   createdById   String?
   updatedById   String?
-  createdAt     DateTime     @default(now())
-  updatedAt     DateTime     @updatedAt
+  createdAt     DateTime        @default(now())
+  updatedAt     DateTime        @updatedAt
   moves         WorkMove[]
   todos         Todo[]
   files         WorkFile[]
@@ -736,4 +750,149 @@ model WorkFile {
 
   @@index([workId])
   @@map("work_files")
+}
+
+// ---------------------------------------------------------------------------------------------
+// Alerts (phase 8, REBUILD.md 7). One row per alert, with a unique key so nothing is sent twice;
+// one delivery per person; the first answer counts for everybody.
+
+model Alert {
+  id                 String          @id @default(uuid(7)) @db.Uuid
+  /// What it is about and which round, such as "fileStuck:<move id>:0".
+  key                String          @unique @db.VarChar(200)
+  /// One of ALERT_KEYS, or "followUp" / "promise" (src/lib/alerts.ts).
+  kind               String          @db.VarChar(20)
+  programmeId        String?         @db.Uuid
+  workId             String?         @db.Uuid
+  fundId             String?         @db.Uuid
+  todoId             String?         @db.Uuid
+  /// Facts for the words (names, days, times). Never phone numbers, tickets or private notes.
+  facts              Json
+  /// Not sent before this time (a later round, or the morning message).
+  sendFrom           DateTime
+  /// After this time it is neither sent nor shown.
+  expiresAt          DateTime
+  /// "open", "answered" or "closed" (alerts_state_check).
+  state              String          @default("open")
+  answer             String?         @db.VarChar(20)
+  /// Minutes or days asked for with "later".
+  answerValue        Int?
+  answeredAt         DateTime?
+  answeredById       String?
+  answeredByPersonId String?         @db.Uuid
+  answeredName       String?
+  /// "app" or "telegram".
+  answeredVia        String?
+  createdAt          DateTime        @default(now())
+  deliveries         AlertDelivery[]
+  questions          AlertQuestion[]
+
+  @@index([state, sendFrom])
+  @@index([programmeId])
+  @@index([workId])
+  @@map("alerts")
+}
+
+/// One alert to one person: a login or somebody without one, never both (alert_deliveries_who_check).
+model AlertDelivery {
+  id         String          @id @default(uuid(7)) @db.Uuid
+  alertId    String          @db.Uuid
+  alert      Alert           @relation(fields: [alertId], references: [id], onDelete: Cascade)
+  userId     String?
+  user       User?           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  personId   String?         @db.Uuid
+  person     Person?         @relation(fields: [personId], references: [id], onDelete: Cascade)
+  /// "Still not moved" goes to the executive a day later than to the PA.
+  sendFrom   DateTime
+  chatId     String?
+  messageId  Int?
+  sentAt     DateTime?
+  /// Taken by one worker run; another run may take it again only after a while.
+  claimedAt  DateTime?
+  attempts   Int             @default(0)
+  /// "noLink", "refused" or "failed": why Telegram did not get it.
+  problem    String?
+  /// The message shows this state of the alert; behind it, the message is changed.
+  shownState String          @default("open")
+  editTries  Int             @default(0)
+  pushedAt   DateTime?
+  pushTries  Int             @default(0)
+  createdAt  DateTime        @default(now())
+  questions  AlertQuestion[]
+
+  @@unique([alertId, userId])
+  @@unique([alertId, personId])
+  @@index([sentAt, sendFrom])
+  @@map("alert_deliveries")
+}
+
+/// "Another time": what the bot asked a chat and waits for. Kept here, so a restart loses nothing.
+model AlertQuestion {
+  chatId     String        @id
+  alertId    String        @db.Uuid
+  alert      Alert         @relation(fields: [alertId], references: [id], onDelete: Cascade)
+  deliveryId String        @db.Uuid
+  delivery   AlertDelivery @relation(fields: [deliveryId], references: [id], onDelete: Cascade)
+  /// "minutes" or "days".
+  unit       String
+  expiresAt  DateTime
+  createdAt  DateTime      @default(now())
+
+  @@map("alert_questions")
+}
+
+/// The Telegram chat of a login or of a person without one, never both (telegram_links_who_check).
+model TelegramLink {
+  id             String    @id @default(uuid(7)) @db.Uuid
+  userId         String?   @unique
+  user           User?     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  personId       String?   @unique @db.Uuid
+  person         Person?   @relation(fields: [personId], references: [id], onDelete: Cascade)
+  chatId         String    @unique
+  telegramUserId String
+  username       String?   @db.VarChar(64)
+  linkedAt       DateTime  @default(now())
+  /// Telegram refused a message here (blocked bot, closed account): shown to the Global Admin.
+  refusedAt      DateTime?
+  testSentAt     DateTime?
+  testOkAt       DateTime?
+
+  @@map("telegram_links")
+}
+
+/// A one-time code to link a login's chat, kept as SHA-256.
+model TelegramCode {
+  userId    String   @id
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  codeHash  String   @unique
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@map("telegram_codes")
+}
+
+/// A browser that shows alerts (web push). The address and keys are sealed (FIELD.pushBrowser).
+model PushSubscription {
+  id           String    @id @default(uuid(7)) @db.Uuid
+  userId       String
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  endpointHash String    @unique
+  sealed       String
+  label        String    @db.VarChar(60)
+  failures     Int       @default(0)
+  lastSentAt   DateTime?
+  createdAt    DateTime  @default(now())
+
+  @@index([userId])
+  @@map("push_subscriptions")
+}
+
+/// The background worker writes here every 30 seconds.
+model WorkerHeartbeat {
+  name      String   @id
+  startedAt DateTime
+  beatAt    DateTime
+  detail    String   @db.VarChar(200)
+
+  @@map("worker_heartbeats")
 }

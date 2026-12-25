@@ -1,3 +1,4 @@
+import { io } from "next/cache";
 import { signedIn } from "@/components/page-boundary";
 import "@/app/system.css";
 import { BackLink, Note, PageBody, PageHeader, SectionTitle } from "@/components/ui/page";
@@ -6,26 +7,37 @@ import { getDictionary } from "@/i18n/server";
 import { prisma } from "@/lib/db";
 import { FREE_A_DAY } from "@/lib/google-maps";
 import { mapsUsage } from "@/server/google-maps";
-import { KeyForm, LimitForm, OnSwitch } from "./forms";
+import { workerStatus } from "@/server/worker-status";
+import { BotForm, KeyForm, LimitForm, OnSwitch } from "./forms";
 
 // System configuration (PAGES.md /settings/system), the Google part: the server key (Places and
 // Routes), Google on or off, the calls a day, and how many were used. Global Admin only: "not
 // found" for every other login, and the actions refuse them too. The key never reaches the page.
 export default signedIn(async function SystemPage() {
+  await io();
   const t = await getDictionary();
   const w = t.system;
-  const rows = await prisma.systemSetting.findMany({ where: { key: { in: ["maps.apiKey", "maps.enabled", "maps.dailyLimit"] } }, select: { key: true, value: true, secret: true, updatedAt: true } });
+  const rows = await prisma.systemSetting.findMany({ where: { key: { in: ["maps.apiKey", "maps.enabled", "maps.dailyLimit", "telegram.botToken", "telegram.botName"] } }, select: { key: true, value: true, secret: true, updatedAt: true } });
   const row = (k: string) => rows.find((r) => r.key === k);
   const key = row("maps.apiKey");
   const set = !!key?.secret;
   const on = row("maps.enabled")?.value !== "off";
   const limit = row("maps.dailyLimit");
-  const usage = await mapsUsage();
+  const bot = row("telegram.botToken");
+  const [usage, worker] = await Promise.all([mapsUsage(), workerStatus(new Date())]);
+  const state = worker.telegram as keyof typeof w.worker | null;
   return (
     <>
       <PageHeader title={w.title} leading={<BackLink href="/settings" label={t.common.back} />} />
       <PageBody>
         <Note>{t.settings.gaNote}</Note>
+
+        <SectionTitle>{w.bot}</SectionTitle>
+        <p className="sys-state">
+          <b>{bot?.secret ? fmt(w.botSet, { name: row("telegram.botName")?.value ?? "" }) : w.botNone}</b>
+          <small className={worker.running ? undefined : "sys-stop"}>{(state && w.worker[state]) || (worker.running ? w.worker.starting : w.worker.stopped)}</small>
+        </p>
+        <BotForm set={!!bot?.secret} was={bot ? bot.updatedAt.toISOString() : "none"} />
 
         <SectionTitle>{w.google}</SectionTitle>
         <p className="sys-state">

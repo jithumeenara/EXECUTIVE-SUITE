@@ -1,6 +1,7 @@
 "use client";
 
 import { useActionState, useState } from "react";
+import { Icon } from "@/components/ui/icons";
 import { ActionForm, Field, QuickForm, TextInput } from "@/components/form";
 import { Sheet } from "@/components/ui/sheet";
 import { StatusIcon, statusClass } from "@/components/ui/status";
@@ -162,14 +163,14 @@ export function TodoAdd({ programmeId }: { programmeId: string }) {
   );
 }
 
-/** "Delete this programme": a quiet red line that opens a sheet asking once more. */
+/** "Delete this programme": the bin in the header opens a sheet asking once more. */
 export function DeleteSheet({ id, version, title, promises }: { id: string; version: number; title: string; promises: boolean }) {
   const w = useT().prog;
   const [open, setOpen] = useState(false);
   return (
     <>
-      <button type="button" className="prog-delete press" onClick={() => setOpen(true)}>
-        {w.delete}
+      <button type="button" className="icon-btn is-remove press" aria-label={w.delete} title={w.delete} onClick={() => setOpen(true)}>
+        <Icon name="remove" />
       </button>
       <Sheet open={open} onClose={() => setOpen(false)} label={w.delete}>
         <h2 className="sheet-title">{fmt(w.deleteTitle, { title })}</h2>

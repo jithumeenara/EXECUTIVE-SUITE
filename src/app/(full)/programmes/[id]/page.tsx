@@ -1,6 +1,7 @@
 import { io } from "next/cache";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { Icon } from "@/components/ui/icons";
 import { signedIn } from "@/components/page-boundary";
 import { BackLink, PageHeader } from "@/components/ui/page";
 import { StatusIcon, statusClass } from "@/components/ui/status";
@@ -98,9 +99,12 @@ export default signedIn(async function ProgrammePage({ params }: PageProps<"/pro
         title={dmy(p.date)}
         leading={<BackLink href={back} label={t.common.back} />}
         trailing={
-          <Link href={`/programmes/${p.id}/edit`} className="head-link press">
-            {w.editLink}
-          </Link>
+          <>
+            <Link href={`/programmes/${p.id}/edit`} className="icon-btn press" aria-label={w.editLink} title={w.editLink}>
+              <Icon name="edit" />
+            </Link>
+            <DeleteSheet id={p.id} version={p.version} title={p.title} promises={p.todos.length > 0} />
+          </>
         }
       />
       <div className="prog-page">
@@ -286,7 +290,6 @@ export default signedIn(async function ProgrammePage({ params }: PageProps<"/pro
             </div>
           ) : null}
 
-          <DeleteSheet id={p.id} version={p.version} title={p.title} promises={p.todos.length > 0} />
           {p.last ? <p className="prog-history">{fmt(p.last.name ? w.history : w.historyApp, { name: p.last.name ?? "", when: `${formatDate(p.last.at)}, ${formatTime(p.last.at)}` })}</p> : null}
         </div>
       </div>

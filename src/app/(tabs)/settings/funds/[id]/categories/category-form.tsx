@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { Icon } from "@/components/ui/icons";
 import { ActionForm, Field, QuickForm, TextInput } from "@/components/form";
 import { useT } from "@/i18n/client";
 import { deleteCategory, submitCategory } from "../../actions";
@@ -63,8 +64,8 @@ export function CategoryForm({ fundId, category }: { fundId: string; category?: 
 export function RemoveCategory({ id, fundId }: { id: string; fundId: string }) {
   const t = useT();
   return (
-    <QuickForm action={deleteCategory} values={{ id, fundId }} className="btn-big btn-sec">
-      {t.fundSet.remove}
+    <QuickForm action={deleteCategory} values={{ id, fundId }} className="btn-big btn-sec btn-remove">
+      <Icon name="remove" /> {t.fundSet.remove}
     </QuickForm>
   );
 }

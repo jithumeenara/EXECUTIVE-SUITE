@@ -7,12 +7,21 @@ import { noConsoleErrors, query, signedInPage } from "./helpers";
 // deleted is deleted.
 
 const tag = Math.random().toString(36).slice(2, 8);
-// A day of its own for this run, far enough ahead that earlier runs do not clash with it.
-const off = 30 + Math.floor(Math.random() * 600);
+// A day of its own for this run, far enough ahead, with nothing left on it (or the three
+// days after it) by an earlier run.
+let off = 0;
 const ist = (offsetDays: number) => {
   const d = new Date(Date.now() + offsetDays * 86_400_000);
   return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
 };
+test.beforeAll(async () => {
+  for (let i = 0; i < 50 && !off; i++) {
+    const n = 30 + Math.floor(Math.random() * 600);
+    const taken = await query(`SELECT 1 FROM "programmes" WHERE "startsAt" < $2::timestamptz AT TIME ZONE 'UTC' AND "endsAt" > $1::timestamptz AT TIME ZONE 'UTC' LIMIT 1`, [`${ist(n)}T00:00:00+05:30`, `${ist(n + 4)}T00:00:00+05:30`]);
+    if (!taken.length) off = n;
+  }
+  expect(off, "four free days").toBeGreaterThan(0);
+});
 const dmy = (k: string) => k.split("-").reverse().join("/");
 
 const toPage = (page: Page) => page.waitForURL(/\/programmes\/[0-9a-f-]{36}$/, { timeout: 45_000 });
@@ -111,10 +120,14 @@ test("add, clash, invitation, postpone, mark, promise: every screen shows the sa
   await save(page);
   await expect(page.locator(".pill")).toHaveText("Needs marking");
   await page.goto("/?tab=answers");
-  const ask = page.locator(".tint-ask").filter({ hasText: past });
+  const ask = page.locator(".ask-row").filter({ hasText: past });
+  // Only the first five stand open; the rest open with one tap.
+  const more = page.getByText(/^See \d+ more$/);
+  await expect(page.locator(".ask-row").first()).toBeVisible();
+  if (await more.isVisible()) await more.click();
   await expect(ask).toBeVisible();
   await ask.getByRole("button", { name: "Attended" }).click();
-  await expect(page.locator(".tint-ask").filter({ hasText: past })).toHaveCount(0);
+  await expect(page.locator(".ask-row").filter({ hasText: past })).toHaveCount(0);
   await page.goto(`/calendar/${yesterday}`);
   await expect(page.locator(".tl-item.st-done").filter({ hasText: past })).toHaveCount(1);
   await page.goto(`/programmes?f=done&q=${encodeURIComponent(past)}`);

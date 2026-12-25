@@ -9,6 +9,94 @@
     gap: 4px;
     padding: 8px 0 4px;
   }
+  /* The moving picture behind the photo; the photo stands half on it. */
+  .profile-cover {
+    --pc-sky: light-dark(#eef6fb, #1a222b);
+    --pc-glow: light-dark(#fff3d6, #2a2a26);
+    --pc-sun: light-dark(#ffdf9e, #cdb27a);
+    --pc-cloud: light-dark(#fff, #26303a);
+    --pc-hill: light-dark(#dcebe4, #1e2d2b);
+    --pc-shore: light-dark(#cbe3d6, #22372f);
+    --pc-leaf: light-dark(#8fc3a6, #3b6a55);
+    --pc-trunk: light-dark(#cdb8a2, #57493c);
+    --pc-water: light-dark(#d3e8f3, #1d3340);
+    --pc-front: light-dark(#e2f0f8, #1b2c38);
+    --pc-hull: light-dark(#a98e78, #7b6656);
+    --pc-roof: light-dark(#dcc6a8, #a08a6d);
+    display: block;
+    width: 100%;
+    height: 168px;
+    border-radius: 18px;
+  }
+  .pc-sun,
+  .pc-cloud,
+  .pc-palm,
+  .pc-boat {
+    transform-box: fill-box;
+  }
+  .pc-sun {
+    transform-origin: center;
+    animation: pc-breathe 7s ease-in-out infinite alternate;
+  }
+  .pc-cloud {
+    animation: pc-drift 26s ease-in-out infinite alternate;
+  }
+  .pc-cloud.is-far {
+    animation-duration: 38s;
+    animation-direction: alternate-reverse;
+  }
+  .pc-palm {
+    transform-origin: 40% 100%;
+    animation: pc-sway 6s ease-in-out infinite alternate;
+  }
+  .pc-boat {
+    transform-origin: center bottom;
+    animation: pc-float 5s ease-in-out infinite alternate;
+  }
+  .pc-wave {
+    animation: pc-flow 16s linear infinite;
+  }
+  .pc-wave.is-back {
+    animation-duration: 28s;
+    animation-direction: reverse;
+  }
+  @keyframes pc-breathe {
+    to {
+      transform: scale(1.16);
+    }
+  }
+  @keyframes pc-drift {
+    to {
+      transform: translateX(46px);
+    }
+  }
+  @keyframes pc-sway {
+    from {
+      transform: rotate(-1.6deg);
+    }
+    to {
+      transform: rotate(2deg);
+    }
+  }
+  @keyframes pc-float {
+    from {
+      transform: translate(-7px, 1px) rotate(-0.8deg);
+    }
+    to {
+      transform: translate(9px, -1.5px) rotate(0.9deg);
+    }
+  }
+  /* 100 units = one whole wave, so the turn is not seen. */
+  @keyframes pc-flow {
+    to {
+      transform: translateX(-100px);
+    }
+  }
+  .profile-cover + .profile-photo {
+    margin-top: -72px;
+    box-shadow: 0 0 0 5px var(--bg);
+    position: relative;
+  }
   /* The photo comes later; until then the initials. */
   .profile-photo {
     width: 128px;
@@ -51,16 +139,8 @@
     overflow-wrap: anywhere;
   }
   .profile-top .profile-edit {
-    margin-top: 8px;
-    min-height: 44px;
-    display: inline-flex;
-    align-items: center;
-    padding: 0 18px;
-    border-radius: 22px;
-    background: var(--soft);
-    color: var(--ink);
-    font-weight: 600;
-    font-size: 14px;
+    display: inline-grid;
+    margin-top: 6px;
   }
   .profile-card {
     background: var(--soft);
@@ -149,6 +229,11 @@
     overflow-wrap: anywhere;
   }
   @media (min-width: 820px) {
+    /* Wide: the whole picture, nothing cut off at the top. */
+    .profile-cover {
+      height: auto;
+      aspect-ratio: 5 / 2;
+    }
     .profile-wrap {
       max-width: 640px;
       margin: 0 auto;

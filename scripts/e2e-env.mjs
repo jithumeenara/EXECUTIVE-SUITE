@@ -1,7 +1,7 @@
 // The end-to-end tests use their OWN database (executive_suite_mp_e2e) and their own dev server
 // (port 3200, build folder .next-e2e), so test runs never touch the data people enter by hand
 // in the development database, and manual testing never breaks the tests.
-import { readFileSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -37,7 +37,11 @@ function testUrl(url) {
 
 /** Environment for the test server, the test runner and the seed/migrate scripts. */
 export function e2eEnv() {
+  // What the played Telegram gets and gives (tests/e2e/fake-google.mjs): no test writes to a real chat.
+  const telegram = join(process.cwd(), ".dev", "telegram-e2e");
+  mkdirSync(telegram, { recursive: true });
   return {
+    E2E_TELEGRAM_DIR: telegram,
     DATABASE_URL: testUrl(envFile("DATABASE_URL")),
     DATABASE_MIGRATE_URL: testUrl(envFile("DATABASE_MIGRATE_URL")),
     BETTER_AUTH_URL: E2E_BASE,

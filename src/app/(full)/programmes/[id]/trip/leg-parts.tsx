@@ -1,6 +1,7 @@
 "use client";
 
 import { startTransition, useActionState, useRef, useState, type FormEvent } from "react";
+import { Icon } from "@/components/ui/icons";
 import { QuickForm } from "@/components/form";
 import { Sheet } from "@/components/ui/sheet";
 import { useT } from "@/i18n/client";
@@ -65,8 +66,8 @@ export function LegSheet({ programmeId, version, leg, people, day }: { programme
   return (
     <>
       {leg ? (
-        <button type="button" className="leg-edit press" onClick={() => (setAsking(false), setOpen(true))}>
-          {w.legEdit}
+        <button type="button" className="icon-btn leg-edit press" aria-label={w.legEdit} title={w.legEdit} onClick={() => (setAsking(false), setOpen(true))}>
+          <Icon name="edit" />
         </button>
       ) : (
         <button type="button" className="btn-big btn-sec leg-add" onClick={() => setOpen(true)}>
@@ -188,7 +189,7 @@ export function LegSheet({ programmeId, version, leg, people, day }: { programme
             </button>
             {leg ? (
               <button type="button" className="prog-delete press" onClick={() => setAsking(true)}>
-                {w.legRemove}
+                <Icon name="remove" /> {w.legRemove}
               </button>
             ) : null}
           </form>

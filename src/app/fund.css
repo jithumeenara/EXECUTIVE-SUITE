@@ -114,13 +114,14 @@
     font-size: 13px;
   }
 
-  /* A work as a tinted card: name and amount, stage and days held. */
+  /* A work as a lightly tinted card: name and amount, stage and days held. */
   .work-card {
     display: grid;
     grid-template-columns: minmax(0, 1fr) 16px;
     gap: 8px;
     align-items: center;
-    background: var(--t);
+    background: color-mix(in srgb, var(--t) 45%, var(--bg));
+    border: 1px solid var(--t);
     border-radius: 14px;
     padding: 11px 10px 11px 14px;
     margin-bottom: 8px;
@@ -298,14 +299,6 @@
   }
   .work-page {
     padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px));
-  }
-  .work-remove {
-    display: block;
-    margin: 24px 0 8px;
-    color: var(--no);
-    font-weight: 600;
-    font-size: 15px;
-    min-height: 44px;
   }
   .work-e button.cd {
     text-align: start;

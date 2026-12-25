@@ -2,6 +2,7 @@ import { io } from "next/cache";
 import Link from "next/link";
 import type { Route } from "next";
 import { notFound } from "next/navigation";
+import { Icon } from "@/components/ui/icons";
 import { heldText, workStatus } from "@/components/fund-parts";
 import { signedIn } from "@/components/page-boundary";
 import { ListBox } from "@/components/ui/list-box";
@@ -136,9 +137,12 @@ export default signedIn(async function WorkPage({ params }: PageProps<"/fund/wor
         title={work.category.name}
         leading={<BackLink href={`/fund/category/${work.category.id}` as Route} label={t.common.back} />}
         trailing={
-          <Link href={`/fund/work/${id}/edit` as Route} className="head-link press">
-            {w.edit}
-          </Link>
+          <>
+            <Link href={`/fund/work/${id}/edit` as Route} className="icon-btn press" aria-label={w.edit} title={w.edit}>
+              <Icon name="edit" />
+            </Link>
+            <RemoveWorkSheet id={work.id} version={work.version} name={work.name} />
+          </>
         }
       />
       <PageBody>
@@ -299,8 +303,6 @@ export default signedIn(async function WorkPage({ params }: PageProps<"/fund/wor
               ))}
             </ListBox>
           )}
-
-          <RemoveWorkSheet id={work.id} version={work.version} name={work.name} />
         </div>
         {moveStages.length ? (
           <FileMovedSheet
