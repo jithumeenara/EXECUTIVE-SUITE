@@ -1,0 +1,11 @@
+[Unit]
+Description=Executive Suite: database backup every night at 02:00 IST
+
+[Timer]
+OnCalendar=*-*-* 20:30:00 UTC
+Persistent=true
+RandomizedDelaySec=300
+Unit=executive-suite-backup.service
+
+[Install]
+WantedBy=timers.target

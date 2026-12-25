@@ -1,0 +1,46 @@
+[Unit]
+Description=Executive Suite (web)
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+User=es
+Group=es
+WorkingDirectory=/srv/executive-suite/current
+EnvironmentFile=/etc/executive-suite/app.env
+Environment=NODE_ENV=production HOSTNAME=127.0.0.1
+ExecStart=/usr/bin/node node_modules/next/dist/bin/next start -H 127.0.0.1 -p 3002
+Restart=always
+RestartSec=2
+TimeoutStopSec=20
+# One process only: some limits (wrong passwords, look-ups a minute) are counted in memory.
+MemoryMax=2G
+TasksMax=512
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectProc=invisible
+ProcSubset=pid
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged
+CapabilityBoundingSet=
+UMask=0077
+# Next.js keeps its cache under .next/cache of the version; uploads are the app's files.
+ReadWritePaths=/var/lib/executive-suite/uploads /srv/executive-suite/releases
+
+[Install]
+WantedBy=multi-user.target
