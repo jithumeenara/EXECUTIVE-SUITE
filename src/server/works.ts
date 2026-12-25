@@ -291,7 +291,7 @@ export async function saveStagePlan(by: CurrentUser, input: StagePlanInput): Pro
       entityId: input.workId,
       summary: `Stage of ${w.name}: ${s.name}${mode === "added" ? " added" : mode === "skipped" ? " skipped" : ""}`.slice(0, 500),
       before: cur ? say(cur.mode, cur.expectedOn ? dayKey(cur.expectedOn) : null, cur.amount === null ? null : Number(cur.amount)) : undefined,
-      after: say(mode, day, sum),
+      after: { stage: s.name, ...say(mode, day, sum) },
     });
     return done("saved");
   });

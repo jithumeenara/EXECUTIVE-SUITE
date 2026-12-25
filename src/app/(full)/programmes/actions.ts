@@ -145,7 +145,8 @@ export async function saveProgramme(_: ActionState, form: FormData): Promise<Act
           entityId: cur.id,
           summary: `Programme changed: ${v.title} (${what.join(", ")})${anyway ? ", saved despite a clash" : ""}`,
           before: diff.before as never,
-          after: diff.after as never,
+          // Never the number itself, only that it changed.
+          after: { ...diff.after, ...(phoneChanged ? { phone: "changed" } : {}), ...(descChanged ? { description: v.description ? "…" : null } : {}), ...(file.file ? { file: "added" } : {}) } as never,
         });
       } else {
         const row = await tx.programme.create({

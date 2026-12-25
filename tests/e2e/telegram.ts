@@ -24,6 +24,8 @@ const read = (name: string): Row[] => (existsSync(file(name)) ? readFileSync(fil
 export const clearSent = () => ["sent.jsonl", "push.jsonl"].forEach((f) => writeFileSync(file(f), ""));
 /** While on, no call to Telegram gets through, as when the internet or Telegram is down. */
 export const telegramDown = (on: boolean) => (on ? writeFileSync(file("down"), "") : rmSync(file("down"), { force: true }));
+/** An address of another program is still on the bot: Telegram gives this app no messages. */
+export const webhookLeft = (on: boolean) => (on ? writeFileSync(file("webhook"), "") : rmSync(file("webhook"), { force: true }));
 export const pushed = () => read("push.jsonl");
 /** Every call to a chat, oldest first. */
 export const sent = (chat?: number, method = "sendMessage") => read("sent.jsonl").filter((m) => m.method === method && (chat === undefined || String(m.chat_id) === String(chat)));

@@ -7,6 +7,8 @@ import { getDictionary } from "@/i18n/server";
 import { prisma } from "@/lib/db";
 import { timeOf } from "@/lib/quiet-hours";
 import { istDateKey } from "@/lib/time";
+import { StatusIcon } from "@/components/ui/status";
+import { workerStatus } from "@/server/worker-status";
 import { botName } from "@/server/telegram/settings";
 import { LinkForm, LinkedButtons, PushButton, QuietForm, RemoveBrowser } from "./parts";
 
@@ -16,10 +18,13 @@ export default signedIn(async function MyAlertsPage({ user }) {
   await io();
   const t = await getDictionary();
   const w = t.myAlerts;
-  const [me, bot] = await Promise.all([
+  const [me, bot, worker] = await Promise.all([
     prisma.user.findUniqueOrThrow({ where: { id: user.id }, select: { quietFrom: true, quietUntil: true, telegramLink: { select: { username: true, linkedAt: true, refusedAt: true, testOkAt: true } }, pushBrowsers: { select: { id: true, label: true, createdAt: true }, orderBy: { createdAt: "asc" } } } }),
     botName(),
+    workerStatus(new Date()),
   ]);
+  // Nobody reads the bot now: "Start" would get no answer.
+  const quiet = !worker.running || ["badToken", "elsewhere", "retrying"].includes(worker.telegram ?? "");
   const link = me.telegramLink;
   return (
     <>
@@ -30,18 +35,26 @@ export default signedIn(async function MyAlertsPage({ user }) {
           <Note>{w.notSetUp}</Note>
         ) : link ? (
           <>
-            <p className="sys-state">
-              <b>{link.refusedAt ? w.refused : w.linked}</b>
+            <p className={link.refusedAt ? "sys-state" : "sys-state tg-on"} role="status">
+              <b>
+                {link.refusedAt ? null : <StatusIcon status="done" />}
+                {link.refusedAt ? w.refused : w.linked}
+              </b>
               <small>
                 {link.username ? `@${link.username} · ` : ""}
                 {dmy(istDateKey(link.linkedAt))}
                 {link.testOkAt ? ` · ${w.testOk}` : ""}
               </small>
             </p>
+            {link.refusedAt || link.testOkAt ? null : <Note>{w.testNow}</Note>}
+            {quiet ? <p className="sys-stop">{w.botAsleep}</p> : null}
             <LinkedButtons />
           </>
         ) : (
-          <LinkForm />
+          <>
+            {quiet ? <p className="sys-stop">{w.botAsleep}</p> : null}
+            <LinkForm />
+          </>
         )}
 
         <SectionTitle icon="moon">{w.quiet}</SectionTitle>

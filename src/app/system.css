@@ -25,6 +25,35 @@
     padding: 0;
     list-style: none;
   }
+  .tg-on b {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--done);
+  }
+  .tg-wait {
+    font-weight: 600;
+    animation: tg-wait 1.6s ease-in-out infinite alternate;
+  }
+  @keyframes tg-wait {
+    from {
+      opacity: 0.55;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .tg-wait {
+      animation: none;
+    }
+  }
+  .leak-steps {
+    display: grid;
+    gap: 10px;
+    margin: 4px 0 12px;
+    padding-left: 22px;
+    list-style: decimal;
+    font-size: 15px;
+    overflow-wrap: anywhere;
+  }
   .tg-link {
     display: grid;
     justify-items: center;

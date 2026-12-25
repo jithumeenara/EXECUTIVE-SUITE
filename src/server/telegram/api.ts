@@ -1,4 +1,6 @@
 import "server-only";
+import { prisma } from "@/lib/db";
+import { appAudit } from "@/server/audit";
 import { getSecret } from "@/server/system-settings";
 import { plainOf } from "@/lib/tg-html";
 
@@ -17,6 +19,23 @@ export class TelegramError extends Error {
 }
 
 const API = "https://api.telegram.org";
+
+/**
+ * New messages of the bot. An address left behind by another program (an earlier app on the same
+ * bot) keeps them from us: it is taken off once, with the messages still waiting kept.
+ */
+export async function getUpdates<T>(token: string, offset: number, timeout: number): Promise<T[]> {
+  const ask = () => telegramCall<T[]>("getUpdates", { offset, timeout, allowed_updates: ["message", "callback_query"] }, { token, timeoutMs: (timeout + 10) * 1000 });
+  try {
+    return await ask();
+  } catch (err) {
+    if (!(err instanceof TelegramError && err.code === 409 && /webhook/i.test(err.description))) throw err;
+    await telegramCall("deleteWebhook", { drop_pending_updates: false }, { token });
+    // Shown in "All changes": somebody else may be using the token.
+    await prisma.$transaction((tx) => appAudit(tx, { action: "system.bot.webhook", entityType: "setting", entityId: "telegram.botToken", summary: "Another program was reading the Telegram bot: its address was taken off. If this comes again, change the bot token." }));
+    return ask();
+  }
+}
 
 export async function botToken(): Promise<string | null> {
   return getSecret("telegram.botToken");

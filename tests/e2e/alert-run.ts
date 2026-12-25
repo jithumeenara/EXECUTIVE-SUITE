@@ -6,10 +6,10 @@ import { prisma } from "@/lib/db";
 import { runAlertJobs } from "@/server/alert-jobs";
 import { showAnswers } from "@/server/alert-send";
 import { refreshAlerts } from "@/server/alerts";
-import { botToken } from "@/server/telegram/api";
+import { botToken, getUpdates } from "@/server/telegram/api";
 import { handleUpdate } from "@/server/telegram/bot";
 
-type Step = { do: "refresh" | "jobs"; at?: string } | { do: "answers" } | { do: "updates"; list: unknown[]; together?: boolean };
+type Step = { do: "refresh" | "jobs"; at?: string } | { do: "answers" } | { do: "poll" } | { do: "updates"; list: unknown[]; together?: boolean };
 
 async function main() {
   if (!process.env.E2E_TELEGRAM_DIR || !/\/executive_suite_mp_e2e$/.test(process.env.DATABASE_URL ?? "")) throw new Error("only for the e2e test database");
@@ -19,6 +19,7 @@ async function main() {
     if (s.do === "refresh") out.push(await refreshAlerts(s.at ? new Date(s.at) : new Date()));
     if (s.do === "jobs") out.push(await runAlertJobs(token, s.at ? new Date(s.at) : new Date()));
     if (s.do === "answers") out.push(await showAnswers(token!));
+    if (s.do === "poll") out.push({ got: (await getUpdates(token!, 0, 0)).length });
     if (s.do === "updates") {
       if (s.together) await Promise.all(s.list.map((u) => handleUpdate(u, token!)));
       else for (const u of s.list) await handleUpdate(u, token!);

@@ -36,6 +36,8 @@ Old addresses that are merged redirect to the new home.
 | `/settings/alerts` | Keep | Settings → അലർട്ടുകൾ: own quiet hours and web push; who receives which alert is Global Admin only |
 | `/settings/audit` | Keep | Settings → എല്ലാ മാറ്റങ്ങളും (Global Admin; filters by person, date, type) |
 | `/settings/system` | Keep | Settings → സിസ്റ്റം (Global Admin; tokens, keys, backups) |
+| `/settings/privacy` | New | Settings (Global Admin; personal data, DECISIONS 50) |
+| `/programmes/[id]/history`, `/fund/work/[id]/history` | New | every change of one programme or work (DECISIONS 49) |
 | `/login`, `/login/forgot`, `/login/reset`, `/login/two-factor`, `/login/welcome` | Keep | sign-in pages |
 | `/setup-two-step` | Keep | two-step sign-in set-up when it is required |
 | `/invite/[token]` | Keep | accept an account invitation |

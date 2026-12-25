@@ -110,7 +110,7 @@ test("two office logins see the same pages; only the Global Admin sees the Globa
 });
 
 test("an office login is refused the Global Admin pages", async () => {
-  for (const path of ["/settings/alerts", "/settings/logins", "/settings/history", "/settings/system"]) {
+  for (const path of ["/settings/alerts", "/settings/logins", "/settings/history", "/settings/system", "/settings/privacy"]) {
     const res = await two.goto(path);
     expect(res?.status(), path).toBe(404);
   }

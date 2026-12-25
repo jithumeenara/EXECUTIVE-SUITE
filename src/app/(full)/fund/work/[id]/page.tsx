@@ -234,6 +234,7 @@ export default signedIn(async function WorkPage({ params, searchParams, user }: 
                 </span>
               </div>
             ) : null}
+            <ListRow href={`/fund/work/${id}/history`} icon="history" tone="violet" title={t.itemHistory.title} note={t.itemHistory.row} />
           </ListBox>
   );
   const docsPart = (
