@@ -7,7 +7,7 @@ export type PersonRole = (typeof PERSON_ROLES)[number];
 export const isPersonRole = (v: unknown): v is PersonRole => typeof v === "string" && (PERSON_ROLES as readonly string[]).includes(v);
 
 /** One line without control or direction characters (the two joiners Malayalam needs stay). */
-const oneLine = (v: unknown) => (typeof v === "string" ? v.replace(/(?![\u200c\u200d])[\p{Cc}\p{Cf}]/gu, " ").trim().replace(/\s+/g, " ") : "");
+export const oneLine = (v: unknown) => (typeof v === "string" ? v.replace(/(?![\u200c\u200d])[\p{Cc}\p{Cf}]/gu, " ").trim().replace(/\s+/g, " ") : "");
 
 /** A name needs at least one letter. */
 export const cleanPersonName = (v: unknown) => {
