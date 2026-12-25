@@ -18,7 +18,7 @@ const clean = (s: string) => s.trim().replace(/\s+/g, " ");
 const NEAR = 0.0005; // about 50 m: the same pin
 
 /** Looks the link up before the transaction (it may take a few seconds). */
-export async function readPlace(text: string | null, userId: string): Promise<{ ok: true; found: Found | null } | { ok: false; say: Extract<PlaceAnswer, { ok: false }>["say"] }> {
+export async function readPlace(text: string | null, userId: string): Promise<{ ok: true; found: Found | null; opens?: string } | { ok: false; say: Extract<PlaceAnswer, { ok: false }>["say"]; opens?: string; elsewhere?: boolean }> {
   if (!text) return { ok: true, found: null };
   const named = namedSpot(text);
   if (named) return { ok: true, found: { name: clean(named.name).slice(0, 300), latitude: named.spot.lat, longitude: named.spot.lng, googlePlaceId: null, address: null, typed: true } };
@@ -28,28 +28,31 @@ export async function readPlace(text: string | null, userId: string): Promise<{ 
   const r = await coordinatesFromMapsLink(text);
   if (!r.ok) {
     // No key: a link that only names a place keeps that name, without a position.
-    if (r.code === "API_KEY_MISSING" && r.place) return { ok: true, found: { name: clean(r.place).slice(0, 300), latitude: null, longitude: null, googlePlaceId: null, address: null } };
-    return { ok: false, say: r.code === "NETWORK_ERROR" || r.code === "API_ERROR" ? "placeLookupFailed" : "placeUnsure" };
+    if (r.code === "API_KEY_MISSING" && r.place) return { ok: true, found: { name: clean(r.place).slice(0, 300), latitude: null, longitude: null, googlePlaceId: null, address: null }, opens: r.resolvedUrl ?? undefined };
+    return { ok: false, say: r.code === "NETWORK_ERROR" || r.code === "API_ERROR" ? "placeLookupFailed" : "placeUnsure", opens: r.resolvedUrl ?? undefined, elsewhere: r.code === "UNSUPPORTED_DOMAIN" };
   }
-  if (r.confidence === "low") return { ok: false, say: "placeUnsure" };
+  if (r.confidence === "low") return { ok: false, say: "placeUnsure", opens: r.resolvedUrl };
   const name = clean(r.name ?? placeNameFromMapsText(text) ?? r.address ?? `${r.latitude.toFixed(5)}, ${r.longitude.toFixed(5)}`).slice(0, 300);
-  return { ok: true, found: { name, latitude: r.latitude, longitude: r.longitude, googlePlaceId: r.placeId, address: r.address, link: keptLink(text) } };
+  return { ok: true, found: { name, latitude: r.latitude, longitude: r.longitude, googlePlaceId: r.placeId, address: r.address, link: keptLink(text) }, opens: r.resolvedUrl };
 }
 
 /**
  * The place of a programme from its two fields (owner, 25 Dec 2026): the name as people say it, and
  * below it a Google Maps link or the phone's position. The link is kept as pasted and a tap opens it.
  * It is also read for the position (for the way and the clash check); when it does not say it, the
- * link is kept all the same. `look: false`: no look-up at Google.
+ * link is kept all the same. `look: false`: no look-up at Google. `outside`: typed by an organiser. A
+ * short link can lead to any website, so theirs is kept only as the map address it was seen to open.
  */
-export async function readNamedPlace(name: string | null, linkText: string, userId: string, look = true): Promise<{ ok: true; found: Found | null } | { ok: false; say: "linkInvalid" | "placeNameMissing" | Extract<PlaceAnswer, { ok: false }>["say"] }> {
+export async function readNamedPlace(name: string | null, linkText: string, userId: string, { look = true, outside = false }: { look?: boolean; outside?: boolean } = {}): Promise<{ ok: true; found: Found | null } | { ok: false; say: "linkInvalid" | "placeNameMissing" | Extract<PlaceAnswer, { ok: false }>["say"] }> {
   if (!linkText) return readPlace(name, userId);
   const spot = coordsFromPlainText(linkText);
-  const link = spot ? null : keptLink(linkText);
+  let link = spot ? null : keptLink(linkText);
   if (!spot && !link) return { ok: false, say: "linkInvalid" };
   // A link or a position pasted into the name field is no name.
   const typed = name && parseMapsLink(name) === null && coordsFromPlainText(name) === null ? clean(namedSpot(name)?.name ?? name).slice(0, 300) : null;
   const read = spot || look ? await readPlace(linkText, userId) : null;
+  if (read && !read.ok && read.elsewhere) return { ok: false, say: "linkInvalid" };
+  if (outside && link && parseMapsLink(link)?.short) link = read?.opens && parseMapsLink(read.opens)?.short === false ? keptLink(read.opens) : null;
   const at = read?.ok ? read.found : null;
   if (!typed) return at ? { ok: true, found: { ...at, link } } : { ok: false, say: "placeNameMissing" };
   return { ok: true, found: { name: typed, latitude: at?.latitude ?? null, longitude: at?.longitude ?? null, googlePlaceId: at?.googlePlaceId ?? null, address: at?.address ?? null, link, typed: true } };
@@ -88,17 +91,25 @@ export async function placeRow(tx: Tx, found: Found | null, userId: string | nul
   if (!found) return null;
   const { typed, ...data } = found;
   const open = { ...OURS, ...NOT_HOME, ...(forPrivate ? NOT_A_STAY : NOT_SECRET) };
+  // The link belongs to the place: another link is another place, and one without gets it (from the office).
+  const fill = userId !== null && !forPrivate;
+  const sameLink = found.link ? { AND: [{ OR: [{ link: found.link }, ...(fill ? [{ link: null }] : [])] }] } : {};
+  const take = async (p: { id: string; link: string | null }) => {
+    if (found.link && p.link === null) await tx.place.update({ where: { id: p.id }, data: { link: found.link, updatedById: userId } });
+    return p.id;
+  };
   const sameName = typed ? { name: { equals: found.name, mode: "insensitive" as const } } : {};
   if (found.googlePlaceId) {
-    const same = await tx.place.findFirst({ where: { googlePlaceId: found.googlePlaceId, ...sameName, ...open }, select: { id: true } });
-    if (same) return same.id;
+    const same = await tx.place.findFirst({ where: { googlePlaceId: found.googlePlaceId, ...sameName, ...sameLink, ...open }, select: { id: true, link: true }, orderBy: { link: { sort: "asc", nulls: "last" } } });
+    if (same) return take(same);
   }
   if (found.latitude !== null && found.longitude !== null) {
     const near = await tx.place.findFirst({
-      where: { latitude: { gte: found.latitude - NEAR, lte: found.latitude + NEAR }, longitude: { gte: found.longitude - NEAR, lte: found.longitude + NEAR }, ...sameName, ...open },
-      select: { id: true },
+      where: { latitude: { gte: found.latitude - NEAR, lte: found.latitude + NEAR }, longitude: { gte: found.longitude - NEAR, lte: found.longitude + NEAR }, ...sameName, ...sameLink, ...open },
+      select: { id: true, link: true },
+      orderBy: { link: { sort: "asc", nulls: "last" } },
     });
-    if (near) return near.id;
+    if (near) return take(near);
   } else if (found.link) {
     // A link without a known position: only the same link under the same name is the same place.
     const same = await tx.place.findFirst({ where: { link: found.link, name: { equals: found.name, mode: "insensitive" }, ...open }, select: { id: true } });

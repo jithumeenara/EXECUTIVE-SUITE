@@ -109,7 +109,7 @@ export async function sendByLink(token: string, input: Record<string, unknown>):
   const placeLink = plainText(input.placeLink).trim().slice(0, 2001);
   const look = (parseMapsLink(v.place) === null && parseMapsLink(placeLink) === null) || (await prisma.organiserLink.count({ where: { tokenHash, tries: { lte: MAP_TRIES } } })) > 0;
   if (!look && !placeLink) return refuse("placeUnsure", ["place"]);
-  const place = await readNamedPlace(v.place, placeLink, `organiser:${tokenHash.slice(0, 16)}`, look);
+  const place = await readNamedPlace(v.place, placeLink, `organiser:${tokenHash.slice(0, 16)}`, { look, outside: true });
   if (!place.ok) return refuse(place.say, [place.say === "linkInvalid" ? "placeLink" : "place"]);
 
   return prisma.$transaction(async (tx) => {

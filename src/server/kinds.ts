@@ -9,6 +9,7 @@ import { actorOf, type CurrentUser } from "@/lib/current-user";
 import { prisma } from "@/lib/db";
 import { cleanText } from "@/lib/fund-input";
 import { KIND_NAME_MAX, kindOfName, PRIVATE } from "@/lib/kinds";
+import { oneLine } from "@/lib/people";
 import { audit } from "@/server/audit";
 
 // The office's own types of programme: added, renamed and taken off by every office login.
@@ -21,9 +22,15 @@ export const kindRows = cache(() => read(prisma));
 const MOST = 40;
 const lock = (tx: Prisma.TransactionClient) => tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('programme-kinds'))`;
 
+/** Without characters nobody sees, and with a letter or a number, so that no two types look the same. */
+const cleanName = (typed: string) => {
+  const name = cleanText(oneLine(typed), KIND_NAME_MAX);
+  return /[\p{L}\p{N}]/u.test(name) ? name : "";
+};
+
 /** The type of that name: one there is, one taken off before (it comes back), or a new one. */
 export async function kindByName(by: CurrentUser, typed: string): Promise<{ ok: true; code: string; made: boolean } | { ok: false; result: ActionResult }> {
-  const name = cleanText(typed, KIND_NAME_MAX);
+  const name = cleanName(typed);
   if (!name) return { ok: false, result: refuse("kindName", ["newKind"]) };
   if (name.length > KIND_NAME_MAX) return { ok: false, result: refuse("kindLong", ["newKind"]) };
   return prisma.$transaction(async (tx) => {
@@ -42,7 +49,7 @@ export async function kindByName(by: CurrentUser, typed: string): Promise<{ ok: 
 }
 
 export async function renameKind(by: CurrentUser, code: string, version: string, typed: string): Promise<ActionResult> {
-  const name = cleanText(typed, KIND_NAME_MAX);
+  const name = cleanName(typed);
   if (!name) return refuse("kindName", ["newKind"]);
   if (name.length > KIND_NAME_MAX) return refuse("kindLong", ["newKind"]);
   return prisma.$transaction(async (tx) => {

@@ -50,7 +50,8 @@ export function parseMapsLink(text: string): { url: URL; short: boolean } | null
     return { url, short: true };
   }
   if (!MAPS_HOSTS.has(host)) return null;
-  if (host.startsWith("maps.") || url.pathname.startsWith("/maps")) return { url, short: false };
+  // Only a map's own addresses: "/url?q=…" on the same host leads to any website.
+  if (host.startsWith("maps.") ? /^\/($|maps(\/|$)|place\/)/.test(url.pathname) : /^\/maps(\/|$)/.test(url.pathname)) return { url, short: false };
   return null;
 }
 
