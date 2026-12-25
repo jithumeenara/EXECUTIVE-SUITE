@@ -9,6 +9,7 @@ import { getCurrentUser } from "@/lib/authz";
 import { clientWords } from "@/lib/client-words";
 import { withTitle } from "@/lib/member-title";
 import { houseOf } from "@/lib/term";
+import { homeViewOf } from "@/server/home-view";
 import { getMember } from "@/server/member";
 
 /**
@@ -33,6 +34,7 @@ async function Shell({ children, full }: { children: ReactNode; full: boolean })
         <SwipeTabs />
         <main className="page-frame">{children}</main>
         <MainNav
+          home={user ? await homeViewOf(user.id) : undefined}
           brand={
             <>
               <span className="brand-mark" aria-hidden="true">

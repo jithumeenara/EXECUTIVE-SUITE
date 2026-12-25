@@ -853,37 +853,51 @@
   .main-nav .nav-extra {
     display: none;
   }
-  /* The tinted marker slides to the place that was opened; its icon gives a short lift. */
+  /* The bar rises in an arch over the place that is open: it slides there, and that icon stands a
+     little higher in a tinted circle. */
   .nav-mark {
     position: absolute;
-    top: 7px;
+    top: -13px;
     left: 0;
     width: 20%;
-    height: 28px;
+    height: 48px;
     transform: translateX(calc(var(--i, 0) * 100%));
-    transition: transform 340ms var(--ease-out), opacity 200ms ease;
+    transition: transform 380ms var(--ease-out), opacity 200ms ease;
     pointer-events: none;
+  }
+  .nav-mark svg {
+    position: absolute;
+    top: 0;
+    left: 50%;
+    width: 96px;
+    height: 15px;
+    margin-left: -48px;
+    overflow: visible;
+    fill: var(--bg);
+    stroke: var(--line);
+    stroke-width: 1;
   }
   .nav-mark::before {
     content: "";
-    display: block;
-    width: 56px;
-    height: 100%;
-    margin: 0 auto;
-    border-radius: 14px;
-    background: color-mix(in srgb, var(--red) 13%, transparent);
+    position: absolute;
+    z-index: 1;
+    top: 6px;
+    left: 50%;
+    width: 38px;
+    height: 38px;
+    margin-left: -19px;
+    border-radius: 50%;
+    background: color-mix(in srgb, var(--red) 12%, var(--bg));
   }
   .nav-mark:not([data-on]) {
     opacity: 0;
   }
   @media (max-width: 1023.98px) {
-    .main-nav [aria-current] .ic {
-      animation: nav-lift 380ms var(--ease-out);
+    .main-nav a .ic {
+      transition: transform 380ms var(--ease-out);
     }
-  }
-  @keyframes nav-lift {
-    40% {
-      transform: translateY(-3px) scale(1.12);
+    .main-nav [aria-current] .ic {
+      transform: translateY(-7px);
     }
   }
 
@@ -1088,8 +1102,8 @@
       gap: 8px;
       margin-top: 0;
     }
-    .split-tabs {
-      display: none;
+    .tab-narrow {
+      display: none !important;
     }
   }
 
@@ -1560,59 +1574,11 @@
     font-weight: 600;
   }
 
-  /* ---- Sign-in page ---- */
-  .login-page {
-    min-height: 100dvh;
-    display: grid;
-    place-items: center;
-    padding: 24px 20px calc(24px + env(safe-area-inset-bottom, 0px));
-    background: var(--bg);
-  }
-  .login-card {
-    width: 100%;
-    max-width: 400px;
-  }
-  .login-top {
+  /* The language switch above the organiser's form. */
+  .add-lang {
     display: flex;
     justify-content: flex-end;
     margin-bottom: 28px;
-  }
-  .login-brand {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    margin-bottom: 28px;
-  }
-  .login-brand .brand-mark {
-    width: 48px;
-    height: 48px;
-    border-radius: 14px;
-    background: var(--fill);
-    color: #fff;
-    display: grid;
-    place-items: center;
-    font-weight: 700;
-  }
-  .login-brand h1 {
-    font-size: 24px;
-    font-weight: 700;
-    line-height: 1.2;
-  }
-  .login-brand p {
-    color: var(--mute);
-    font-size: 15px;
-  }
-  @media (min-width: 1024px) {
-    .login-page {
-      background: var(--soft);
-    }
-    .login-card {
-      background: var(--bg);
-      border: 1px solid var(--line);
-      border-radius: 24px;
-      padding: 28px 32px 32px;
-      box-shadow: 0 10px 40px #00000012;
-    }
   }
 
   /* ---- Where now (Kerala / Parliament / a state / not known), top right of the header ---- */
@@ -1732,6 +1698,10 @@
     max-width: 560px;
     border-radius: 16px;
     background: var(--soft);
+  }
+  .theme-pick.is-two {
+    grid-template-columns: repeat(2, 1fr);
+    max-width: 420px;
   }
   .theme-pick button {
     min-height: 48px;
@@ -2487,6 +2457,84 @@
   .tl-way small {
     display: block;
     font-size: 13px;
+    color: var(--mute);
+  }
+
+  /* Two programmes that do not fit: a small red mark that keeps asking to be looked at. */
+  .tl-way:has(.clash-mark) {
+    grid-template-columns: 54px 24px minmax(0, 1fr) 44px;
+  }
+  .has-icons .tl-way:has(.clash-mark) {
+    grid-template-columns: 54px 36px minmax(0, 1fr) 44px;
+  }
+  .tl-way.is-mark .clash-mark {
+    grid-column: 2;
+    justify-self: center;
+    margin: 0 -10px;
+  }
+  .clash-mark {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    position: relative;
+  }
+  .tl-way .clash-mark > span {
+    display: grid;
+    place-items: center;
+    position: relative;
+    width: 26px;
+    height: 26px;
+    margin: 0;
+    padding: 0;
+    border-radius: 50%;
+    background: light-dark(#c8102e, #d92a45);
+    color: #fff;
+    font-size: 17px;
+    font-weight: 800;
+    line-height: 1;
+    box-shadow: 0 0 0 3px var(--bg);
+    animation: clash-nod 3.2s ease-in-out infinite;
+  }
+  .clash-mark::before {
+    content: "";
+    position: absolute;
+    inset: 9px;
+    border-radius: 50%;
+    border: 2px solid var(--no);
+    animation: live-ring 1.6s var(--ease-out) infinite;
+  }
+  @keyframes clash-nod {
+    0%,
+    78%,
+    to {
+      transform: none;
+    }
+    82%,
+    90% {
+      transform: rotate(-14deg) scale(1.08);
+    }
+    86%,
+    94% {
+      transform: rotate(14deg) scale(1.08);
+    }
+  }
+  .clash-say {
+    display: grid;
+    gap: 8px;
+    margin-top: 10px;
+    overflow-wrap: anywhere;
+  }
+  .clash-say b {
+    font-size: 17px;
+    line-height: 1.4;
+    color: var(--noI);
+  }
+  .clash-say .is-todo {
+    color: var(--ink);
+  }
+  .clash-say small {
+    font-size: 14px;
     color: var(--mute);
   }
 

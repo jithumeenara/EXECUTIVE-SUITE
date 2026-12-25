@@ -138,6 +138,8 @@ export interface Gap {
   /** When to leave, as every screen and message shows it: see leaveBy(). Null on a clash with no planned leg. */
   leaveBy: Date | null;
   journeyId: string | null;
+  /** When the planned journey gets there. */
+  arrivesAt: Date | null;
   /** Where travelMinutes comes from when no journey is planned yet: the PA's own figure or an estimate. */
   estimate: TravelEstimate | null;
 }
@@ -374,6 +376,7 @@ export function analyseDay(all: PlanProgramme[], journeys: PlanJourney[], buffer
       latestDeparture,
       leaveBy: leaveBy(journey?.departAt, { status, travelMinutes: travel, latestDeparture }),
       journeyId: journey?.id ?? null,
+      arrivesAt: journey?.arriveAt ?? null,
       estimate,
     });
   }

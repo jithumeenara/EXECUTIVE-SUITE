@@ -2,6 +2,7 @@ import "server-only";
 import type { Prisma } from "@/generated/prisma/client";
 import type { Locale } from "@/i18n/locale";
 import { analyseDay, gapKey, type DayAnalysis, type PlanJourney, type PlanProgramme } from "@/lib/conflicts";
+import { clashesOf, type DayClash } from "@/lib/day-clash";
 import { legJourneys } from "@/lib/trip-rules";
 import { issueText } from "@/lib/issue-text";
 import { dueAt, planStatus } from "@/lib/programme-rules";
@@ -44,8 +45,12 @@ interface Row {
 const point = (r: Row) => (r.place && r.place.latitude !== null && r.place.longitude !== null ? { latitude: r.place.latitude, longitude: r.place.longitude } : null);
 
 /** The programmes on the schedule that touch this IST day (invitations still open or declined are left out). */
-async function dayRows(db: Db, dateKey: string, without?: string): Promise<Row[]> {
+function dayRows(db: Db, dateKey: string, without?: string): Promise<Row[]> {
   const { start, end } = istDayRange(dateKey);
+  return rowsBetween(db, start, end, without);
+}
+
+function rowsBetween(db: Db, start: Date, end: Date, without?: string): Promise<Row[]> {
   return db.programme.findMany({
     where: {
       startsAt: { lt: end },
@@ -81,6 +86,12 @@ function liveSorted(rows: Row[]): Row[] {
 
 /** Google road answers kept for the gaps of the day; the ones still missing are asked later. */
 async function roadsFor(db: Db, rows: Row[]): Promise<RoadAnswers> {
+  const { roads, missing } = await keptRoads(db, pairsOf(rows));
+  askRoadsLater(missing);
+  return roads;
+}
+
+function pairsOf(rows: Row[]): { from: Point; to: Point }[] {
   const live = liveSorted(rows);
   const pairs: { from: Point; to: Point }[] = [];
   for (let i = 1; i < live.length; i++) {
@@ -88,9 +99,7 @@ async function roadsFor(db: Db, rows: Row[]): Promise<RoadAnswers> {
     const to = point(live[i]);
     if (from && to && !ownOf(live[i])) pairs.push({ from, to });
   }
-  const { roads, missing } = await keptRoads(db, pairs);
-  askRoadsLater(missing);
-  return roads;
+  return pairs;
 }
 
 function analyse(rows: Row[], roads: RoadAnswers = new Map()): DayAnalysis {
@@ -129,6 +138,23 @@ function analyse(rows: Row[], roads: RoadAnswers = new Map()): DayAnalysis {
 export async function dayAnalysis(db: Db, dateKey: string): Promise<DayAnalysis> {
   const rows = await dayRows(db, dateKey);
   return analyse(rows, await roadsFor(db, rows));
+}
+
+/**
+ * The programmes of many days (the month) that cannot be reached in time, by id. Read at one go, with
+ * the roads that are known already: opening a month never asks Google for one.
+ */
+export async function clashesOfDays(db: Db, days: readonly string[]): Promise<Map<string, DayClash>> {
+  const out = new Map<string, DayClash>();
+  if (!days.length) return out;
+  const all = await rowsBetween(db, istDayRange(days[0]).start, istDayRange(days[days.length - 1]).end);
+  const parts = days
+    .map((d) => istDayRange(d))
+    .map(({ start, end }) => all.filter((r) => r.startsAt < end && r.endsAt > start))
+    .filter((rows) => rows.length > 0);
+  const { roads } = await keptRoads(db, parts.flatMap(pairsOf));
+  for (const rows of parts) for (const [id, c] of clashesOf(analyse(rows, roads))) out.set(id, c);
+  return out;
 }
 
 /** Clashes a new or changed programme would make, as one-line titles in the person's language. */

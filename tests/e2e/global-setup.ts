@@ -36,6 +36,8 @@ export default async function globalSetup() {
         await db.query(`UPDATE "account" SET "password" = $1, "updatedAt" = now() WHERE "userId" = $2 AND "providerId" = 'credential'`, [hash, id]);
         await db.query(`UPDATE "user" SET "active" = true, "switchedOffAt" = NULL, "failedSignIns" = 0, "lockedUntil" = NULL, "name" = $2 WHERE "id" = $1`, [id, l.name]);
       }
+      // The tests walk the day (Today); the dashboard has its own test (phase23), which chooses it.
+      await db.query(`UPDATE "user" SET "homeView" = 'today' WHERE "id" = $1`, [id]);
       out[key] = { username: l.username, password };
     }
   } finally {

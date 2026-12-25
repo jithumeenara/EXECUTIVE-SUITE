@@ -1,4 +1,6 @@
 import "server-only";
+import type { DayAnalysis } from "@/lib/conflicts";
+import { clashesOf, type DayClash } from "@/lib/day-clash";
 import { prisma } from "@/lib/db";
 import { dueAt } from "@/lib/programme-rules";
 import { pairKey, routePair } from "@/lib/road-route";
@@ -39,9 +41,17 @@ export async function firstWay(from: Spot, to: Spot, due: Date, trip: { ownKm: n
 
 const spot = { select: { id: true, name: true, latitude: true, longitude: true } } as const;
 
-/** By programme id. One with a flight or train has its own times, and a private one says nothing: both are left out. */
-export async function dayWays(date: string): Promise<Map<string, Way>> {
+/** The ways of a day, and the programmes that cannot be reached in time (the red mark). */
+export async function dayLine(date: string): Promise<{ ways: Map<string, Way>; clashes: Map<string, DayClash> }> {
   const day = await dayAnalysis(prisma, date);
+  return { ways: await waysOf(date, day), clashes: clashesOf(day) };
+}
+
+/** Only the ways (the morning sheet). */
+export const dayWays = async (date: string) => (await dayLine(date)).ways;
+
+/** By programme id. One with a flight or train has its own times, and a private one says nothing: both are left out. */
+async function waysOf(date: string, day: DayAnalysis): Promise<Map<string, Way>> {
   const rows = await prisma.programme.findMany({
     where: { id: { in: day.programmes.map((p) => p.id) } },
     select: { id: true, title: true, kind: true, startsAt: true, reachAt: true, place: spot, trip: { select: { ownKm: true, ownMinutes: true, fromPlace: spot, legs: { select: { id: true }, take: 1 } } } },

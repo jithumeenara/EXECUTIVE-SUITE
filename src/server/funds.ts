@@ -199,7 +199,7 @@ export interface FundTotals {
  * all"). Each fund is worked out alone by the same functions as the fund page, then added up; this
  * total is shown only, never used to check a limit.
  */
-export async function allFundsTotals(term: Term, today: string, fy = fyOf(today)): Promise<{ year: FundTotals; term: FundTotals; funds: number; allYearly: boolean }> {
+export async function allFundsTotals(term: Term, today: string, fy = fyOf(today)): Promise<{ year: FundTotals; term: FundTotals; funds: number; allYearly: boolean; stuck: WorkRow[] }> {
   const funds = await activeFunds();
   const views = (await Promise.all(funds.map((f) => fundOverview(f.id, term, today, fy)))).filter((v) => v !== null);
   const add = (pick: (v: (typeof views)[number]) => { limit: number | null; used: number; spent: number; needed: number; balance: number | null }, inYear: boolean): FundTotals => {
@@ -216,5 +216,5 @@ export async function allFundsTotals(term: Term, today: string, fy = fyOf(today)
       running: works.filter((w) => w.hold?.state !== "done").length,
     };
   };
-  return { year: add((v) => v.year, true), term: add((v) => v.term, false), funds: views.length, allYearly: views.every((v) => v.span.years === 1) };
+  return { year: add((v) => v.year, true), term: add((v) => v.term, false), funds: views.length, allYearly: views.every((v) => v.span.years === 1), stuck: views.flatMap((v) => v.stuck).sort((a, b) => (b.hold?.days ?? 0) - (a.hold?.days ?? 0)) };
 }

@@ -58,6 +58,8 @@ model User {
   person           Person?   @relation("PersonLogin")
   /// Language of the app, Telegram and alerts: "en" or "ml".
   locale           String    @default("en") @db.VarChar(5)
+  /// What the app opens with: "dashboard" or "today" (user_home_view_check; src/lib/home-view.ts).
+  homeView         String    @default("dashboard") @db.VarChar(12)
   // 5 wrong passwords in a row lock sign-in for 15 minutes (src/server/sign-in-guard.ts).
   failedSignIns    Int       @default(0)
   lockedUntil      DateTime?
