@@ -16,6 +16,7 @@ test.describe.configure({ mode: "serial" });
 test.use({ actionTimeout: 20_000 });
 const cleanUp = async () => {
   webhookLeft(false);
+  await row(`DELETE FROM "programmes" WHERE "title" LIKE 'E2E history %'`);
   await row(`DELETE FROM "telegram_links" WHERE "userId" IN (SELECT "id" FROM "user" WHERE "username" LIKE 'e2e\\_%')`);
   await row(`DELETE FROM "system_settings" WHERE "key" LIKE 'privacy.%'`);
   await row(`DELETE FROM "worker_heartbeats" WHERE "name" IN ('worker', 'backup', 'backup-failed')`);
@@ -69,13 +70,13 @@ test("every change of a programme and of a work can be read by an office login",
   await one.getByLabel("Official start").fill("10:00");
   await one.getByLabel("Contact person").fill(`E2E Contact ${tag}`);
   await one.getByLabel("Phone number").fill("9447012345");
-  await one.locator("form button[type=submit]").last().click();
+  await one.locator(".prog-form > button[type=submit]").click();
   await expect.poll(async () => (await row(`SELECT "id" FROM "programmes" WHERE "title" = $1`, [`E2E history ${tag}`])).length, { timeout: 30_000 }).toBe(1);
   const id = String((await row(`SELECT "id" FROM "programmes" WHERE "title" = $1`, [`E2E history ${tag}`]))[0].id);
   await one.goto(`/programmes/${id}/edit`);
   await one.getByLabel("Official start").fill("11:00");
   await one.getByLabel("Phone number").fill("9447099999");
-  await one.locator("form button[type=submit]").last().click();
+  await one.locator(".prog-form > button[type=submit]").click();
   await expect.poll(async () => (await row(`SELECT "version" FROM "programmes" WHERE "id" = $1::uuid`, [id]))[0].version, { timeout: 30_000 }).toBe(2);
   await one.goto(`/programmes/${id}`);
   await one.locator("a.prog-history").click();
@@ -86,6 +87,9 @@ test("every change of a programme and of a work can be read by an office login",
   await expect(list.first()).toContainText("Official start: 10:00 → 11:00");
   await expect(list.first()).toContainText("Phone number");
   await expect(list.last()).toContainText("Programme added");
+  // Loaded by itself: the browser keeps the programme page (with its call button) behind this one.
+  await one.reload();
+  await expect(list).toHaveCount(2);
   expect(await one.content()).not.toContain("94470");
 
   // What the hidden login did reads "The office".
@@ -96,7 +100,8 @@ test("every change of a programme and of a work can be read by an office login",
   await expect(list.first()).toContainText("The office");
   expect(await one.content()).not.toContain(gaName);
   clean();
-  expect((await one.goto("/programmes/0190a0a0-0000-7000-8000-000000000001/history"))?.status()).toBe(404);
+  await one.goto("/programmes/0190a0a0-0000-7000-8000-000000000001/history");
+  await expect(one.getByText("Page not found.")).toBeVisible();
 
   const works = await row(`SELECT "id" FROM "works" WHERE "removedAt" IS NULL LIMIT 1`);
   if (works.length) {
@@ -136,7 +141,7 @@ test("personal data: numbers go after the chosen months, one person is found, th
   // It asks first, and says how many.
   await ga.getByLabel("Delete the phone numbers of finished programmes").selectOption("12");
   await ga.getByRole("button", { name: "Save", exact: true }).first().click();
-  const ask = ga.getByRole("dialog");
+  const ask = ga.getByRole("alertdialog");
   await expect(ask).toContainText("This cannot be undone.");
   await expect(ask).toContainText(/\d+ programmes/);
   expect(await row(`SELECT 1 FROM "system_settings" WHERE "key" = 'privacy.phoneMonths'`)).toHaveLength(0);
