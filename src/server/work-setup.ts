@@ -5,11 +5,12 @@ import { prisma } from "@/lib/db";
 import { FIELD, sealField } from "@/lib/field-crypto";
 import { alertDaysOf, cleanText, isUnique } from "@/lib/fund-input";
 import { PHONE_RE } from "@/lib/people";
+import { categoryStages } from "@/lib/stage-list";
 import { STARTING_STAGES, isStageMark } from "@/lib/work-rules";
 import { audit } from "@/server/audit";
 
-// Stages and officers (REBUILD.md 6.6, DECISIONS.md 2): every office login. Never deleted, only
-// switched off, so old file moves keep their names. Each of the five marks the rules count from
+// Stages and officers (REBUILD.md 6.6, DECISIONS.md 2): every office login. An officer is switched
+// off, never deleted; a stage can be removed only while nothing uses it, so old moves keep names. Each of the five marks the rules count from
 // stays on some stage once it is given: it can move to another stage, never be dropped.
 
 type Tx = Parameters<Parameters<typeof prisma.$transaction>[0]>[0];
@@ -34,6 +35,8 @@ export interface StageInput {
   name: unknown;
   alertDays: unknown;
   mark: unknown;
+  /** "1": in the usual list; else only for categories and works that add it. */
+  usual: unknown;
 }
 
 export async function saveStage(by: CurrentUser, input: StageInput): Promise<ActionResult> {
@@ -44,6 +47,8 @@ export async function saveStage(by: CurrentUser, input: StageInput): Promise<Act
   if (days === null) return refuse("daysWrong", ["alertDays"]);
   const mark = input.mark === "" || input.mark === undefined ? null : input.mark;
   if (mark !== null && !isStageMark(mark)) return refuse("invalid", ["mark"]);
+  // A marked stage is in every list.
+  const usual = mark !== null || input.usual === "1";
   try {
     return await prisma.$transaction(async (tx) => {
       await lockStages(tx);
@@ -51,28 +56,29 @@ export async function saveStage(by: CurrentUser, input: StageInput): Promise<Act
       const other = mark ? await tx.workStage.findFirst({ where: { mark, ...(input.id ? { NOT: { id: input.id } } : {}) }, select: { id: true, name: true } }) : null;
       if (!input.id) {
         if (other) await tx.workStage.update({ where: { id: other.id }, data: { mark: null, version: { increment: 1 }, updatedById: by.id } });
-        const position = await tx.workStage.count();
-        const s = await tx.workStage.create({ data: { name, alertDays: days, mark, position, createdById: by.id, updatedById: by.id }, select: { id: true } });
-        await audit(tx, actorOf(by), "app", { action: "stage.create", entityType: "work_stage", entityId: s.id, summary: `Stage added: ${name}${other ? ` (mark ${mark} moved from ${other.name})` : ""}`, after: { name, alertDays: days, mark } });
+        // Last: after a removal the count can be a place already taken.
+        const position = ((await tx.workStage.aggregate({ _max: { position: true } }))._max.position ?? -1) + 1;
+        const s = await tx.workStage.create({ data: { name, alertDays: days, mark, usual, position, createdById: by.id, updatedById: by.id }, select: { id: true } });
+        await audit(tx, actorOf(by), "app", { action: "stage.create", entityType: "work_stage", entityId: s.id, summary: `Stage added: ${name}${other ? ` (mark ${mark} moved from ${other.name})` : ""}`, after: { name, alertDays: days, mark, usual } });
         return done("stageAdded");
       }
-      const [cur] = await tx.$queryRaw<{ name: string; alertDays: number; mark: string | null; version: number; active: boolean }[]>`SELECT "name", "alertDays", "mark", "version", "active" FROM "work_stages" WHERE "id" = ${input.id}::uuid FOR UPDATE`;
+      const [cur] = await tx.$queryRaw<{ name: string; alertDays: number; mark: string | null; version: number; active: boolean; usual: boolean }[]>`SELECT "name", "alertDays", "mark", "version", "active", "usual" FROM "work_stages" WHERE "id" = ${input.id}::uuid FOR UPDATE`;
       if (!cur) return refuse("gone");
       if (String(cur.version) !== String(input.version)) return refuse("stale");
       // A mark on a stage nobody can choose in "File moved" would leave no work able to finish.
       if (!cur.active && mark && mark !== cur.mark) return refuse("markOffStage", ["mark"]);
       // Dropping or swapping this stage's own mark would leave that mark on no stage.
       if (cur.mark && mark !== cur.mark) return refuse("markNeeded", ["mark"]);
-      if (cur.name === name && cur.alertDays === days && cur.mark === mark) return done("saved");
+      if (cur.name === name && cur.alertDays === days && cur.mark === mark && cur.usual === usual) return done("saved");
       if (other) await tx.workStage.update({ where: { id: other.id }, data: { mark: null, version: { increment: 1 }, updatedById: by.id } });
-      await tx.workStage.update({ where: { id: input.id }, data: { name, alertDays: days, mark, version: { increment: 1 }, updatedById: by.id } });
+      await tx.workStage.update({ where: { id: input.id }, data: { name, alertDays: days, mark, usual, version: { increment: 1 }, updatedById: by.id } });
       await audit(tx, actorOf(by), "app", {
         action: "stage.update",
         entityType: "work_stage",
         entityId: input.id,
         summary: `Stage changed: ${name}${other ? ` (mark ${mark} moved from ${other.name})` : ""}`,
-        before: { name: cur.name, alertDays: cur.alertDays, mark: cur.mark },
-        after: { name, alertDays: days, mark },
+        before: { name: cur.name, alertDays: cur.alertDays, mark: cur.mark, usual: cur.usual },
+        after: { name, alertDays: days, mark, usual },
       });
       return done("saved");
     });
@@ -92,6 +98,51 @@ export async function switchStage(by: CurrentUser, id: string, active: boolean):
     await tx.workStage.update({ where: { id }, data: { active, version: { increment: 1 }, updatedById: by.id } });
     await audit(tx, actorOf(by), "app", { action: active ? "stage.on" : "stage.off", entityType: "work_stage", entityId: id, summary: `Stage ${active ? "switched on" : "switched off"}: ${cur.name}`, before: { active: cur.active }, after: { active } });
     return done(active ? "switchedOn" : "switchedOff");
+  });
+}
+
+/** What still uses a stage: file moves, one work's own plan, or a category's own list. */
+export async function stageUses(id: string, db: Tx | typeof prisma = prisma) {
+  const works = await db.work.count({ where: { OR: [{ moves: { some: { stageId: id } } }, { plans: { some: { stageId: id } } }] } });
+  const categories = await db.fundCategoryStage.count({ where: { stageId: id } });
+  return { works, categories };
+}
+
+/** Removes a stage nothing uses. One that was used can only be switched off. */
+export async function removeStage(by: CurrentUser, id: string, version: unknown): Promise<ActionResult> {
+  return prisma.$transaction(async (tx) => {
+    await lockStages(tx);
+    const [cur] = await tx.$queryRaw<{ name: string; mark: string | null; version: number }[]>`SELECT "name", "mark", "version" FROM "work_stages" WHERE "id" = ${id}::uuid FOR UPDATE`;
+    if (!cur) return done("stageRemoved");
+    if (String(cur.version) !== String(version)) return refuse("stale");
+    if (cur.mark) return refuse("markNeeded");
+    const uses = await stageUses(id, tx);
+    if (uses.works > 0 || uses.categories > 0) return refuse("stageInUse");
+    await tx.workStage.delete({ where: { id } });
+    await audit(tx, actorOf(by), "app", { action: "stage.remove", entityType: "work_stage", entityId: id, summary: `Stage removed: ${cur.name}`, before: { name: cur.name } });
+    return done("stageRemoved");
+  });
+}
+
+/** A category's stages: the usual ones ("usual"), or its own list in the order posted ("own"). */
+export async function saveCategoryStages(by: CurrentUser, categoryId: string, version: unknown, mode: "usual" | "own", ids: string[]): Promise<ActionResult> {
+  return prisma.$transaction(async (tx) => {
+    await lockStages(tx);
+    const [cat] = await tx.$queryRaw<{ name: string; version: number }[]>`SELECT "name", "version" FROM "fund_categories" WHERE "id" = ${categoryId}::uuid FOR UPDATE`;
+    if (!cat) return refuse("gone");
+    if (String(cat.version) !== String(version)) return refuse("stale");
+    const active = await tx.workStage.findMany({ where: { active: true }, select: { id: true, name: true, position: true, mark: true, usual: true } });
+    if (mode === "own" && (ids.length === 0 || new Set(ids).size !== ids.length)) return refuse("stageMissing");
+    if (mode === "own" && ids.some((id) => !active.some((s) => s.id === id))) return refuse("tripChoiceGone");
+    const was = await tx.fundCategoryStage.findMany({ where: { categoryId }, orderBy: { position: "asc" }, select: { stageId: true, stage: { select: { name: true } } } });
+    const next = mode === "own" ? categoryStages(active, ids).map((s) => s.id) : [];
+    if (was.length === next.length && was.every((r, i) => r.stageId === next[i])) return done("saved");
+    await tx.fundCategoryStage.deleteMany({ where: { categoryId } });
+    if (next.length) await tx.fundCategoryStage.createMany({ data: next.map((stageId, position) => ({ categoryId, stageId, position })) });
+    await tx.fundCategory.update({ where: { id: categoryId }, data: { version: { increment: 1 }, updatedById: by.id } });
+    const names = next.map((id) => active.find((s) => s.id === id)?.name ?? "").join(", ");
+    await audit(tx, actorOf(by), "app", { action: "category.stages", entityType: "fund_category", entityId: categoryId, summary: `Stages of ${cat.name}: ${names || "the usual ones"}`.slice(0, 500), before: { stages: was.map((r) => r.stage.name).join(", ") || "usual" }, after: { stages: names || "usual" } });
+    return done("saved");
   });
 }
 

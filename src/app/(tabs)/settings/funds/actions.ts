@@ -6,6 +6,7 @@ import { z } from "zod";
 import { refuse, type ActionResult, type ActionState } from "@/lib/action-result";
 import { authorize } from "@/lib/authz";
 import { guarded } from "@/server/guarded";
+import { saveCategoryStages } from "@/server/work-setup";
 import { addElection, moveCategory, removeCategory, removeElection, saveCategory, saveEarlier, saveFund, switchFund } from "@/server/fund-settings";
 
 // Settings → Funds, categories, money spent before the app, election period: every office login
@@ -134,4 +135,22 @@ export async function deleteElection(_: ActionState, form: FormData): Promise<Ac
     if (!okId(id)) return refuse("invalid");
     return after(await removeElection(user, id));
   });
+}
+
+export async function submitCategoryStages(_: ActionState, form: FormData): Promise<ActionResult> {
+  const r = await guarded(async () => {
+    const user = await authorize();
+    const id = str(form, "id");
+    const mode = str(form, "mode");
+    const ids = form.getAll("stage");
+    if (!okId(id) || !okId(str(form, "fundId")) || (mode !== "usual" && mode !== "own") || ids.length > 60) return refuse("invalid");
+    const list: string[] = [];
+    for (const v of ids) {
+      if (typeof v !== "string" || !okId(v)) return refuse("invalid");
+      list.push(v);
+    }
+    return after(await saveCategoryStages(user, id, str(form, "version"), mode, mode === "own" ? list : []));
+  });
+  if (r.ok) redirect(`/settings/funds/${str(form, "fundId")}/categories/${str(form, "id")}`);
+  return r;
 }

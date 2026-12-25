@@ -1,13 +1,16 @@
 "use client";
 
+import { useState } from "react";
 import { ActionForm, Field, QuickForm, TextInput } from "@/components/form";
 import { useT } from "@/i18n/client";
 import { STAGE_MARKS } from "@/lib/work-rules";
-import { startStages, submitStage, toggleStage } from "./actions";
+import { deleteStage, startStages, submitStage, toggleStage } from "./actions";
 
-export function StageForm({ stage }: { stage?: { id: string; version: number; name: string; alertDays: number; mark: string } }) {
+export function StageForm({ stage }: { stage?: { id: string; version: number; name: string; alertDays: number; mark: string; usual: boolean } }) {
   const t = useT();
   const f = t.fundSet;
+  const [mark, setMark] = useState(stage?.mark ?? "");
+  const [usual, setUsual] = useState(stage?.usual ?? true);
   return (
     <ActionForm action={submitStage} submit={stage ? f.save : f.stageNew} working={f.saving} className="form-card" keep>
       {stage ? (
@@ -23,7 +26,7 @@ export function StageForm({ stage }: { stage?: { id: string; version: number; na
         <TextInput name="alertDays" inputMode="numeric" defaultValue={stage?.alertDays ?? 6} maxLength={3} autoComplete="off" required hint />
       </Field>
       <Field label={f.mark} htmlFor="mark">
-        <select id="mark" name="mark" defaultValue={stage?.mark ?? ""}>
+        <select id="mark" name="mark" value={mark} onChange={(e) => setMark(e.target.value)}>
           <option value="">{f.markNone}</option>
           {STAGE_MARKS.map((m) => (
             <option key={m} value={m}>
@@ -32,6 +35,13 @@ export function StageForm({ stage }: { stage?: { id: string; version: number; na
           ))}
         </select>
       </Field>
+      <label className="fs-check">
+        <input type="checkbox" name="usual" value="1" checked={usual || !!mark} disabled={!!mark} onChange={(e) => setUsual(e.target.checked)} />
+        <span>
+          {f.stageUsual}
+          <small>{f.stageUsualHint}</small>
+        </span>
+      </label>
     </ActionForm>
   );
 }
@@ -50,6 +60,15 @@ export function StartNine() {
   return (
     <QuickForm action={startStages} values={{}} className="btn-big btn-pri">
       {t.fundSet.startNine}
+    </QuickForm>
+  );
+}
+
+export function RemoveStage({ id, version }: { id: string; version: number }) {
+  const t = useT();
+  return (
+    <QuickForm action={deleteStage} values={{ id, version: String(version) }} className="btn-big btn-sec">
+      {t.fundSet.stageRemove}
     </QuickForm>
   );
 }

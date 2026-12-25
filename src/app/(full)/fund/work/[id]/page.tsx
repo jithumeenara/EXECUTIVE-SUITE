@@ -12,14 +12,17 @@ import { dmy, fmt } from "@/i18n/format";
 import { getDictionary } from "@/i18n/server";
 import { prisma } from "@/lib/db";
 import { FIELD, openField, telDigits } from "@/lib/field-crypto";
+import { amountForInput } from "@/lib/fund-input";
 import { fyLabel, rupees } from "@/lib/fund-sums";
+import { stagesAhead } from "@/lib/stage-list";
 import { showsDelhi } from "@/lib/term";
 import { istDateKey, todayKey } from "@/lib/time";
 import { holdOf, inElection, isClosed } from "@/lib/work-rules";
 import { electionPeriods, toMoves } from "@/server/funds";
 import { getMember } from "@/server/member";
+import { stageData } from "@/server/works";
 import { submitWorkFile } from "../actions";
-import { AddDaysSheet, FileMovedSheet, RemoveWorkSheet } from "../work-parts";
+import { AddDaysSheet, FileMovedSheet, RemoveWorkSheet, StagePlanner } from "../work-parts";
 import "@/app/fund.css";
 
 // A work (fund-05, fund-06): name, status, amount, spent, place; a tinted box with who holds the
@@ -31,7 +34,7 @@ export default signedIn(async function WorkPage({ params }: PageProps<"/fund/wor
   if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
   const t = await getDictionary();
   const w = t.work;
-  const [work, stages, officers, election, member] = await Promise.all([
+  const [work, officers, election, member] = await Promise.all([
     prisma.work.findUnique({
       where: { id },
       select: {
@@ -68,12 +71,12 @@ export default signedIn(async function WorkPage({ params }: PageProps<"/fund/wor
         },
       },
     }),
-    prisma.workStage.findMany({ where: { active: true }, orderBy: [{ position: "asc" }, { name: "asc" }], select: { id: true, name: true, position: true } }),
     prisma.officer.findMany({ where: { active: true }, orderBy: { name: "asc" }, select: { id: true, name: true, designation: true } }),
     electionPeriods(),
     getMember(),
   ]);
   if (!work || work.removedAt) notFound();
+  const d = await stageData(prisma, work.category.id, work.id);
   const today = todayKey();
   const moves = toMoves(work.moves);
   const hold = holdOf(moves, today, election);
@@ -82,10 +85,44 @@ export default signedIn(async function WorkPage({ params }: PageProps<"/fund/wor
   const closed = isClosed(hold?.move ?? null);
   const phone = cur?.officer ? openField(cur.officer.phoneSealed, FIELD.officerPhone) : null;
   const map = work.latitude !== null && work.longitude !== null ? `https://www.google.com/maps/search/?api=1&query=${work.latitude},${work.longitude}` : null;
-  // Stages still to come: the active ones after the current stage, in order.
+  // Stages still to come: the work's own list after the current stage, not visited yet.
   const curPos = cur?.stage.position ?? -1;
-  const ahead = stages.filter((s) => s.position > curPos && !work.moves.some((m) => m.stage.id === s.id));
-  const nextStage = ahead[0]?.id ?? cur?.stage.id ?? stages[0]?.id ?? "";
+  const visited = new Set(work.moves.map((m) => m.stage.id));
+  const ahead = stagesAhead(d.list, cur?.stage.id ?? null, visited, curPos, new Set(d.plan.filter((p) => p.mode === "added").map((p) => p.stageId)));
+  const planOf = new Map(d.plan.map((p) => [p.stageId, p]));
+  const dayKeyOf = (x: Date | null | undefined) => (x ? x.toISOString().slice(0, 10) : "");
+  const planStage = (s: { id: string; name: string; mark: string | null }, canSkip: boolean) => {
+    const p = planOf.get(s.id);
+    const on = dayKeyOf(p?.expectedOn);
+    const late = !!on && on < today;
+    return {
+      id: s.id,
+      name: s.name,
+      expectedOn: on,
+      expectedText: on ? fmt(late ? w.pastShort : w.expectedShort, { date: dmy(on) }) : "",
+      amount: amountForInput(p?.amount ?? null),
+      amountText: p?.amount != null ? rupees(Number(p.amount)) : "",
+      past: late,
+      canSkip,
+    };
+  };
+  const planStages = ahead.map((s) => planStage(s, !s.mark));
+  // Stages the file has been at that carry a date or an amount: shown below, so a slip can be put right.
+  const donePlans = d.active.filter((s) => visited.has(s.id) && (planOf.get(s.id)?.amount != null || planOf.get(s.id)?.expectedOn)).map((s) => planStage(s, false));
+  const listIds = new Set(d.list.map((s) => s.id));
+  const skippedIds = new Set(d.plan.filter((p) => p.mode === "skipped").map((p) => p.stageId));
+  const addable = d.active.filter((s) => !listIds.has(s.id) && !skippedIds.has(s.id) && !visited.has(s.id)).map((s) => ({ id: s.id, name: s.name }));
+  const skipped = d.active.filter((s) => skippedIds.has(s.id) && !listIds.has(s.id)).map((s) => ({ id: s.id, name: s.name }));
+  // Only amounts the page shows are counted: a stage switched off or no longer in the list is not.
+  const amounts = [...planStages, ...donePlans].flatMap((s) => planOf.get(s.id)?.amount ?? []).map(Number);
+  const plannedTotal = amounts.reduce((a, n) => a + n, 0);
+  const hasAmount = amounts.length > 0;
+  const plannedText = hasAmount ? fmt(w.planned, { amount: rupees(plannedTotal) }) : "";
+  const overText = hasAmount && plannedTotal > Number(work.sanctioned) ? fmt(w.plannedOver, { amount: rupees(plannedTotal - Number(work.sanctioned)) }) : "";
+  // The file's stage choices: the work's list, and the stage it is at when that is not in it.
+  const moveStages = [...d.list.map((s) => ({ id: s.id, name: s.name }))];
+  if (cur && !moveStages.some((s) => s.id === cur.stage.id) && d.active.some((s) => s.id === cur.stage.id)) moveStages.push({ id: cur.stage.id, name: cur.stage.name });
+  const nextStage = ahead[0]?.id ?? cur?.stage.id ?? moveStages[0]?.id ?? "";
   const officerLabel = (o: { name: string; designation: string | null }) => (o.designation ? `${o.name} (${o.designation})` : o.name);
   const stateWord = !hold ? w.states.none : closed ? w.states.closed : w.states[hold.state];
   const kicker = hold ? (hold.days === 1 ? w.fileNowOne : fmt(w.fileNow, { n: hold.days })) : "";
@@ -142,8 +179,16 @@ export default signedIn(async function WorkPage({ params }: PageProps<"/fund/wor
           ) : null}
 
           <SectionTitle>{w.stages}</SectionTitle>
-          <div className="work-tl">
-            {work.moves.map((m, i) => {
+          <StagePlanner
+            workId={work.id}
+            version={work.version}
+            ahead={planStages}
+            done={donePlans}
+            addable={addable}
+            skipped={skipped}
+            plannedText={plannedText}
+            overText={overText}
+            past={work.moves.map((m) => {
               const isCur = m.id === cur?.id;
               const added = m.extensions.reduce((a, x) => a + x.days, 0);
               const s = isCur ? status : "done";
@@ -156,21 +201,12 @@ export default signedIn(async function WorkPage({ params }: PageProps<"/fund/wor
                   <i className="nd" aria-hidden="true" />
                   <div className="cd">
                     <b>{m.stage.name}</b>
-                    <small>{[m.officer ? officerLabel(m.officer) : null, m.note, added ? fmt(w.added, { n: added }) : null, i === work.moves.length - 1 && m.byName ? fmt(w.by, { name: m.byName }) : null].filter(Boolean).join(" · ") || "–"}</small>
+                    <small>{[m.officer ? officerLabel(m.officer) : null, m.note, added ? fmt(w.added, { n: added }) : null, m.byName ? fmt(w.by, { name: m.byName }) : null].filter(Boolean).join(" · ") || "–"}</small>
                   </div>
                 </div>
               );
             })}
-            {ahead.map((s) => (
-              <div key={s.id} className="work-e fut">
-                <time />
-                <i className="nd" aria-hidden="true" />
-                <div className="cd">
-                  <b>{s.name}</b>
-                </div>
-              </div>
-            ))}
-          </div>
+          />
           {hold ? null : <p className="note">{heldText(hold, t)}</p>}
 
           <SectionTitle>{w.details}</SectionTitle>
@@ -266,11 +302,11 @@ export default signedIn(async function WorkPage({ params }: PageProps<"/fund/wor
 
           <RemoveWorkSheet id={work.id} version={work.version} name={work.name} />
         </div>
-        {stages.length ? (
+        {moveStages.length ? (
           <FileMovedSheet
             workId={work.id}
             was={cur?.id ?? ""}
-            stages={stages.map((s) => ({ id: s.id, name: s.name }))}
+            stages={moveStages}
             officers={officers.map((o) => ({ id: o.id, name: officerLabel(o) }))}
             stageId={nextStage}
             officerId={cur?.officer?.id ?? ""}

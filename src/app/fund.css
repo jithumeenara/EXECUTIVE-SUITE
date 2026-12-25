@@ -307,6 +307,47 @@
     font-size: 15px;
     min-height: 44px;
   }
+  .work-e button.cd {
+    text-align: start;
+    width: calc(100% - 8px);
+    min-height: 52px;
+    font: inherit;
+  }
+  .work-late {
+    color: var(--no);
+  }
+  .work-quiet {
+    display: block;
+    min-height: 44px;
+    padding: 0;
+    color: var(--mute);
+    font-size: 14px;
+    font-weight: 600;
+    text-align: start;
+  }
+  .work-skipped {
+    margin: 4px 0 8px;
+  }
+  .work-skipped small {
+    display: block;
+    color: var(--mute);
+    font-size: 13px;
+  }
+  .work-skip-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-height: 44px;
+    font-size: 14px;
+    overflow-wrap: anywhere;
+  }
+  .work-skip-row .quick-form {
+    flex: none;
+  }
+  .work-over {
+    color: var(--mute);
+  }
   .day-chips {
     display: grid;
     grid-template-columns: repeat(3, 1fr);

@@ -15,7 +15,7 @@ import "@/app/fund-settings.css";
 export default signedIn(async function StagesPage() {
   const t = await getDictionary();
   const f = t.fundSet;
-  const stages = await prisma.workStage.findMany({ orderBy: [{ position: "asc" }, { name: "asc" }], select: { id: true, name: true, alertDays: true, mark: true, active: true } });
+  const stages = await prisma.workStage.findMany({ orderBy: [{ position: "asc" }, { name: "asc" }], select: { id: true, name: true, alertDays: true, mark: true, active: true, usual: true } });
   return (
     <>
       <PageHeader title={f.stages} leading={<BackLink href="/settings" label={t.common.back} />} />
@@ -37,6 +37,7 @@ export default signedIn(async function StagesPage() {
                     <>
                       {s.name}
                       {s.active ? null : <span className="tag tag-off">{f.off}</span>}
+                      {s.active && !s.usual ? <span className="tag tag-off">{f.stageOwnOnly}</span> : null}
                     </>
                   }
                   note={

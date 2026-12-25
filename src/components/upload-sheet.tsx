@@ -5,6 +5,7 @@ import { ActionForm, Field, useInvalid } from "@/components/form";
 import { Sheet } from "@/components/ui/sheet";
 import { refuse, type ActionResult, type ActionState } from "@/lib/action-result";
 import { ATTACHMENT_MAX_BYTES } from "@/lib/attachment-rules";
+import { shouldShrink, shrinkPhoto } from "@/lib/shrink-photo";
 
 // One file, sent to a Server Action from a sheet: the member's photo, a work's document. The size
 // limit (5 MB) and the type are checked again on the server from the file's bytes.
@@ -48,7 +49,16 @@ export function UploadSheet({
   const [round, setRound] = useState(0);
   // Too big is said here, before sending: past the server's body limit there would be no answer.
   const send: Action = async (state, form) => {
-    const f = form.get("file");
+    let f = form.get("file");
+    // A big phone photo (or HEIC) is made smaller here; when that is not possible the original goes
+    // on and the check below and the server answer plainly.
+    if (f instanceof File && shouldShrink(f.type, f.size, ATTACHMENT_MAX_BYTES)) {
+      const small = await shrinkPhoto(f);
+      if (small) {
+        form.set("file", small);
+        f = small;
+      }
+    }
     if (f instanceof File && f.size > ATTACHMENT_MAX_BYTES) return refuse("fileTooBig", ["file"]);
     return action(state, form);
   };

@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import { ActionForm, Field, TextInput } from "@/components/form";
 import { useT } from "@/i18n/client";
 import { submitWork } from "./actions";
@@ -30,6 +31,7 @@ export function WorkForm({
   work,
   categories,
   stages,
+  stageLists,
   officers,
   people,
   years,
@@ -41,6 +43,8 @@ export function WorkForm({
   work?: WorkFormValues;
   categories: Option[];
   stages: Option[];
+  /** Category id to its stage ids in order; without it every stage is offered. */
+  stageLists?: Record<string, string[]>;
   officers: Option[];
   people: Option[];
   years: { fy: number; label: string }[];
@@ -51,6 +55,12 @@ export function WorkForm({
 }) {
   const t = useT();
   const w = t.work;
+  const [cat, setCat] = useState(work?.categoryId ?? categoryId);
+  const [stage, setStage] = useState(stages[0]?.id ?? "");
+  const ids = stageLists?.[cat];
+  const choices = ids ? ids.flatMap((id) => stages.find((s) => s.id === id) ?? []) : stages;
+  // Keeps the chosen stage while the category still has it, else the first one of the category.
+  const shown = choices.some((s) => s.id === stage) ? stage : (choices[0]?.id ?? "");
   return (
     <ActionForm action={submitWork} submit={work ? w.save : w.addIt} working={w.saving} keep className="form-card">
       {work ? (
@@ -62,7 +72,7 @@ export function WorkForm({
       ) : null}
       {election && !work ? <p className="fund-warn">{w.electionWarn}</p> : null}
       <Field label={w.category} htmlFor="categoryId">
-        <select id="categoryId" name="categoryId" defaultValue={work?.categoryId ?? categoryId} required>
+        <select id="categoryId" name="categoryId" value={cat} onChange={(e) => setCat(e.target.value)} required>
           {categories.map((c) => (
             <option key={c.id} value={c.id}>
               {c.name}
@@ -87,8 +97,8 @@ export function WorkForm({
       {work ? null : (
         <>
           <Field label={w.stageNow} htmlFor="stageId">
-            <select id="stageId" name="stageId" defaultValue={stages[0]?.id ?? ""}>
-              {stages.map((s) => (
+            <select id="stageId" name="stageId" value={shown} onChange={(e) => setStage(e.target.value)}>
+              {choices.map((s) => (
                 <option key={s.id} value={s.id}>
                   {s.name}
                 </option>

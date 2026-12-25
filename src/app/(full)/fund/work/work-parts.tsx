@@ -1,11 +1,11 @@
 "use client";
 
-import { useState } from "react";
-import { ActionForm, Field, TextInput } from "@/components/form";
+import { useState, type ReactNode } from "react";
+import { ActionForm, Field, QuickForm, TextInput } from "@/components/form";
 import { Sheet } from "@/components/ui/sheet";
 import { useT } from "@/i18n/client";
 import { fmt } from "@/i18n/format";
-import { deleteWork, submitDays, submitMove } from "./actions";
+import { deleteWork, submitDays, submitMove, submitStagePlan } from "./actions";
 
 type Option = { id: string; name: string };
 
@@ -157,6 +157,156 @@ export function RemoveWorkSheet({ id, version, name }: { id: string; version: nu
           <input type="hidden" name="id" value={id} />
           <input type="hidden" name="version" value={version} />
         </ActionForm>
+      </Sheet>
+    </>
+  );
+}
+
+export interface PlanStage {
+  id: string;
+  name: string;
+  /** Expected day as typed in a date field, and shown (already in the person's language). */
+  expectedOn: string;
+  expectedText: string;
+  /** The amount for the field, and shown with the rupee sign. */
+  amount: string;
+  amountText: string;
+  past: boolean;
+  canSkip: boolean;
+}
+
+/**
+ * The coming stages of the timeline (each a button), "Add a stage", the skipped stages and the
+ * planned total. One sheet serves all of them, so its fields exist once on the page. Amounts and
+ * days here change no sum. Every form posts the version the page showed.
+ */
+export function StagePlanner({
+  workId,
+  version,
+  past,
+  ahead,
+  done,
+  addable,
+  skipped,
+  plannedText,
+  overText,
+}: {
+  workId: string;
+  version: number;
+  past: ReactNode;
+  ahead: PlanStage[];
+  /** Stages the file has been at that have a date or an amount. */
+  done: PlanStage[];
+  addable: Option[];
+  skipped: Option[];
+  plannedText: string;
+  overText: string;
+}) {
+  const w = useT().work;
+  const [pick, setPick] = useState<{ kind: "plan"; id: string } | { kind: "add" } | null>(null);
+  // A new form each time the sheet opens, so an old answer is not shown again.
+  const [round, setRound] = useState(0);
+  const [addId, setAddId] = useState("");
+  const open = (p: NonNullable<typeof pick>) => {
+    setRound((n) => n + 1);
+    if (p.kind === "add") setAddId(addable[0]?.id ?? "");
+    setPick(p);
+  };
+  const planned = pick?.kind === "plan" ? ([...ahead, ...done].find((s) => s.id === pick.id) ?? null) : null;
+  // The sheet closes by itself when its stage is gone (skipped, or added to the list).
+  const shown = pick?.kind === "add" ? addable.length > 0 : !!planned;
+  const close = () => setPick(null);
+  const title = pick?.kind === "add" ? w.addStage : (planned?.name ?? w.planStage);
+  return (
+    <>
+      <div className="work-tl">
+        {past}
+        {ahead.map((s) => (
+          <div key={s.id} className="work-e fut">
+            <time />
+            <i className="nd" aria-hidden="true" />
+            <button type="button" className="cd work-plan press" onClick={() => open({ kind: "plan", id: s.id })}>
+              <b>{s.name}</b>
+              {s.expectedText || s.amountText ? (
+                <small className={s.past ? "work-late" : undefined}>{[s.expectedText, s.amountText].filter(Boolean).join(" · ")}</small>
+              ) : null}
+            </button>
+          </div>
+        ))}
+      </div>
+      {addable.length ? (
+        <button type="button" className="work-quiet press" onClick={() => open({ kind: "add" })}>
+          {w.addStage}
+        </button>
+      ) : null}
+      {skipped.length ? (
+        <div className="work-skipped">
+          <small>{w.skipped}</small>
+          {skipped.map((s) => (
+            <div key={s.id} className="work-skip-row">
+              <span>{s.name}</span>
+              <QuickForm action={submitStagePlan} values={{ workId, version: String(version), stageId: s.id, use: "1", expectedOn: "", amount: "" }} className="work-quiet press">
+                {w.bringBack}
+              </QuickForm>
+            </div>
+          ))}
+        </div>
+      ) : null}
+      {done.map((s) => (
+        <button key={s.id} type="button" className="work-quiet work-done-plan press" onClick={() => open({ kind: "plan", id: s.id })}>
+          {[s.name, s.expectedText, s.amountText].filter(Boolean).join(" · ")}
+        </button>
+      ))}
+      {plannedText ? <p className="note">{plannedText}</p> : null}
+      {overText ? <p className="note work-over">{overText}</p> : null}
+      <Sheet open={shown} onClose={close} label={title}>
+        {shown ? (
+          <>
+            <h2 className="sheet-title">{title}</h2>
+            <ActionForm
+              key={`${round}-${pick?.kind === "plan" ? pick.id : "add"}`}
+              action={submitStagePlan}
+              submit={w.save}
+              working={w.saving}
+              keep
+              secondary={
+                <button type="button" className="btn-big btn-sec" onClick={close}>
+                  {w.cancel}
+                </button>
+              }
+            >
+              <input type="hidden" name="workId" value={workId} />
+              <input type="hidden" name="version" value={version} />
+              <input type="hidden" name="use" value="1" />
+              {pick?.kind === "add" ? (
+                <>
+                  <Field label={w.stage} htmlFor="plan-stage" hint={w.addStageHint}>
+                    <select id="plan-stage" name="stageId" value={addable.some((s) => s.id === addId) ? addId : (addable[0]?.id ?? "")} onChange={(e) => setAddId(e.target.value)} required>
+                      {addable.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.name}
+                        </option>
+                      ))}
+                    </select>
+                  </Field>
+                </>
+              ) : (
+                <input type="hidden" name="stageId" value={planned?.id ?? ""} />
+              )}
+              <Field label={w.expectedOn} htmlFor="expectedOn">
+                <TextInput name="expectedOn" type="date" defaultValue={planned?.expectedOn ?? ""} />
+              </Field>
+              <Field label={w.instalment} htmlFor="amount" hint={w.instalmentHint}>
+                <TextInput name="amount" inputMode="numeric" autoComplete="off" maxLength={20} defaultValue={planned?.amount ?? ""} hint />
+              </Field>
+            </ActionForm>
+            {planned?.canSkip ? (
+              <QuickForm action={submitStagePlan} values={{ workId, version: String(version), stageId: planned.id, use: "0", expectedOn: "", amount: "" }} className="btn-big btn-sec">
+                {w.skipStage}
+              </QuickForm>
+            ) : null}
+          </>
+        ) : null}
       </Sheet>
     </>
   );

@@ -126,3 +126,26 @@
   color: var(--mute);
   font-size: 13px;
 }
+/* One stage in a category's own list: tick and name, then up and down. */
+.fs-pick {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+.fs-pick > .fs-check {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  align-items: center;
+}
+.fs-pick-move {
+  display: flex;
+  gap: 2px;
+}
+.fs-pick-move .fs-move {
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+}

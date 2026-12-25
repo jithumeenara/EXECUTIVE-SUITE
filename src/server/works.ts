@@ -4,6 +4,7 @@ import { actorOf, type CurrentUser } from "@/lib/authz";
 import { prisma } from "@/lib/db";
 import { amountOf, cleanText, dayOf, esakshiOf, extraDaysOf } from "@/lib/fund-input";
 import { fyOf, rupees, termYears } from "@/lib/fund-sums";
+import { categoryStages, planMode, workStages } from "@/lib/stage-list";
 import { todayKey } from "@/lib/time";
 import { audit } from "@/server/audit";
 import { getMember } from "@/server/member";
@@ -14,6 +15,17 @@ import { readPlace } from "@/server/places";
 // day count starts again on every move, and added days lengthen only the hold they were added to.
 // Each form posts what it showed (version, the move it showed), so a second tap or an old page
 // changes nothing.
+
+type Tx = Parameters<Parameters<typeof prisma.$transaction>[0]>[0];
+const STAGE = { id: true, name: true, position: true, mark: true, usual: true } as const;
+
+/** The stages in use, a category's own list (empty: the usual ones) and one work's own changes. */
+export async function stageData(db: Tx | typeof prisma, categoryId: string, workId?: string) {
+  const active = await db.workStage.findMany({ where: { active: true }, orderBy: [{ position: "asc" }, { name: "asc" }], select: STAGE });
+  const own = (await db.fundCategoryStage.findMany({ where: { categoryId }, orderBy: { position: "asc" }, select: { stageId: true } })).map((r) => r.stageId);
+  const plan = workId ? await db.workStagePlan.findMany({ where: { workId }, select: { stageId: true, mode: true, expectedOn: true, amount: true } }) : [];
+  return { active, own, plan, list: workStages(active, own, plan), usual: categoryStages(active, own) };
+}
 
 const dbDay = (d: string) => new Date(`${d}T00:00:00Z`);
 const dayKey = (d: Date) => d.toISOString().slice(0, 10);
@@ -104,7 +116,7 @@ export async function saveWork(by: CurrentUser, input: WorkInput): Promise<{ r: 
       if (stages > 0 && !stageId) return { r: refuse("stageMissing", ["stageId"]) };
       if (stageId) {
         const [s] = await tx.$queryRaw<{ id: string }[]>`SELECT "id" FROM "work_stages" WHERE "id" = ${stageId}::uuid AND "active" FOR SHARE`;
-        if (!s) return { r: refuse("tripChoiceGone", ["stageId"]) };
+        if (!s || !(await stageData(tx, fields.categoryId)).list.some((x) => x.id === stageId)) return { r: refuse("tripChoiceGone", ["stageId"]) };
       }
       if (officerId) {
         const [o] = await tx.$queryRaw<{ id: string }[]>`SELECT "id" FROM "officers" WHERE "id" = ${officerId}::uuid AND "active" FOR SHARE`;
@@ -183,14 +195,16 @@ export async function moveFile(by: CurrentUser, input: MoveInput): Promise<Actio
   const note = cleanText(input.note, 500) || null;
   if (note && note.length > 500) return refuse("invalid", ["note"]);
   return prisma.$transaction(async (tx) => {
-    const [w] = await tx.$queryRaw<{ name: string; spent: bigint; removedAt: Date | null }[]>`SELECT "name", "spent", "removedAt" FROM "works" WHERE "id" = ${input.workId}::uuid FOR UPDATE`;
+    const [w] = await tx.$queryRaw<{ name: string; categoryId: string; spent: bigint; removedAt: Date | null }[]>`SELECT "name", "categoryId", "spent", "removedAt" FROM "works" WHERE "id" = ${input.workId}::uuid FOR UPDATE`;
     if (!w || w.removedAt) return refuse("gone");
-    const last = await tx.workMove.findFirst({ where: { workId: input.workId }, orderBy: [{ onDay: "desc" }, { createdAt: "desc" }], select: { id: true, onDay: true, stage: { select: { name: true } }, officer: { select: { name: true } } } });
+    const last = await tx.workMove.findFirst({ where: { workId: input.workId }, orderBy: [{ onDay: "desc" }, { createdAt: "desc" }], select: { id: true, onDay: true, stageId: true, stage: { select: { name: true } }, officer: { select: { name: true } } } });
     // A second tap, or a page that showed an older move, changes nothing.
     if ((last?.id ?? "") !== input.was) return refuse("stale");
     if (last && day < dayKey(last.onDay)) return refuse("dayBeforeLast", ["day"]);
     const [s] = await tx.$queryRaw<{ name: string }[]>`SELECT "name" FROM "work_stages" WHERE "id" = ${input.stageId as string}::uuid AND "active" FOR SHARE`;
     if (!s) return refuse("tripChoiceGone", ["stageId"]);
+    // Only a stage of this work; the one it is at now stays possible (another officer, same stage).
+    if (input.stageId !== last?.stageId && !(await stageData(tx, w.categoryId, input.workId)).list.some((x) => x.id === input.stageId)) return refuse("tripChoiceGone", ["stageId"]);
     let officerName: string | null = null;
     if (officerId) {
       const [o] = await tx.$queryRaw<{ name: string }[]>`SELECT "name" FROM "officers" WHERE "id" = ${officerId}::uuid AND "active" FOR SHARE`;
@@ -208,6 +222,60 @@ export async function moveFile(by: CurrentUser, input: MoveInput): Promise<Actio
       after: { stage: s.name, officer: officerName, day, spent: spent === null ? rupees(Number(w.spent)) : rupees(spent), note: note ? "given" : null },
     });
     return done("fileMoved");
+  });
+}
+
+export interface StagePlanInput {
+  workId: string;
+  /** The work's version the page showed. */
+  version: unknown;
+  stageId: string;
+  /** "1": this work goes through the stage; "0": it does not. */
+  use: unknown;
+  expectedOn: unknown;
+  amount: unknown;
+}
+
+/** One work's own word on a stage: add or skip it, an expected date, an amount (an instalment). */
+export async function saveStagePlan(by: CurrentUser, input: StagePlanInput): Promise<ActionResult> {
+  if (input.use !== "1" && input.use !== "0") return refuse("invalid");
+  const use = input.use === "1";
+  const expectedOn = input.expectedOn ? dayOf(input.expectedOn) : null;
+  if (input.expectedOn && !expectedOn) return refuse("invalid", ["expectedOn"]);
+  const amount = amountOf(input.amount);
+  if (amount === "bad") return refuse("badAmount", ["amount"]);
+  return prisma.$transaction(async (tx) => {
+    const [w] = await tx.$queryRaw<{ name: string; categoryId: string; version: number; removedAt: Date | null }[]>`SELECT "name", "categoryId", "version", "removedAt" FROM "works" WHERE "id" = ${input.workId}::uuid FOR UPDATE`;
+    if (!w || w.removedAt) return refuse("gone");
+    if (String(w.version) !== String(input.version)) return refuse("stale");
+    const [s] = await tx.$queryRaw<{ name: string; mark: string | null }[]>`SELECT "name", "mark" FROM "work_stages" WHERE "id" = ${input.stageId}::uuid AND "active" FOR SHARE`;
+    if (!s) return refuse("tripChoiceGone", ["stageId"]);
+    if (!use && s.mark) return refuse("stageMarked");
+    const d = await stageData(tx, w.categoryId, input.workId);
+    const mode = planMode(d.usual.some((x) => x.id === input.stageId), use);
+    const key = { workId_stageId: { workId: input.workId, stageId: input.stageId } };
+    const cur = d.plan.find((p) => p.stageId === input.stageId) ?? null;
+    // Nothing of its own left to say: no row. A skipped stage has no date or amount.
+    const day = use ? expectedOn : null;
+    const sum = use ? amount : null;
+    if (mode === null || (mode === "usual" && !day && sum === null)) {
+      if (!cur) return done("saved");
+      await tx.workStagePlan.delete({ where: key });
+    } else {
+      const data = { mode, expectedOn: day ? dbDay(day) : null, amount: sum === null ? null : BigInt(sum), updatedById: by.id };
+      await tx.workStagePlan.upsert({ where: key, create: { workId: input.workId, stageId: input.stageId, ...data }, update: data });
+    }
+    await tx.work.update({ where: { id: input.workId }, data: { version: { increment: 1 }, updatedById: by.id } });
+    const say = (m: string | null, on: string | null, a: number | null) => ({ use: m, expectedOn: on, amount: a === null ? null : rupees(a) });
+    await audit(tx, actorOf(by), "app", {
+      action: "work.stage",
+      entityType: "work",
+      entityId: input.workId,
+      summary: `Stage of ${w.name}: ${s.name}${mode === "added" ? " added" : mode === "skipped" ? " skipped" : ""}`.slice(0, 500),
+      before: cur ? say(cur.mode, cur.expectedOn ? dayKey(cur.expectedOn) : null, cur.amount === null ? null : Number(cur.amount)) : undefined,
+      after: say(mode, day, sum),
+    });
+    return done("saved");
   });
 }
 

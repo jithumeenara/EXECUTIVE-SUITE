@@ -520,6 +520,8 @@ model FundCategory {
   updatedAt   DateTime             @updatedAt
   works       Work[]
   earlier     FundEarlierCategory?
+  /// Its own list of stages; none: the usual ones.
+  stages      FundCategoryStage[]
 
   @@index([fundId, position])
   @@map("fund_categories")
@@ -579,6 +581,8 @@ model WorkStage {
   /// Days a file may stay at this stage before the alert.
   alertDays   Int        @default(6)
   mark        String?
+  /// In the usual list. Off: only for the categories and works that add it.
+  usual       Boolean    @default(true)
   active      Boolean    @default(true)
   version     Int        @default(1)
   createdById String?
@@ -586,8 +590,42 @@ model WorkStage {
   createdAt   DateTime   @default(now())
   updatedAt   DateTime   @updatedAt
   moves       WorkMove[]
+  categories  FundCategoryStage[]
+  plans       WorkStagePlan[]
 
   @@map("work_stages")
+}
+
+/// A stage in a category's own list, in the category's own order.
+model FundCategoryStage {
+  categoryId String       @db.Uuid
+  category   FundCategory @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  stageId    String       @db.Uuid
+  stage      WorkStage    @relation(fields: [stageId], references: [id], onDelete: Restrict)
+  position   Int          @default(0)
+
+  @@id([categoryId, stageId])
+  @@index([stageId])
+  @@map("fund_category_stages")
+}
+
+/// One work's own word on a stage: added or skipped for this work alone, and an expected date and
+/// an amount for payment in instalments. The amounts are a plan; they change no sum.
+model WorkStagePlan {
+  workId      String    @db.Uuid
+  work        Work      @relation(fields: [workId], references: [id], onDelete: Restrict)
+  stageId     String    @db.Uuid
+  stage       WorkStage @relation(fields: [stageId], references: [id], onDelete: Restrict)
+  /// "usual", "added" or "skipped" (work_stage_plans_check).
+  mode        String    @default("usual")
+  expectedOn  DateTime? @db.Date
+  amount      BigInt?
+  updatedById String?
+  updatedAt   DateTime  @updatedAt
+
+  @@id([workId, stageId])
+  @@index([stageId])
+  @@map("work_stage_plans")
 }
 
 /// An officer who holds files. The phone is sealed with FIELD.officerPhone and never logged.
@@ -641,6 +679,7 @@ model Work {
   moves         WorkMove[]
   todos         Todo[]
   files         WorkFile[]
+  plans         WorkStagePlan[]
 
   @@index([categoryId, fy])
   @@map("works")

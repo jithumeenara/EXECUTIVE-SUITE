@@ -7,7 +7,7 @@ import { refuse, type ActionResult, type ActionState } from "@/lib/action-result
 import { authorize } from "@/lib/authz";
 import { getDictionary } from "@/i18n/server";
 import { guarded } from "@/server/guarded";
-import { addStartingStages, moveStage, saveStage, switchStage } from "@/server/work-setup";
+import { addStartingStages, moveStage, removeStage, saveStage, switchStage } from "@/server/work-setup";
 
 // Settings → Stages: every office login.
 
@@ -37,7 +37,7 @@ export async function submitStage(_: ActionState, form: FormData): Promise<Actio
     const user = await authorize();
     const id = str(form, "id");
     if (id && !okId(id)) return refuse("invalid");
-    return after(await saveStage(user, { id: id || undefined, version: str(form, "version"), name: str(form, "name"), alertDays: str(form, "alertDays"), mark: str(form, "mark") }));
+    return after(await saveStage(user, { id: id || undefined, version: str(form, "version"), name: str(form, "name"), alertDays: str(form, "alertDays"), mark: str(form, "mark"), usual: str(form, "usual") }));
   });
   if (r.ok) redirect("/settings/stages");
   return r;
@@ -62,4 +62,15 @@ export async function orderStage(_: ActionState, form: FormData): Promise<Action
     if (!okId(id) || (dir !== "up" && dir !== "down") || (swapWith !== "" && !okId(swapWith))) return refuse("invalid");
     return after(await moveStage(user, id, dir, swapWith));
   });
+}
+
+export async function deleteStage(_: ActionState, form: FormData): Promise<ActionResult> {
+  const r = await guarded(async () => {
+    const user = await authorize();
+    const id = str(form, "id");
+    if (!okId(id)) return refuse("invalid");
+    return after(await removeStage(user, id, str(form, "version")));
+  });
+  if (r.ok) redirect("/settings/stages");
+  return r;
 }

@@ -67,7 +67,7 @@ export default signedIn(async function NewWorkPage({ searchParams }: PageProps<"
             <Link href={"/settings/stages" as Route}>{w.noStages}</Link>
           </Note>
         ) : null}
-        <WorkForm categories={d.categories} stages={d.stages} officers={d.officers} people={d.people} years={d.years} fy={d.fy} categoryId={categoryId} election={d.election} esakshi={d.esakshi} />
+        <WorkForm categories={d.categories} stages={d.stages} stageLists={d.stageLists} officers={d.officers} people={d.people} years={d.years} fy={d.fy} categoryId={categoryId} election={d.election} esakshi={d.esakshi} />
       </PageBody>
     </>
   );
