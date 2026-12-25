@@ -14,7 +14,7 @@ const Invalid = createContext<readonly string[]>([]);
 /** Fields the server marked (aria-invalid). */
 export const useInvalid = (name: string) => useContext(Invalid).includes(name);
 
-function Answer({ state }: { state: ActionState }) {
+export function Answer({ state }: { state: ActionState }) {
   const t = useT();
   if (!state?.say) return <p className="form-answer" aria-live="polite" />;
   const lines = !state.ok ? state.lines : undefined;

@@ -6,14 +6,14 @@ import { Arrow, Icon } from "@/components/ui/icons";
 import { PageHeader } from "@/components/ui/page";
 import { StatusDot, StatusIcon, statusClass, type Status } from "@/components/ui/status";
 import { LineCard } from "@/components/ui/tint-card";
-import { WhereNow } from "@/components/where-now";
+import { Parliament } from "@/components/where-now";
 import { getDictionary, getLocale } from "@/i18n/server";
 import { clock12, dmy, fmt } from "@/i18n/format";
 import { addMonths, dayDots, isMonth, monthGrid, monthOf, weekDays, weekStart, weekday } from "@/lib/calendar";
 import { durationText } from "@/lib/issue-text";
 import { addDaysKey, istDayRange, parseDateKey, todayKey } from "@/lib/time";
 import { cardsBetween, nextProgramme, type ProgrammeCard } from "@/server/programmes";
-import { whereNow } from "@/server/where";
+import { delhiDays } from "@/server/where";
 
 const MORE_AFTER = 4;
 
@@ -32,7 +32,7 @@ export default signedIn(async function CalendarPage({ searchParams }: PageProps<
   const days = view === "m" ? monthGrid(month).flat().filter((d): d is string => d !== null) : weekDays(askedWeek);
   const from = istDayRange(days[0]).start;
   const to = istDayRange(days[days.length - 1]).end;
-  const [cards, where, next] = await Promise.all([cardsBetween(from, to, now), whereNow(locale), nextProgramme(now)]);
+  const [cards, delhi, next] = await Promise.all([cardsBetween(from, to, now), delhiDays(days[0], days[days.length - 1]), nextProgramme(now)]);
   const byDay = new Map<string, ProgrammeCard[]>();
   for (const c of cards) byDay.set(c.date, [...(byDay.get(c.date) ?? []), c]);
 
@@ -64,11 +64,12 @@ export default signedIn(async function CalendarPage({ searchParams }: PageProps<
         key={key}
         href={`/calendar/${key}`}
         className={`cal-cell${list.length ? " has" : ""}${key === today ? " today" : ""}`}
-        aria-label={fmt(w.dayLabel, { date: dmy(key), weekday: t.days[weekday(key)], n: list.length ? countText(list.length) : t.common.none })}
+        aria-label={fmt(w.dayLabel, { date: dmy(key), weekday: t.days[weekday(key)], n: list.length ? countText(list.length) : t.common.none }) + (delhi.has(key) ? `, ${t.where.delhiDay}` : "")}
         aria-current={key === today ? "date" : undefined}
         data-week={inWeek || undefined}
       >
         <b>{d}</b>
+        {delhi.has(key) ? <Parliament className="cal-delhi" /> : null}
         <span className="cal-dots" aria-hidden="true">
           {dayDots(list.map((c) => c.status)).map((s, i) => (
             <StatusDot key={i} status={s} />
@@ -80,7 +81,7 @@ export default signedIn(async function CalendarPage({ searchParams }: PageProps<
 
   return (
     <>
-      <PageHeader title={title} trailing={<WhereNow where={where} />}>
+      <PageHeader title={title}>
         <div className="cal-bar">
           <nav className="cal-seg" aria-label={w.view}>
             <Link href={`/calendar?m=${view === "w" ? monthOf(askedWeek) : month}`} aria-current={view === "m" ? "page" : undefined}>
@@ -125,6 +126,12 @@ export default signedIn(async function CalendarPage({ searchParams }: PageProps<
                   {l}
                 </span>
               ))}
+              {delhi.size ? (
+                <span>
+                  <Parliament className="cal-delhi" />
+                  {t.where.delhiDay}
+                </span>
+              ) : null}
             </p>
             {next ? (
               <LineCard

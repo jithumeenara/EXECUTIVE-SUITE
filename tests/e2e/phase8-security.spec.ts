@@ -101,6 +101,34 @@ test("taken off the trip: the buttons go, the new place and the answer are not t
   }
 });
 
+test("taken off: an old button does not tell the answer, and it goes once Telegram is back", async () => {
+  test.setTimeout(200_000);
+  const p = await programme("Old button");
+  clearSent();
+  await made(p);
+  work([{ do: "jobs" }]);
+  const two = await user("two");
+  const old = press(TWO, "10 min");
+  await row(`UPDATE "user" SET "alertLabel" = 'none' WHERE "id" = $1`, [two]);
+  try {
+    work([{ do: "updates", list: [press(ONE, "10 min")] }]);
+    // Answered; Telegram cannot be reached just when the buttons should go.
+    await row(`UPDATE "alert_deliveries" SET "shownState" = 'open' WHERE "userId" = $1 AND "alertId" = $2::uuid`, [two, (await alerts(p))[0].id]);
+    clearSent();
+    telegramDown(true);
+    work([{ do: "answers" }]);
+    telegramDown(false);
+    work([{ do: "answers" }]);
+    expect(sent(TWO, "editMessageReplyMarkup")).toHaveLength(1);
+    work([{ do: "updates", list: [old] }]);
+    const told = sent(undefined, "answerCallbackQuery").map((m) => String(m.text ?? ""));
+    expect(told).toEqual(["This button is not for you any more."]);
+  } finally {
+    telegramDown(false);
+    await row(`UPDATE "user" SET "alertLabel" = 'pa' WHERE "id" = $1`, [two]);
+  }
+});
+
 test("a push service in trouble: the phone stays on the list and nothing is used up", async ({ browser }) => {
   test.setTimeout(200_000);
   const me = await user("one");

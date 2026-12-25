@@ -68,6 +68,8 @@ model User {
   auditLogs         AuditLog[]
   memberUpdated     Member[]
   recipientsUpdated AlertRecipient[]
+  whereMarks        WhereMark[]
+  delhiDays         DelhiDay[]
   telegramLink      TelegramLink?
   telegramCode      TelegramCode?
   pushBrowsers      PushSubscription[]
@@ -190,6 +192,29 @@ model Member {
   updatedBy   User?     @relation(fields: [updatedById], references: [id], onDelete: SetNull)
 
   @@map("member")
+}
+
+/// "One tap corrects it" (REBUILD.md 9): the state a person said the member is in, and when.
+model WhereMark {
+  id         String   @id @default(uuid(7)) @db.Uuid
+  state      String   @db.VarChar(2)
+  parliament Boolean  @default(false)
+  at         DateTime @default(now())
+  byId       String?
+  by         User?    @relation(fields: [byId], references: [id], onDelete: SetNull)
+
+  @@index([at])
+  @@map("where_marks")
+}
+
+/// A day marked by hand as a Delhi day (a Parliament session).
+model DelhiDay {
+  day       DateTime @id @db.Date
+  byId      String?
+  by        User?    @relation(fields: [byId], references: [id], onDelete: SetNull)
+  createdAt DateTime @default(now())
+
+  @@map("delhi_days")
 }
 
 // Who receives each of the nine alerts (src/lib/alerts.ts). Set by the Global Admin only.

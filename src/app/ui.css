@@ -1467,6 +1467,42 @@
   .wn-sheet .wn-eyes {
     animation: wn-glance-once 700ms ease-in-out 250ms 1;
   }
+  .wn-sheet h3 {
+    margin: 18px 0 8px;
+    font-size: 15px;
+    font-weight: 700;
+    text-align: left;
+  }
+  .wn-sheet .list-row small {
+    flex: none;
+    color: var(--mute);
+  }
+  .wn-say {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .wn-pick {
+    min-height: 44px;
+    padding: 0 18px;
+    border: 1px solid var(--line);
+    border-radius: 22px;
+    font-size: 15px;
+    font-weight: 600;
+    background: color-mix(in srgb, var(--del) 40%, var(--bg));
+    color: var(--delI);
+  }
+  .wn-other {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 8px;
+    margin-top: 10px;
+  }
+  .wn-other .form-answer {
+    grid-column: 1 / -1;
+  }
+
   @keyframes wn-in {
     from {
       transform: scale(0.85);

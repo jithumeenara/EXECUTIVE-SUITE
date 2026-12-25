@@ -11,7 +11,6 @@ import { Tabs } from "@/components/ui/tabs";
 import { Timeline, TimelineItem } from "@/components/ui/timeline";
 import { NowCard } from "@/components/ui/tint-card";
 import { AlertAnswers } from "@/components/alert-answers";
-import { WhereNow } from "@/components/where-now";
 import type { Dictionary } from "@/i18n/dictionaries/en";
 import { clock12, clockWords, dayPart, dmy, fmt } from "@/i18n/format";
 import type { Locale } from "@/i18n/locale";
@@ -29,7 +28,6 @@ import { getMember } from "@/server/member";
 import { dayAnalysis } from "@/server/programme-plan";
 import { cardsOfDay, countOpenInvitations, dueTodos, listCards, programmeFull, type ProgrammeCard } from "@/server/programmes";
 import { tripView } from "@/server/trips";
-import { whereNow } from "@/server/where";
 
 // ഇന്ന് with two tabs (DECISIONS 6/7): the day itself, and what waits for an answer. On a wide
 // screen both stand side by side. A new installation starts with the first setup.
@@ -43,13 +41,12 @@ export default signedIn(async function TodayPage({ searchParams, user }: PagePro
   const now = new Date();
   const me = await prisma.user.findUniqueOrThrow({ where: { id: user.id }, select: { name: true, alertLabel: true } });
   const reader = { honorific: me.alertLabel === "executive" ? member.honorific : null, name: me.name, locale, outside: false };
-  const [list, tomorrow, asks, invites, due, where, alerts] = await Promise.all([
+  const [list, tomorrow, asks, invites, due, alerts] = await Promise.all([
     cardsOfDay(today, now),
     cardsOfDay(addDaysKey(today, 1), now),
     listCards("ask", "", now, 200),
     countOpenInvitations(),
     dueTodos(today),
-    whereNow(locale),
     alertCards(now, reader),
   ]);
   const waiting = asks.length + invites + due.length + alerts.length;
@@ -62,7 +59,7 @@ export default signedIn(async function TodayPage({ searchParams, user }: PagePro
   );
   return (
     <>
-      <PageHeader title={t.today.title} small={`${dmy(today)} · ${t.days[weekday(today)]}`} leading={photo} trailing={<WhereNow where={where} />}>
+      <PageHeader title={t.today.title} small={`${dmy(today)} · ${t.days[weekday(today)]}`} leading={photo}>
         <div className="head-row split-tabs">
           <Tabs
             label={t.today.tabs}

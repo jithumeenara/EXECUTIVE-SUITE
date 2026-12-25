@@ -138,8 +138,8 @@ const resultLine = (r: AnswerResult, locale: Locale): string => {
 async function mayStill(o: Owner, deliveryId: string) {
   const d = await prisma.alertDelivery.findFirst({ where: { id: deliveryId, sentAt: { not: null }, ...(o.userId ? { userId: o.userId } : { personId: o.personId }) }, include: { alert: true } });
   if (!d || !isSentKind(d.alert.kind)) return null;
-  // An answered alert is only told about; an open one needs the person to be one of its people today.
-  if (d.alert.state === "open" && !(await recipientsOf(prisma, d.alert)).some((r) => r.userId === o.userId && r.personId === o.personId)) return null;
+  // Also for an answered one: who answered what is told only to somebody it is still meant for.
+  if (!(await recipientsOf(prisma, d.alert)).some((r) => r.userId === o.userId && r.personId === o.personId)) return null;
   return d;
 }
 

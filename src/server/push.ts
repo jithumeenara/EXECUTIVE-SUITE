@@ -74,8 +74,9 @@ function post(url: URL, headers: Record<string, string>, body: Buffer): Promise<
   });
 }
 
-/** "down": the push service could not be reached or has trouble; not this browser's fault. */
-export type PushOutcome = "sent" | "gone" | "failed" | "down";
+/** "down": the push service could not be reached or has trouble; not this browser's fault.
+ * "slow": no answer in time; it may have arrived, so the try counts. */
+export type PushOutcome = "sent" | "gone" | "failed" | "down" | "slow";
 
 /** Sends one message to one browser. 404/410: the browser dropped it, so it is forgotten. */
 export async function pushTo(b: StoredBrowser, message: { title: string; url: string; tag: string }, keys: VapidKeys, urgent: boolean): Promise<PushOutcome> {
@@ -92,8 +93,10 @@ export async function pushTo(b: StoredBrowser, message: { title: string; url: st
     if (status === 404 || status === 410) return "gone";
     if (status >= 200 && status < 300) return "sent";
     return status === 429 || status >= 500 ? "down" : "failed";
-  } catch {
-    return "down";
+  } catch (err) {
+    const why = err instanceof Error ? err.message : String(err);
+    console.error("Phone alert not sent:", url.hostname, why);
+    return why === "timeout" ? "slow" : "down";
   }
 }
 
@@ -128,6 +131,8 @@ export async function pushAlerts(now = new Date()): Promise<number> {
         await prisma.pushSubscription.updateMany({ where: { id: b.id }, data: { lastSentAt: new Date(), failures: 0 } });
       } else if (outcome === "down") {
         waits = true;
+        down.add(host);
+      } else if (outcome === "slow") {
         down.add(host);
       } else if (outcome === "gone") {
         await prisma.pushSubscription.deleteMany({ where: { id: b.id } });

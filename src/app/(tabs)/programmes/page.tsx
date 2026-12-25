@@ -4,7 +4,6 @@ import { AddButton } from "@/components/ui/add-button";
 import { FilterChips } from "@/components/ui/chips";
 import { PageBody, PageHeader } from "@/components/ui/page";
 import { DateHead, Timeline, TimelineItem } from "@/components/ui/timeline";
-import { WhereNow } from "@/components/where-now";
 import { getDictionary, getLocale } from "@/i18n/server";
 import { clock12, clockWords, dayPart, dmy, fmt } from "@/i18n/format";
 import { weekday } from "@/lib/calendar";
@@ -12,7 +11,6 @@ import { cardStatusText } from "@/lib/card-words";
 import { todayKey } from "@/lib/time";
 import { getMember } from "@/server/member";
 import { countOpenInvitations, countToMark, LIST_FILTERS, listCards, openInvitations, type ListFilter } from "@/server/programmes";
-import { whereNow } from "@/server/where";
 import { DeclineSheet, InviteAccept } from "@/app/(full)/programmes/programme-parts";
 
 // പരിപാടികൾ (app-03, app-04, app-11): search, status chips, cards grouped by date. Invitations
@@ -26,7 +24,7 @@ export default signedIn(async function ProgrammesPage({ searchParams }: PageProp
   const today = todayKey();
   const f: ListFilter = LIST_FILTERS.includes(sp.f as ListFilter) ? (sp.f as ListFilter) : "upcoming";
   const q = typeof sp.q === "string" ? sp.q.trim().slice(0, 100) : "";
-  const [invCount, askCount, where] = await Promise.all([countOpenInvitations(), countToMark(now), whereNow(locale)]);
+  const [invCount, askCount] = await Promise.all([countOpenInvitations(), countToMark(now)]);
   const link = (k: string) => `/programmes?f=${k}${q ? `&q=${encodeURIComponent(q)}` : ""}`;
   const chips = [
     { key: "upcoming", label: w.upcoming, dot: "next" as const },
@@ -39,7 +37,7 @@ export default signedIn(async function ProgrammesPage({ searchParams }: PageProp
   ].map((c) => ({ ...c, href: link(c.key) }));
 
   const header = (
-    <PageHeader title={w.title} trailing={<WhereNow where={where} />}>
+    <PageHeader title={w.title}>
       <form action="/programmes" role="search" className="search-form">
         <input type="hidden" name="f" value={f} />
         <input className="search" type="search" name="q" defaultValue={q} aria-label={w.searchLabel} placeholder={w.search} enterKeyHint="search" />

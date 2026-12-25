@@ -1,6 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import Link from "next/link";
+import { useActionState, useState } from "react";
+import { sayWhere } from "@/app/(tabs)/where-actions";
+import { Answer, QuickForm } from "@/components/form";
 import { Sheet } from "@/components/ui/sheet";
 import { useT } from "@/i18n/client";
 import { fmt } from "@/i18n/format";
@@ -10,14 +13,22 @@ import { fmt } from "@/i18n/format";
 // was known and the next programme. The two drawings are the prototype's (calendar.html).
 // Shown only after sign-in; for an MLA nothing about Delhi appears.
 
-export type WhereKind = "kerala" | "parliament" | "delhi" | "state" | "unknown";
+/** "outside": another state than Kerala whose name is not said (a member of the assembly in Delhi). */
+export type WhereKind = "kerala" | "parliament" | "delhi" | "state" | "outside" | "unknown";
 export interface Where {
   kind: WhereKind;
-  /** Place and state as known (e.g. "Kollam"), or the state's name for kind "state". */
+  /** The state's name, only for kind "state". */
+  state?: string;
+  /** The place as written; empty when a person only said the state, or nothing is known. */
   place: string;
-  /** When it was known, already in words ("5 minutes ago"). */
+  /** When it was known, already in words; empty when nothing is known. */
   when: string;
   next?: string;
+  /** Unfinished works close to that place. */
+  near: { id: string; name: string; km: number }[];
+  /** Whether Delhi and Parliament may be chosen (never for a member of the assembly). */
+  delhi: boolean;
+  states: { code: string; name: string }[];
 }
 
 const DOTS = Array.from({ length: 9 }, (_, i) => {
@@ -66,9 +77,9 @@ export function Parliament({ className }: { className?: string }) {
   );
 }
 
-function Pin({ faded }: { faded?: boolean }) {
+function Pin({ faded, className }: { faded?: boolean; className?: string }) {
   return (
-    <svg className={`pic pin${faded ? " faded" : ""}`} viewBox="0 0 100 100" aria-hidden="true">
+    <svg className={`pic pin${faded ? " faded" : ""} ${className ?? ""}`} viewBox="0 0 100 100" aria-hidden="true">
       <path d="M50 92s-30-30-30-52a30 30 0 0160 0c0 22-30 52-30 52z" fill="var(--red)" />
       <circle cx="50" cy="40" r="11" fill="var(--bg)" />
     </svg>
@@ -77,21 +88,23 @@ function Pin({ faded }: { faded?: boolean }) {
 
 function Picture({ kind, className }: { kind: WhereKind; className?: string }) {
   if (kind === "kerala") return <Kathakali className={className} />;
-  if (kind === "parliament") return <Parliament className={className} />;
-  return <Pin faded={kind === "unknown"} />;
+  if (kind === "parliament" || kind === "delhi") return <Parliament className={className} />;
+  return <Pin faded={kind === "unknown"} className={className} />;
 }
 
 export function WhereNow({ where }: { where: Where }) {
   const t = useT();
   const w = t.where;
   const [open, setOpen] = useState(false);
-  const title = where.kind === "kerala" ? w.kerala : where.kind === "parliament" ? w.parliament : where.kind === "delhi" ? w.delhi : where.kind === "state" ? fmt(w.state, { state: where.place }) : w.unknown;
-  const line = where.kind === "unknown" ? fmt(w.lastKnown, { place: where.place, when: where.when }) : fmt(w.known, { place: where.place, when: where.when });
+  const title = where.kind === "state" ? fmt(w.state, { state: where.state ?? "" }) : w[where.kind];
+  const known = where.kind !== "unknown";
+  const line = !where.when ? (known ? "" : w.nothing) : fmt(known ? (where.place ? w.known : w.said) : where.place ? w.lastKnown : w.lastSaid, { place: where.place, when: where.when });
+  const say = [["KL", w.inKerala], ...(where.delhi ? [["parliament", w.inParliament], ["DL", w.inDelhi]] : [])];
   return (
     <>
       <button type="button" className={`where-now press wn-${where.kind}`} aria-label={fmt(w.open, { where: title })} onClick={() => setOpen(true)}>
         <Picture kind={where.kind} />
-        {where.kind !== "unknown" ? <span className="wn-live" aria-hidden="true" /> : null}
+        {known ? <span className="wn-live" aria-hidden="true" /> : null}
       </button>
       <Sheet open={open} onClose={() => setOpen(false)} label={title}>
         {open ? (
@@ -102,17 +115,62 @@ export function WhereNow({ where }: { where: Where }) {
               {line}
               {where.next ? (
                 <>
-                  <br />
+                  {line ? <br /> : null}
                   {fmt(w.next, { title: where.next })}
                 </>
               ) : null}
             </p>
-            <button type="button" className="btn-big btn-pri" onClick={() => setOpen(false)}>
-              {t.common.ok}
-            </button>
+            {where.near.length ? (
+              <>
+                <h3>{w.near}</h3>
+                <div className="list-box small-rows">
+                  {where.near.map((n) => (
+                    <Link key={n.id} href={`/fund/work/${n.id}`} className="list-row" onClick={() => setOpen(false)}>
+                      <span>{n.name}</span>
+                      <small>{fmt(w.km, { n: n.km })}</small>
+                    </Link>
+                  ))}
+                </div>
+              </>
+            ) : null}
+            <h3>{w.wrong}</h3>
+            <div className="wn-say">
+              {say.map(([state, label]) => (
+                <QuickForm key={state} action={sayWhere} values={{ state }} className="wn-pick press">
+                  {label}
+                </QuickForm>
+              ))}
+            </div>
+            <OtherState states={where.states} />
           </div>
         ) : null}
       </Sheet>
     </>
+  );
+}
+
+function OtherState({ states }: { states: Where["states"] }) {
+  const w = useT().where;
+  const [state, run, pending] = useActionState(sayWhere, null);
+  return (
+    <form action={run} className="form wn-other">
+      <label htmlFor="wn-state" className="sr-only">
+        {w.other}
+      </label>
+      <select id="wn-state" name="state" defaultValue="" required>
+        <option value="" disabled>
+          {w.other}
+        </option>
+        {states.map((s) => (
+          <option key={s.code} value={s.code}>
+            {s.name}
+          </option>
+        ))}
+      </select>
+      <button type="submit" className="wn-pick press" disabled={pending} aria-busy={pending || undefined}>
+        {w.set}
+      </button>
+      {state && !state.ok ? <Answer state={state} /> : null}
+    </form>
   );
 }

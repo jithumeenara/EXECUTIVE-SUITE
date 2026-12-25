@@ -181,3 +181,8 @@ App: `npm run dev` on port **3002**. End-to-end tests: port **3200**, database
   `claimMapsCall` refuses until the next month, and the page says so; never paid use. Tests never call
   Google or Have I Been Pwned: `tests/e2e/fake-google.mjs` answers 54.3 km, 85 min, and one breached
   test password.
+- Where now and Delhi days (DECISIONS 17): `src/server/where.ts` works it out from marks (rules pure in
+  `src/lib/where-now.ts`, states in `where-region.ts` / `state-shapes.ts`, made by
+  `scripts/make-state-shapes.mjs`, no outside request). `PageHeader` shows it on every page through
+  `WhereSlot`, which never fails the page. Never use a private programme there, and nothing of Delhi for
+  a member of the assembly (`showsDelhi`), on the server too (`where-actions.ts`).

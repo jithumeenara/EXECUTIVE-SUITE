@@ -179,3 +179,13 @@ These add to `REBUILD.md`. Where they differ, this file wins.
       globals.css) are lighter than the prototype's.
     - പ്രൊഫൈൽ: a calm, slowly moving backwater picture stands behind the photo
       (`src/components/profile-cover.tsx`), still with reduced motion.
+17. **Where now (phase 9, 25 Dec 2026).**
+    - Sources until live location comes: what was attended or is on now, trips left and arrived, legs
+      landed, a Delhi day marked by hand, and what somebody said with one tap. The latest wins; older
+      than 24 hours, on the way to another state, or a place whose state is not known reads "not known
+      now". Private programmes are never used, for the picture or for the Delhi mark.
+    - The state comes from the map position (shapes kept in the app, no request to anybody), else from
+      the words of the address or name, only when they are certain.
+    - Every office login may correct it. The sheet shows up to three unfinished works within 15 km.
+    - Delhi day in the calendar: by a programme's place, or by hand for up to 62 days at once.
+    - A member of the assembly: Delhi reads "outside Kerala", is not offered, and the server refuses it.

@@ -1,22 +1,27 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
+import { WhereSlot } from "@/components/where-slot";
 import { Icon } from "./icons";
 
 /**
  * Quiet page header: optional back button or photo on the left, the title (with an optional small
  * part such as the date), something on the right, and optional rows below (search, chips, tabs).
+ * The Kerala / Delhi picture stands at the far right of every page (REBUILD.md 9).
  */
 export function PageHeader({
   title,
   small,
   leading,
   trailing,
+  where = <WhereSlot />,
   children,
 }: {
   title: ReactNode;
   small?: ReactNode;
   leading?: ReactNode;
   trailing?: ReactNode;
+  /** Only for the sample page. */
+  where?: ReactNode;
   children?: ReactNode;
 }) {
   return (
@@ -28,6 +33,7 @@ export function PageHeader({
           {small ? <small>{small}</small> : null}
         </h1>
         {trailing}
+        {where}
       </div>
       {children}
     </header>

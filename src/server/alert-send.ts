@@ -129,7 +129,14 @@ export async function showAnswers(token: string, alertId?: string): Promise<numb
     if (!who?.active || who.telegramLink?.chatId !== r.chatId) continue;
     // Taken off the trip or the list meanwhile: the buttons go, but nothing new is told.
     if (!(await recipientsOf(prisma, r.alert)).some((x) => x.userId === r.userId && x.personId === r.personId)) {
-      await telegramCall("editMessageReplyMarkup", { chat_id: r.chatId, message_id: r.messageId, reply_markup: { inline_keyboard: [] } }, { token }).catch(() => undefined);
+      try {
+        await telegramCall("editMessageReplyMarkup", { chat_id: r.chatId, message_id: r.messageId, reply_markup: { inline_keyboard: [] } }, { token });
+      } catch (err) {
+        if (telegramDown(err) || telegramSlow(err)) {
+          await prisma.alertDelivery.updateMany({ where: { id: r.id }, data: { shownState: "open", ...(telegramSlow(err) ? { editTries: { increment: 1 } } : {}) } });
+          break;
+        }
+      }
       continue;
     }
     const reader = await readerOf(r);

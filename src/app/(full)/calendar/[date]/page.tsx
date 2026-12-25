@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { signedIn } from "@/components/page-boundary";
 import { AddButton } from "@/components/ui/add-button";
+import { DelhiDay } from "@/components/delhi-day";
 import { Icon } from "@/components/ui/icons";
 import { Timeline, TimelineItem } from "@/components/ui/timeline";
 import { getDictionary } from "@/i18n/server";
@@ -10,6 +11,10 @@ import { clock12, dayPart, dmy } from "@/i18n/format";
 import { monthOf, weekday } from "@/lib/calendar";
 import { addDaysKey, parseDateKey, todayKey } from "@/lib/time";
 import { cardsOfDay } from "@/server/programmes";
+import { WhereSlot } from "@/components/where-slot";
+import { getMember } from "@/server/member";
+import { delhiDays } from "@/server/where";
+import { showsDelhi } from "@/lib/term";
 import { cardStatusText } from "@/lib/card-words";
 
 // The full-screen day (cal-04): back to the calendar, the day before and after, the day's line.
@@ -20,7 +25,7 @@ export default signedIn(async function DayPage({ params }: PageProps<"/calendar/
   const t = await getDictionary();
   const w = t.calendar;
   const today = todayKey();
-  const cards = await cardsOfDay(date, new Date());
+  const [cards, delhi, member] = await Promise.all([cardsOfDay(date, new Date()), delhiDays(date, date), getMember()]);
   return (
     <>
       <header className="page-head day-head">
@@ -41,10 +46,11 @@ export default signedIn(async function DayPage({ params }: PageProps<"/calendar/
           <Link href={`/calendar/${addDaysKey(date, 1)}`} className="head-btn press" aria-label={w.nextDay}>
             <Icon name="next" />
           </Link>
-          <span className="head-btn" aria-hidden="true" />
+          <WhereSlot />
         </div>
       </header>
       <div className="page-body day-body">
+        {member && showsDelhi(member.post) ? <DelhiDay date={date} mark={delhi.get(date) ?? null} /> : null}
         {cards.length === 0 ? (
           <div className="empty">{w.noDay}</div>
         ) : (

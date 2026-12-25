@@ -86,6 +86,55 @@
     width: 5px;
     height: 5px;
   }
+  /* Delhi day: the small Parliament building at the corner of the date. */
+  .cal-delhi {
+    width: 16px;
+    height: 16px;
+    color: var(--delI);
+  }
+  .cal-delhi line,
+  .cal-delhi path {
+    stroke-width: 6;
+  }
+  .cal-cell .cal-delhi {
+    position: absolute;
+    top: 0;
+    left: calc(50% + 8px);
+    border-radius: 50%;
+    background: var(--del);
+    padding: 1px;
+    box-shadow: 0 0 0 2px var(--bg);
+  }
+  .delhi-day,
+  .delhi-add {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    min-height: 48px;
+    padding: 4px 6px 4px 14px;
+    margin-bottom: 12px;
+    border-radius: 14px;
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--delI);
+    background: color-mix(in srgb, var(--del) 40%, var(--bg));
+    text-align: left;
+  }
+  .delhi-add {
+    background: none;
+    border: 1px dashed var(--line);
+    color: var(--mute);
+  }
+  .delhi-day > span {
+    flex: 1;
+  }
+  .delhi-day .pic,
+  .delhi-add .pic {
+    width: 24px;
+    height: 24px;
+    flex: none;
+  }
   .cal-legend {
     display: flex;
     flex-wrap: wrap;

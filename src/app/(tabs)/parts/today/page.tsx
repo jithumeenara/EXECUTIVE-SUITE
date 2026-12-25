@@ -30,7 +30,7 @@ export default suspended(async function PartsToday({ searchParams }: PageProps<"
       <PageHeader
         title={t.today.title}
         small={`${today.date} · ${today.weekday}`}
-        trailing={<WhereNow where={{ kind: (await searchParams).where === "delhi" ? "parliament" : "kerala", place: (await searchParams).where === "delhi" ? "ന്യൂഡൽഹി" : "കൊല്ലം", when: (await getLocale()) === "ml" ? "5 മിനിറ്റ് മുമ്പ്" : "5 minutes ago", next: SAMPLE.find((x) => x.status === "next")?.title }} />}
+        where={<WhereNow where={{ states: [], near: [], delhi: false, kind: (await searchParams).where === "delhi" ? "parliament" : "kerala", place: (await searchParams).where === "delhi" ? "ന്യൂഡൽഹി" : "കൊല്ലം", when: (await getLocale()) === "ml" ? "5 മിനിറ്റ് മുമ്പ്" : "5 minutes ago", next: SAMPLE.find((x) => x.status === "next")?.title }} />}
         leading={
           <Link href="/profile" className="avatar-btn press" aria-label={t.common.profile}>
             <span className="avatar" style={{ width: 36, height: 36 }}>
