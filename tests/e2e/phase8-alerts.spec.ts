@@ -106,7 +106,7 @@ test("linking: password and a one-time code for a login, the shared phone for a 
   expect(await row(`SELECT "chatId" FROM "telegram_links" WHERE "userId" = $1`, [await user("one")])).toEqual([{ chatId: String(ONE) }]);
   expect(sent(other).filter((m) => String(m.text).includes("no longer works"))).toHaveLength(2);
   await page.goto("/settings/telegram");
-  await expect(page.getByText("Linked", { exact: true })).toBeVisible();
+  await expect(page.getByText("Connected", { exact: true })).toBeVisible();
 
   // The test message: once a minute; its button says that it reached them.
   await page.getByRole("button", { name: "Send a test message" }).dblclick();

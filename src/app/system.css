@@ -82,6 +82,12 @@
     font-size: 15px;
     font-weight: 600;
   }
+  .sys-check {
+    margin-block-end: 1.25rem;
+  }
+  .sys-stop + .form {
+    margin-block: 0.75rem 0;
+  }
   .sys-stop {
     color: var(--red) !important;
     font-weight: 600;
