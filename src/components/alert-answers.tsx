@@ -90,8 +90,13 @@ export function AlertAnswers({ items }: { items: AlertCard[] }) {
                 ))
               : open.lines.map((l, i) => <p key={i}>{l}</p>)}
             {answer}
+            {open.visits.map((v) => (
+              <Link key={v.href} href={v.href} className="btn-big btn-pri">
+                {v.label}
+              </Link>
+            ))}
             {open.kind === "leftYet" || !open.link ? null : (
-              <Link href={open.link.href} className="btn-big btn-pri">
+              <Link href={open.link.href} className={`btn-big ${open.visits.length ? "btn-sec" : "btn-pri"}`}>
                 {open.link.label}
               </Link>
             )}

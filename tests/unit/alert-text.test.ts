@@ -19,6 +19,7 @@ const FACTS: Record<SentKind, Facts> = {
   followUp: { work: evil },
   promise: { text: evil, at: evil, on: "2026-12-10", programmeId: ID, private: false },
   taskDone: { text: evil, by: evil, at: evil, on: "2026-12-10", programmeId: ID, private: false },
+  daySheet: { day: "2026-12-18", rows: JSON.stringify([{ start: "10:00", reach: "09:45", leave: "09:00", title: evil, place: evil }, { start: "14:00", reach: null, leave: null, title: null, place: null }]) },
 };
 const reader = (x: Partial<Reader> = {}): Reader => ({ honorific: null, name: evil, locale: "en", outside: false, ...x });
 const today = "2026-12-18";

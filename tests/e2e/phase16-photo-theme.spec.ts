@@ -57,7 +57,7 @@ test("a photo added with the person is shown in their login; the menu at the top
   await own.waitForURL(/\/profile\/me$/);
   await expect(own.locator("img.profile-photo:visible")).toBeVisible();
   sheet = await menu(own);
-  await expect(sheet.getByRole("link", { name: "Executive's profile" })).toBeVisible();
+  await expect(sheet.getByRole("link", { name: /^Member of (Parliament|Legislative Assembly)$/ })).toBeVisible();
   await sheet.getByRole("button", { name: "Sign out" }).click();
   await own.waitForURL(/\/login/);
   await own.goto("/settings");

@@ -388,6 +388,9 @@ model Programme {
   contactName        String?
   /// Sealed with FIELD.programmeContactPhone (src/lib/field-crypto.ts). Never logged.
   contactPhoneSealed String?
+  /// The work it is a visit to; null for every other programme.
+  workId             String?         @db.Uuid
+  work               Work?           @relation(fields: [workId], references: [id], onDelete: SetNull)
   /// Every change sends the version it showed; another version is refused as stale.
   version            Int             @default(1)
   createdById        String?
@@ -402,6 +405,7 @@ model Programme {
   @@index([startsAt])
   @@index([status])
   @@index([invitation])
+  @@index([workId])
   @@map("programmes")
 }
 
@@ -498,6 +502,8 @@ model Person {
   baseId          String?         @db.Uuid
   base            MemberBase?     @relation(fields: [baseId], references: [id], onDelete: SetNull)
   mainContact     Boolean         @default(false)
+  /// Without a login, but gets the day's schedule on Telegram every morning (Global Admin).
+  daySheet        Boolean         @default(false)
   /// Only without a login: with one the photo is on the login (user.photoKey), one for each person.
   photoKey        String?
   photoType       String?
@@ -895,6 +901,7 @@ model Work {
   moves         WorkMove[]
   todos         Todo[]
   files         WorkFile[]
+  visits        Programme[]
   plans         WorkStagePlan[]
 
   @@index([categoryId, fy])

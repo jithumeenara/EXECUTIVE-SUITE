@@ -25,8 +25,12 @@ export const appUrl = () => (process.env.BETTER_AUTH_URL ?? "http://localhost:30
 const PERSON = { select: { id: true, name: true, locale: true, active: true, telegramLink: { select: { id: true, chatId: true, refusedAt: true } } } } as const;
 const USER = { select: { id: true, name: true, locale: true, active: true, alertLabel: true, quietFrom: true, quietUntil: true, telegramLink: { select: { id: true, chatId: true, refusedAt: true } } } } as const;
 
+const OWN: ReadonlySet<string> = new Set<SentKind>(["leftYet", "daySheet", "onTheWay"]);
+/** Leaving first, then the day's schedule, the question about the works after it. */
+const rank = (kind: string) => (kind === "leftYet" ? 0 : kind === "daySheet" ? 1 : kind === "onTheWay" ? 3 : 2);
+
 /** Messages whose question is over keep their words; only these lose their buttons when settled. */
-const ASKS: ReadonlySet<string> = new Set<SentKind>(["fileStuck", "fileStill", "lastDate", "yearEnd", "workDone", "leftYet"]);
+const ASKS: ReadonlySet<string> = new Set<SentKind>(["fileStuck", "fileStill", "lastDate", "yearEnd", "workDone", "leftYet", "onTheWay"]);
 
 /** Telegram will not take messages for this chat any more: remembered, and shown to the Global Admin. */
 export const refusedChat = (chatId: string) => prisma.telegramLink.updateMany({ where: { chatId, refusedAt: null }, data: { refusedAt: new Date() } });
@@ -66,11 +70,13 @@ export async function sendAlerts(token: string, now = new Date()): Promise<{ sen
     const reader = await readerOf(list[0]);
     const now1 = list.filter((r) => AT_ONCE.has(r.alert.kind as SentKind));
     // Many at one time (the first day of a new installation) become one list, not a flood.
-    const flood = now1.filter((r) => r.alert.kind !== "leftYet").length > SEPARATE;
-    const once = flood ? now1.filter((r) => r.alert.kind === "leftYet") : now1;
+    // The question before leaving, the day's schedule and the works on the way are never lines of a list.
+    const own = (r: (typeof rows)[number]) => OWN.has(r.alert.kind);
+    const flood = now1.filter((r) => !own(r)).length > SEPARATE;
+    const once = flood ? now1.filter(own) : now1;
     const morning = list.filter((r) => !once.includes(r));
     // Two or more of the rest become one message.
-    const groups = [...once.sort((a, b) => Number(b.alert.kind === "leftYet") - Number(a.alert.kind === "leftYet")).map((r) => [r]), ...(morning.length ? [morning.slice(0, 20)] : [])].slice(0, PER_CHAT);
+    const groups = [...once.sort((a, b) => rank(a.alert.kind) - rank(b.alert.kind)).map((r) => [r]), ...(morning.length ? [morning.slice(0, 20)] : [])].slice(0, PER_CHAT);
     for (const group of groups) {
       const ids: string[] = [];
       for (const r of group) {

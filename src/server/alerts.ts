@@ -13,6 +13,7 @@ import { loginId, personId, type Doer } from "@/server/alert-settle";
 import { audit } from "@/server/audit";
 import { activeFunds, electionPeriods, fundOverview, toMoves } from "@/server/funds";
 import { getMember } from "@/server/member";
+import { dueDaySheet } from "@/server/day-sheet";
 import { dueOnTheWay, peopleOnTheWay } from "@/server/on-the-way";
 import { getSetting } from "@/server/system-settings";
 import { markTripIn } from "@/server/trip-marks";
@@ -160,6 +161,14 @@ export async function refreshAlerts(now: Date): Promise<{ made: number; closed: 
     wayKnown = false;
     console.error("Works on the way not read:", err instanceof Error ? err.message : err);
   }
+  let sheetKnown = true;
+  try {
+    const sheet = await dueDaySheet(now);
+    if (sheet) due.push(sheet);
+  } catch (err) {
+    sheetKnown = false;
+    console.error("The day's schedule not read:", err instanceof Error ? err.message : err);
+  }
   const open = await prisma.alert.findMany({ where: { state: "open" }, select: { id: true, key: true, kind: true, facts: true, sendFrom: true, expiresAt: true } });
   const asked = new Set(open.map((a) => truthOf(a.key)));
   let made = 0;
@@ -175,7 +184,7 @@ export async function refreshAlerts(now: Date): Promise<{ made: number; closed: 
   const still = truths(due);
   let closed = 0;
   for (const a of open) {
-    if (a.kind === "onTheWay" && !wayKnown && a.expiresAt > now) continue;
+    if (((a.kind === "onTheWay" && !wayKnown) || (a.kind === "daySheet" && !sheetKnown)) && a.expiresAt > now) continue;
     const d = still.get(truthOf(a.key));
     if (!d || a.expiresAt <= now) {
       closed += (await prisma.alert.updateMany({ where: { id: a.id, state: "open" }, data: { state: "closed", answeredAt: now } })).count;
@@ -244,6 +253,8 @@ export async function recipientsOf(db: Tx, a: AlertRow): Promise<Recipient[]> {
     const from = a.kind === "fileStill" && to.pa && pas.length > 0 ? at(addDaysKey(istDateKey(a.sendFrom), 1), MORNING) : a.sendFrom;
     for (const u of logins) if (u.alertLabel === "executive") add({ userId: u.id }, from);
   }
+  // Whoever else the Global Admin ticked for the day's schedule.
+  if (a.kind === "daySheet") for (const p of await people({ active: true, daySheet: true })) addPerson(p);
   if (to.along || to.driver) {
     if (a.programmeId) {
       const t = await db.trip.findUnique({ where: { programmeId: a.programmeId }, select: { driverId: true, people: { select: { personId: true } } } });
@@ -362,7 +373,7 @@ export async function answerAlert(d: Doer, alertId: string, answer: AlertAnswer,
       action: `alert.${answer.type}`,
       entityType: a.programmeId ? "programme" : a.workId ? "work" : a.fundId ? "fund" : "alert",
       entityId: a.programmeId ?? a.workId ?? a.fundId ?? a.id,
-      summary: `${a.kind === "leftYet" ? "Left yet?" : a.kind === "fileStill" ? "File still not moved" : a.kind === "lastDate" ? "Date near" : a.kind === "yearEnd" ? "Year ending" : "Work finished"}: ${what}`,
+      summary: `${a.kind === "leftYet" ? "Left yet?" : a.kind === "fileStill" ? "File still not moved" : a.kind === "lastDate" ? "Date near" : a.kind === "yearEnd" ? "Year ending" : a.kind === "onTheWay" ? "Works on the way" : "Work finished"}: ${what}`,
       after: { answer: answer.type, ...(next ? { askAgain: next.toISOString() } : {}) },
     });
     return true;
@@ -377,7 +388,7 @@ export async function answerAlert(d: Doer, alertId: string, answer: AlertAnswer,
 
 /** The open alerts for ഇന്ന് (every login sees the same). */
 export async function openAlerts(now: Date) {
-  const rows = await prisma.alert.findMany({ where: { state: "open", sendFrom: { lte: now }, expiresAt: { gt: now }, kind: { notIn: ["weekly", "promise", "taskDone"] } }, orderBy: { sendFrom: "asc" }, take: 30, select: { id: true, kind: true, programmeId: true, workId: true, fundId: true, facts: true } });
+  const rows = await prisma.alert.findMany({ where: { state: "open", sendFrom: { lte: now }, expiresAt: { gt: now }, kind: { notIn: ["weekly", "promise", "taskDone", "daySheet"] } }, orderBy: { sendFrom: "asc" }, take: 30, select: { id: true, kind: true, programmeId: true, workId: true, fundId: true, facts: true } });
   const known = rows.flatMap((r) => (isSentKind(r.kind) ? [{ ...r, kind: r.kind as SentKind, facts: factsOf(r.facts) }] : []));
   // What cannot wait stands first.
   return known.sort((a, b) => Number(b.kind === "leftYet") - Number(a.kind === "leftYet") || Number(AT_ONCE.has(b.kind)) - Number(AT_ONCE.has(a.kind)));

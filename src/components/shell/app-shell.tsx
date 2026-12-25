@@ -7,6 +7,7 @@ import { LanguageProvider } from "@/i18n/client";
 import { dictionaryFor, wordsFor, getLocale } from "@/i18n/server";
 import { getCurrentUser } from "@/lib/authz";
 import { clientWords } from "@/lib/client-words";
+import { withTitle } from "@/lib/member-title";
 import { houseOf } from "@/lib/term";
 import { getMember } from "@/server/member";
 
@@ -24,7 +25,7 @@ export function AppShell({ children, full = false }: { children: ReactNode; full
 
 async function Shell({ children, full }: { children: ReactNode; full: boolean }) {
   const [locale, user] = await Promise.all([getLocale(), getCurrentUser()]);
-  const words = user ? await wordsFor(locale) : dictionaryFor(locale);
+  const words = user ? withTitle(await wordsFor(locale), await getMember()) : dictionaryFor(locale);
   return (
     <LanguageProvider locale={locale} t={clientWords(words, user?.role ?? null)}>
       <div lang={locale} className={full ? "with-nav is-full" : "with-nav"}>

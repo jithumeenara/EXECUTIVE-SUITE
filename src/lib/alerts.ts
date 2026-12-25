@@ -1,11 +1,13 @@
-// The ten alerts and who receives them (REBUILD.md section 7). Pure.
+// The eleven alerts and who receives them (REBUILD.md section 7). Pure.
 // Only the Global Admin changes the recipients. "Executive" and "PA" are delivery labels on a
 // person, never extra rights.
 
-export const ALERT_KEYS = ["fileStuck", "fileStill", "lastDate", "fundUsed", "yearEnd", "workDone", "weekly", "onTheWay", "leftYet", "taskDone"] as const;
+export const ALERT_KEYS = ["fileStuck", "fileStill", "lastDate", "fundUsed", "yearEnd", "workDone", "weekly", "onTheWay", "leftYet", "taskDone", "daySheet"] as const;
 export type AlertKey = (typeof ALERT_KEYS)[number];
 
 export const AUDIENCES = ["executive", "pa", "along", "driver"] as const;
+/** The day's schedule goes to these two and to people ticked by name. */
+export const SHEET_AUDIENCES = ["executive", "pa"] as const;
 export type Audience = (typeof AUDIENCES)[number];
 export type Recipients = Record<Audience, boolean>;
 
@@ -22,6 +24,7 @@ export const DEFAULT_RECIPIENTS: Record<AlertKey, Recipients> = {
   onTheWay: BOTH,
   leftYet: { executive: true, pa: true, along: true, driver: true },
   taskDone: BOTH,
+  daySheet: BOTH,
 };
 
 export const isAlertKey = (v: unknown): v is AlertKey => typeof v === "string" && (ALERT_KEYS as readonly string[]).includes(v);
@@ -34,13 +37,13 @@ export function recipientsFor(key: AlertKey, saved?: Recipients | null): Recipie
 
 // ---- What is sent (phase 8) ----
 
-/** The ten alerts, and two reminders that go to one person or the PAs. */
+/** The eleven alerts, and two reminders that go to one person or the PAs. */
 export const SENT_KINDS = [...ALERT_KEYS, "followUp", "promise"] as const;
 export type SentKind = (typeof SENT_KINDS)[number];
 export const isSentKind = (v: unknown): v is SentKind => typeof v === "string" && (SENT_KINDS as readonly string[]).includes(v);
 
 /** Sent at once; the rest join the one morning message. */
-export const AT_ONCE: ReadonlySet<SentKind> = new Set(["fileStuck", "lastDate", "fundUsed", "leftYet", "promise", "taskDone"]);
+export const AT_ONCE: ReadonlySet<SentKind> = new Set(["fileStuck", "lastDate", "fundUsed", "leftYet", "promise", "taskDone", "daySheet", "onTheWay"]);
 /** Also sent as the app's own web push. */
 export const PUSHED: ReadonlySet<SentKind> = new Set(["fileStuck", "lastDate", "leftYet"]);
 /** The morning message, and the first time of a day that anything counted in days is sent (IST). */
@@ -71,7 +74,7 @@ export function mayAnswer(kind: SentKind, a: AlertAnswer): boolean {
     case "pa":
       return kind === "fileStill";
     case "no":
-      return kind === "workDone";
+      return kind === "workDone" || kind === "onTheWay";
     case "later": {
       const q = QUICK[kind];
       return !!q && Number.isInteger(a.value) && a.value >= 1 && a.value <= (q.unit === "minutes" ? 720 : 365);

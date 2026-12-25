@@ -165,8 +165,11 @@ export async function saveProgramme(_: ActionState, form: FormData): Promise<Act
           after: { ...diff.after, ...(placeMoved ? { position: "changed" } : {}), ...(phoneChanged ? { phone: "changed" } : {}), ...(descChanged ? { description: v.description ? "…" : null } : {}), ...(file.file ? { file: "added" } : {}) } as never,
         });
       } else {
+        // A stop at one of our works: only a work that is there.
+        const workId = str(form, "workId");
+        const work = !asInvitation && isUuid(workId) ? await tx.work.findFirst({ where: { id: workId, removedAt: null }, select: { id: true } }) : null;
         const row = await tx.programme.create({
-          data: { ...data, invitation: asInvitation ? "open" : null, invitedBy: asInvitation ? invitedBy : null, createdById: user.id },
+          data: { ...data, workId: work?.id ?? null, invitation: asInvitation ? "open" : null, invitedBy: asInvitation ? invitedBy : null, createdById: user.id },
           select: { id: true },
         });
         rowId = row.id;

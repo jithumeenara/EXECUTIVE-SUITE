@@ -1,0 +1,117 @@
+// The whole schedule of a day or a month as one Telegram message, and reading what somebody asks
+// for in words ("schedule", "ഷെഡ്യൂൾ", "25/12/2026"). Pure. A private programme is only "not free".
+import { alertWords } from "@/i18n/alert-messages";
+import { clockWords, dmy, fmt } from "@/i18n/format";
+import type { Locale } from "@/i18n/locale";
+import { b, esc } from "./tg-html";
+import { addDaysKey, parseDateKey } from "./time";
+
+export interface SheetRow {
+  /** "HH:MM", IST. */
+  start: string;
+  reach: string | null;
+  /** When to leave for it; null when that is not known. */
+  leave: string | null;
+  /** null: a private programme. */
+  title: string | null;
+  place: string | null;
+}
+
+/** The time the sheet goes out when nothing else is set (IST). */
+export const SHEET_TIME = "07:00";
+export const readSheetTime = (v: string | null | undefined): string => (v && /^([01]\d|2[0-3]):[0-5]\d$/.test(v) ? v : SHEET_TIME);
+
+const one = (s: string, max = 160) => {
+  const x = s.replace(/\s+/g, " ").trim();
+  return x.length > max ? `${x.slice(0, max - 1)}…` : x;
+};
+
+/** The rows as an alert keeps them: one text, so that a change is seen at once. */
+export const packRows = (rows: readonly SheetRow[]) => JSON.stringify(rows);
+export function unpackRows(v: unknown): SheetRow[] {
+  if (typeof v !== "string") return [];
+  try {
+    const x: unknown = JSON.parse(v);
+    return Array.isArray(x) ? (x as SheetRow[]).filter((r) => r && typeof r.start === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+const weekday = (day: string, locale: Locale) => new Intl.DateTimeFormat(locale === "ml" ? "ml-IN" : "en-IN", { weekday: "long", timeZone: "UTC" }).format(new Date(`${day}T00:00:00Z`));
+export const dayTitle = (day: string, locale: Locale) => `${dmy(day)}, ${weekday(day, locale)}`;
+
+/** More on one day than a message holds: the rest is in the app. */
+const DAY_MOST = 12;
+
+/** The lines of one day (HTML, escaped). `outside`: somebody without a login, who hears nothing of a private programme. */
+export function sheetLines(rows: readonly SheetRow[], locale: Locale, outside: boolean): string[] {
+  const w = alertWords(locale).sheet;
+  const shown = outside ? rows.filter((r) => r.title !== null) : rows;
+  if (!shown.length) return [esc(w.none)];
+  const most = shown.slice(0, DAY_MOST);
+  return [
+    ...most.flatMap((r, i) => {
+    const what = r.title === null ? w.private : [one(r.title), r.place ? one(r.place, 100) : null].filter(Boolean).join(" · ");
+    const times = [r.reach && r.reach !== r.start ? fmt(w.reach, { time: clockWords(r.reach) }) : null, r.leave ? fmt(w.leave, { time: clockWords(r.leave) }) : null].filter(Boolean).join(" · ");
+    return [`${i ? "\n" : ""}${clockWords(r.start)}  ${esc(what)}`, ...(times ? [esc(times)] : [])];
+    }),
+    ...(shown.length > most.length ? ["", esc(w.rest)] : []),
+  ];
+}
+
+/** One day, asked for in the chat. */
+export const dayText = (day: string, rows: readonly SheetRow[], locale: Locale, outside: boolean) => [b(dayTitle(day, locale)), "", ...sheetLines(rows, locale, outside)].join("\n");
+
+const PART = 3500;
+const PARTS = 6;
+/** A month: only the days with something on them, in as many messages as Telegram needs. */
+export function monthText(month: string, days: readonly { day: string; rows: readonly SheetRow[] }[], locale: Locale): string[] {
+  const w = alertWords(locale).sheet;
+  const busy = days.filter((d) => d.rows.length);
+  const head = b(fmt(w.month, { month: `${month.slice(5)}/${month.slice(0, 4)}` }));
+  if (!busy.length) return [`${head}\n\n${esc(w.monthNone)}`];
+  const out: string[] = [];
+  let text = head;
+  for (const d of busy) {
+    const block = [b(dayTitle(d.day, locale)), ...d.rows.map((r) => `${clockWords(r.start)}  ${esc(r.title === null ? w.private : [one(r.title, 100), r.place ? one(r.place, 60) : null].filter(Boolean).join(" · "))}`)];
+    let first = true;
+    for (const l of block) {
+      const sep = first ? "\n\n" : "\n";
+      if (text.length + l.length + sep.length > PART) {
+        out.push(text);
+        text = l;
+      } else text += `${sep}${l}`;
+      first = false;
+    }
+  }
+  out.push(text);
+  return out.length > PARTS ? [...out.slice(0, PARTS), esc(w.rest)] : out;
+}
+
+export type Asked = { type: "ask" } | { type: "day"; day: string } | { type: "badDate" } | null;
+
+const SCHEDULE = /^\/?(schedule|schedules|shedule|schedul|programme|programmes|program|programs|ഷെഡ്യൂൾ|ഷെഡ്യൂള്‍|ഷെഡ്യൂള്|ഷെഡ്യൂളുകൾ|പരിപാടി|പരിപാടികൾ|പരിപാടികള്‍)(@\w+)?[?.!]*$/iu;
+const TODAY = /^\/?(today|ഇന്ന്|ഇന്നത്തെ ഷെഡ്യൂൾ|today'?s schedule)[?.!]*$/iu;
+const TOMORROW = /^\/?(tomorrow|നാളെ|നാളത്തെ ഷെഡ്യൂൾ|tomorrow'?s schedule)[?.!]*$/iu;
+
+/** What a plain message asks for; null when it is not about the schedule. */
+export function readAsked(raw: string, today: string): Asked {
+  if (raw.length > 60) return null;
+  const text = raw
+    .normalize("NFC")
+    .replace(/[​‌﻿]/g, "")
+    .replace(/[൦-൯]/g, (c) => String(c.charCodeAt(0) - 0x0d66))
+    .replace(/\s+/g, " ")
+    .trim();
+  if (SCHEDULE.test(text)) return { type: "ask" };
+  if (TODAY.test(text)) return { type: "day", day: today };
+  if (TOMORROW.test(text)) return { type: "day", day: addDaysKey(today, 1) };
+  // 25/12/2026, 25-12-26, 25.12, or 2026-12-25.
+  const iso = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(text);
+  const own = /^(\d{1,2})\s?[/.-]\s?(\d{1,2})(?:\s?[/.-]\s?(\d{4}|\d{2}))?$/.exec(text);
+  if (!iso && !own) return null;
+  const [y, m, d] = iso ? [iso[1], iso[2], iso[3]] : [own![3] ? (own![3].length === 2 ? `20${own![3]}` : own![3]) : today.slice(0, 4), own![2], own![1]];
+  const key = `${y}-${m.padStart(2, "0")}-${d.padStart(2, "0")}`;
+  return parseDateKey(key) && Number(y) >= 2000 && Number(y) <= 2100 ? { type: "day", day: key } : { type: "badDate" };
+}

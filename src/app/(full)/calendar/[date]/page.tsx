@@ -8,6 +8,8 @@ import { signedIn } from "@/components/page-boundary";
 import { AddButton } from "@/components/ui/add-button";
 import { NearWorks } from "@/components/near-works";
 import { orNone, worksOfDay } from "@/server/on-the-way";
+import { visitedOn } from "@/server/visits";
+import { prisma } from "@/lib/db";
 import { DelhiContact } from "@/components/delhi-contact";
 import { DelhiDay } from "@/components/delhi-day";
 import { SpotIcon } from "@/components/where-now";
@@ -38,7 +40,7 @@ export default signedIn(async function DayPage({ params }: PageProps<"/calendar/
   const clock = (hhmm: string) => clockWords(hhmm);
   const w = t.calendar;
   const today = todayKey();
-  const [ways, startStay, stay, cards, states, member, way] = await Promise.all([dayWays(date), stayOf(nightBefore(date)), stayOf(date), cardsOfDay(date, new Date()), dayStates(date, date), getMember(), date >= today ? orNone(worksOfDay(date)) : null]);
+  const [ways, startStay, stay, cards, states, member, way] = await Promise.all([dayWays(date), stayOf(nightBefore(date)), stayOf(date), cardsOfDay(date, new Date()), dayStates(date, date), getMember(), date >= today ? orNone(visitedOn(prisma, date).then((v) => worksOfDay(date, undefined, v))) : null]);
   const state = states.get(date);
   return (
     <>
@@ -98,7 +100,7 @@ export default signedIn(async function DayPage({ params }: PageProps<"/calendar/
           </Timeline>
         )}
         {stay ? <StayRow key={`n${stay.night}${stay.version}`} stay={stayProps(stay)} as="stay" /> : null}
-        {way?.works.length ? <NearWorks title={t.nearWorks.day} works={way.works} more={way.more} /> : null}
+        {way?.works.length ? <NearWorks title={t.nearWorks.day} works={way.works} more={way.more} day={date} /> : null}
       </div>
       <AddButton href={`/programmes/new?date=${date}&back=/calendar/${date}`} label={t.common.addProgramme} />
     </>

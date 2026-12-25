@@ -4,21 +4,29 @@ import { IconTile } from "@/components/ui/icons";
 import { ListBox, ListRow } from "@/components/ui/list-box";
 import { BackLink, Note, PageBody, PageHeader, SectionTitle } from "@/components/ui/page";
 import { getDictionary } from "@/i18n/server";
-import { ALERT_KEYS, AUDIENCES } from "@/lib/alerts";
+import { ALERT_KEYS, AUDIENCES, SHEET_AUDIENCES } from "@/lib/alerts";
 import { allRecipients } from "@/server/alert-recipients";
 import { prisma } from "@/lib/db";
 import { LIMIT_KEYS, usualLimit } from "@/server/alerts";
 import { getMember } from "@/server/member";
 import { unreached } from "@/server/telegram/settings";
+import { sheetTime } from "@/server/day-sheet";
+import { withTitle } from "@/lib/member-title";
 import { LimitsForm } from "./limits";
+import { SheetForm } from "./sheet-form";
 import { RecipientSwitch } from "./switch";
 
 // Who gets which alert (fund-19). Global Admin only: "not found" for every other login, and the
 // action refuses them too (authorize("alerts")).
 export default signedIn(async function AlertsPage() {
-  const t = await getDictionary();
+  const t = withTitle(await getDictionary(), await getMember());
   const w = t.alertsPage;
   const [all, missing, member, saved] = await Promise.all([allRecipients(), unreached(), getMember(), prisma.systemSetting.findMany({ where: { key: { in: LIMIT_KEYS.map((k) => `alerts.${k}`) } }, select: { key: true, value: true } })]);
+  // A login that is the member's or a PA's is chosen by the two switches; everybody else one by one.
+  const [time, others] = await Promise.all([
+    sheetTime(),
+    prisma.person.findMany({ where: { active: true, OR: [{ userId: null }, { user: { alertLabel: "none", active: true } }] }, orderBy: { name: "asc" }, select: { id: true, name: true, daySheet: true } }),
+  ]);
   const limits = LIMIT_KEYS.map((key) => ({ key, value: saved.find((s) => s.key === `alerts.${key}`)?.value ?? "", usual: usualLimit(key, member?.post ?? "MLA") }));
   return (
     <>
@@ -33,13 +41,17 @@ export default signedIn(async function AlertsPage() {
                 {w.names[key]}
               </h3>
               <div className="pick-grid">
-                {AUDIENCES.map((who) => (
+                {(key === "daySheet" ? SHEET_AUDIENCES : AUDIENCES).map((who) => (
                   <RecipientSwitch key={who} alert={key} who={who} on={all[key][who]} label={w.audiences[who]} />
                 ))}
               </div>
             </section>
           ))}
         </div>
+
+        <SectionTitle icon="calendar">{w.sheetTitle}</SectionTitle>
+        <Note>{w.sheetNote}</Note>
+        <SheetForm key={`${time} ${others.map((p) => (p.daySheet ? p.id : "")).join()}`} time={time} people={others} />
 
         {missing.length ? (
           <>

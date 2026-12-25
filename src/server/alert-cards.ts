@@ -1,5 +1,6 @@
 import "server-only";
 import { alertWords } from "@/i18n/alert-messages";
+import { fmt } from "@/i18n/format";
 import type { Locale } from "@/i18n/locale";
 import { alertText, alertTitle, daysWords, minutesWords, type Reader } from "@/lib/alert-text";
 import type { Facts } from "@/lib/alert-due";
@@ -20,6 +21,8 @@ export interface AlertCard {
   link: { href: string; label: string } | null;
   /** The answers besides a later time. */
   answers: { type: "left" | "call" | "pa" | "no"; label: string }[];
+  /** Works on the way: a stop at each can be added to the day. */
+  visits: { href: string; label: string }[];
   later: { unit: "minutes" | "days"; values: { n: number; label: string }[] } | null;
 }
 
@@ -63,7 +66,9 @@ export async function alertCards(now: Date, reader: Reader): Promise<AlertCard[]
         ...(a.kind === "leftYet" ? [{ type: "left" as const, label: w.buttons.left }] : []),
         ...(a.kind === "fileStill" ? [{ type: "call" as const, label: w.buttons.call }, { type: "pa" as const, label: w.buttons.pa }] : []),
         ...(a.kind === "workDone" ? [{ type: "no" as const, label: w.buttons.no }] : []),
+        ...(a.kind === "onTheWay" ? [{ type: "no" as const, label: w.buttons.noVisit }] : []),
       ],
+      visits: a.kind === "onTheWay" ? readWayFacts(a.facts).map((x, i, all) => ({ href: `/programmes/new?visit=${x.id}&date=${String(a.facts.day)}`, label: all.length === 1 ? w.buttons.visit : fmt(w.buttons.visitOf, { n: i + 1, work: x.name }) })) : [],
       later: quick ? { unit: quick.unit, values: quick.values.map((n) => ({ n, label: quick.unit === "minutes" ? minutesWords(n, w) : daysWords(n, w) })) } : null,
     };
   });

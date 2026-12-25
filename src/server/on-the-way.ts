@@ -4,6 +4,7 @@ import { at, type Due } from "@/lib/alert-due";
 import { MORNING } from "@/lib/alerts";
 import { dueAt } from "@/lib/programme-rules";
 import { startOf } from "@/server/stays";
+import { visitedOn } from "@/server/visits";
 import { prisma } from "@/lib/db";
 import { istDayRange } from "@/lib/time";
 import { haversineKm, type Point } from "@/lib/travel-estimate";
@@ -38,7 +39,7 @@ export async function waySettings(): Promise<WaySettings> {
 }
 
 /** Works within the distance of these ways (each a list of places in time order), nearest first. */
-async function near(ways: readonly (readonly Point[])[], s: WaySettings, limit: number): Promise<{ works: NearWork[]; more: number }> {
+async function near(ways: readonly (readonly Point[])[], s: WaySettings, limit: number, without: ReadonlySet<string> = new Set()): Promise<{ works: NearWork[]; more: number }> {
   const points = ways.flat();
   if (!points.length) return { works: [], more: 0 };
   const lats = points.map((p) => p.latitude);
@@ -49,6 +50,7 @@ async function near(ways: readonly (readonly Point[])[], s: WaySettings, limit: 
   const dLng = dLat / Math.cos((widest * Math.PI) / 180);
   const rows = await prisma.work.findMany({
     where: {
+      ...(without.size ? { id: { notIn: [...without] } } : {}),
       removedAt: null,
       category: { fund: { active: true } },
       latitude: { gte: Math.min(...lats) - dLat, lte: Math.max(...lats) + dLat },
@@ -139,9 +141,9 @@ async function wayOfDay(day: string): Promise<{ ways: Point[][]; travel: boolean
 }
 
 /** The works on the way of a day; empty when it is not a day of travel. */
-export async function worksOfDay(day: string, limit = NEAR_LIMIT) {
+export async function worksOfDay(day: string, limit = NEAR_LIMIT, without?: ReadonlySet<string>) {
   const { ways, travel } = await wayOfDay(day);
-  return travel ? near(ways, await waySettings(), limit) : { works: [], more: 0 };
+  return travel ? near(ways, await waySettings(), limit, without) : { works: [], more: 0 };
 }
 
 /** The people of that day's trips; a private programme's trip counts for nobody. */
@@ -157,7 +159,8 @@ export async function peopleOnTheWay(db: Pick<typeof prisma, "trip">, day: strin
  */
 export async function dueOnTheWay(day: string, now: Date): Promise<Due | null> {
   if (now < at(day, MORNING) || now >= at(day, "20:00")) return null;
-  const { works, more } = await worksOfDay(day, MESSAGE_LIMIT);
+  // A work somebody has added to the day's programmes is not asked about any more.
+  const { works, more } = await worksOfDay(day, MESSAGE_LIMIT, await visitedOn(prisma, day));
   if (!works.length) return null;
   return { key: onTheWayKey(day), kind: "onTheWay", facts: wayFacts(day, works, more), sendFrom: at(day, MORNING), expiresAt: at(day, "20:00"), fresh: now < at(day, "12:00") };
 }

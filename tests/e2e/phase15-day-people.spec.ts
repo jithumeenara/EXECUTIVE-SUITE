@@ -129,7 +129,7 @@ test("one form: staff, a guest until a day, a temporary login; it ends by itself
   await ga.getByRole("link", { name: "Add a person" }).filter({ visible: true }).click();
   await ga.getByLabel("Name", { exact: true }).fill(name);
   await expect(ga.getByLabel("Designation")).toHaveCount(0);
-  await ga.getByLabel("Executive's staff").check();
+  await ga.getByLabel("Member's staff").check();
   await ga.getByLabel("Designation").fill("Private Secretary");
   await ga.getByLabel("Drives a vehicle").check();
   await ga.getByLabel(/^Guest/).check();
@@ -143,7 +143,7 @@ test("one form: staff, a guest until a day, a temporary login; it ends by itself
   await ga.getByRole("button", { name: "Add a person" }).dblclick();
   await ga.waitForURL(/\/settings\/people$/);
   const row = ga.getByRole("link", { name: new RegExp(name) });
-  await expect(row).toContainText("Private Secretary · Driver · Executive's staff · Guest until");
+  await expect(row).toContainText("Private Secretary · Driver · Member's staff · Guest until");
   await expect(row).toContainText("Login");
   const p = (await one<{ id: string; userId: string }>(`SELECT "id", "userId" FROM "people" WHERE "name" = $1`, [name]))!;
   expect((await one(`SELECT "untilDay"::text AS d, "role" FROM "user" WHERE "id" = $1`, [p.userId]))!).toEqual({ d: ist(3), role: "office" });

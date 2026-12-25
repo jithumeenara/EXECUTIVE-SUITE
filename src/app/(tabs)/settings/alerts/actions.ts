@@ -2,7 +2,10 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { DEFAULT_RECIPIENTS, ALERT_KEYS, AUDIENCES } from "@/lib/alerts";
+import { DEFAULT_RECIPIENTS, ALERT_KEYS, AUDIENCES, SHEET_AUDIENCES } from "@/lib/alerts";
+import { readClock } from "@/i18n/format";
+import { readSheetTime } from "@/lib/day-sheet";
+import { isUuid } from "@/lib/ids";
 import { done, refuse, type ActionResult, type ActionState } from "@/lib/action-result";
 import { actorOf, authorize } from "@/lib/authz";
 import { prisma } from "@/lib/db";
@@ -25,6 +28,7 @@ export async function setRecipient(_: ActionState, form: FormData): Promise<Acti
     const p = Input.safeParse(Object.fromEntries(form));
     if (!p.success) return refuse("invalid");
     const { alert, who } = p.data;
+    if (alert === "daySheet" && !(SHEET_AUDIENCES as readonly string[]).includes(who)) return refuse("invalid");
     const on = p.data.on === "1";
     const result = await prisma.$transaction(async (tx) => {
       const d = DEFAULT_RECIPIENTS[alert];
@@ -44,6 +48,46 @@ export async function setRecipient(_: ActionState, form: FormData): Promise<Acti
         after: { [who]: on },
       });
       return done();
+    });
+    revalidatePath("/settings/alerts");
+    return result;
+  });
+}
+
+const Shown = z.array(z.string().regex(/^[0-9a-f-]{36}:[01]$/)).max(1000);
+
+/** The time of the day's schedule, and the people ticked for it. Only what was changed is written. */
+export async function saveSheet(_: ActionState, form: FormData): Promise<ActionResult> {
+  return guarded(async () => {
+    const user = await authorize("alerts");
+    const time = readClock(String(form.get("sheetTime") ?? ""));
+    if (!time) return refuse("timeMissing", ["sheetTime"]);
+    const shown = Shown.safeParse(form.getAll("shown"));
+    if (!shown.success) return refuse("invalid");
+    const ticked = new Set(form.getAll("person").map(String));
+    const changed = shown.data.map((s) => ({ id: s.slice(0, 36), was: s.endsWith("1"), on: ticked.has(s.slice(0, 36)) })).filter((x) => x.was !== x.on);
+    if (changed.some((x) => !isUuid(x.id))) return refuse("invalid");
+    const result = await prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('system:alerts.limits'))`;
+      const key = "alerts.sheetTime";
+      const now = readSheetTime((await tx.systemSetting.findUnique({ where: { key }, select: { value: true } }))?.value);
+      if (time !== now && form.get("timeWas") !== now) return refuse("stale");
+      const rows = changed.length ? await tx.$queryRaw<{ id: string; name: string; active: boolean; daySheet: boolean }[]>`SELECT "id", "name", "active", "daySheet" FROM "people" WHERE "id" = ANY(${changed.map((x) => x.id)}::uuid[]) ORDER BY "id" FOR UPDATE` : [];
+      const next = changed.filter((x) => rows.find((r) => r.id === x.id)?.daySheet !== x.on);
+      if (next.some((x) => !rows.find((r) => r.id === x.id)?.active)) return refuse("stale");
+      if (time === now && !next.length) return done("saved");
+      if (time !== now) await tx.systemSetting.upsert({ where: { key }, create: { key, value: time, updatedById: user.id }, update: { value: time, updatedById: user.id } });
+      for (const x of next) await tx.person.update({ where: { id: x.id }, data: { daySheet: x.on, version: { increment: 1 } } });
+      const name = (id: string) => rows.find((r) => r.id === id)!.name;
+      await audit(tx, actorOf(user), "app", {
+        action: "alerts.sheet",
+        entityType: "setting",
+        entityId: key,
+        summary: `The day's schedule: ${[...(time !== now ? [`at ${time}`] : []), ...next.map((x) => `${name(x.id)} ${x.on ? "on" : "off"}`)].join(", ")}`,
+        before: { time: now, people: next.filter((x) => !x.on).map((x) => x.id) },
+        after: { time, people: next.filter((x) => x.on).map((x) => x.id) },
+      });
+      return done("saved");
     });
     revalidatePath("/settings/alerts");
     return result;

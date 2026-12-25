@@ -63,7 +63,7 @@ function Description({ value }: { value: string }) {
 const send = withFile(saveProgramme);
 
 /** The programme form (cal-07): kind, name, date, official start and the asked time, place, contact, description, file. */
-export function ProgrammeForm({ values, kinds, invitation = false }: { values: FormValues; kinds: string[]; invitation?: boolean }) {
+export function ProgrammeForm({ values, kinds, invitation = false, workId }: { values: FormValues; kinds: string[]; invitation?: boolean; /** A stop at this work of ours. */ workId?: string }) {
   const t = useT();
   const w = t.prog;
   const editing = !!values.id;
@@ -86,6 +86,7 @@ export function ProgrammeForm({ values, kinds, invitation = false }: { values: F
         </>
       ) : null}
       {invitation ? <input type="hidden" name="mode" value="invitation" /> : null}
+      {workId ? <input type="hidden" name="workId" value={workId} /> : null}
       <Kinds value={values.kind} kinds={kinds} />
       <Field label={w.title} htmlFor="title">
         <TextInput name="title" defaultValue={values.title} autoComplete="off" maxLength={200} required />

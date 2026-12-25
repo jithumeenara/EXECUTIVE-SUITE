@@ -45,14 +45,14 @@ function Tick({ name, label, hint, checked, onChange }: { name: string; label: s
 }
 
 /** One form for everybody (DECISIONS 36): what is ticked opens its own fields. `mayLogin`: the Global Admin, when adding. */
-export function PersonForm({ person, mayLogin = false, executiveTaken = false, today, bases }: { person?: PersonValues; /** The homes and offices, to choose where they work. */ bases: { id: string; name: string }[]; mayLogin?: boolean; executiveTaken?: boolean; today: string }) {
+export function PersonForm({ person, mayLogin = false, executiveTaken = false, today, bases, forMember }: { person?: PersonValues; /** The member's name: the form adds their own login and asks nothing else. */ forMember?: string; /** The homes and offices, to choose where they work. */ bases: { id: string; name: string }[]; mayLogin?: boolean; executiveTaken?: boolean; today: string }) {
   const t = useT();
   const w = t.people;
   const photoOf = t.profile.photoLater;
   const [drives, setDrives] = useState(person?.drives ?? false);
   const [own, setOwn] = useState(person?.ownStaff ?? false);
   const [standIn, setStandIn] = useState(person?.standIn ?? false);
-  const [login, setLogin] = useState(false);
+  const [login, setLogin] = useState(!!forMember);
   const [base, setBase] = useState(person?.base ?? "");
   const [main, setMain] = useState(person?.mainContact ?? false);
   return (
@@ -65,7 +65,7 @@ export function PersonForm({ person, mayLogin = false, executiveTaken = false, t
         </>
       ) : null}
       <Field label={w.name} htmlFor="name">
-        <TextInput name="name" defaultValue={person?.name} maxLength={120} autoComplete="off" required />
+        <TextInput name="name" defaultValue={person?.name ?? forMember} maxLength={120} autoComplete="off" required />
       </Field>
       <Field label={w.phone} htmlFor="phone" hint={w.phoneHint}>
         <TextInput name="phone" type="tel" inputMode="tel" defaultValue={person?.phone} maxLength={20} autoComplete="off" hint />
@@ -79,6 +79,10 @@ export function PersonForm({ person, mayLogin = false, executiveTaken = false, t
           <FilePick prompt={person?.photo ? w.changePhoto : w.addPhoto} accept="image/jpeg,image/png,image/webp" describedBy="file-hint" />
         </Field>
       ) : null}
+      {forMember !== undefined ? (
+        <LoginFields today={today} executiveTaken={false} member />
+      ) : (
+        <>
       <Tick name="drives" label={w.drives} hint={w.drivesHint} checked={drives} onChange={setDrives} />
       {drives ? (
         <>
@@ -117,6 +121,8 @@ export function PersonForm({ person, mayLogin = false, executiveTaken = false, t
       ) : null}
       {mayLogin ? <Tick name="login" label={w.needsLogin} hint={w.needsLoginHint} checked={login} onChange={setLogin} /> : null}
       {mayLogin && login ? <LoginFields today={today} executiveTaken={executiveTaken} /> : null}
+        </>
+      )}
     </ActionForm>
   );
 }

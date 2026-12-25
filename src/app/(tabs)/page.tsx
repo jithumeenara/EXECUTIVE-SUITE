@@ -55,8 +55,7 @@ export default signedIn(async function TodayPage({ searchParams, user }: PagePro
     dueTodos(today),
     alertCards(now, reader),
   ]);
-  // "Works on the way" only tells something; it does not wait for an answer.
-  const waiting = asks.length + invites + due.length + alerts.filter((a) => a.kind !== "onTheWay").length;
+  const waiting = asks.length + invites + due.length + alerts.length;
   const photo = (
     <Link href="/profile" className="avatar-btn press" aria-label={t.common.profile}>
       <span className="avatar" style={{ width: 36, height: 36 }}>

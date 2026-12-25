@@ -1,13 +1,15 @@
 import { io } from "next/cache";
+import Link from "next/link";
 import { z } from "zod";
 import { signedIn } from "@/components/page-boundary";
-import { BackLink, PageBody, PageHeader } from "@/components/ui/page";
-import { fmt } from "@/i18n/format";
+import { BackLink, Note, PageBody, PageHeader } from "@/components/ui/page";
+import { clockWords, fmt } from "@/i18n/format";
 import { getDictionary } from "@/i18n/server";
 import { prisma } from "@/lib/db";
 import { parseDateKey, todayKey } from "@/lib/time";
 import { toChoose } from "@/lib/kinds";
 import { kindRows } from "@/server/kinds";
+import { visitedOn, visitTimes, visitWork } from "@/server/visits";
 import { ProgrammeForm } from "../programme-form";
 
 const BACK = /^\/(calendar(\/\d{4}-\d{2}-\d{2}|\?m=\d{4}-\d{2}&d=\d{4}-\d{2}-\d{2})?|programmes|)$/;
@@ -26,12 +28,30 @@ export default signedIn(async function NewProgramme({ searchParams }: PageProps<
   // From "work finished": the inauguration, with the work's name and place filled in.
   const workId = z.uuid().safeParse(one(q.work));
   const work = workId.success ? await prisma.work.findFirst({ where: { id: workId.data, removedAt: null }, select: { id: true, name: true, place: true } }) : null;
-  const back = b && BACK.test(b) ? b : work ? `/fund/work/${work.id}` : "/programmes";
+  // A stop at a work of ours on a day: the times that fit, and the form filled in with the chosen one.
+  const visitId = z.uuid().safeParse(one(q.visit));
+  const stop = visitId.success ? await visitWork(prisma, visitId.data) : null;
+  const [times, visited] = stop ? await Promise.all([visitTimes(stop, date, new Date()), visitedOn(prisma, date)]) : [[], new Set<string>()];
+  const typed = one(q.start);
+  const start = typed && /^([01]\d|2[0-3]):[0-5]\d$/.test(typed) ? typed : (times[0]?.at ?? "10:00");
+  const spot = stop && stop.latitude !== null && stop.longitude !== null ? `${stop.latitude}, ${stop.longitude}` : "";
+  const back = b && BACK.test(b) ? b : stop ? `/calendar/${date}` : work ? `/fund/work/${work.id}` : "/programmes";
   return (
     <>
-      <PageHeader title={invitation ? t.prog.addInvitation : t.prog.add} leading={<BackLink href={back} label={t.prog.letterClose} close />} />
+      <PageHeader title={stop ? t.visit.title : invitation ? t.prog.addInvitation : t.prog.add} leading={<BackLink href={back} label={t.prog.letterClose} close />} />
       <PageBody>
-        <ProgrammeForm kinds={kinds} invitation={invitation} values={{ kind: kinds.includes("official") ? "official" : kinds[0], title: work ? fmt(t.today.inauguration, { work: work.name }).slice(0, 200) : "", date, start: "10:00", reach: "", place: work?.place ?? "", contactName: "", contactPhone: "", description: "", files: [] }} />
+        {stop ? (
+          <section className="visit-times" aria-label={t.visit.title}>
+            <Note>{visited.has(stop.id) ? t.visit.already : times.length ? t.visit.lead : t.visit.noRoom}</Note>
+            {times.map((s) => (
+              <Link key={s.at} href={`/programmes/new?visit=${stop.id}&date=${date}&start=${s.at}`} replace className="list-row visit-time" aria-current={s.at === start ? "true" : undefined}>
+                <b>{clockWords(s.at)}</b>
+                <small>{fmt(s.after && s.before ? t.visit.between : s.after ? t.visit.after : t.visit.before, { after: s.after ?? "", before: s.before ?? "" })}</small>
+              </Link>
+            ))}
+          </section>
+        ) : null}
+        <ProgrammeForm key={stop ? start : "new"} kinds={kinds} invitation={invitation} workId={stop?.id} values={{ kind: kinds.includes("official") ? "official" : kinds[0], title: stop ? fmt(t.visit.name, { work: stop.name }).slice(0, 200) : work ? fmt(t.today.inauguration, { work: work.name }).slice(0, 200) : "", date, start, reach: "", place: stop ? (stop.place ?? stop.name) : (work?.place ?? ""), placeLink: spot, contactName: "", contactPhone: "", description: "", files: [] }} />
       </PageBody>
     </>
   );

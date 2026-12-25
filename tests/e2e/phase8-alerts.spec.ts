@@ -66,10 +66,10 @@ test("Global Admin: the bot, labels, limits; others are refused", async ({ brows
 
   // Only one login is the executive.
   await ga.goto(`/settings/logins/${await user("one")}`);
-  await ga.getByRole("button", { name: "Executive", exact: true }).click();
-  await expect(ga.getByRole("button", { name: "Executive", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await ga.getByRole("button", { name: /^Member of (Parliament|Legislative Assembly)$/ }).click();
+  await expect(ga.getByRole("button", { name: /^Member of (Parliament|Legislative Assembly)$/ })).toHaveAttribute("aria-pressed", "true");
   await ga.goto(`/settings/logins/${await user("two")}`);
-  await ga.getByRole("button", { name: "Executive", exact: true }).click();
+  await ga.getByRole("button", { name: /^Member of (Parliament|Legislative Assembly)$/ }).click();
   await expect(ga.locator(".form-answer.is-error")).toContainText("Another login already gets alerts as the executive.");
 
   await ga.goto("/settings/alerts");

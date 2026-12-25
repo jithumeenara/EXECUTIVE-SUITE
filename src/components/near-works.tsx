@@ -1,3 +1,5 @@
+import Link from "next/link";
+import { Icon } from "@/components/ui/icons";
 import { ListRow } from "@/components/ui/list-box";
 import { fmt } from "@/i18n/format";
 import { getDictionary } from "@/i18n/server";
@@ -8,16 +10,27 @@ import type { NearWork } from "@/server/on-the-way";
 const SHOWN = 3;
 
 /** Our works close to a place or a day's way: nearest first, with the stage, amount and who has the file. */
-export async function NearWorks({ title, works, more }: { title: string; works: NearWork[]; more: number }) {
+export async function NearWorks({ title, works, more, day }: { title: string; works: NearWork[]; more: number; /** A stop there can be added to this day. */ day?: string }) {
   if (!works.length) return null;
   const t = await getDictionary();
   const w = t.nearWorks;
-  const row = (x: NearWork) => (
+  const note = (x: NearWork) => [fmt(x.approx ? w.about : w.km, { n: Math.round(x.km) }), rupees(x.amount), x.stage ?? t.work.states.none, x.officer].filter(Boolean).join(" · ");
+  const row = (x: NearWork) => day ? (
+    <div key={x.id} className="list-row ask-row">
+      <Link href={`/fund/work/${x.id}`}>
+        {x.name}
+        <small>{note(x)}</small>
+      </Link>
+      <Link href={`/programmes/new?visit=${x.id}&date=${day}`} className="ask-btn press st-done" aria-label={`${t.visit.add}: ${x.name}`}>
+        <Icon name="add" /> {t.prog.save}
+      </Link>
+    </div>
+  ) : (
     <ListRow
       key={x.id}
       href={`/fund/work/${x.id}`}
       title={x.name}
-      note={[fmt(x.approx ? w.about : w.km, { n: Math.round(x.km) }), rupees(x.amount), x.stage ?? t.work.states.none, x.officer].filter(Boolean).join(" · ")}
+      note={note(x)}
     />
   );
   return (

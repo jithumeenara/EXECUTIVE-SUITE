@@ -19,4 +19,5 @@ export const ALERT_ICONS: Record<SentKind, IconName> = {
   followUp: "history",
   promise: "todo",
   taskDone: "check",
+  daySheet: "calendar",
 };

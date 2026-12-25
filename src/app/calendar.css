@@ -468,3 +468,22 @@
     min-height: 48px;
   }
 }
+
+/* Where a stop at a work fits into the day: one row for each time, the chosen one marked. */
+.visit-times {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+.visit-time {
+  display: grid;
+  gap: 2px;
+  min-height: 48px;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+.visit-time[aria-current] {
+  border-color: var(--btnI);
+  background: var(--btn);
+}

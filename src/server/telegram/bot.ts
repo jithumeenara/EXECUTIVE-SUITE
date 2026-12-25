@@ -4,7 +4,11 @@ import { alertWords } from "@/i18n/alert-messages";
 import { fmt } from "@/i18n/format";
 import type { Locale } from "@/i18n/locale";
 import { QUICK, isSentKind, type AlertAnswer } from "@/lib/alerts";
-import { alertButtons, alertText, answeredLine, calledAs, readButton, stageButtons, thanksLine } from "@/lib/alert-text";
+import { alertButtons, alertText, answeredLine, calledAs, readButton, stageButtons, thanksLine, timeWords, visitAsk, type Reader } from "@/lib/alert-text";
+import { dayText, monthText, readAsked } from "@/lib/day-sheet";
+import { readWayFacts } from "@/lib/on-the-way";
+import { isRole } from "@/lib/roles";
+import { at } from "@/lib/alert-due";
 import { prisma } from "@/lib/db";
 import { readSnooze } from "@/lib/snooze-text";
 import { stagesAhead } from "@/lib/stage-list";
@@ -13,6 +17,8 @@ import { istDateKey } from "@/lib/time";
 import type { Doer } from "@/server/alert-settle";
 import { appUrl, showAnswers } from "@/server/alert-send";
 import { answerAlert, answeredOf, factsOf, readerOf, recipientsOf, type AnswerResult } from "@/server/alerts";
+import { sheetOfDay, sheetOfMonth } from "@/server/day-sheet";
+import { addVisit, visitTimes, visitWork, type VisitWork } from "@/server/visits";
 import { stageData } from "@/server/works";
 import { telegramCall } from "./api";
 import { dropLink, linkByCode, linkByPhone, ownerOf, type Owner } from "./links";
@@ -103,6 +109,19 @@ async function onMessage(m: Message, token: string) {
   }
   if (/^\/(language|lang)(@\w+)?$/.test(text)) return void (await say(w.bot.language, LANGUAGES));
 
+  // "schedule", "today" or a date: no question waits for these words, so they are read first.
+  const asked = readAsked(text, istDateKey(new Date()));
+  if (asked) {
+    const may = await maySee(owner);
+    if (!may) return void (await say(w.sheet.notFor));
+    if (asked.type === "badDate") return void (await say(w.sheet.badDate));
+    if (asked.type === "ask" && may === "all") return void (await say(w.sheet.ask, scheduleButtons(locale)));
+    const today = istDateKey(new Date());
+    if (may === "today" && asked.type === "day" && asked.day !== today) return void (await say(w.sheet.onlyToday));
+    const day = asked.type === "day" ? asked.day : today;
+    return void (await say(dayText(day, await sheetOfDay(day, new Date()), locale, !owner.user)));
+  }
+
   const q = await prisma.alertQuestion.findUnique({ where: { chatId }, include: { alert: { select: { state: true, kind: true } } } });
   if (!q || !text) return void (await say(w.bot.help));
   if (q.expiresAt <= new Date()) {
@@ -127,6 +146,20 @@ async function onMessage(m: Message, token: string) {
   await prisma.alertQuestion.deleteMany({ where: { chatId } });
   await say(w.settled);
 }
+
+/**
+ * What of the schedule this chat may read: a login everything, as in the app; somebody without one
+ * only today's, and only when the Global Admin ticked them for it.
+ */
+async function maySee(o: Owner): Promise<"all" | "today" | null> {
+  if (o.user) return "all";
+  return (await prisma.person.findFirst({ where: { id: o.personId!, active: true, daySheet: true }, select: { id: true } })) ? "today" : null;
+}
+
+const scheduleButtons = (locale: Locale) => {
+  const w = alertWords(locale).sheet;
+  return { inline_keyboard: [[{ text: w.today, callback_data: "d:today" }, { text: w.thisMonth, callback_data: "d:month" }], [{ text: w.date, callback_data: "d:date" }]] };
+};
 
 const resultLine = (r: AnswerResult, locale: Locale): string => {
   const w = alertWords(locale);
@@ -179,6 +212,19 @@ async function tapped(q: Tap, owner: Owner, chatId: string, locale: Locale, toke
     return w.bot.testOk;
   }
 
+  const which = /^d:(today|month|date)$/.exec(q.data ?? "")?.[1];
+  if (which) {
+    const may = await maySee(owner);
+    if (may !== "all") return may ? w.sheet.onlyToday : w.sheet.notFor;
+    const say = (text: string, markup?: unknown) => telegramCall("sendMessage", { chat_id: chatId, text, ...(markup ? { reply_markup: markup } : {}), link_preview_options: { is_disabled: true } }, { token });
+    const now = new Date();
+    const today = istDateKey(now);
+    if (which === "date") await say(w.sheet.askDate, { force_reply: true, input_field_placeholder: "25/12/2026" });
+    else if (which === "today") await say(dayText(today, await sheetOfDay(today, now), locale, false));
+    else for (const part of monthText(today.slice(0, 7), await sheetOfMonth(today.slice(0, 7), now), locale)) await say(part);
+    return null;
+  }
+
   const b = readButton(q.data);
   if (!b) return w.notYours;
   const d = await mayStill(owner, b.deliveryId);
@@ -199,6 +245,10 @@ async function tapped(q: Tap, owner: Owner, chatId: string, locale: Locale, toke
   };
   const keyboard = (rows: unknown) => telegramCall("editMessageReplyMarkup", { chat_id: chatId, message_id: q.message.message_id, reply_markup: { inline_keyboard: rows } }, { token });
 
+  if (b.pressed.type === "visit") {
+    if (kind !== "onTheWay" || !owner.user) return w.notYours;
+    return visit(b.pressed, d.id, String(factsOf(d.alert.facts).day ?? ""), readWayFacts(factsOf(d.alert.facts)).map((x) => x.id), owner.user, reader, chatId, token);
+  }
   let answer: AlertAnswer;
   switch (b.pressed.type) {
     case "view": {
@@ -239,4 +289,24 @@ async function tapped(q: Tap, owner: Owner, chatId: string, locale: Locale, toke
   const r = await answerAlert(doerOf(owner), d.alertId, answer);
   await showAnswers(token, d.alertId);
   return resultLine(r, locale);
+}
+
+/** "Shall we stop there?": first the times that fit, then the programme itself, added once. */
+async function visit(p: { id8: string; at: string | null }, deliveryId: string, day: string, ids: string[], user: { id: string }, reader: Reader, chatId: string, token: string): Promise<string | null> {
+  const w = alertWords(reader.locale);
+  const found = ids.filter((id) => id.replaceAll("-", "").endsWith(p.id8));
+  const work: VisitWork | null = found.length === 1 ? await visitWork(prisma, found[0]) : null;
+  if (!work || day < istDateKey(new Date())) return w.settled;
+  const say = (text: string, buttons: unknown[][] = []) => telegramCall("sendMessage", { chat_id: chatId, text, link_preview_options: { is_disabled: true }, ...(buttons.length ? { reply_markup: { inline_keyboard: buttons } } : {}) }, { token });
+  if (!p.at) {
+    const m = visitAsk(deliveryId, work, day, await visitTimes(work, day, new Date()), reader, appUrl());
+    await say(m.text, m.buttons);
+    return null;
+  }
+  const u = await prisma.user.findFirst({ where: { id: user.id, active: true }, select: { id: true, name: true, username: true, role: true, locale: true } });
+  if (!u || !isRole(u.role)) return w.notYours;
+  const r = await addVisit({ ...u, username: u.username ?? "", role: u.role }, work, day, p.at);
+  if (!r.ok) return w.visit[r.why];
+  await say(esc(fmt(w.visit.added, { work: work.name, time: timeWords(at(day, p.at)) })), appUrl().startsWith("https://") ? [[{ text: w.buttons.programme, url: `${appUrl()}/programmes/${r.id}` }]] : []);
+  return null;
 }

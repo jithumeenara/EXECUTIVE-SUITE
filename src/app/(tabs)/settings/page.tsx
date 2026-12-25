@@ -11,6 +11,7 @@ import { ALERT_KEYS } from "@/lib/alerts";
 import { prisma } from "@/lib/db";
 import { may } from "@/lib/roles";
 import { fyOf, rupees } from "@/lib/fund-sums";
+import { titleOf } from "@/lib/member-title";
 import { houseOf } from "@/lib/term";
 import { todayKey } from "@/lib/time";
 import { getMember } from "@/server/member";
@@ -30,6 +31,8 @@ export default signedIn(async function SettingsPage({ user, searchParams }: Page
   const [member, bases] = await Promise.all([getMember(), getBases()]);
   const ga = may(user.role, "accounts");
   const today = todayKey();
+  // The login of the member themself: the one the alerts for them go to.
+  const memberLogin = ga ? await prisma.user.findFirst({ where: { alertLabel: "executive", deletedAt: null }, select: { id: true, name: true, username: true } }) : null;
   const [peopleN, vehiclesN, funds, election, categoriesN, stagesN, officersN] = await Promise.all([
     prisma.person.count({ where: { active: true } }),
     prisma.vehicle.count({ where: { active: true } }),
@@ -47,6 +50,7 @@ export default signedIn(async function SettingsPage({ user, searchParams }: Page
     <>
         <ListBox spaced>
           <ListRow href="/settings/member" icon="profile" tone="blue" title={s.memberRow} note={member ? `${t.member.titles[houseOf(member.post)]} · ${dmy(member.from)} – ${dmy(member.to)}` : s.notSet} />
+          {ga ? <ListRow href={memberLogin ? `/settings/logins/${memberLogin.id}` : "/settings/people/new?login=member"} icon="key" tone="blue" title={fmt(t.logins.member, { title: titleOf(t, member) })} note={memberLogin ? `${memberLogin.name} · ${memberLogin.username ?? ""}` : t.logins.memberAdd} /> : null}
           <ListRow href="/settings/bases" icon="home" tone="blue" title={t.stay.basesRow} note={bases?.list.length ? bases.list.map((b) => b.label || t.stay.kinds[b.kind]).join(" · ") : s.notSet} />
           <ListRow href="/settings/kinds" icon="sparkle" tone="blue" title={t.kindSet.title} note={t.kindSet.rowNote} />
           <ListRow href="/settings/election" icon="ballot" tone="blue" title={f.election} note={election ? `${dmy(key(election.fromDay))} – ${dmy(key(election.toDay))}` : f.electionNone} />

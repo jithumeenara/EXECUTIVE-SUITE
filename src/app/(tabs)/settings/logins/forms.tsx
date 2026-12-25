@@ -10,7 +10,7 @@ import { labelLogin, newPassword, removeLogin, renameLogin, switchLogin, untilLo
 const LABELS = ["pa", "executive", "none"] as const;
 
 /** The fields of a new login, inside a person's form. */
-export function LoginFields({ today, executiveTaken }: { today: string; executiveTaken: boolean }) {
+export function LoginFields({ today, executiveTaken, member = false }: { today: string; executiveTaken: boolean; /** The member's own login: nothing to choose, and it does not end. */ member?: boolean }) {
   const w = useT().logins;
   const [temporary, setTemporary] = useState(false);
   return (
@@ -22,6 +22,13 @@ export function LoginFields({ today, executiveTaken }: { today: string; executiv
       <Field label={w.password} htmlFor="password" hint={w.passwordHint}>
         <TextInput name="password" type="password" minLength={10} maxLength={128} autoComplete="new-password" required hint />
       </Field>
+      {member ? (
+        <>
+          <input type="hidden" name="login" value="1" />
+          <input type="hidden" name="label" value="executive" />
+        </>
+      ) : (
+        <>
       <Field label={w.label} htmlFor="label" hint={w.labelNote}>
         <select id="label" name="label" defaultValue="pa" aria-describedby="label-hint">
           {LABELS.filter((k) => k !== "executive" || !executiveTaken).map((k) => (
@@ -43,6 +50,8 @@ export function LoginFields({ today, executiveTaken }: { today: string; executiv
           <TextInput name="loginUntil" type="date" min={today} required />
         </Field>
       ) : null}
+        </>
+      )}
     </div>
   );
 }

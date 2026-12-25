@@ -81,8 +81,8 @@ describe("answer times", () => {
   const mins = (m: number) => new Date(at(0).getTime() + m * 60_000);
 
   it("knows which alerts ask for an answer", () => {
-    for (const k of ["leftYet", "fileStuck", "fileStill", "lastDate", "workDone", "yearEnd"]) expect(asksAnswer(k), k).toBe(true);
-    for (const k of ["weekly", "onTheWay", "fundUsed", "nonsense"]) expect(asksAnswer(k), k).toBe(false);
+    for (const k of ["leftYet", "fileStuck", "fileStill", "lastDate", "workDone", "yearEnd", "onTheWay"]) expect(asksAnswer(k), k).toBe(true);
+    for (const k of ["weekly", "daySheet", "fundUsed", "nonsense"]) expect(asksAnswer(k), k).toBe(false);
   });
 
   it("works out median, mean, fastest and slowest, and never a negative time", () => {
