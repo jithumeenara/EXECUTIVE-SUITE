@@ -3,9 +3,8 @@
 import { useActionState, useState } from "react";
 import { Answer, Field } from "@/components/form";
 import { useLocale, useT } from "@/i18n/client";
-import { clockWords, fmt } from "@/i18n/format";
-import { FIRST_VALID, VALID_FOR } from "@/lib/organiser-link";
-import { toInputDateTime } from "@/lib/time";
+import { fmt } from "@/i18n/format";
+import { FIRST_VALID, untilText, VALID_FOR } from "@/lib/organiser-link";
 import { createOrganiserLink } from "./actions";
 
 /** Chooses how long the link works, makes it, and shows it once to copy or to send by WhatsApp. */
@@ -21,7 +20,7 @@ export function LinkForm({ id, member }: { id: string; member: string | null }) 
   if (made) {
     // Made after a tap, so this runs in the browser only.
     const url = `${location.origin}${made.path}`;
-    const time = clockWords(toInputDateTime(new Date(made.until)).slice(11), locale, { am: t.prog.am, pm: t.prog.pm, parts: t.dayPart });
+    const time = untilText(new Date(made.until), new Date(), locale, t);
     const text = `${member ? fmt(w.messageFor, { member, time }) : fmt(w.message, { time })}\n${url}`;
     const copy = async () => {
       try {

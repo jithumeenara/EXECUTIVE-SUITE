@@ -507,6 +507,7 @@
     font-weight: 600;
   }
   .link-made {
+    margin-top: 16px;
     display: grid;
     gap: 10px;
   }

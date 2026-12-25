@@ -1,5 +1,8 @@
 // The one-time link for an organiser (DECISIONS 20). Pure: rules shared by the pages and the server.
+import type { Dictionary } from "@/i18n/dictionaries/en";
+import { clockWords, dmy } from "@/i18n/format";
 import { KINDS, type Kind } from "@/lib/programme-rules";
+import { istDateKey, toInputDateTime } from "@/lib/time";
 
 /** How long a link may work, in minutes. */
 export const VALID_FOR = [15, 20, 60, 1440] as const;
@@ -20,6 +23,13 @@ export type LinkState = "open" | "used" | "over";
 export function linkState(l: { usedAt: Date | null; endedAt: Date | null; expiresAt: Date }, now: Date): LinkState {
   if (l.usedAt) return "used";
   return l.endedAt || l.expiresAt.getTime() <= now.getTime() ? "over" : "open";
+}
+
+/** "10:48 am", with the day when it is not today. */
+export function untilText(until: Date, now: Date, locale: string, t: Dictionary): string {
+  const [day, time] = toInputDateTime(until).split("T");
+  const clock = clockWords(time, locale, { am: t.prog.am, pm: t.prog.pm, parts: t.dayPart });
+  return day === istDateKey(now) ? clock : `${dmy(day).slice(0, 5)} ${clock}`;
 }
 
 /** What a stranger typed: no control signs and none that turn the writing direction around. */

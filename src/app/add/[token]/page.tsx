@@ -4,10 +4,11 @@ import { suspended } from "@/components/page-boundary";
 import { LanguageToggle } from "@/components/shell/language-toggle";
 import { LanguageProvider } from "@/i18n/client";
 import type { Dictionary } from "@/i18n/dictionaries/en";
-import { clockWords, fmt } from "@/i18n/format";
+import { fmt } from "@/i18n/format";
 import { isLocale, LOCALE_COOKIE, type Locale } from "@/i18n/locale";
 import { dictionaryFor } from "@/i18n/server";
-import { toInputDateTime, todayKey } from "@/lib/time";
+import { untilText } from "@/lib/organiser-link";
+import { todayKey } from "@/lib/time";
 import { getMember } from "@/server/member";
 import { linkByToken } from "@/server/organiser-links";
 import { OrganiserForm } from "./organiser-form";
@@ -39,7 +40,7 @@ export default suspended(async function OrganiserPage({ params, searchParams }: 
         {link.state === "open" && link.expiresAt ? (
           <>
             <h1>{member ? fmt(o.titleFor, { member: member.name }) : o.title}</h1>
-            <p className="note">{fmt(o.lead, { time: clockWords(toInputDateTime(link.expiresAt).slice(11), locale, { am: t.prog.am, pm: t.prog.pm, parts: t.dayPart }) })}</p>
+            <p className="note">{fmt(o.lead, { time: untilText(link.expiresAt, new Date(), locale, t) })}</p>
             <OrganiserForm token={token} today={todayKey()} />
           </>
         ) : (
