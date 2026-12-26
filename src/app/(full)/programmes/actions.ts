@@ -18,6 +18,7 @@ import { attendIn } from "@/server/trip-marks";
 import { audit } from "@/server/audit";
 import { prepareUpload, removeStoredFile, storeFile, UploadRejected, type PreparedFile } from "@/server/files";
 import { inheritCrew } from "@/server/day-crew";
+import { loosenLegs } from "@/server/journeys";
 import { kindByName, kindRows } from "@/server/kinds";
 import { cleanText } from "@/lib/fund-input";
 import { ASSEMBLY, isSitting, KIND_NAME_MAX, NEW_KIND, PARLIAMENT, toChoose } from "@/lib/kinds";
@@ -26,6 +27,7 @@ import { closePromise, PROMISE_NOTE_MAX, tickPromise } from "@/server/promises";
 import { readNamedPlace, placeRow } from "@/server/places";
 import { clashLines } from "@/server/programme-plan";
 import { visitedOn } from "@/server/visits";
+import { ticketLines } from "@/lib/trip-troubles";
 import { alertWords } from "@/i18n/alert-messages";
 
 // Programmes and invitations (REBUILD.md 10 and 11). Every action: authorize, check, one
@@ -172,6 +174,8 @@ export async function saveProgramme(_: ActionState, form: FormData): Promise<Act
         // "Left from there" was said about the old time.
         const again = !!cur.overAt && cur.startsAt.getTime() !== v.startsAt.getTime();
         await tx.programme.update({ where: { id: cur.id }, data: { ...data, ...(again ? { overAt: null, overVia: null } : {}), version: { increment: 1 } } });
+        // On another day its flights and trains go to the programme that suits them, or stand on their own.
+        if (istDateKey(cur.startsAt) !== v.date) await loosenLegs(tx, cur.id, { gone: false, now: new Date() });
         rowId = cur.id;
         const what = [...diff.changed.map(String), ...(placeMoved ? ["position of the place"] : []), ...(phoneChanged ? ["phone"] : []), ...(descChanged && !diff.changed.includes("description") ? ["description"] : []), ...(file.file ? ["file added"] : [])];
         await audit(tx, actorOf(user), "app", {
@@ -239,6 +243,7 @@ export async function markProgramme(_: ActionState, form: FormData): Promise<Act
       if (!m.ok) return refuse(m.say);
       if (m.status === p.status) return { ok: true as const };
       await tx.programme.update({ where: { id }, data: { status: m.status, statusAt: new Date(), statusById: user.id, version: { increment: 1 }, updatedById: user.id } });
+      if (m.status === "cancelled") await loosenLegs(tx, id, { gone: false, now: new Date() });
       await audit(tx, actorOf(user), "app", {
         action: "programme.status",
         entityType: "programme",
@@ -276,9 +281,13 @@ export async function postponeProgramme(_: ActionState, form: FormData): Promise
       const to = postponeTo(p, day);
       if (!to.ok) return refuse(to.say, ["day"]);
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${"programme-day:" + day}))`;
+      const trip = await tx.trip.findUnique({ where: { programmeId: p.id }, include: { people: { select: { personId: true } }, legs: { orderBy: { departsAt: "asc" }, select: { mode: true, carrier: true, fromText: true, toText: true, departsAt: true } } } });
       if (!anyway) {
         const lines = await clashLines(tx, { id: "00000000-0000-0000-0000-000000000000", title: p.title, startsAt: to.startsAt, reachAt: to.reachAt, endsAt: to.endsAt, placeId: p.placeId }, locale);
-        if (lines.length > 0) return askAnyway(lines);
+        // A ticket is for the old day: it stays there, and somebody has to change it.
+        const tickets = ticketLines(trip?.legs ?? [], await getDictionary());
+        if (lines.length > 0) return askAnyway([...lines, ...tickets]);
+        if (tickets.length > 0) return { ok: false as const, say: "ticketStays" as const, lines: tickets, confirm: true };
       }
       const fresh = await tx.programme.create({
         data: {
@@ -294,6 +303,7 @@ export async function postponeProgramme(_: ActionState, form: FormData): Promise
           invitedBy: p.invitedBy,
           contactName: p.contactName,
           contactPhoneSealed: p.contactPhoneSealed,
+          workId: p.workId,
           postponedFromId: p.id,
           createdById: user.id,
           updatedById: user.id,
@@ -302,13 +312,13 @@ export async function postponeProgramme(_: ActionState, form: FormData): Promise
       });
       // The invitation letter moves with it; the old day links to the new one.
       if (p.files.length > 0) await tx.programmeFile.updateMany({ where: { programmeId: p.id }, data: { programmeId: fresh.id } });
+      // So do the promises that are still open.
+      await tx.todo.updateMany({ where: { programmeId: p.id, doneAt: null }, data: { programmeId: fresh.id } });
       // The driver, vehicle and people going along move too; the old trip's marks stay on the old day.
-      const trip = await tx.trip.findUnique({ where: { programmeId: p.id }, include: { people: { select: { personId: true } } } });
       if (trip) {
         await tx.trip.create({
           data: {
             programmeId: fresh.id,
-            kind: trip.kind,
             fromPlaceId: trip.fromPlaceId,
             ownKm: trip.ownKm,
             ownMinutes: trip.ownMinutes,
@@ -330,6 +340,7 @@ export async function postponeProgramme(_: ActionState, form: FormData): Promise
         before: { status: p.status, date: istDateKey(p.startsAt) },
         after: { status: "postponed", newId: fresh.id, date: day },
       });
+      await loosenLegs(tx, p.id, { gone: false, now: new Date() });
       goTo = `/programmes/${fresh.id}`;
       return { ok: true as const, say: "postponed" as const };
     });
@@ -510,6 +521,8 @@ export async function deleteProgramme(_: ActionState, form: FormData): Promise<A
       keys = p.files.map((f) => f.storageKey);
       // Alerts of promises on a private programme keep its id, so reports still leave them out.
       if (p.kind === "private") await tx.$executeRaw`UPDATE "alerts" SET "programmeId" = ${id}::uuid WHERE "programmeId" IS NULL AND "todoId" IN (SELECT "id" FROM "todos" WHERE "programmeId" = ${id}::uuid)`;
+      // A ticket that is still ahead does not go with it: it moves to the next day it suits, or stands alone.
+      keys.push(...(await loosenLegs(tx, id, { gone: true, now: new Date() })));
       await tx.programme.delete({ where: { id } });
       const date = istDateKey(p.startsAt);
       await audit(tx, actorOf(user), "app", {

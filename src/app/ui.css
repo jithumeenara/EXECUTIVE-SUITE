@@ -1229,6 +1229,24 @@
     font-weight: 600;
     color: var(--red);
   }
+  .prog-times {
+    margin: 6px 0 0;
+    display: grid;
+    gap: 4px;
+  }
+  .prog-times > div {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 0 12px;
+  }
+  .prog-times dt {
+    color: var(--mute);
+  }
+  .prog-times dd {
+    margin: 0;
+    font-weight: 600;
+  }
   .field-hint.is-bad {
     color: var(--red);
   }

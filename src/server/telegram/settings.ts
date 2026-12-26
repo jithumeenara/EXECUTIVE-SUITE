@@ -7,7 +7,8 @@ import { esc } from "@/lib/tg-html";
 import { readerOf } from "@/server/alerts";
 import { refusedChat } from "@/server/alert-send";
 import { getSetting } from "@/server/system-settings";
-import { botToken, chatGone, telegramCall } from "./api";
+import { botToken, chatGone } from "./api";
+import { writeTo } from "./chat";
 
 export const BOT_NAME = "telegram.botName";
 /** The bot's name, once its token is saved; null: Telegram is not set up. */
@@ -24,7 +25,7 @@ export async function sendTest(userId: string): Promise<"sent" | "wait" | "noLin
   const reader = await readerOf({ user: link.user, person: null });
   const w = alertWords(reader.locale);
   try {
-    await telegramCall("sendMessage", { chat_id: link.chatId, text: fmt(w.bot.test, { to: esc(calledAs(reader)) }), reply_markup: { inline_keyboard: [[{ text: w.buttons.test, callback_data: "t:ok" }]] } }, { token });
+    await writeTo(token, link.chatId, fmt(w.bot.test, { to: esc(calledAs(reader)) }), { inline_keyboard: [[{ text: w.buttons.test, callback_data: "t:ok" }]] });
     await prisma.telegramLink.updateMany({ where: { id: link.id }, data: { refusedAt: null } });
     return "sent";
   } catch (err) {

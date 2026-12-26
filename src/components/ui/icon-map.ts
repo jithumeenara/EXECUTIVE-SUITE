@@ -23,5 +23,8 @@ export const ALERT_ICONS: Record<SentKind, IconName> = {
   taskDone: "check",
   daySheet: "calendar",
   runningLate: "clock",
+  journey: "ticket",
+  journeyNow: "flight",
+  landedYet: "flight",
   paperEnds: "reports",
 };

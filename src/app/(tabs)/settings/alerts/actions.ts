@@ -2,14 +2,14 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { DEFAULT_RECIPIENTS, ALERT_KEYS, AUDIENCES, SHEET_AUDIENCES } from "@/lib/alerts";
+import { DEFAULT_RECIPIENTS, ALERT_KEYS, AUDIENCES, audiencesOf } from "@/lib/alerts";
 import { readClock } from "@/i18n/format";
 import { readSheetTime } from "@/lib/day-sheet";
 import { isUuid } from "@/lib/ids";
 import { done, refuse, type ActionResult, type ActionState } from "@/lib/action-result";
 import { actorOf, authorize } from "@/lib/authz";
 import { prisma } from "@/lib/db";
-import { LIMIT_KEYS } from "@/server/alerts";
+import { LIMIT_KEYS, STATION_SPAN } from "@/server/alerts";
 import { audit } from "@/server/audit";
 import { guarded } from "@/server/guarded";
 
@@ -28,7 +28,7 @@ export async function setRecipient(_: ActionState, form: FormData): Promise<Acti
     const p = Input.safeParse(Object.fromEntries(form));
     if (!p.success) return refuse("invalid");
     const { alert, who } = p.data;
-    if (alert === "daySheet" && !(SHEET_AUDIENCES as readonly string[]).includes(who)) return refuse("invalid");
+    if (!audiencesOf(alert).includes(who)) return refuse("invalid");
     const on = p.data.on === "1";
     const result = await prisma.$transaction(async (tx) => {
       const d = DEFAULT_RECIPIENTS[alert];
@@ -101,7 +101,7 @@ export async function saveLimits(_: ActionState, form: FormData): Promise<Action
   return guarded(async () => {
     const user = await authorize("alerts");
     const next = LIMIT_KEYS.map((k) => ({ key: k, value: Limit.safeParse(form.get(k)), was: String(form.get(`${k}Was`) ?? "") }));
-    const bad = next.filter((x) => !x.value.success || Number(x.value.data) > 3650 || (x.key === "leadMinutes" && x.value.data !== "" && (Number(x.value.data) < 5 || Number(x.value.data) > 180)) || (x.key === "wayKm" && x.value.data !== "" && (Number(x.value.data) < 1 || Number(x.value.data) > 300)) || (x.key === "wayFinished" && Number(x.value.data) > 1)).map((x) => x.key);
+    const bad = next.filter((x) => !x.value.success || Number(x.value.data) > 3650 || (x.key === "leadMinutes" && x.value.data !== "" && (Number(x.value.data) < 5 || Number(x.value.data) > 180)) || (x.key === "wayKm" && x.value.data !== "" && (Number(x.value.data) < 1 || Number(x.value.data) > 300)) || ((x.key === "flightMinutes" || x.key === "trainMinutes") && x.value.data !== "" && (Number(x.value.data) < STATION_SPAN[0] || Number(x.value.data) > STATION_SPAN[1])) || (x.key === "wayFinished" && Number(x.value.data) > 1) || (x.key === "askAgain" && Number(x.value.data) > 2)).map((x) => x.key);
     if (bad.length) return refuse("alertLimitWrong", bad);
     const result = await prisma.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('system:alerts.limits'))`;

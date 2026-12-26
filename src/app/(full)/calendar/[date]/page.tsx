@@ -1,6 +1,7 @@
 import { io } from "next/cache";
 import Link from "next/link";
 import { Fragment } from "react";
+import { LegRow, inOrder } from "@/components/leg-row";
 import { WayLine } from "@/components/ui/way-line";
 import { DayMark } from "@/components/ui/day-mark";
 import { dayLineNow } from "@/server/delays";
@@ -20,6 +21,7 @@ import { getDictionary, getLocale } from "@/i18n/server";
 import { clock12, clockWords, halfDay, dmy } from "@/i18n/format";
 import { monthOf, weekday } from "@/lib/calendar";
 import { addDaysKey, parseDateKey, todayKey } from "@/lib/time";
+import { legsOfDay } from "@/server/journeys";
 import { cardsOfDay } from "@/server/programmes";
 import { WhereSlot } from "@/components/where-slot";
 import { getMember } from "@/server/member";
@@ -42,7 +44,7 @@ export default signedIn(async function DayPage({ params }: PageProps<"/calendar/
   const clock = (hhmm: string) => clockWords(hhmm);
   const w = t.calendar;
   const today = todayKey();
-  const [{ ways, clashes, notes }, startStay, stay, cards, states, member, way] = await Promise.all([getDictionary().then((d) => dayLineNow(date, new Date(), d)), stayOf(nightBefore(date)), stayOf(date), cardsOfDay(date, new Date()), dayStates(date, date), getMember(), date >= today ? orNone(visitedOn(prisma, date).then((v) => worksOfDay(date, undefined, v))) : null]);
+  const [{ ways, clashes, notes }, startStay, stay, cards, states, member, way, legs] = await Promise.all([getDictionary().then((d) => dayLineNow(date, new Date(), d)), stayOf(nightBefore(date)), stayOf(date), cardsOfDay(date, new Date()), dayStates(date, date), getMember(), date >= today ? orNone(visitedOn(prisma, date).then((v) => worksOfDay(date, undefined, v))) : null, legsOfDay(date, new Date())]);
   const state = states.get(date);
   const house = member ? houseOf(member.post) : null;
   return (
@@ -82,11 +84,14 @@ export default signedIn(async function DayPage({ params }: PageProps<"/calendar/
         {state?.parliament ? <ParliamentMark date={date} /> : house && !state?.spots.includes(house === "assembly" ? "ASM" : "PARL") ? <SittingAdd house={house} date={date} /> : null}
         {inDelhi(state) ? <DelhiContact /> : null}
         {startStay ? <StayRow key={`s${startStay.night}${startStay.version}`} stay={stayProps(startStay)} as="start" /> : null}
-        {cards.length === 0 ? (
+        {cards.length === 0 && legs.length === 0 ? (
           <div className="empty">{w.noDay}</div>
         ) : (
           <Timeline live={date === today}>
-            {cards.map((c) => (
+            {inOrder(cards, legs, date).map((x) => {
+              if ("leg" in x) return <LegRow key={x.leg.id} t={t} leg={x.leg} day={date} />;
+              const c = x.card;
+              return (
               <Fragment key={c.id}>
               {c.stored === "planned" && (c.status === "next" || c.status === "now") ? <WayLine t={t} way={ways.get(c.id)} clock={clock} clash={clashWords(t, locale, clashes.get(c.id), cards)} /> : null}
               <TimelineItem
@@ -101,7 +106,8 @@ export default signedIn(async function DayPage({ params }: PageProps<"/calendar/
                 mark={notes.has(c.id) ? <DayMark note={notes.get(c.id)!} title={c.kind === "private" ? t.prog.privateBusy : c.title} /> : null}
               />
               </Fragment>
-            ))}
+              );
+            })}
           </Timeline>
         )}
         {stay ? <StayRow key={`n${stay.night}${stay.version}`} stay={stayProps(stay)} as="stay" /> : null}

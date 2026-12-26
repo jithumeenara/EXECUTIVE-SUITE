@@ -1,5 +1,6 @@
 "use server";
 
+import { wayKey } from "@/lib/journey-due";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { getDictionary, getLocale } from "@/i18n/server";
@@ -72,6 +73,7 @@ export async function removeDelhiDay(_: ActionState, form: FormData): Promise<Ac
 
 /** Puts the sittings of the member's house on the schedule: one programme for each day, at the usual hours or that day's own. */
 export async function addSittingDays(_: ActionState, form: FormData): Promise<ActionResult> {
+  let firstNew = "";
   const r = await guarded(async () => {
     const user = await authorize();
     const from = text(form, "from");
@@ -108,9 +110,13 @@ export async function addSittingDays(_: ActionState, form: FormData): Promise<Ac
         }
         for (const x of rows) {
           const p = await tx.programme.create({ data: { kind, quiet, title, startsAt: x.startsAt, endsAt: x.endsAt, placeId, createdById: user.id, updatedById: user.id }, select: { id: true } });
+          firstNew ||= p.id;
           await inheritCrew(tx, user, { id: p.id, title, kind, startsAt: x.startsAt });
           await audit(tx, actorOf(user), "app", { action: "programme.create", entityType: "programme", entityId: p.id, summary: `Programme added: ${title}, ${x.d} ${x.start} to ${x.end}${quiet ? ", no messages to the member meanwhile" : ""}`, after: { kind, title, date: x.d, start: x.start, until: x.end, ...(quiet ? { quiet: "on" } : {}) } });
         }
+        // By car: the way there and back is not asked about.
+        if (kind === "parliament" && text(form, "go") === "car")
+          await tx.visitNote.createMany({ data: [wayKey("out", days[0]), wayKey("back", days.at(-1)!)].map((key) => ({ key, answer: "car", byId: user.id })), skipDuplicates: true });
         // The programme says it now; an old mark of the same day is not needed beside it.
         const { count } = await tx.delhiDay.deleteMany({ where: { day: { in: left.map((d) => new Date(`${d}T00:00:00Z`)) } } });
         if (count) await audit(tx, actorOf(user), "app", { action: "delhi.unmark", entityType: "where", entityId: left[0], summary: `Parliament days ${left[0]} to ${left.at(-1)}: marks replaced by the programmes`, after: { days: count } });
@@ -120,6 +126,9 @@ export async function addSittingDays(_: ActionState, form: FormData): Promise<Ac
     );
   });
   if (r.ok) revalidatePath("/", "layout");
+  // They go by flight or train: the ticket is asked for next.
+  const go = text(form, "go");
+  if (r.ok && firstNew && text(form, "house") === "parliament" && (go === "flight" || go === "train")) redirect(`/programmes/${firstNew}/trip?add=${go}`);
   // From the page that adds a programme: the month with those days.
   const first = text(form, "from");
   if (r.ok && text(form, "show") === "1") redirect(`/calendar?m=${first.slice(0, 7)}&d=${first}`);

@@ -158,7 +158,7 @@ export interface DueTrip {
   /** The question that is open now: "arrived?", or "left?" again at a later time. */
   open?: { arrived?: boolean; leftAgain?: Date | null; left?: boolean };
   /** The first flight, train or other leg there. */
-  leg: { mode: string; departsAt: Date } | null;
+  leg: { mode: string; departsAt: Date; /** When to leave for it: the road to the station counted. */ leaveBy?: Date | null } | null;
 }
 
 const MIN = 60_000;
@@ -182,6 +182,7 @@ export function arriveAsk(t: DueTrip): Date {
 /** When "left yet?" is asked. */
 export function leaveAsk(t: DueTrip, leadMinutes: number): number {
   const due = t.reachAt ?? t.startsAt;
+  if (t.leg?.leaveBy) return t.leg.leaveBy.getTime() - leadMinutes * MIN;
   return t.leg ? t.leg.departsAt.getTime() - (LEG_LEAD[t.leg.mode] ?? leadMinutes) * MIN : t.leaveBy ? t.leaveBy.getTime() - leadMinutes * MIN : due.getTime() - 30 * MIN;
 }
 
@@ -210,7 +211,7 @@ export function dueForTrip(t: DueTrip, now: Date, leadMinutes: number): Due | nu
     key: leftYetKey(t.programmeId, due),
     kind: "leftYet",
     programmeId: t.programmeId,
-    facts: { title: t.title, private: t.private, place: t.place, startsAt: due.toISOString(), leaveBy: t.leg ? null : (t.leaveBy?.toISOString() ?? null), leg: t.leg ? (t.leg.mode === "flight" || t.leg.mode === "train" ? t.leg.mode : "other") : null, legAt: t.leg?.departsAt.toISOString() ?? null },
+    facts: { title: t.title, private: t.private, place: t.place, startsAt: due.toISOString(), leaveBy: (t.leg ? t.leg.leaveBy : t.leaveBy)?.toISOString() ?? null, leg: t.leg ? (t.leg.mode === "flight" || t.leg.mode === "train" ? t.leg.mode : "other") : null, legAt: t.leg?.departsAt.toISOString() ?? null },
     sendFrom: new Date(ask),
     expiresAt: t.endsAt,
     // Once they should be there nobody is asked for the first time.

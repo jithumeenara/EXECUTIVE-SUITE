@@ -4,7 +4,7 @@ import { ALERT_KEYS, AUDIENCES, recipientsFor } from "@/lib/alerts";
 // The ten alerts and who gets them by default (REBUILD.md section 7).
 describe("alert recipients", () => {
   it("has the alerts of the brief in their order, arrived and left from there, task done, the day's schedule and papers", () => {
-    expect([...ALERT_KEYS]).toEqual(["fileStuck", "fileStill", "lastDate", "fundUsed", "yearEnd", "workDone", "weekly", "onTheWay", "leftYet", "arrivedYet", "overYet", "taskDone", "daySheet", "paperEnds", "runningLate"]);
+    expect([...ALERT_KEYS]).toEqual(["fileStuck", "fileStill", "lastDate", "fundUsed", "yearEnd", "workDone", "weekly", "onTheWay", "leftYet", "arrivedYet", "overYet", "taskDone", "daySheet", "paperEnds", "runningLate", "journey", "journeyNow", "landedYet"]);
   });
 
   it("has four switches", () => {

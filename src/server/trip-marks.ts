@@ -40,6 +40,14 @@ export async function attendIn(tx: Tx, id: string, now: Date): Promise<boolean> 
   return true;
 }
 
+/**
+ * "Arrived" or "left from there" said now is newer than a mark somebody took away before: it answers
+ * "attended?" again (owner, 26 Dec 2026). "Not attended" by hand has another status and stays.
+ */
+async function newerThanTakenAway(tx: Tx, id: string): Promise<void> {
+  await tx.programme.updateMany({ where: { id, status: "planned", statusAt: { not: null } }, data: { statusAt: null, statusById: null } });
+}
+
 /** Those whose end came after "arrived" was marked: run by the worker. How many. */
 export async function attendArrived(now: Date): Promise<number> {
   const rows = await prisma.programme.findMany({
@@ -83,6 +91,7 @@ export async function markOverIn(tx: Tx, d: Doer, id: string, now = new Date(), 
   await tx.programme.update({ where: { id }, data: { overAt: when, overVia: d.via } });
   await settleAlerts(tx, { programmeId: id }, ["overYet"], d, { type: "left", facts: { markedAt: when.toISOString() } });
   await audit(tx, d.actor, d.via, { action: "programme.over", entityType: "programme", entityId: id, summary: `${p.title}: left from there`, after: { at: when.toISOString() } });
+  await newerThanTakenAway(tx, id);
   await attendIn(tx, id, now);
   return { ok: true, say: "overSaved" };
 }
@@ -123,6 +132,9 @@ export async function setTimesIn(tx: Tx, d: Doer, id: string, version: string, g
     const data = {
       ...(changed.includes("left") ? { departedAt: is.left, departedById: is.left && by, departedByPersonId: is.left && personId(d), departedVia: is.left && d.via } : {}),
       ...(changed.includes("arrived") ? { arrivedAt: is.arrived, arrivedById: is.arrived && by, arrivedByPersonId: is.arrived && personId(d), arrivedVia: is.arrived && d.via } : {}),
+      // A reason was given for the times before: it goes with them.
+      timesReason: null,
+      timesReasonFor: null,
       updatedById: by,
     };
     if (trip) await tx.trip.update({ where: { id: trip.id }, data: { ...data, version: { increment: 1 } } });
@@ -139,6 +151,7 @@ export async function setTimesIn(tx: Tx, d: Doer, id: string, version: string, g
   if (was.left && !is.left && !is.arrived) await askAgain(tx, p, "leftYet", now);
   const iso = (t: typeof was) => Object.fromEntries(changed.map((k) => [k, t[k]?.toISOString() ?? null]));
   await audit(tx, d.actor, d.via, { action: "trip.times", entityType: "programme", entityId: id, summary: `${p.title}: times corrected`, before: iso(was), after: iso(is) });
+  if (changed.some((k) => k !== "left" && is[k])) await newerThanTakenAway(tx, id);
   await attendIn(tx, id, now);
   return { ok: true, say: "timesSaved" };
 }
@@ -191,6 +204,7 @@ export async function markTripIn(tx: Tx, d: Doer, id: string, shown: TripStep, n
     summary: `${p.title}: ${shown === "left" ? "left" : "arrived"}`,
     after: { at: when.toISOString() },
   });
+  if (shown === "arrived") await newerThanTakenAway(tx, id);
   await attendIn(tx, id, now);
   return { ok: true, say: shown === "left" ? "leftSaved" : "arrivedSaved" };
 }

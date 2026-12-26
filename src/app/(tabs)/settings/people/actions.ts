@@ -28,6 +28,8 @@ export async function submitPerson(_: ActionState, form: FormData): Promise<Acti
     const id = str(form, "id");
     const base = str(form, "base");
     if ((id && !Uuid.safeParse(id).success) || (base && !Uuid.safeParse(base).success)) return refuse("invalid");
+    const ids = (k: string) => form.getAll(k).map(String).filter(Boolean).slice(0, 50);
+    if (![...ids("inCharge"), ...ids("inChargeWas")].every((x) => Uuid.safeParse(x).success)) return refuse("invalid");
     const on = (k: string) => form.get(k) === "1";
     const r = await savePerson(user, {
       id: id || undefined,
@@ -42,7 +44,8 @@ export async function submitPerson(_: ActionState, form: FormData): Promise<Acti
       licence: str(form, "licence"),
       licenceUntil: str(form, "licenceUntil"),
       base,
-      mainContact: on("mainContact"),
+      inCharge: on("inChargeAsked") ? ids("inCharge") : undefined,
+      inChargeWas: ids("inChargeWas"),
       version: str(form, "version"),
       photo: form.get("file"),
       login: !id && on("login") ? loginOf(form) : undefined,

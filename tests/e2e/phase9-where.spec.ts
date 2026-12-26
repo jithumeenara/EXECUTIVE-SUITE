@@ -177,7 +177,7 @@ test("Parliament days: from a programme's place, by hand for several days, taken
   // From "not on the schedule": the sheet for the sittings is open at once, and Parliament is no type of its own.
   await page.goto("/programmes/new?kind=parliament");
   await expect(page.getByRole("dialog", { name: "Add Parliament to the schedule" })).toBeVisible();
-  await expect(page.locator(".kind-chips")).not.toContainText("Parliament");
+  await expect(page.getByRole("group", { name: "Type" })).not.toContainText("Parliament");
   clean();
 });
 

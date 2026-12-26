@@ -12,11 +12,13 @@ import { isRole } from "@/lib/roles";
 import { at } from "@/lib/alert-due";
 import { prisma } from "@/lib/db";
 import { readTyped } from "@/lib/mark-time";
+import { maskPhones } from "@/lib/mask-phones";
 import { readSnooze } from "@/lib/snooze-text";
 import { stagesAhead } from "@/lib/stage-list";
 import { esc } from "@/lib/tg-html";
 import { istDateKey } from "@/lib/time";
 import type { Doer } from "@/server/alert-settle";
+import { endPlace, keepPlace } from "@/server/live-places";
 import { appUrl, showAnswers } from "@/server/alert-send";
 import { answerAlert, answeredOf, factsOf, readerOf, recipientsOf, type AnswerResult } from "@/server/alerts";
 import { sheetOfDay, sheetOfMonth } from "@/server/day-sheet";
@@ -24,6 +26,7 @@ import { markTripIn, whenAsked } from "@/server/trip-marks";
 import { addVisit, visitTimes, visitWork, type VisitWork } from "@/server/visits";
 import { stageData } from "@/server/works";
 import { telegramCall } from "./api";
+import { rememberMessage, writeTo } from "./chat";
 import { dropLink, linkByCode, linkByPhone, ownerOf, type Owner } from "./links";
 
 // What the bot does with one update from Telegram. Everything in it comes from outside: it is
@@ -33,9 +36,12 @@ import { dropLink, linkByCode, linkByPhone, ownerOf, type Owner } from "./links"
 
 const From = z.object({ id: z.number().int(), is_bot: z.boolean().optional(), username: z.string().max(64).optional(), language_code: z.string().max(20).optional() });
 const ChatIn = z.object({ id: z.number().int(), type: z.string() });
+// A live location: the first place comes as a message, the later ones as changes of it.
+const PlaceIn = z.object({ latitude: z.number().min(-90).max(90), longitude: z.number().min(-180).max(180), live_period: z.number().int().positive().optional() });
 const Update = z.object({
   update_id: z.number().int(),
-  message: z.object({ message_id: z.number().int(), from: From.optional(), chat: ChatIn, text: z.string().max(5000).optional(), contact: z.object({ phone_number: z.string().max(40), user_id: z.number().int().optional() }).optional() }).optional(),
+  message: z.object({ message_id: z.number().int(), from: From.optional(), chat: ChatIn, text: z.string().max(5000).optional(), contact: z.object({ phone_number: z.string().max(40), user_id: z.number().int().optional() }).optional(), date: z.number().int().optional(), location: PlaceIn.optional(), forward_origin: z.unknown().optional() }).optional(),
+  edited_message: z.object({ message_id: z.number().int(), from: From.optional(), chat: ChatIn, date: z.number().int(), edit_date: z.number().int().optional(), location: PlaceIn.optional(), forward_origin: z.unknown().optional() }).optional(),
   callback_query: z.object({ id: z.string().max(100), from: From, data: z.string().max(64).optional(), message: z.object({ message_id: z.number().int(), chat: ChatIn }).optional() }).optional(),
 });
 
@@ -60,7 +66,11 @@ const LANGUAGES = { inline_keyboard: [[{ text: "മലയാളം", callback_da
 export async function handleUpdate(raw: unknown, token: string): Promise<void> {
   const p = Update.safeParse(raw);
   if (!p.success) return;
-  const { message, callback_query: tap } = p.data;
+  const { message, edited_message: moved, callback_query: tap } = p.data;
+  // Only a live location is read from a changed message; other changes mean nothing here.
+  // Somebody else's place sent on is never taken as this person's.
+  if (moved?.forward_origin) return;
+  if (moved?.location) return moved.from && !moved.from.is_bot && moved.chat.type === "private" ? onMove({ ...moved, from: moved.from, location: moved.location }, token) : undefined;
   if (message?.from && !message.from.is_bot && message.chat.type === "private") return onMessage(message as Message, token);
   if (tap && tap.message?.chat.type === "private") return onTap(tap as Tap, token);
 }
@@ -68,12 +78,34 @@ export async function handleUpdate(raw: unknown, token: string): Promise<void> {
 type Message = NonNullable<z.infer<typeof Update>["message"]> & { from: z.infer<typeof From> };
 type Tap = NonNullable<z.infer<typeof Update>["callback_query"]> & { message: { message_id: number; chat: { id: number; type: string } } };
 
+const lastPlace = new Map<string, number>();
+/** Places may come many times a minute: one every few seconds is enough, and the newest still gets through. */
+function placeTooSoon(chatId: string): boolean {
+  const now = Date.now();
+  if (now - (lastPlace.get(chatId) ?? 0) < 3_000) return true;
+  if (lastPlace.size > 2000) lastPlace.clear();
+  lastPlace.set(chatId, now);
+  return false;
+}
+
+/** A later place of a live location, or its end. Something is written back only when it begins to count. */
+async function onMove(m: { message_id: number; from: z.infer<typeof From>; chat: { id: number }; date: number; edit_date?: number; location: z.infer<typeof PlaceIn> }, token: string) {
+  const chatId = String(m.chat.id);
+  const owner = await ownerOf(chatId, String(m.from.id));
+  if (!owner) return;
+  if (!m.location.live_period) return void (await endPlace(owner, doerOf(owner), m.message_id));
+  if (placeTooSoon(chatId)) return;
+  const r = await keepPlace(owner, doerOf(owner), { messageId: m.message_id, place: { lat: m.location.latitude, lng: m.location.longitude }, period: m.location.live_period, startedAt: new Date(m.date * 1000), at: new Date((m.edit_date ?? m.date) * 1000) });
+  // Put on a journey only now, while they were sharing already: they are told that it is seen.
+  if (r === "on") await writeTo(token, chatId, alertWords(localeOf(owner, m.from.language_code)).bot.liveOn);
+}
+
 async function onMessage(m: Message, token: string) {
   const chatId = String(m.chat.id);
   const owner = await ownerOf(chatId, String(m.from.id));
   const locale = localeOf(owner, m.from.language_code);
   const w = alertWords(locale);
-  const say = (text: string, markup?: unknown) => telegramCall("sendMessage", { chat_id: chatId, text, ...(markup ? { reply_markup: markup } : {}), link_preview_options: { is_disabled: true } }, { token });
+  const say = (text: string, markup?: unknown) => writeTo(token, chatId, text, markup);
   if (tooMany(`m:${chatId}`, 30, 60_000)) {
     // Said once; after that quiet until the minute is over.
     if (!tooMany(`s:${chatId}`, 1, 60_000)) await say(w.bot.slow);
@@ -81,6 +113,19 @@ async function onMessage(m: Message, token: string) {
   }
   const chat = { chatId, telegramUserId: String(m.from.id), username: m.from.username ?? null };
   const text = (m.text ?? "").trim();
+
+  // The place itself is not kept in the chat's list: Telegram shows it as long as it is shared.
+  if (owner && !m.location) await rememberMessage(chatId, m.message_id);
+
+  if (m.location) {
+    if (!owner) return void (await say(w.bot.welcome, { keyboard: [[{ text: w.bot.share, request_contact: true }]], resize_keyboard: true, one_time_keyboard: true }));
+    // Somebody else's place sent on, or one point only: not where this person is going.
+    if (m.forward_origin || !m.location.live_period || !m.date) return void (await say(w.bot.liveHow));
+    const r = await keepPlace(owner, doerOf(owner), { messageId: m.message_id, place: { lat: m.location.latitude, lng: m.location.longitude }, period: m.location.live_period, startedAt: new Date(m.date * 1000), at: new Date(m.date * 1000) });
+    if (r === "on") await say(w.bot.liveOn);
+    if (r === "notFor") await say(w.bot.liveNotFor);
+    return;
+  }
 
   if (m.contact) {
     // Only the sender's own number: a forwarded or typed contact has another id or none.
@@ -232,7 +277,7 @@ async function tapped(q: Tap, owner: Owner, chatId: string, locale: Locale, toke
   if (which) {
     const may = await maySee(owner);
     if (may !== "all") return may ? w.sheet.onlyToday : w.sheet.notFor;
-    const say = (text: string, markup?: unknown) => telegramCall("sendMessage", { chat_id: chatId, text, ...(markup ? { reply_markup: markup } : {}), link_preview_options: { is_disabled: true } }, { token });
+    const say = (text: string, markup?: unknown) => writeTo(token, chatId, text, markup);
     const now = new Date();
     const today = istDateKey(now);
     if (which === "date") await say(w.sheet.askDate, { force_reply: true, input_field_placeholder: "25/12/2026" });
@@ -293,6 +338,8 @@ async function tapped(q: Tap, owner: Owner, chatId: string, locale: Locale, toke
         { chat_id: chatId, text: alertText(kind, factsOf(d.alert.facts), reader, istDateKey(new Date())), link_preview_options: { is_disabled: true }, reply_markup: { inline_keyboard: alertButtons(kind, d.id, d.alert, reader, appUrl()) } },
         { token },
       );
+      // The list it stood in is no longer known by this alert: it goes with the others.
+      await rememberMessage(chatId, q.message.message_id);
       await prisma.alertDelivery.update({ where: { id: d.id }, data: { messageId: message_id, chatId, shownState: "open" } });
       return null;
     }
@@ -301,14 +348,14 @@ async function tapped(q: Tap, owner: Owner, chatId: string, locale: Locale, toke
       if (!unit) return w.notYours;
       const data = { alertId: d.alertId, deliveryId: d.id, unit, expiresAt: new Date(Date.now() + QUESTION_MINUTES * 60_000), createdAt: new Date() };
       await prisma.alertQuestion.upsert({ where: { chatId }, create: { chatId, ...data }, update: data });
-      await telegramCall("sendMessage", { chat_id: chatId, text: unit === "minutes" ? w.askMinutes : w.askDays, reply_markup: { force_reply: true } }, { token });
+      await writeTo(token, chatId, unit === "minutes" ? w.askMinutes : w.askDays, { force_reply: true });
       return null;
     }
     case "clock": {
       if (!mayAnswer(kind, { type: "left" }) && !mayAnswer(kind, { type: "arrived" })) return w.notYours;
       const data = { alertId: d.alertId, deliveryId: d.id, unit: "clock", expiresAt: new Date(Date.now() + QUESTION_MINUTES * 60_000), createdAt: new Date() };
       await prisma.alertQuestion.upsert({ where: { chatId }, create: { chatId, ...data }, update: data });
-      await telegramCall("sendMessage", { chat_id: chatId, text: w.askClock, reply_markup: { force_reply: true } }, { token });
+      await writeTo(token, chatId, w.askClock, { force_reply: true });
       return null;
     }
     case "stages":
@@ -328,6 +375,8 @@ async function tapped(q: Tap, owner: Owner, chatId: string, locale: Locale, toke
     case "answer":
       answer = b.pressed.answer;
   }
+  // "Not needed" about a ticket is the office's word; somebody without a login does not even see it.
+  if (kind === "journey" && !owner.user) return w.notYours;
   const r = await answerAlert(doerOf(owner), d.alertId, answer);
   if (!r.ok && r.why === "when") {
     // Tapped late: the same message asks when it was.
@@ -344,7 +393,7 @@ async function visit(p: { id8: string; at: string | null }, deliveryId: string, 
   const found = ids.filter((id) => id.replaceAll("-", "").endsWith(p.id8));
   const work: VisitWork | null = found.length === 1 ? await visitWork(prisma, found[0]) : null;
   if (!work || day < istDateKey(new Date())) return w.settled;
-  const say = (text: string, buttons: unknown[][] = []) => telegramCall("sendMessage", { chat_id: chatId, text, link_preview_options: { is_disabled: true }, ...(buttons.length ? { reply_markup: { inline_keyboard: buttons } } : {}) }, { token });
+  const say = (text: string, buttons: unknown[][] = []) => writeTo(token, chatId, text, buttons.length ? { inline_keyboard: buttons } : undefined);
   if (!p.at) {
     const m = visitAsk(deliveryId, work, day, await visitTimes(work, day, new Date()), reader, appUrl());
     await say(m.text, m.buttons);
@@ -354,6 +403,6 @@ async function visit(p: { id8: string; at: string | null }, deliveryId: string, 
   if (!u || !isRole(u.role)) return w.notYours;
   const r = await addVisit({ ...u, username: u.username ?? "", role: u.role }, work, day, p.at);
   if (!r.ok) return w.visit[r.why];
-  await say(esc(fmt(w.visit.added, { work: work.name, time: timeWords(at(day, p.at)) })), appUrl().startsWith("https://") ? [[{ text: w.buttons.programme, url: `${appUrl()}/programmes/${r.id}` }]] : []);
+  await say(esc(fmt(w.visit.added, { work: maskPhones(work.name), time: timeWords(at(day, p.at)) })), appUrl().startsWith("https://") ? [[{ text: w.buttons.programme, url: `${appUrl()}/programmes/${r.id}` }]] : []);
   return null;
 }

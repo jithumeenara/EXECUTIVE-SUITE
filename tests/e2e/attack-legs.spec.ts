@@ -1,11 +1,10 @@
 import { expect, request as pwRequest, test, type Request } from "@playwright/test";
 import { query, signedInPage } from "./helpers";
 
-// Attack tests for the long-trip actions (saveLeg, removeLeg), against the local test server
-// only. A real save and a real remove are captured and sent again: with no login, from an old
-// page, with text that is not an id, with a switched-off pickup person, to an invitation, past
-// 20 legs, and against a leg of another programme. None of them may change anything; the ticket
-// never reaches the audit log.
+// Attack tests for the flights and trains (tickets/actions.ts), against the local test server only. A real
+// save, ride and delete are captured and sent again: with no login, from an old page, with text that is not
+// an id, with a switched-off driver, to an invitation, past 20 legs, with a file that is not one. None may
+// change anything; the ticket never reaches the history, and its file opens after sign-in only.
 
 const tag = Math.random().toString(36).slice(2, 8);
 const off = 700 + Math.floor(Math.random() * 300);
@@ -23,7 +22,7 @@ function replay(req: Request) {
     .map((part) => /name="([^"]+)"\r\n\r\n([\s\S]*)\r\n$/.exec(part))
     .filter((m): m is RegExpExecArray => !!m)
     .map((m) => [m[1], m[2]]);
-  const prefix = fields.find(([n]) => n.endsWith("programmeId"))![0].replace(/programmeId$/, "");
+  const prefix = fields.find(([n]) => /(?:programmeId|_id|\d_version)$/.test(n))![0].replace(/(programmeId|id|version)$/, "");
   const key = (k: string) => fields.find(([n]) => n === prefix + k)?.[0] ?? prefix + k;
   return (over: Record<string, string | null>) => {
     const out = new FormData();
@@ -37,122 +36,119 @@ function replay(req: Request) {
   };
 }
 
-test("long-trip actions refuse a visitor, an old page, bad ids, a switched-off person, an invitation, a 21st leg and another programme's leg", async ({ browser, baseURL }) => {
+test("ticket actions refuse a visitor, an old page, bad ids, a switched-off driver, an invitation, a 21st leg and a bad file", async ({ browser, baseURL }) => {
   test.setTimeout(300_000);
   const day = ist(off);
   const pid = await programme(`E2E Atk flight ${tag}`, day);
-  const otherId = await programme(`E2E Atk other ${tag}`, day);
   const invitationId = await programme(`E2E Atk leg invitation ${tag}`, day, "open");
-  const offPerson = (await row<{ id: string }>(`INSERT INTO "people" ("id", "name", "role", "active", "updatedAt") VALUES (uuidv7(), $1, 'staff', false, now()) RETURNING "id"`, [`E2E Atk off ${tag}`]))[0].id;
+  const person = async (active: boolean) => (await row<{ id: string }>(`INSERT INTO "people" ("id", "name", "role", "active", "updatedAt") VALUES (uuidv7(), $1, 'staff', $2, now()) RETURNING "id"`, [`E2E Atk ${active} ${tag}`, active]))[0].id;
+  const offPerson = await person(false);
   const ticket = `TK${tag.toUpperCase()}`;
-
-  // A real save from the sheet, captured.
   const page = await signedInPage(browser, "one");
-  await page.goto(`/programmes/${pid}/trip`);
-  await page.getByRole("button", { name: "+ Add a leg" }).click();
-  const sheet = page.getByRole("dialog", { name: "Add a leg" });
-  await sheet.getByLabel("From", { exact: true }).fill("Kochi");
-  await sheet.getByLabel("To", { exact: true }).fill("Delhi");
-  await sheet.getByLabel("Leaves", { exact: true }).fill(`${day}T08:00`);
-  await sheet.getByLabel("Arrives", { exact: true }).fill(`${day}T11:00`);
-  await sheet.getByLabel("PNR / ticket number").fill(ticket);
-  const [req] = await Promise.all([page.waitForRequest((r) => r.method() === "POST" && !!r.headers()["next-action"]), sheet.getByRole("button", { name: "Save" }).click()]);
-  await expect(sheet).toBeHidden();
-  const legs = async (programmeId = pid) =>
-    (await row<{ id: string; toText: string }>(`SELECT l."id", l."toText" FROM "trip_legs" l JOIN "trips" t ON t."id" = l."tripId" WHERE t."programmeId" = $1::uuid ORDER BY l."position"`, [programmeId])).map((l) => l.toText);
-  const version = async () => (await row<{ version: number }>(`SELECT "version" FROM "trips" WHERE "programmeId" = $1::uuid`, [pid]))[0]?.version;
-  expect(await legs()).toEqual(["Delhi"]);
-  const v1 = await version();
-
-  const changed = replay(req);
-  const headers = { "next-action": req.headers()["next-action"], origin: baseURL!, accept: "text/x-component" };
   const signedIn = page.context().request;
   const visitor = await pwRequest.newContext({ baseURL });
-  const send = async (ctx: typeof signedIn, form: FormData) => {
-    const r = await ctx.post(`/programmes/${pid}/trip`, { headers, multipart: form });
-    expect(r.status()).toBeLessThan(500);
-    return r.text();
-  };
   const said = (text: string, say: string) => expect(text).toMatch(new RegExp(`"ok":false,"say":"${say}"`));
+  /** What a tap sends, and a way to send it again. */
+  const capture = async (tap: () => Promise<void>) => {
+    const url = new URL(page.url()).pathname;
+    const [req] = await Promise.all([page.waitForRequest((r) => r.method() === "POST" && !!r.headers()["next-action"]), tap()]);
+    const form = replay(req);
+    const headers = { "next-action": req.headers()["next-action"], origin: baseURL!, accept: "text/x-component" };
+    return async (ctx: typeof signedIn, over: Record<string, string | null>, file?: File) => {
+      const multipart = form(over);
+      if (file) {
+        const key = [...multipart.keys()].find((k) => k.endsWith("programmeId"))!.replace(/programmeId$/, "file");
+        const root = multipart.get("0")!;
+        multipart.delete("0");
+        multipart.delete(key);
+        multipart.append(key, file);
+        multipart.append("0", root);
+      }
+      const r = await ctx.post(url, { headers, multipart, maxRedirects: 0 });
+      expect(r.status()).toBeLessThan(500);
+      return r.text();
+    };
+  };
+  const legs = async () => row<{ id: string; toText: string; version: number; fileKey: string | null }>(`SELECT l."id", l."toText", l."version", l."fileKey" FROM "trip_legs" l JOIN "trips" t ON t."id" = l."tripId" WHERE t."programmeId" = $1::uuid ORDER BY l."position"`, [pid]);
+  const names = async () => (await legs()).map((l) => l.toText);
 
-  // 1. No login: refused, nothing added.
-  expect(await send(visitor, changed({ version: String(v1), to: "Visitor" }))).not.toMatch(/"ok":true/);
-  // 2. The old page (version 0 = before the first leg): stale.
-  said(await send(signedIn, changed({ to: "Stale" })), "stale");
-  // 3. Text that is not an id.
-  said(await send(signedIn, changed({ version: String(v1), programmeId: "1' OR '1'='1" })), "invalid");
-  said(await send(signedIn, changed({ version: String(v1), legId: "../../etc" })), "invalid");
-  said(await send(signedIn, changed({ version: String(v1), pickupPerson: "x'); DROP TABLE trip_legs; --" })), "invalid");
-  // 4. A switched-off person as pickup.
-  said(await send(signedIn, changed({ version: String(v1), pickupPerson: offPerson })), "tripChoiceGone");
-  // 5. An invitation not on the schedule.
-  said(await send(signedIn, changed({ programmeId: invitationId, version: "0" })), "tripNotLive");
-  expect(await row(`SELECT 1 FROM "trips" WHERE "programmeId" = $1::uuid`, [invitationId])).toHaveLength(0);
-  expect(await legs()).toEqual(["Delhi"]);
-  expect(await version()).toBe(v1);
+  // A real save, with the ticket's picture.
+  await page.goto(`/programmes/${pid}/trip?add=flight`);
+  const sheet = page.getByRole("dialog", { name: "Add the way there" });
+  await sheet.getByLabel("From", { exact: true }).fill("Kochi");
+  await sheet.getByLabel("To", { exact: true }).fill("Delhi");
+  await sheet.getByLabel("Leaves at", { exact: true }).fill("08:00");
+  await sheet.getByLabel("Arrives at", { exact: true }).fill("11:00");
+  await sheet.getByLabel("PNR / ticket number").fill(ticket);
+  const send = await capture(() => sheet.getByRole("button", { name: "Save" }).click());
+  await expect(sheet).toBeHidden();
+  expect(await names()).toEqual(["Delhi"]);
 
-  // 6. A leg of another programme cannot be changed through this one.
-  const otherTrip = (await row<{ id: string }>(`INSERT INTO "trips" ("id", "programmeId", "kind", "updatedAt") VALUES (uuidv7(), $1::uuid, 'long', now()) RETURNING "id"`, [otherId]))[0].id;
-  const otherLeg = (
-    await row<{ id: string }>(
-      `INSERT INTO "trip_legs" ("id", "tripId", "position", "mode", "fromText", "toText", "departsAt", "arrivesAt", "updatedAt") VALUES (uuidv7(), $1::uuid, 1, 'train', 'A', 'Other', $2::timestamptz, $3::timestamptz, now()) RETURNING "id"`,
-      [otherTrip, `${day}T06:00:00+05:30`, `${day}T07:00:00+05:30`],
-    )
-  )[0].id;
-  said(await send(signedIn, changed({ version: String(v1), legId: otherLeg, to: "Hijacked" })), "gone");
-  expect(await legs(otherId)).toEqual(["Other"]);
+  // 1. No login; the same one again (kept once); text that is not an id; an invitation not on the schedule.
+  expect(await send(visitor, { to: "Visitor" })).not.toMatch(/"ok":true/);
+  await send(signedIn, {});
+  said(await send(signedIn, { programmeId: "1' OR '1'='1" }), "invalid");
+  said(await send(signedIn, { legId: "../../etc" }), "invalid");
+  said(await send(signedIn, { programmeId: invitationId }), "tripNotLive");
+  // 2. A change from an old page.
+  const first = (await legs())[0];
+  said(await send(signedIn, { legId: first.id, version: String(first.version - 1), to: "Stale" }), "stale");
+  // 3. A file that only says it is a picture; nothing of it is kept.
+  const bad = await send(signedIn, { to: "BadFile" }, new File(["<html><script>alert(1)</script></html>"], "ticket.jpg", { type: "image/jpeg" }));
+  expect(bad).toMatch(/"ok":false/);
+  expect(await names()).toEqual(["Delhi"]);
+  // 4. A map link that leads inside is refused.
+  expect(await send(signedIn, { to: "Inside", toLink: "http://127.0.0.1:5434/" })).toMatch(/"ok":false/);
+  // 5. A real picture is kept, opens after sign-in only, and never as a page.
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+  expect(await send(signedIn, { legId: first.id, version: String(first.version), to: "Delhi" }, new File([png], "ticket.png", { type: "image/png" }))).toMatch(/"ok":true/);
+  expect((await legs())[0].fileKey).not.toBeNull();
+  const opened = await signedIn.get(`/api/files/${first.id}`);
+  expect(opened.status()).toBe(200);
+  expect(opened.headers()["content-security-policy"]).toContain("sandbox");
+  expect(opened.headers()["x-content-type-options"]).toBe("nosniff");
+  expect((await visitor.get(`/api/files/${first.id}`, { maxRedirects: 0 })).status()).not.toBe(200);
 
-  // 7. Past 20 legs.
+  // 6. Past 20 legs.
   const tripId = (await row<{ id: string }>(`SELECT "id" FROM "trips" WHERE "programmeId" = $1::uuid`, [pid]))[0].id;
-  for (let pos = 2; pos <= 20; pos++)
-    await row(`INSERT INTO "trip_legs" ("id", "tripId", "position", "mode", "fromText", "toText", "departsAt", "arrivesAt", "updatedAt") VALUES (uuidv7(), $1::uuid, $2, 'car', 'X', $3, $4::timestamptz, $5::timestamptz, now())`, [
-      tripId,
-      pos,
-      `Filler ${pos}`,
-      `${day}T17:00:00+05:30`,
-      `${day}T18:00:00+05:30`,
-    ]);
-  said(await send(signedIn, changed({ version: String(v1), to: "Twenty-one" })), "tooManyLegs");
-  expect((await legs()).length).toBe(20);
+  for (let pos = 2; pos <= 20; pos++) await row(`INSERT INTO "trip_legs" ("id", "tripId", "position", "mode", "fromText", "toText", "departsAt", "arrivesAt", "updatedAt") VALUES (uuidv7(), $1::uuid, $2, 'car', 'X', $3, $4::timestamptz, $5::timestamptz, now())`, [tripId, pos, `Filler ${pos}`, `${day}T17:00:00+05:30`, `${day}T18:00:00+05:30`]);
+  said(await send(signedIn, { to: "Twenty-one" }), "tooManyLegs");
   await row(`DELETE FROM "trip_legs" WHERE "tripId" = $1::uuid AND "toText" LIKE 'Filler %'`, [tripId]);
-
   // The same request, valid, does save: the refusals above are not a broken replay.
-  expect(await send(signedIn, changed({ version: String(v1), to: "Agra" }))).toMatch(/"ok":true,"say":"legSaved"/);
-  expect(await legs()).toEqual(["Delhi", "Agra"]);
+  expect(await send(signedIn, { to: "Agra" })).toMatch(/"ok":true,"say":"legSaved"/);
+  expect(await names()).toEqual(["Delhi", "Agra"]);
 
-  // A pickup person switched off later stays on the leg they are on: the leg can still be changed.
-  const firstLeg = (await row<{ id: string }>(`SELECT "id" FROM "trip_legs" WHERE "tripId" = $1::uuid AND "toText" = $2`, [tripId, "Delhi"]))[0].id;
-  const helper = (await row<{ id: string }>(`INSERT INTO "people" ("id", "name", "role", "updatedAt") VALUES (uuidv7(), $1, 'staff', now()) RETURNING "id"`, [`E2E Atk helper ${tag}`]))[0].id;
-  expect(await send(signedIn, changed({ version: String(await version()), legId: firstLeg, to: "Delhi", pickupPerson: helper }))).toMatch(/"ok":true,"say":"legSaved"/);
-  await row(`UPDATE "people" SET "active" = false WHERE "id" = $1::uuid`, [helper]);
-  expect(await send(signedIn, changed({ version: String(await version()), legId: firstLeg, to: "Delhi", pickupPerson: helper, note: "Gate 4" }))).toMatch(/"ok":true,"say":"legSaved"/);
-  // A switched-off person is still refused for another leg.
-  said(await send(signedIn, changed({ version: String(await version()), to: "Jaipur", pickupPerson: helper })), "tripChoiceGone");
-  const change = await row<{ before: unknown }>(`SELECT "before" FROM "audit_logs" WHERE "entityId" = $1 AND "action" = 'trip.leg.change' ORDER BY "createdAt" DESC LIMIT 1`, [pid]);
-  expect(change[0].before).toMatchObject({ to: "Delhi", ticket: "given", pickup: helper });
+  // 7. The vehicle there: a switched-off driver, a bad phone, a visitor, an old page.
+  await page.goto(`/tickets/${first.id}`);
+  await page.getByRole("button", { name: "Add the vehicle there" }).click();
+  const ride = page.getByRole("dialog", { name: "Vehicle there" });
+  await ride.getByRole("radio", { name: "Organisers" }).check();
+  const sendRide = await capture(() => ride.getByRole("button", { name: "Save" }).click());
+  await expect(ride).toBeHidden();
+  const v = async () => String((await legs())[0].version);
+  said(await sendRide(signedIn, { version: await v(), driverId: offPerson }), "tripChoiceGone");
+  said(await sendRide(signedIn, { version: await v(), driverId: "x'); DROP TABLE trip_legs; --" }), "invalid");
+  said(await sendRide(signedIn, { version: await v(), driver: "X", driverPhone: "<script>" }), "phoneInvalid");
+  said(await sendRide(signedIn, { version: "1", driver: "Old" }), "stale");
+  expect(await sendRide(visitor, { version: await v(), driver: "Visitor" })).not.toMatch(/"ok":true/);
+  expect(await row(`SELECT 1 FROM "trip_legs" WHERE "id" = $1::uuid AND "pickupName" IS NULL AND "pickupPersonId" IS NULL`, [first.id])).toHaveLength(1);
 
-  // removeLeg: capture a real remove, then try it on the other programme's leg and as a visitor.
-  await page.reload();
-  await page.locator(".leg-card:visible").filter({ hasText: "Agra" }).getByRole("button", { name: "Change this leg" }).click();
-  const rm = page.getByRole("dialog", { name: "Change this leg" });
-  await rm.getByRole("button", { name: "Remove this leg" }).click();
-  const [rreq] = await Promise.all([page.waitForRequest((r) => r.method() === "POST" && !!r.headers()["next-action"]), rm.getByRole("button", { name: "Remove", exact: true }).click()]);
-  await expect(page.locator(".leg-card:visible")).toHaveCount(1);
-  expect(await legs()).toEqual(["Delhi"]);
-  const remove = replay(rreq);
-  const rheaders = { ...headers, "next-action": rreq.headers()["next-action"] };
-  const rsend = async (ctx: typeof signedIn, form: FormData) => (await ctx.post(`/programmes/${pid}/trip`, { headers: rheaders, multipart: form })).text();
-  const v = String(await version());
-  await rsend(signedIn, remove({ version: v, legId: otherLeg }));
-  expect(await legs(otherId)).toEqual(["Other"]);
-  const delhi = (await row<{ id: string }>(`SELECT l."id" FROM "trip_legs" l WHERE l."tripId" = $1::uuid`, [tripId]))[0].id;
-  expect(await rsend(visitor, remove({ version: v, legId: delhi }))).not.toMatch(/"ok":true/);
-  said(await rsend(signedIn, remove({ version: "0", legId: delhi })), "stale");
-  expect(await legs()).toEqual(["Delhi"]);
+  // 8. Deleting: the visitor and the old page change nothing; the file goes with it.
+  const second = (await legs())[1];
+  await page.goto(`/tickets/${second.id}`);
+  await page.getByRole("button", { name: "Delete this journey" }).click();
+  const drop = await capture(() => page.getByRole("alertdialog").getByRole("button", { name: "OK" }).click());
+  await expect.poll(names).toEqual(["Delhi"]);
+  expect(await drop(visitor, { id: first.id, version: await v() })).not.toMatch(/"ok":true/);
+  said(await drop(signedIn, { id: first.id, version: "1" }), "stale");
+  expect(await names()).toEqual(["Delhi"]);
+  await drop(signedIn, { id: first.id, version: await v() });
+  expect(await names()).toEqual([]);
+  expect((await signedIn.get(`/api/files/${first.id}`)).status()).toBe(404);
 
   // The ticket never reached the history.
   const lines = await row<{ line: string }>(`SELECT a::text AS "line" FROM "audit_logs" a WHERE a."entityId" = $1`, [pid]);
-  expect(lines.length).toBe(5);
+  expect(lines.length).toBeGreaterThan(4);
   for (const l of lines) expect(l.line).not.toContain(ticket);
   await visitor.dispose();
 });

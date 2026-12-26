@@ -5,7 +5,9 @@ import { clockWords, dmy, fmt } from "@/i18n/format";
 import type { Locale } from "@/i18n/locale";
 import { QUICK, type AlertAnswer, type SentKind } from "./alerts";
 import type { Facts } from "./alert-due";
+import { asksOffice } from "./journey-due";
 import { sheetLines, dayTitle, unpackRows } from "./day-sheet";
+import { maskPhones } from "./mask-phones";
 import { readWayFacts } from "./on-the-way";
 import { rupees } from "./fund-sums";
 import type { Honorific } from "./term";
@@ -23,9 +25,9 @@ export interface Reader {
 
 const HONOR: Record<Locale, Record<Honorific, string>> = { en: { sir: "Sir", madam: "Madam" }, ml: { sir: "സാർ", madam: "മാഡം" } };
 
-/** One line of what somebody typed: no line breaks, not endless. */
+/** One line of what somebody typed: no line breaks, not endless, and never a phone number. */
 const line = (v: unknown, max = 160) => {
-  const s = String(v ?? "").replace(/\s+/g, " ").trim();
+  const s = maskPhones(String(v ?? "").replace(/\s+/g, " ").trim());
   return s.length > max ? `${s.slice(0, max - 1)}…` : s;
 };
 /** Fills a sentence; every value is escaped. */
@@ -47,6 +49,22 @@ function paperWords(f: Facts, w: AlertWords): string {
   const paper = f.paper === "other" && f.label ? line(f.label, 40) : w.paperEnds.papers[(f.paper ?? "other") as keyof AlertWords["paperEnds"]["papers"]];
   return f.vehicle || f.person ? `${line(f.vehicle ?? f.person, 60)}: ${paper}` : paper;
 }
+
+/** What a message about one flight or train is filled with. */
+function legWords(f: Facts, w: AlertWords) {
+  const mode = f.mode === "train" ? "train" : "flight";
+  const day = (v: unknown) => dmy(istDateKey(date(v)));
+  return {
+    mode,
+    from: f.from,
+    end: f.to,
+    date: day(f.arrives),
+    leaves: f.departs ? `${day(f.departs)}, ${timeWords(date(f.departs))}` : "",
+    arrives: f.arrives ? `${istDateKey(date(f.arrives)) === istDateKey(date(f.departs)) ? "" : `${day(f.arrives)}, `}${timeWords(date(f.arrives))}` : "",
+    way: `${w.sheet.legs[mode]}${f.carrier ? ` ${line(f.carrier, 60)}` : ""}`,
+  } as const;
+}
+type JourneyWhat = keyof AlertWords["journey"]["titles"];
 
 /** The title: also the line in the morning message and on ഇന്ന് (plain text, not escaped). */
 export function alertTitle(kind: SentKind, f: Facts, r: Pick<Reader, "locale" | "outside">): string {
@@ -79,6 +97,15 @@ export function alertTitle(kind: SentKind, f: Facts, r: Pick<Reader, "locale" | 
       return plain(w.leftYet.title, { time: timeWords(date(f.startsAt)), what: f.private ? w.leftYet.private : f.title });
     case "runningLate":
       return plain(w.runningLate.title, { n: minutesWords(Number(f.late), w), what: f.private ? w.leftYet.private : f.title });
+    case "journey":
+    case "journeyNow": {
+      if (f.day) return plain(w.journey.titles[f.what as JourneyWhat], { date: dmy(String(f.day)) });
+      return plain(w.journey.titles[f.what as JourneyWhat], legWords(f, w));
+    }
+    case "landedYet": {
+      const x = legWords(f, w);
+      return plain(w.landedYet.title, { ...x, time: timeWords(date(f.arrives)) });
+    }
     case "onTheWay": {
       const works = readWayFacts(f);
       const n = works.length + Number(f.more ?? 0);
@@ -148,6 +175,22 @@ function alertBody(kind: SentKind, f: Facts, r: Reader, today: string): string {
         ...[0, 1].filter((i) => !r.outside && f[`then${i}`]).map((i) => say(l.then, { what: f[`thenPrivate${i}`] ? w.leftYet.private : f[`then${i}`], n: minutesWords(Number(f[`thenLate${i}`]), w) })),
       ].join("\n");
     }
+    case "journey":
+    case "journeyNow": {
+      const j = w.journey;
+      if (f.day) return say(j.body[f.what as JourneyWhat], { to, date: dmy(String(f.day)) });
+      const x = legWords(f, w);
+      const what = f.what as JourneyWhat;
+      const body = what === "noRide" && f.asked ? j.rideAsked : what === "moved" && f.now ? j.movedDay : what === "miss" ? j.miss[x.mode] : j.body[what];
+      const lines = [say(body, { to, ...x, now: f.now ? dmy(String(f.now)) : "" }), "", say("{way}: {from} → {end}", x), say(j.times, x)];
+      if (kind === "journeyNow" && f.leaveBy && !f.late) lines.push(say(w.leftYet.leave, { time: timeWords(date(f.leaveBy)) }));
+      else if (what === "leave" && f.beBy) lines.push(say(j.beBy, { from: f.from, time: timeWords(date(f.beBy)) }));
+      return lines.join("\n");
+    }
+    case "landedYet": {
+      const l = w.landedYet;
+      return [say(l[f.mode === "train" ? "train" : "flight"], { to }), ...(f.driver ? [say(l.driver, { driver: f.driver })] : []), ...(f.wait ? [say(l.wait, { wait: f.wait })] : [])].join("\n");
+    }
     case "overYet":
       return [say(w.overYet.body, { to }), ...(f.place && !(f.private && r.outside) ? [esc(line(f.place))] : [])].join("\n");
     case "leftYet": {
@@ -156,7 +199,7 @@ function alertBody(kind: SentKind, f: Facts, r: Reader, today: string): string {
       const lines = [say(w.leftYet.body, { to }), place ? say(w.leftYet.due, { place, time }) : say(w.leftYet.dueNoPlace, { time })];
       if (f.leg) lines.push(say(w.leftYet.legs[f.leg as "flight"], { time: timeWords(date(f.legAt)) }));
       // Only while it is still true: after that time nobody can arrive on time by leaving "by" it.
-      else if (f.leaveBy && !f.late) lines.push(say(w.leftYet.leave, { time: timeWords(date(f.leaveBy)) }));
+      if (f.leaveBy && !f.late) lines.push(say(w.leftYet.leave, { time: timeWords(date(f.leaveBy)) }));
       return lines.join("\n");
     }
     case "onTheWay": {
@@ -206,6 +249,7 @@ export function readButton(data: unknown): { deliveryId: string; pressed: Presse
   if (code === "C") return answer({ type: "call" });
   if (code === "P") return answer({ type: "pa" });
   if (code === "N") return answer({ type: "no" });
+  if (code === "H") return answer({ type: "landed" });
   if (code === "O") return { deliveryId, pressed: { type: "other" } };
   if (code === "F") return { deliveryId, pressed: { type: "stages" } };
   if (code === "B") return { deliveryId, pressed: { type: "back" } };
@@ -221,6 +265,11 @@ export interface Subject {
 
 /** The page of the vehicle or the person whose paper it is. */
 export const paperPath = (f: Facts) => (f.vehicleId ? `/settings/people/vehicle/${String(f.vehicleId)}` : f.personId ? `/settings/people/${String(f.personId)}` : "/settings/people");
+
+/** Where the office sees to it: the ticket, or the page of the programme's way where one is added. */
+export const journeyPath = (f: Facts) => (f.legId ? `/tickets/${String(f.legId)}` : `/programmes/${String(f.programmeId)}/trip?add=flight`);
+export const journeyLink = (f: Facts) => (!f.legId ? "add" : f.what === "noRide" ? "ride" : f.what === "rideSent" ? "look" : "ticket") as "add" | "ride" | "look" | "ticket";
+export const noLabel = (f: Facts, w: AlertWords) => (f.what === "weekend" ? w.journey.stay : f.what === "moved" ? w.journey.right : w.journey.notNeeded);
 
 /** After "left": the same message lets them say when they are there, also before the time. */
 export const arrivedButton = (deliveryId: string, locale: Locale): Button[][] => [[{ text: alertWords(locale).buttons.arrived, callback_data: buttonData(deliveryId, "R") }]];
@@ -267,6 +316,12 @@ export function alertButtons(kind: SentKind, deliveryId: string, s: Subject, r: 
     rows.push([...(at ? go(w.buttons.programme, `/programmes/${String(at)}`) : []), ...go(w.buttons.todo, "/todo")]);
   }
   if (kind === "runningLate") rows.push(go(w.buttons.programme, `/programmes/${String((s.facts as Facts | undefined)?.programmeId ?? "")}`));
+  if (kind === "journey" || kind === "journeyNow") {
+    const f = (s.facts ?? {}) as Facts;
+    // Only the office decides that nothing is needed.
+    rows.push([...go(w.journey.links[journeyLink(f)], journeyPath(f)), ...(kind === "journey" && asksOffice(f) && !r.outside ? [btn(noLabel(f, w), "N")] : [])]);
+  }
+  if (kind === "landedYet") rows.push([btn(w.landedYet.button[(s.facts as Facts | undefined)?.mode === "train" ? "train" : "flight"], "H")]);
   if (kind === "daySheet") rows.push(go(w.buttons.day, `/calendar/${String((s.facts as Facts | undefined)?.day ?? "")}`));
   const quick = QUICK[kind];
   if (quick) {
@@ -333,7 +388,8 @@ function answerValues(a: Answered, locale: Locale) {
   };
 }
 
-const keyOf = (a: Answered) => (a.answer === "later" ? a.unit : a.answer) as "left" | "arrived" | "minutes" | "days" | "moved" | "call" | "pa" | "no";
+const keyOf = (a: Answered) =>
+  (a.answer === "later" ? a.unit : a.answer === "no" && asksOffice(a.facts) ? (a.facts.what === "weekend" ? "stay" : a.facts.what === "moved" ? "right" : "notNeeded") : a.answer) as keyof AlertWords["thanks"];
 
 /** Under the message once somebody answered: who, and what. */
 export function answeredLine(a: Answered, locale: Locale): string {
@@ -345,4 +401,6 @@ export function answeredLine(a: Answered, locale: Locale): string {
 export const thanksLine = (a: Answered, locale: Locale): string => say(alertWords(locale).thanks[keyOf(a)], answerValues(a, locale));
 
 /** "Late by 15 minutes" told to the others as a message of its own. */
-export const lateLine = (kind: SentKind, a: Answered, r: Reader): string => say(alertWords(r.locale)[kind === "arrivedYet" ? "lateArrive" : kind === "overYet" ? "lateOver" : "late"], { to: calledAs(r), ...answerValues(a, r.locale) });
+/** Above a question that comes again; `pa`: to a PA, because nobody on the trip answered. */
+export const noAnswerLine = (pa: boolean, locale: Locale) => alertWords(locale)[pa ? "noAnswerPa" : "noAnswer"];
+export const lateLine = (kind: SentKind, a: Answered, r: Reader): string => say(alertWords(r.locale)[kind === "arrivedYet" ? "lateArrive" : kind === "landedYet" ? "lateLand" : kind === "overYet" ? "lateOver" : "late"], { to: calledAs(r), ...answerValues(a, r.locale) });

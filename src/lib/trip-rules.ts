@@ -123,6 +123,7 @@ export const overlaps = (a: { from: Date; to: Date }, b: { from: Date; to: Date 
 
 export const LEG_MODES = ["flight", "train", "car", "bus", "other"] as const;
 export type LegMode = (typeof LEG_MODES)[number];
+export const isLegMode = (v: string): v is LegMode => (LEG_MODES as readonly string[]).includes(v);
 /** Legs of one trip, at most (the database checks positions 1 to 20). */
 export const MAX_LEGS = 20;
 /** One leg lasts at most this long. */
@@ -205,6 +206,9 @@ export interface LegTimes {
   mode: string;
   departsAt: Date;
   arrivesAt: Date;
+  /** Minutes to leave before it goes (the road to the station and the time there), and until they are at the place after it. */
+  before?: number;
+  after?: number;
 }
 
 /**
@@ -216,8 +220,8 @@ export function legJourneys(p: { id: string; startsAt: Date; endsAt: Date }, pre
   const out: { id: string; fromProgrammeId: string | null; toProgrammeId: string | null; departAt: Date; arriveAt: Date; travelMinutes: number; byRoad: boolean }[] = [];
   const make = (id: string, from: string | null, to: string | null, part: LegTimes[]) => {
     if (!part.length) return;
-    const departAt = new Date(Math.min(...part.map((l) => l.departsAt.getTime())));
-    const arriveAt = new Date(Math.max(...part.map((l) => l.arrivesAt.getTime())));
+    const departAt = new Date(Math.min(...part.map((l) => l.departsAt.getTime() - (l.before ?? 0) * 60_000)));
+    const arriveAt = new Date(Math.max(...part.map((l) => l.arrivesAt.getTime() + (l.after ?? 0) * 60_000)));
     out.push({ id, fromProgrammeId: from, toProgrammeId: to, departAt, arriveAt, travelMinutes: Math.round((arriveAt.getTime() - departAt.getTime()) / 60_000), byRoad: part.every((l) => l.mode === "car" || l.mode === "bus") });
   };
   make(`legs-to:${p.id}`, previousId, p.id, legs.filter((l) => l.departsAt < p.startsAt));

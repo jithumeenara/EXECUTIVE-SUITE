@@ -224,4 +224,380 @@
   .trip-long:active {
     transform: scale(0.98);
   }
+
+  /* Flights and trains (update 7): the cards, the row on the day, the page of one. */
+  a.leg-card {
+    color: inherit;
+    text-decoration: none;
+  }
+  .leg-card .leg-top .ic {
+    width: 20px;
+    height: 20px;
+    vertical-align: -4px;
+    margin-right: 4px;
+    color: var(--btnI);
+  }
+  .leg-card .leg-top small {
+    color: var(--mute);
+    font-size: 14px;
+    white-space: nowrap;
+  }
+  .leg-card.is-off .leg-times,
+  .tl-leg.is-off .tl-leg-times,
+  .tk-card.is-off .tk-line {
+    opacity: 0.6;
+    text-decoration: line-through;
+  }
+  .leg-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .leg-tag {
+    display: inline-block;
+    padding: 2px 10px;
+    border-radius: 11px;
+    font-size: 13px;
+    font-style: normal;
+    font-weight: 600;
+    line-height: 1.5;
+    background: var(--soft);
+    color: var(--mute);
+  }
+  .leg-tag.is-flying {
+    background: var(--nowT);
+    color: var(--nowI);
+  }
+  .leg-tag.is-due,
+  .leg-tag.ride-asked {
+    background: var(--nextT);
+    color: var(--nextI);
+  }
+  .leg-tag.is-landed,
+  .leg-tag.ride-ready {
+    background: var(--doneT);
+    color: var(--doneI);
+  }
+  .leg-tag.is-off,
+  .leg-tag.ride-none {
+    background: var(--noT);
+    color: var(--noI);
+  }
+
+  .tl-leg {
+    display: grid;
+    grid-template-columns: 54px 24px minmax(0, 1fr);
+    align-items: start;
+    padding: 6px 0;
+    color: inherit;
+    text-decoration: none;
+  }
+  .has-icons .tl-leg {
+    grid-template-columns: 54px 36px minmax(0, 1fr);
+  }
+  .tl-leg > i {
+    grid-column: 2;
+    justify-self: center;
+    display: grid;
+    place-items: center;
+    width: 30px;
+    height: 30px;
+    margin-top: 10px;
+    border-radius: 50%;
+    position: relative;
+    background: var(--nowT);
+    color: var(--nowI);
+    box-shadow: 0 0 0 3px var(--bg);
+  }
+  .tl-leg > i .ic {
+    width: 18px;
+    height: 18px;
+  }
+  .tl-leg-card {
+    display: grid;
+    gap: 6px;
+    margin-left: 8px;
+    padding: 11px 14px;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    background: var(--bg);
+    overflow-wrap: anywhere;
+  }
+  .tl-leg-card > b {
+    font-size: 16px;
+    font-weight: 700;
+  }
+  .tl-leg-times {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 8px;
+    font-size: 15px;
+    line-height: 1.45;
+  }
+  .tl-way.is-ride {
+    color: inherit;
+    text-decoration: none;
+  }
+  .tl-way b.ride-none {
+    color: var(--noI);
+  }
+  .tl-way b.ride-asked {
+    color: var(--nextI);
+  }
+  .tl-way b.ride-ready {
+    color: var(--doneI);
+  }
+  .tl-way small.is-late {
+    color: var(--noI);
+    font-weight: 600;
+  }
+
+  .tk-page {
+    display: grid;
+    gap: 14px;
+  }
+  .tk-part {
+    margin-bottom: 26px;
+  }
+  .tk-part h2,
+  .tk-card h2 {
+    font-size: 17px;
+    font-weight: 700;
+    margin: 0 0 10px;
+  }
+  .tk-part .note {
+    margin-bottom: 10px;
+  }
+  .tk-card {
+    display: grid;
+    gap: 12px;
+    padding: 14px 16px;
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    background: var(--bg);
+    scroll-margin-top: 80px;
+  }
+  .tk-card h2 {
+    margin: 0;
+  }
+  .tk-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    min-height: 44px;
+  }
+  .tk-line {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 40px minmax(0, 1fr);
+    gap: 8px;
+  }
+  .tk-line > i {
+    display: grid;
+    place-items: center;
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+    background: var(--nowT);
+    color: var(--nowI);
+  }
+  .tk-end {
+    display: grid;
+    gap: 2px;
+    align-content: start;
+    overflow-wrap: anywhere;
+  }
+  .tk-end:last-child {
+    text-align: right;
+  }
+  .tk-end strong {
+    font-size: 21px;
+    font-weight: 700;
+    line-height: 1.25;
+  }
+  .tk-end b {
+    font-size: 15px;
+    font-weight: 600;
+  }
+  .tk-end small,
+  .tk-said small,
+  .tk-who small {
+    font-size: 14px;
+    color: var(--mute);
+  }
+  .tk-end .tk-was {
+    color: var(--nextI);
+  }
+  .tk-said {
+    font-size: 15px;
+    overflow-wrap: anywhere;
+  }
+  .tk-said small {
+    margin-right: 6px;
+  }
+  .tk-who {
+    display: grid;
+    gap: 10px;
+  }
+  .tk-who p {
+    display: grid;
+    gap: 1px;
+    overflow-wrap: anywhere;
+  }
+  .tk-who b {
+    font-size: 16px;
+    font-weight: 700;
+  }
+  .tk-btns {
+    display: flex;
+    gap: 10px;
+  }
+  .tk-btns > a {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+  .tk-file {
+    display: grid;
+    gap: 8px;
+  }
+  .tk-file img {
+    width: 100%;
+    height: auto;
+    max-height: 420px;
+    object-fit: contain;
+    border-radius: 12px;
+    background: var(--soft);
+  }
+  .tk-file > small {
+    font-size: 13px;
+    color: var(--mute);
+  }
+  .tk-open,
+  .tk-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 44px;
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--btnI);
+    overflow-wrap: anywhere;
+  }
+  .tk-links {
+    display: grid;
+    gap: 2px;
+  }
+  .ticket-marks,
+  .ticket-form {
+    display: grid;
+    gap: 12px;
+  }
+  .ride-part {
+    display: grid;
+    gap: 10px;
+    margin: 0;
+    padding: 12px 0 0;
+    border: 0;
+    border-top: 1px solid var(--line);
+  }
+  /* The link for who arranges it or for the driver, and what came through it. */
+  .ride-link,
+  .ride-sent {
+    display: grid;
+    gap: 10px;
+    margin-top: 4px;
+  }
+  .ride-sent {
+    padding: 12px;
+    border-radius: 12px;
+    background: var(--btn);
+  }
+  .ride-sent p {
+    display: grid;
+    gap: 2px;
+    overflow-wrap: anywhere;
+  }
+  .ride-page .tk-card {
+    margin-top: 16px;
+  }
+  .ride-when {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 8px;
+  }
+  .ride-when b {
+    font-size: 26px;
+    font-weight: 700;
+  }
+  .ride-part legend {
+    float: left;
+    font-size: 15px;
+    font-weight: 700;
+  }
+  .trip-legs a {
+    display: block;
+    color: inherit;
+    text-decoration: none;
+  }
+  /* "How do they go?": the car as always, or the way to a ticket. */
+  .how-go {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 12px;
+  }
+  .how-go small {
+    flex-basis: 100%;
+    color: var(--mute);
+    font-size: 14px;
+  }
+  .how-go > a,
+  .how-go > span {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    min-height: 44px;
+    padding: 0 15px;
+    border-radius: 22px;
+    background: var(--btn);
+    color: var(--btnI);
+    font-size: 15px;
+    font-weight: 600;
+    text-decoration: none;
+  }
+  .how-go > .is-on {
+    background: var(--ink);
+    color: var(--bg);
+  }
+  .how-go .ic {
+    width: 18px;
+    height: 18px;
+  }
+  /* They have landed: who picks them up, and one tap to call. */
+  .ride-now {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 14px;
+    padding: 14px 16px;
+    border-radius: 22px;
+    background: var(--tGreen);
+  }
+  .ride-now > a:first-child {
+    display: flex;
+    flex: 1 1 200px;
+    align-items: center;
+    gap: 12px;
+    min-height: 44px;
+    min-width: 0;
+    color: inherit;
+    text-decoration: none;
+  }
+  .ride-now b,
+  .ride-now small {
+    display: block;
+    overflow-wrap: anywhere;
+  }
 }

@@ -1,12 +1,15 @@
 import "server-only";
 import { prisma } from "@/lib/db";
-import { FIELD, openField } from "@/lib/field-crypto";
 import type { GapStatus } from "@/lib/conflicts";
 import { istDateKey, istDayRange } from "@/lib/time";
-import { firstWay } from "@/server/day-ways";
-import { markFrom, MARK_UNTIL_HOURS, nextStep, overlaps, type PersonRole, type TripStep } from "@/lib/trip-rules";
+import { firstWay, pointOf } from "@/server/day-ways";
+import { askRoadsLater, keptRoads } from "@/server/road-routes";
+import { LEG_ENDS, legPairs, stationTimes, withRoads, type TimedLeg } from "@/server/station-times";
+import { tripTroubles, type TripTrouble } from "@/lib/trip-troubles";
+import { legJourneys, markFrom, MARK_UNTIL_HOURS, nextStep, overlaps, type PersonRole, type TripStep } from "@/lib/trip-rules";
 import { dueAt, fromAt } from "@/lib/programme-rules";
 import type { BaseKind, StayKind } from "@/lib/stay-rules";
+import { visitOf } from "@/server/journeys";
 import { getBases, startOf } from "@/server/stays";
 import { baseRegion, dayStates } from "@/server/where";
 import { inDelhi } from "@/lib/day-states";
@@ -82,9 +85,14 @@ export interface TripView {
   markable: boolean;
   /** The chosen driver is on another trip at the same time (null: of a private programme). */
   driverBusy: (string | null)[];
+  /** Somebody switched off, a licence or a vehicle's paper that is over by that day; none once it is over. */
+  troubles: TripTrouble[];
   /** Flight / train / car legs, in time order (no ticket or phone here). */
   legs: LegLine[];
-  /** The last leg there arrives after start − buffer: its arrival time, else null. */
+  /** With legs there: when to leave for the first of them, and when they are at the place after the last. */
+  legsLeave: Date | null;
+  legsReach: Date | null;
+  /** They are at the place after start − buffer: that time, else null. */
   legsLate: Date | null;
   choices: { drivers: Choice[]; vehicles: { id: string; name: string; driverId: string | null }[]; people: Choice[] };
 }
@@ -107,11 +115,11 @@ export async function tripView(programmeId: string, now: Date): Promise<TripView
       place: { select: { latitude: true, longitude: true } },
       trip: {
         include: {
-          driver: { select: { id: true, name: true, role: true } },
-          vehicle: { select: { id: true, name: true, number: true } },
+          driver: { select: { id: true, name: true, role: true, active: true, licenceUntil: true } },
+          vehicle: { select: { id: true, name: true, number: true, active: true, papers: { select: { kind: true, label: true, validUntil: true }, orderBy: { createdAt: "asc" } } } },
           fromPlace: { select: { id: true, name: true, latitude: true, longitude: true } },
-          people: { include: { person: { select: { id: true, name: true, role: true } } }, orderBy: { createdAt: "asc" } },
-          legs: { select: { id: true, mode: true, fromText: true, toText: true, departsAt: true, arrivesAt: true, carrier: true }, orderBy: [{ departsAt: "asc" }, { position: "asc" }] },
+          people: { include: { person: { select: { id: true, name: true, role: true, active: true } } }, orderBy: { createdAt: "asc" } },
+          legs: { select: { id: true, ...LEG_ENDS, carrier: true }, orderBy: [{ departsAt: "asc" }, { position: "asc" }] },
         },
       },
     },
@@ -147,6 +155,8 @@ export async function tripView(programmeId: string, now: Date): Promise<TripView
   } else {
     ({ minutes, km, leaveBy } = await firstWay(t?.fromPlace ?? start?.place, p.place, due, t));
   }
+
+  const legTimes = await legsThere((t?.legs ?? []).filter((l) => l.departsAt < due), gap ? (fromPrivate ? null : { programmeId: gap.fromId }) : { place: t?.fromPlace ?? start?.place }, p.place, due);
 
   const [drivers, vehicles, everyone] = await Promise.all([
     prisma.person.findMany({ where: { OR: [{ active: true, role: "driver" }, ...(t?.driverId ? [{ id: t.driverId }] : [])] }, select: { id: true, name: true, role: true, base: BASE }, orderBy: { name: "asc" } }),
@@ -201,7 +211,7 @@ export async function tripView(programmeId: string, now: Date): Promise<TripView
     gap: gap?.status ?? null,
     lateMinutes: day.forecast[p.id]?.lateMinutes ?? 0,
     driver: t?.driver ? { id: t.driver.id, name: t.driver.name, role: t.driver.role as PersonRole } : null,
-    vehicle: t?.vehicle ?? null,
+    vehicle: t?.vehicle ? { id: t.vehicle.id, name: t.vehicle.name, number: t.vehicle.number } : null,
     people: (t?.people ?? []).map((x) => ({ id: x.person.id, name: x.person.name, role: x.person.role as PersonRole })),
     departedAt: t?.departedAt ?? null,
     arrivedAt: t?.arrivedAt ?? null,
@@ -211,13 +221,9 @@ export async function tripView(programmeId: string, now: Date): Promise<TripView
     step: nextStep(t ?? null),
     markable: now >= markFrom(fromAt(p), t?.legs) && now.getTime() <= p.endsAt.getTime() + MARK_UNTIL_HOURS * 3_600_000,
     driverBusy,
-    legs: t?.legs ?? [],
-    legsLate: (() => {
-      const there = (t?.legs ?? []).filter((l) => l.departsAt < due);
-      // The latest landing, as the clash check takes it (legJourneys).
-      const landing = there.length ? Math.max(...there.map((l) => l.arrivesAt.getTime())) : null;
-      return landing !== null && landing > due.getTime() - BUFFER_MIN * 60_000 ? new Date(landing) : null;
-    })(),
+    troubles: t && now < p.endsAt && !t.arrivedAt ? tripTroubles(dateKey, { driver: t.driver, vehicle: t.vehicle, people: t.people.map((x) => x.person) }) : [],
+    legs: (t?.legs ?? []).map(({ id, mode, fromText, toText, departsAt, arrivesAt, carrier }) => ({ id, mode, fromText, toText, departsAt, arrivesAt, carrier })),
+    ...legTimes,
     choices: {
       drivers: drivers.sort(thereFirst).map((d) => ({ id: d.id, name: d.name, role: d.role as PersonRole })),
       vehicles: vehicles.map((v) => ({ id: v.id, name: v.name, driverId: v.defaultDriverId })),
@@ -226,55 +232,38 @@ export async function tripView(programmeId: string, now: Date): Promise<TripView
   };
 }
 
-export interface LegFull extends LegLine {
-  position: number;
-  ticket: string | null;
-  pickupPersonId: string | null;
-  pickupName: string | null;
-  pickupPhone: string | null;
-  note: string | null;
+/** When to leave for the first flight or train there, and when they are at the place after the last. */
+async function legsThere(legs: TimedLeg[], from: { programmeId: string } | { place: Parameters<typeof pointOf>[0] } | null, to: Parameters<typeof pointOf>[0], due: Date): Promise<Pick<TripView, "legsLeave" | "legsReach" | "legsLate">> {
+  if (!legs.length) return { legsLeave: null, legsReach: null, legsLate: null };
+  const a = !from ? null : pointOf("place" in from ? from.place : (await prisma.programme.findUnique({ where: { id: from.programmeId }, select: { place: { select: { latitude: true, longitude: true } } } }))?.place);
+  const b = pointOf(to);
+  const [{ roads, missing }, times] = await Promise.all([keptRoads(prisma, legPairs(legs, a, b)), stationTimes()]);
+  askRoadsLater(missing);
+  const [j] = legJourneys({ id: "", startsAt: due, endsAt: due }, null, withRoads(legs, a, b, times, roads));
+  return { legsLeave: j.departAt, legsReach: j.arriveAt, legsLate: j.arriveAt.getTime() > due.getTime() - BUFFER_MIN * 60_000 ? j.arriveAt : null };
 }
 
-/** The trip page: the programme, its trip version and every leg with the ticket and pickup opened. */
+/** The page of a programme's flights and trains: the programme, and for a day in Parliament the whole stay. */
 export async function tripPage(programmeId: string) {
-  const p = await prisma.programme.findUnique({
-    where: { id: programmeId },
-    select: {
-      id: true,
-      title: true,
-      startsAt: true,
-      endsAt: true,
-      status: true,
-      invitation: true,
-      trip: { select: { version: true, legs: { include: { pickupPerson: { select: { name: true, phoneSealed: true } } }, orderBy: [{ departsAt: "asc" }, { position: "asc" }] } } },
-    },
-  });
+  const [p, visit] = await Promise.all([prisma.programme.findUnique({ where: { id: programmeId }, select: { id: true, title: true, startsAt: true, endsAt: true, status: true, invitation: true } }), visitOf(programmeId)]);
   if (!p) return null;
-  const people = await prisma.person.findMany({ where: { active: true }, select: { id: true, name: true, role: true }, orderBy: [{ role: "asc" }, { name: "asc" }] });
-  const legs: LegFull[] = (p.trip?.legs ?? []).map((l) => ({
-    id: l.id,
-    position: l.position,
-    mode: l.mode,
-    fromText: l.fromText,
-    toText: l.toText,
-    departsAt: l.departsAt,
-    arrivesAt: l.arrivesAt,
-    carrier: l.carrier,
-    ticket: openField(l.ticketSealed, FIELD.ticket),
-    pickupPersonId: l.pickupPersonId,
-    // A person from the list shows their own name and phone.
-    pickupName: l.pickupPerson?.name ?? l.pickupName,
-    pickupPhone: l.pickupPerson ? openField(l.pickupPerson.phoneSealed, FIELD.personPhone) : openField(l.pickupPhoneSealed, FIELD.pickupPhone),
-    note: l.note,
+  const { status, invitation, ...rest } = p;
+  return { ...rest, live: (invitation === null || invitation === "accepted") && status !== "cancelled" && status !== "postponed", visit };
+}
+
+/** The next trips somebody is on: drives, goes along or picks up. The title of a private one is not said. */
+export async function comingTrips(personId: string, now: Date, take = 20) {
+  const mine = { OR: [{ driverId: personId }, { people: { some: { personId } } }, { legs: { some: { pickupPersonId: personId } } }] };
+  const rows = await prisma.trip.findMany({
+    where: { ...mine, arrivedAt: null, programme: { endsAt: { gt: now }, status: LIVE, OR: SCHEDULED } },
+    select: { driverId: true, people: { where: { personId }, select: { personId: true } }, legs: { where: { pickupPersonId: personId }, select: { id: true } }, programme: { select: { id: true, title: true, kind: true, startsAt: true } } },
+    orderBy: { programme: { startsAt: "asc" } },
+    take,
+  });
+  return rows.map((r) => ({
+    id: r.programme.id,
+    title: r.programme.kind === "private" ? null : r.programme.title,
+    date: istDateKey(r.programme.startsAt),
+    as: [...(r.driverId === personId ? ["driver" as const] : []), ...(r.people.length ? ["along" as const] : []), ...(r.legs.length ? ["pickup" as const] : [])],
   }));
-  return {
-    id: p.id,
-    title: p.title,
-    startsAt: p.startsAt,
-    endsAt: p.endsAt,
-    live: (p.invitation === null || p.invitation === "accepted") && p.status !== "cancelled" && p.status !== "postponed",
-    version: p.trip?.version ?? 0,
-    legs,
-    people: people.map((x) => ({ ...x, role: x.role as PersonRole })),
-  };
 }

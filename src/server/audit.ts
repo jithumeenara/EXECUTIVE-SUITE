@@ -1,5 +1,6 @@
 import "server-only";
 import type { Prisma } from "@/generated/prisma/client";
+import { maskDeep, maskPhones } from "@/lib/mask-phones";
 
 // Who did what (REBUILD.md section 2). Every change writes one entry inside its own transaction.
 // The name is stored as it was. Never phone numbers or secrets: write "phone changed".
@@ -33,9 +34,10 @@ export async function audit(tx: Tx, actor: Actor, channel: Channel, entry: Audit
       action: entry.action,
       entityType: entry.entityType,
       entityId: entry.entityId ?? null,
-      summary: entry.summary.slice(0, 500),
-      before: entry.before,
-      after: entry.after,
+      // What people typed may hold a number.
+      summary: maskPhones(entry.summary).slice(0, 500),
+      before: maskDeep(entry.before),
+      after: maskDeep(entry.after),
     },
   });
 }

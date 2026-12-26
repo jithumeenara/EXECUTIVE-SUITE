@@ -89,6 +89,18 @@ export function SittingAdd({ house, date, start = false, show = false }: { house
           </label>
           </div>
           <OwnHours days={sittingDays(span.from, span.until, span.weekdays)} />
+          {house === "parliament" ? (
+            <fieldset className="kind-chips">
+              <legend>{t.ticket.ask}</legend>
+              {(["", "flight", "train", "car"] as const).map((m) => (
+                <label key={m} className="kind-chip">
+                  <input type="radio" name="go" value={m} defaultChecked={!m} />
+                  {m ? t.trip.modes[m] : t.ticket.askLater}
+                </label>
+              ))}
+              <small className="note">{t.ticket.askHint}</small>
+            </fieldset>
+          ) : null}
           <QuietCheck on />
         </ActionForm>
         </>

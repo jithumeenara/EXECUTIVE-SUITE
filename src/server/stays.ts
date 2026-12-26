@@ -4,7 +4,9 @@ import { showsDelhi } from "@/lib/term";
 import { addDaysKey } from "@/lib/time";
 import { getMember } from "@/server/member";
 import { sittingDays } from "@/server/parliament";
-import { baseRegion } from "@/server/where";
+import { nightFrom } from "@/lib/journey-rules";
+import { stationOf } from "@/lib/stations";
+import { baseRegion, LEG_ON, legState, programmeRegion } from "@/server/where";
 import { isBaseKind, isStayKind, nightBefore, type BaseKind, type StayKind } from "@/lib/stay-rules";
 
 // The member's homes and offices (one or more of each, DECISIONS 47), and where they sleep a night
@@ -65,8 +67,10 @@ export interface StayView {
   base: Base | null;
   place: PlaceRow | null;
   note: string | null;
-  /** Nobody said anything about this night: it is as usual. */
+  /** Nobody said anything about this night: it is as usual, or as the tickets say. */
   usual: boolean;
+  /** In a train or plane that night. */
+  onTheWay: boolean;
   /** Home or office is not filled in yet, or the place has no position: no km can be worked out. */
   noPosition: boolean;
   /** The version the form showed; "" without a row. */
@@ -74,17 +78,56 @@ export interface StayView {
   bases: Bases;
 }
 
+/**
+ * What the tickets say about a night (update 7): on the way, or in the state of the last landing.
+ * `later`: a ticket to Delhi that lands only after that night, so they are not there yet.
+ */
+async function ticketNight(night: string) {
+  const start = new Date(`${night}T18:00:00+05:30`);
+  const end = new Date(`${addDaysKey(night, 1)}T04:00:00+05:30`);
+  const spot = { select: { name: true, address: true, latitude: true, longitude: true } } as const;
+  const rows = await prisma.tripLeg.findMany({
+    where: { ...LEG_ON, mode: { in: ["flight", "train"] }, departsAt: { gte: new Date(end.getTime() - 40 * 86_400_000), lt: new Date(end.getTime() + 24 * 3_600_000) } },
+    select: { mode: true, fromText: true, toText: true, departsAt: true, arrivesAt: true, toPlace: { select: { id: true, name: true, latitude: true, longitude: true } } },
+    orderBy: { arrivesAt: "asc" },
+  });
+  if (!rows.length) return null;
+  const legs = rows.map((l) => ({ ...l, to: legState(l) }));
+  const last = legs.findLast((l) => l.arrivesAt < end);
+  const p = last
+    ? await prisma.programme.findFirst({ where: { kind: { not: "private" }, status: { in: ["planned", "attended"] }, OR: [{ invitation: null }, { invitation: "accepted" }], startsAt: { gt: last.arrivesAt, lt: end } }, orderBy: { startsAt: "desc" }, select: { kind: true, startsAt: true, place: spot } })
+    : null;
+  const found = nightFrom(legs, start, end, p ? { at: p.startsAt, state: programmeRegion(p)?.state ?? null } : null);
+  const way = found?.on === "way" ? legs.findLast((l) => l.departsAt < end && l.arrivesAt >= end) : null;
+  const station = way && !way.toPlace ? stationOf(way.toText, way.mode)?.at : null;
+  return {
+    found,
+    // The next morning starts from the station they arrive at.
+    arrival: way ? { id: way.toPlace?.id ?? "", name: way.toText, latitude: way.toPlace?.latitude ?? station?.latitude ?? null, longitude: way.toPlace?.longitude ?? station?.longitude ?? null } : null,
+    later: legs.some((l) => l.arrivesAt >= end && l.to === "DL"),
+  };
+}
+
+const stateOfBase = (b: Base | null) => (b ? (baseRegion({ label: b.label, place: { ...b.place, address: null } })?.state ?? null) : null);
+
 /** Where the night `night` is spent; null before the member is filled in. */
 export async function stayOf(night: string): Promise<StayView | null> {
   const [bases, sitting, row] = await Promise.all([getBases(), sittingDays(prisma, addDaysKey(night, 1)), prisma.nightStay.findUnique({ where: { night: new Date(`${night}T00:00:00Z`) }, include: { place } })]);
   if (!bases) return null;
-  // The night before a Parliament day is spent in Delhi, unless somebody says otherwise.
-  const there = !row && sitting.size ? await delhiBase(bases) : null;
-  const usual = there ? { kind: there.kind, base: there } : bases.usual;
+  const ticket = row ? null : await ticketNight(night);
+  const said = ticket?.found ?? null;
+  // The night before a Parliament day is spent in Delhi, unless somebody or a ticket says otherwise.
+  const there = !row && !said && !ticket?.later && sitting.size ? await delhiBase(bases) : null;
+  let usual: { kind: StayKind; base: Base | null } = there ? { kind: there.kind, base: there } : bases.usual;
+  if (said?.on === "state" && stateOfBase(usual.base) !== said.state && (said.state !== "KL" || stateOfBase(usual.base) !== null)) {
+    const own = bases.list.find((b) => stateOfBase(b) === said.state) ?? null;
+    usual = own ? { kind: own.kind, base: own } : { kind: "away", base: null };
+  }
+  if (said?.on === "way") return { night, kind: "away", name: null, base: null, place: ticket!.arrival, note: null, usual: true, onTheWay: true, noPosition: ticket!.arrival?.latitude == null, version: "", bases };
   const kind: StayKind = row && isStayKind(row.kind) ? row.kind : usual.kind;
   const base = kind === "away" ? null : row ? baseOf(bases, kind, row.baseId) : usual.base;
   const at = kind === "away" ? (row?.place ?? null) : (base?.place ?? null);
-  return { night, kind, name: kind === "away" ? (at?.name ?? null) : base?.label || null, base, place: at, note: row?.note ?? null, usual: !row, noPosition: at === null || at.latitude === null || at.longitude === null, version: row?.updatedAt.toISOString() ?? "", bases };
+  return { night, kind, name: kind === "away" ? (at?.name ?? null) : base?.label || null, base, place: at, note: row?.note ?? null, usual: !row, onTheWay: false, noPosition: at === null || at.latitude === null || at.longitude === null, version: row?.updatedAt.toISOString() ?? "", bases };
 }
 
 /** Where the day `day` starts, or null when that place is not known. */
@@ -101,6 +144,7 @@ export const stayProps = (s: StayView) => ({
   value: s.base?.id ?? s.kind,
   note: s.note,
   noPosition: s.noPosition,
+  onTheWay: s.onTheWay ? (s.place?.name ?? "") : null,
   version: s.version,
   choices: [
     ...(["home", "office"] as const).flatMap((kind) => {

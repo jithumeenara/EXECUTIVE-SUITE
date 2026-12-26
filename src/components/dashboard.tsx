@@ -20,7 +20,7 @@ import "@/app/dash.css";
 const STUCK_SHOWN = 3;
 
 /** The dashboard: what is on, the week, the fund and the counts of the term (owner, 25 Dec 2026). */
-export function Dashboard({ t, name, now, list, next, urgent, waiting, figures, dayHref, answersHref }: { t: Dictionary; name: string; now: Date; list: ProgrammeCard[]; next: ReactNode; urgent: AlertCard[]; waiting: number; figures: DashboardFigures; dayHref: string; answersHref: string }) {
+export function Dashboard({ t, name, now, list, next, leg, urgent, waiting, figures, dayHref, answersHref }: { t: Dictionary; name: string; now: Date; list: ProgrammeCard[]; next: ReactNode; leg: ReactNode; urgent: AlertCard[]; waiting: number; figures: DashboardFigures; dayHref: string; answersHref: string }) {
   const w = t.dash;
   const f = figures.funds.term;
   // As in the seven days below: a cancelled or postponed one is not a programme of today.
@@ -41,6 +41,7 @@ export function Dashboard({ t, name, now, list, next, urgent, waiting, figures, 
 
       <div className="dash-now">
         {urgent.length ? <AlertAnswers items={urgent} /> : null}
+        {leg}
         {next ?? (list.length ? <Empty icon="check">{w.noNext}</Empty> : null)}
         {waiting ? (
           <ListBox small className="dash-waits">

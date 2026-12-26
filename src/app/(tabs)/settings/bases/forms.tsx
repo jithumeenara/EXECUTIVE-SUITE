@@ -8,7 +8,7 @@ import { useT } from "@/i18n/client";
 import { BASE_LABEL_MAX, type BaseKind } from "@/lib/stay-rules";
 
 /** Add or change a home or an office. `usual`: a day usually starts there already. */
-export function BaseForm({ kind, base, usual }: { kind: BaseKind; base?: { id: string; version: string; label: string; place: string; onMap: boolean }; usual: boolean }) {
+export function BaseForm({ kind, base, usual, people }: { kind: BaseKind; base?: { id: string; version: string; label: string; place: string; onMap: boolean; inCharge: string }; usual: boolean; /** Everybody who can be in charge. */ people: { id: string; name: string }[] }) {
   const t = useT();
   const w = t.stay;
   return (
@@ -29,6 +29,16 @@ export function BaseForm({ kind, base, usual }: { kind: BaseKind; base?: { id: s
           <TextInput name="place" defaultValue={base?.place} autoComplete="off" maxLength={2000} placeholder={t.prog.placeHint} required />
         </HereButton>
         {base ? <small className={base.onMap ? "field-hint" : "field-hint is-bad"}>{base.onMap ? w.onMap : w.noPosition}</small> : null}
+      </Field>
+      <Field label={w.inCharge} htmlFor="inCharge" hint={w.inChargeHint}>
+        <select id="inCharge" name="inCharge" defaultValue={base?.inCharge ?? ""} aria-describedby="inCharge-hint">
+          <option value="">{w.inChargeNone}</option>
+          {people.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.name}
+            </option>
+          ))}
+        </select>
       </Field>
       {usual ? null : (
         <label className="fs-check">

@@ -8,6 +8,7 @@ import { z } from "zod";
 import { done, refuse, type ActionResult, type ActionState } from "@/lib/action-result";
 import { actorOf, authorize } from "@/lib/authz";
 import { prisma } from "@/lib/db";
+import { CLEAR_AFTER } from "@/lib/chat-clear";
 import { minuteOf } from "@/lib/quiet-hours";
 import { browserLabel, isPushKey, pushHostAllowed } from "@/lib/web-push";
 import { audit } from "@/server/audit";
@@ -66,6 +67,31 @@ export async function testTelegram(): Promise<ActionResult> {
   });
   revalidatePath("/settings/telegram");
   return r;
+}
+
+const Clear = z.object({ after: z.enum(CLEAR_AFTER), was: z.enum(CLEAR_AFTER), personId: z.uuid().optional() });
+
+/** When a Telegram chat is cleared: one's own, or that of somebody of the list without a login. */
+export async function saveClear(_: ActionState, form: FormData): Promise<ActionResult> {
+  return guarded(async () => {
+    const user = await authorize();
+    const p = Clear.safeParse(Object.fromEntries(form));
+    if (!p.success) return refuse("invalid");
+    const { after, was, personId } = p.data;
+    const result = await prisma.$transaction(async (tx) => {
+      const who = personId ? { personId } : { userId: user.id };
+      const link = await tx.telegramLink.findUnique({ where: who, select: { id: true, clearAfter: true, person: { select: { name: true } } } });
+      if (!link) return refuse("telegramOff");
+      if (link.clearAfter === after) return done("saved");
+      // Changed by somebody else since the page was shown.
+      const { count } = await tx.telegramLink.updateMany({ where: { id: link.id, clearAfter: was }, data: { clearAfter: after } });
+      if (!count) return refuse("stale");
+      await audit(tx, actorOf(user), "app", { action: "telegram.clear", entityType: personId ? "person" : "user", entityId: personId ?? user.id, summary: `${link.person?.name ?? user.name}: Telegram chat cleared: ${after}`, before: { clearAfter: was }, after: { clearAfter: after } });
+      return done("saved");
+    });
+    revalidatePath("/settings", "layout");
+    return result;
+  });
 }
 
 const Quiet = z.object({ from: z.string().max(5), until: z.string().max(5) });

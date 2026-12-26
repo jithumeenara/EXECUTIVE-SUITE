@@ -70,6 +70,7 @@ const nextConfig: NextConfig = {
       })),
       // The address of an organiser link holds its key: other requests never repeat it (server logs).
       { source: "/add/:path*", headers: [{ key: "Referrer-Policy", value: "strict-origin" }] },
+      { source: "/ride/:path*", headers: [{ key: "Referrer-Policy", value: "strict-origin" }] },
     ];
   },
 };

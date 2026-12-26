@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import { z } from "zod";
 import { signedIn } from "@/components/page-boundary";
+import { Arrow } from "@/components/ui/icons";
 import { BackLink, Note, PageBody, PageHeader, SectionTitle } from "@/components/ui/page";
 import { getDictionary } from "@/i18n/server";
 import { prisma } from "@/lib/db";
@@ -11,6 +12,11 @@ import { getMember, memberPhotoUrl } from "@/server/member";
 import { may } from "@/lib/roles";
 import { todayKey } from "@/lib/time";
 import { getBases } from "@/server/stays";
+import { comingTrips } from "@/server/trips";
+import Link from "next/link";
+import { dmy } from "@/i18n/format";
+import { isClearAfter } from "@/lib/chat-clear";
+import { ClearForm } from "../../telegram/parts";
 import { LoginPart } from "../../logins/login-part";
 import { AddLoginTo, DeletePerson, EndLinkButton, PersonForm, SwitchButton } from "../forms";
 import { Fold } from "../fold";
@@ -21,7 +27,7 @@ import "@/app/system.css";
 export default signedIn(async function PersonPage({ params, user }: PageProps<"/settings/people/[id]"> & { user: CurrentUser }) {
   const { id } = await params;
   if (!z.string().uuid().safeParse(id).success) notFound();
-  const p = await prisma.person.findUnique({ where: { id }, include: { telegramLink: { select: { username: true, refusedAt: true } }, user: { select: { id: true, name: true, username: true, alertLabel: true, untilDay: true, photoKey: true, photoAt: true } } } });
+  const p = await prisma.person.findUnique({ where: { id }, include: { inChargeOf: { where: { endedAt: null }, select: { id: true } }, telegramLink: { select: { username: true, refusedAt: true, clearAfter: true } }, user: { select: { id: true, name: true, username: true, alertLabel: true, untilDay: true, photoKey: true, photoAt: true } } } });
   if (!p || p.deletedAt) notFound();
   const ga = may(user.role, "accounts");
   const taken = ga && !p.user && (await prisma.user.count({ where: { alertLabel: "executive" } })) > 0;
@@ -30,13 +36,33 @@ export default signedIn(async function PersonPage({ params, user }: PageProps<"/
   const mayEnd = !mine && (ga || !p.userId);
   const t = await getDictionary();
   const w = t.people;
+  const coming = await comingTrips(p.id, new Date());
   const bases = ((await getBases())?.list ?? []).map((b) => ({ id: b.id, name: b.label || t.stay.kinds[b.kind] }));
   return (
     <>
       <PageHeader title={p.name} leading={<BackLink href="/settings/people" label={t.common.back} />} />
       <PageBody>
         {p.active ? null : <p className="tag tag-off people-off">{w.off}</p>}
-        <PersonForm bases={bases} today={todayKey()} person={{ id: p.id, name: p.name, phone: openField(p.phoneSealed, FIELD.personPhone) ?? "", photo: photoUrl(p, memberPhotoUrl(await getMember())), mayPhoto: !p.userId || (ga && p.user?.alertLabel !== "executive"), drives: p.role === "driver", ownStaff: p.ownStaff, designation: p.designation ?? "", standIn: p.standIn, until: p.untilDay?.toISOString().slice(0, 10) ?? "", licence: openField(p.licenceSealed, FIELD.licence) ?? "", licenceUntil: p.licenceUntil?.toISOString().slice(0, 10) ?? "", base: p.baseId ?? "", mainContact: p.mainContact, version: p.version }} />
+        {coming.length ? (
+          <>
+            <SectionTitle>{w.comingTrips}</SectionTitle>
+            {p.active ? null : <p className="trip-warn is-red">{w.comingOff}</p>}
+            <div className="list-box small-rows people-coming">
+              {coming.map((c) => (
+                <Link key={c.id} href={`/programmes/${c.id}?tab=travel`} className="list-row press">
+                  <span>
+                    {c.title ?? t.trip.privateOne}
+                    <small>
+                      {dmy(c.date)} · {c.as.map((x) => w.comingAs[x]).join(", ")}
+                    </small>
+                  </span>
+                  <Arrow />
+                </Link>
+              ))}
+            </div>
+          </>
+        ) : null}
+        <PersonForm key={p.inChargeOf.map((b) => b.id).join()} bases={bases} today={todayKey()} person={{ id: p.id, name: p.name, phone: openField(p.phoneSealed, FIELD.personPhone) ?? "", photo: photoUrl(p, memberPhotoUrl(await getMember())), mayPhoto: !p.userId || (ga && p.user?.alertLabel !== "executive"), drives: p.role === "driver", ownStaff: p.ownStaff, designation: p.designation ?? "", standIn: p.standIn, until: p.untilDay?.toISOString().slice(0, 10) ?? "", licence: openField(p.licenceSealed, FIELD.licence) ?? "", licenceUntil: p.licenceUntil?.toISOString().slice(0, 10) ?? "", base: p.baseId ?? "", inCharge: p.inChargeOf.map((b) => b.id), version: p.version }} />
         {p.active ? (
           <>
             <SectionTitle>{w.telegram}</SectionTitle>
@@ -48,6 +74,7 @@ export default signedIn(async function PersonPage({ params, user }: PageProps<"/
                   <b>{p.telegramLink.refusedAt ? w.telegramRefused : w.telegramOn}</b>
                   {p.telegramLink.username ? <small>@{p.telegramLink.username}</small> : null}
                 </p>
+                <ClearForm key={p.telegramLink.clearAfter} after={isClearAfter(p.telegramLink.clearAfter) ? p.telegramLink.clearAfter : "never"} personId={p.id} />
                 <EndLinkButton id={p.id} />
               </>
             ) : (

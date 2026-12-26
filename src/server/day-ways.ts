@@ -50,18 +50,18 @@ export async function dayLine(date: string): Promise<{ ways: Map<string, Way>; c
 /** Only the ways (the morning sheet). */
 export const dayWays = async (date: string) => (await dayLine(date)).ways;
 
-/** By programme id. One with a flight or train has its own times, and a private one says nothing: both are left out. */
+/** By programme id. One reached by flight or train has its own times, and a private one says nothing: both are left out. */
 async function waysOf(date: string, day: DayAnalysis): Promise<Map<string, Way>> {
   const rows = await prisma.programme.findMany({
     where: { id: { in: day.programmes.map((p) => p.id) } },
-    select: { id: true, title: true, kind: true, startsAt: true, reachAt: true, place: spot, trip: { select: { ownKm: true, ownMinutes: true, fromPlace: spot, legs: { select: { id: true }, take: 1 } } } },
+    select: { id: true, title: true, kind: true, startsAt: true, reachAt: true, place: spot, trip: { select: { ownKm: true, ownMinutes: true, fromPlace: spot, legs: { select: { departsAt: true } } } } },
   });
   const byId = new Map(rows.map((r) => [r.id, r]));
   const [start, bases] = await Promise.all([startOf(date), getBases()]);
   const out = new Map<string, Way>();
   for (const p of day.programmes) {
     const r = byId.get(p.id);
-    if (!r || r.kind === "private" || r.trip?.legs.length) continue;
+    if (!r || r.kind === "private" || r.trip?.legs.some((l) => l.departsAt < dueAt(r))) continue;
     const own = !!r.trip && (r.trip.ownKm !== null || r.trip.ownMinutes !== null);
     const gap = day.gaps.find((g) => g.toId === p.id);
     if (gap) {

@@ -52,8 +52,9 @@ export async function linkByCode(code: string, chat: Chat): Promise<{ name: stri
     if (!count) return null;
     const user = await tx.user.findUnique({ where: { id: row.userId }, select: { id: true, name: true, locale: true, active: true } });
     if (!user?.active) return null;
+    const before = await tx.telegramLink.findUnique({ where: { userId: user.id }, select: { clearAfter: true } });
     await tx.telegramLink.deleteMany({ where: { OR: [{ userId: user.id }, { chatId: chat.chatId }] } });
-    await tx.telegramLink.create({ data: { userId: user.id, ...chat } });
+    await tx.telegramLink.create({ data: { userId: user.id, clearAfter: before?.clearAfter ?? "never", ...chat } });
     await audit(tx, { kind: "user", id: user.id, name: user.name }, "telegram", { action: "telegram.link", entityType: "user", entityId: user.id, summary: `${user.name}: Telegram linked${handle(chat)}` });
     return { name: user.name, locale: user.locale };
   });
@@ -77,8 +78,9 @@ export async function linkByPhone(phone: string, chat: Chat): Promise<PhoneLink>
     if (p.userId) return { ok: false, why: "useApp" };
     // A chat that belongs to a login keeps it: that link needed the password.
     if (await tx.telegramLink.findFirst({ where: { chatId: chat.chatId, userId: { not: null } }, select: { id: true } })) return { ok: false, why: "useApp" };
+    const before = await tx.telegramLink.findUnique({ where: { personId: p.id }, select: { clearAfter: true } });
     await tx.telegramLink.deleteMany({ where: { OR: [{ personId: p.id }, { chatId: chat.chatId }] } });
-    await tx.telegramLink.create({ data: { personId: p.id, ...chat } });
+    await tx.telegramLink.create({ data: { personId: p.id, clearAfter: before?.clearAfter ?? "never", ...chat } });
     await audit(tx, { kind: "staff", id: p.id, name: p.name }, "telegram", { action: "telegram.link", entityType: "person", entityId: p.id, summary: `${p.name}: Telegram linked${handle(chat)}` });
     return { ok: true, name: p.name };
   });
@@ -91,6 +93,7 @@ export async function dropLink(tx: Tx, who: { userId: string } | { personId: str
   if (!link) return false;
   await tx.telegramLink.delete({ where: { id: link.id } });
   await tx.alertQuestion.deleteMany({ where: { chatId: link.chatId } });
+  await tx.telegramMessage.deleteMany({ where: { chatId: link.chatId } });
   await audit(tx, by, via, { action: "telegram.unlink", entityType: "userId" in who ? "user" : "person", entityId: "userId" in who ? who.userId : who.personId, summary: `${link.user?.name ?? link.person?.name ?? ""}: Telegram link ended (${why})` });
   return true;
 }

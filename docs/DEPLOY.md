@@ -96,6 +96,13 @@ The server never needs `--omit=dev`: the build needs the dev tools anyway, so `r
 `npm ci`. Nothing has to change in `package.json`. If a lean install is wanted later, the smallest right
 fix is to move `"prisma": "^7.10.1"` from devDependencies to dependencies (same version, 7.x only).
 
+## When `deploy/nginx.conf` changed
+
+A release does not touch nginx. Copy the changed blocks into
+`/etc/nginx/sites-available/executive-suite-mp.conf`, then `nginx -t`, and only then
+`systemctl reload nginx`. Do this before the first `/ride/` link is made: without its blocks the
+addresses of the links are written to the access log.
+
 ## Files
 
 `deploy/preflight.sh` (look only), `wipe-old.sh`, `setup-server.sh`, `release.sh`, `backup.sh`,

@@ -2,6 +2,7 @@ import "server-only";
 import type { Prisma } from "@/generated/prisma/client";
 import type { CurrentUser } from "@/lib/current-user";
 import { arrivedYetKey, leftYetKey, nextRound, overYetKey, type SentKind } from "@/lib/alerts";
+import { landedYetKey } from "@/lib/journey-due";
 import { dueAt } from "@/lib/programme-rules";
 import type { Actor, Channel } from "@/server/audit";
 
@@ -24,13 +25,13 @@ export const personId = (d: Doer) => (d.actor.kind === "staff" ? d.actor.id : nu
  * Marks the open alerts about this programme or work as answered; the messages follow later
  * (src/server/alerts.ts). The caller holds the lock on the programme or work row.
  */
-export async function settleAlerts(tx: Tx, about: { programmeId: string } | { workId: string }, kinds: SentKind[], d: Doer, answer: { type: string; value?: number; facts?: Record<string, string> }) {
+export async function settleAlerts(tx: Tx, about: { programmeId: string } | { workId: string } | { legId: string }, kinds: SentKind[], d: Doer, answer: { type: string; value?: number; facts?: Record<string, string> }) {
   const facts = JSON.stringify(answer.facts ?? {});
-  const [column, id] = "programmeId" in about ? ["programmeId", about.programmeId] : ["workId", about.workId];
-  // The column name is one of the two words above, never input.
+  const [column, id] = "programmeId" in about ? [`"programmeId" = $1::uuid`, about.programmeId] : "workId" in about ? [`"workId" = $1::uuid`, about.workId] : [`"facts"->>'legId' = $1`, about.legId];
+  // The condition is one of the three above, never input.
   await tx.$executeRawUnsafe(
     `UPDATE "alerts" SET "state" = 'answered', "answer" = $2, "answerValue" = $3, "answeredAt" = now() AT TIME ZONE 'UTC', "answeredById" = $4, "answeredByPersonId" = $5::uuid, "answeredName" = $6, "answeredVia" = $7, "facts" = "facts" || $8::jsonb
-     WHERE "${column}" = $1::uuid AND "state" = 'open' AND "kind" = ANY($9::text[])`,
+     WHERE ${column} AND "state" = 'open' AND "kind" = ANY($9::text[])`,
     id,
     answer.type,
     answer.value ?? null,
@@ -50,10 +51,19 @@ export async function settleAlerts(tx: Tx, about: { programmeId: string } | { wo
 export async function askAgain(tx: Tx, p: { id: string; startsAt: Date; reachAt: Date | null }, kind: "leftYet" | "arrivedYet" | "overYet" = "leftYet", now = new Date()) {
   const key = kind === "leftYet" ? leftYetKey(p.id, dueAt(p)) : kind === "arrivedYet" ? arrivedYetKey(p.id, dueAt(p)) : overYetKey(p.id, p.startsAt);
   const last = await tx.alert.findFirst({ where: { programmeId: p.id, kind, key: { startsWith: key } }, orderBy: [{ createdAt: "desc" }, { id: "desc" }] });
+  await again(tx, last, now);
+}
+
+/** The same for "landed?" of one flight or train. */
+export async function askLandedAgain(tx: Tx, l: { id: string; arrivesAt: Date }, now = new Date()) {
+  await again(tx, await tx.alert.findFirst({ where: { kind: "landedYet", key: { startsWith: landedYetKey(l.id, l.arrivesAt) } }, orderBy: [{ createdAt: "desc" }, { id: "desc" }] }), now);
+}
+
+async function again(tx: Tx, last: Awaited<ReturnType<Tx["alert"]["findFirst"]>>, now: Date) {
   const sendFrom = new Date(now.getTime() + ASK_AGAIN_MIN * 60_000);
   if (!last || last.state === "open" || last.expiresAt <= sendFrom) return;
   await tx.alert.createMany({
-    data: [{ key: nextRound(last.key), kind, programmeId: p.id, facts: { ...(last.facts as Prisma.JsonObject), markedAt: null } as Prisma.InputJsonObject, sendFrom, expiresAt: last.expiresAt }],
+    data: [{ key: nextRound(last.key), kind: last.kind, programmeId: last.programmeId, facts: { ...(last.facts as Prisma.JsonObject), markedAt: null } as Prisma.InputJsonObject, sendFrom, expiresAt: last.expiresAt }],
     skipDuplicates: true,
   });
 }

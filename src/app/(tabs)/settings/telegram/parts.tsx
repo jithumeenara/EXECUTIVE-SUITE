@@ -6,7 +6,8 @@ import { ActionForm, Field, AskForm, TextInput } from "@/components/form";
 import { TimeField } from "@/components/time-field";
 import { useT } from "@/i18n/client";
 import type { ActionResult } from "@/lib/action-result";
-import { addBrowser, endLink, pushKey, removeBrowser, saveQuiet, startLink, testTelegram } from "./actions";
+import { CLEAR_AFTER, type ClearAfter } from "@/lib/chat-clear";
+import { addBrowser, endLink, pushKey, removeBrowser, saveClear, saveQuiet, startLink, testTelegram } from "./actions";
 
 /** Password, then the address (and its picture for another phone). The code is shown once. */
 export function LinkForm() {
@@ -84,6 +85,26 @@ export function LinkedButtons() {
         {w.end}
       </AskForm>
     </>
+  );
+}
+
+/** When this chat is cleared; `personId`: of somebody without a login, on their page. */
+export function ClearForm({ after, personId }: { after: ClearAfter; personId?: string }) {
+  const w = useT().myAlerts;
+  return (
+    <ActionForm action={saveClear} submit={w.save} working={w.working} className="form-card" keep>
+      <input type="hidden" name="was" value={after} />
+      {personId ? <input type="hidden" name="personId" value={personId} /> : null}
+      <Field label={w.clear} htmlFor="after" hint={w.clearNote}>
+        <select id="after" name="after" defaultValue={after} aria-describedby="after-hint">
+          {CLEAR_AFTER.map((x) => (
+            <option key={x} value={x}>
+              {w.clearAfter[x]}
+            </option>
+          ))}
+        </select>
+      </Field>
+    </ActionForm>
   );
 }
 

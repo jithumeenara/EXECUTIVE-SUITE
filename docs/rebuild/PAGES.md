@@ -49,6 +49,14 @@ Old addresses that are merged redirect to the new home.
 Settings → ഫണ്ടുകൾ, കാറ്റഗറി, ഘട്ടം, ഓഫീസർമാർ, ഇതുവരെ ചെലവായത്, തിരഞ്ഞെടുപ്പ് കാലം, അലർട്ട്
 ആർക്കൊക്കെ, സ്വകാര്യത · the first setup page (DECISIONS.md 5).
 
+### Added with update 7 (26 Dec 2026)
+
+| Address | What it is |
+|---|---|
+| `/tickets/[id]` | one flight or train: ticket, new time, got on, landed, called off, vehicle there (DECISIONS 88, 89) |
+| `/ride/[token]` | public, without a login: fill in the driver there, or the driver's own page (DECISIONS 91) |
+| `/api/live-place/[id]` | opens the last shared place in Google Maps, after sign-in (DECISIONS 93) |
+
 ## API routes
 
 Keep: attachments, audit export, auth, health, live-location, live, programmes/check, telegram

@@ -226,6 +226,12 @@ export async function saveBot(_: ActionState, form: FormData): Promise<ActionRes
       const had = (await tx.systemSetting.findUnique({ where: { key: BOT }, select: { secret: true } }))?.secret ?? false;
       if (remove && !had) return done("botRemoved");
       const old = (await tx.systemSetting.findUnique({ where: { key: BOT_NAME }, select: { value: true } }))?.value ?? "";
+      // Numbers of messages belong to one bot: with another one they would mean other messages.
+      if (had && old !== name) {
+        await tx.telegramMessage.deleteMany({});
+        await tx.livePlace.deleteMany({});
+        await tx.alertDelivery.updateMany({ where: { messageId: { not: null } }, data: { messageId: null } });
+      }
       const value = remove ? "" : sealSecret(token, BOT);
       await tx.systemSetting.upsert({ where: { key: BOT }, create: { key: BOT, value, secret: !remove, updatedById: user.id }, update: { value, secret: !remove, updatedById: user.id } });
       await tx.systemSetting.upsert({ where: { key: BOT_NAME }, create: { key: BOT_NAME, value: name, updatedById: user.id }, update: { value: name, updatedById: user.id } });

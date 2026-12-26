@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { carried, type Crew } from "@/lib/crew-rules";
+import { carried, leavesCar, namesOfDay, withoutCar, type Crew } from "@/lib/crew-rules";
 
 const crew = (driverId: string | null, vehicleId: string | null, ...people: string[]): Crew => ({ driverId, vehicleId, people });
 const none = crew(null, null);
@@ -22,6 +22,17 @@ describe("the crew goes on through the day", () => {
   it("only what changed is carried: the rest of a later one is not reset", () => {
     expect(carried(none, crew("d1", "v1", "a"), crew("d1", "v1", "a", "b"))).toEqual(crew(null, null, "b"));
     expect(carried(none, crew("d1", "v1", "a"), crew("d1", "v1", "a"))).toBeNull();
+  });
+  it("past a flight or a train the people go on, the driver and the vehicle do not", () => {
+    expect(leavesCar([{ mode: "car" }, { mode: "train" }])).toBe(true);
+    expect(leavesCar([{ mode: "car" }, { mode: "bus" }])).toBe(false);
+    const was = withoutCar(crew("d1", "v1", "a"));
+    const now = withoutCar(crew("d2", "v2", "b"));
+    expect(carried(null, was, now)).toEqual(crew(null, null, "b"));
+    expect(carried(crew("d1", "v1", "a"), was, now)).toEqual(crew("d1", "v1", "b"));
+  });
+  it("who is along today: every name once, a driver only as the driver", () => {
+    expect(namesOfDay([{ driver: "Ravi", vehicle: "Innova", people: ["Anu", "Biju"] }, { driver: "Ravi", vehicle: null, people: ["Biju", "Ravi"] }])).toEqual({ people: ["Anu", "Biju"], drivers: ["Ravi"], vehicles: ["Innova"] });
   });
   it("the driver is never also going along", () => {
     expect(carried(crew("d1", null, "a"), crew("d1", null, "a"), crew("a", null))).toEqual(crew("a", null));

@@ -4,7 +4,7 @@ import { IconTile } from "@/components/ui/icons";
 import { ListBox, ListRow } from "@/components/ui/list-box";
 import { BackLink, Note, PageBody, PageHeader, SectionTitle } from "@/components/ui/page";
 import { getDictionary } from "@/i18n/server";
-import { ALERT_KEYS, AUDIENCES, SHEET_AUDIENCES } from "@/lib/alerts";
+import { ALERT_KEYS, audiencesOf } from "@/lib/alerts";
 import { allRecipients } from "@/server/alert-recipients";
 import { prisma } from "@/lib/db";
 import { LIMIT_KEYS, usualLimit } from "@/server/alerts";
@@ -41,7 +41,7 @@ export default signedIn(async function AlertsPage() {
                 {w.names[key]}
               </h3>
               <div className="pick-grid">
-                {(key === "daySheet" ? SHEET_AUDIENCES : AUDIENCES).map((who) => (
+                {audiencesOf(key).map((who) => (
                   <RecipientSwitch key={who} alert={key} who={who} on={all[key][who]} label={w.audiences[who]} />
                 ))}
               </div>

@@ -11,26 +11,28 @@ import { useT } from "@/i18n/client";
 import { fmt } from "@/i18n/format";
 import { acceptInvitation, addTodo, declineInvitation, deleteProgramme, deleteTodo, markProgramme, postponeProgramme, setTodoDone } from "./actions";
 
-/** പങ്കെടുത്തു · മാറ്റിവെച്ചു · പങ്കെടുത്തില്ല. A pressed one, tapped again, goes back to not marked. */
+/** പങ്കെടുത്തു · മാറ്റിവെച്ചു · പങ്കെടുത്തില്ല. A pressed one, tapped again, asks, then goes back to not marked. */
 export function MarkButtons({ id, version, stored, date }: { id: string; version: number; stored: string; date: string }) {
   const t = useT();
   const w = t.prog;
   const [askDay, setAskDay] = useState(false);
+  // The version it was asked about: a colleague's newer mark is refused, not taken away.
+  const [askOff, setAskOff] = useState<number | null>(null);
   const [state, run, pending] = useActionState(markProgramme, null);
   const done = stored === "attended";
   const no = stored === "missed" || stored === "cancelled";
   const put = stored === "postponed";
-  const send = (mark: string) => {
+  const send = (mark: string, of = version) => {
     const f = new FormData();
     f.set("id", id);
-    f.set("version", String(version));
+    f.set("version", String(of));
     f.set("mark", mark);
     return f;
   };
   return (
     <>
       <div className="mark-row" aria-busy={pending || undefined}>
-        <form action={() => run(send(done ? "planned" : "attended"))}>
+        <form action={() => (done ? setAskOff(version) : run(send("attended")))}>
           <button type="submit" className={`mark-btn ${statusClass("done")}${done && state?.ok ? " just-marked" : ""}`} aria-pressed={done} disabled={pending || put}>
             <StatusIcon status="done" />
             {w.attended}
@@ -40,13 +42,33 @@ export function MarkButtons({ id, version, stored, date }: { id: string; version
           <StatusIcon status="put" />
           {w.postponed}
         </button>
-        <form action={() => run(send(no ? "planned" : "missed"))}>
+        <form action={() => (no ? setAskOff(version) : run(send("missed")))}>
           <button type="submit" className={`mark-btn ${statusClass("no")}`} aria-pressed={no} disabled={pending || put}>
             <StatusIcon status="no" />
             {w.notAttended}
           </button>
         </form>
       </div>
+      <Popup open={askOff !== null} onClose={() => setAskOff(null)} label={w.markOff}>
+        <IconTile name="warn" tone="red" />
+        <h2 className="popup-ask">{w.markOff}</h2>
+        <p className="note">{w.markOffNote}</p>
+        <form
+          className="popup-btns"
+          action={() => {
+            const of = askOff ?? version;
+            setAskOff(null);
+            run(send("planned", of));
+          }}
+        >
+          <button type="submit" className="btn-big btn-pri" disabled={pending}>
+            {t.common.ok}
+          </button>
+          <button type="button" className="btn-big btn-sec" data-first onClick={() => setAskOff(null)}>
+            {t.ask.cancel}
+          </button>
+        </form>
+      </Popup>
       {state && state.say ? (
         <p className={`form-answer ${state.ok ? "is-ok" : "is-error"}`} role={state.ok ? "status" : "alert"}>
           {t.refusals[state.say]}
@@ -193,7 +215,7 @@ export function TodoAdd({ programmeId }: { programmeId: string }) {
 }
 
 /** "Delete this programme": the bin in the header opens a sheet asking once more. */
-export function DeleteSheet({ id, version, title, promises }: { id: string; version: number; title: string; promises: boolean }) {
+export function DeleteSheet({ id, version, title, promises, tickets }: { id: string; version: number; title: string; promises: boolean; tickets: string[] }) {
   const w = useT().prog;
   const [open, setOpen] = useState(false);
   return (
@@ -205,6 +227,11 @@ export function DeleteSheet({ id, version, title, promises }: { id: string; vers
         <h2 className="sheet-title">{fmt(w.deleteTitle, { title })}</h2>
         <p className="note">{w.deleteHint}</p>
         {promises ? <p className="note">{w.deletePromises}</p> : null}
+        {tickets.length ? (
+          <p className="trip-warn is-red">
+            {w.deleteTickets} {tickets.join(" · ")}
+          </p>
+        ) : null}
         <ActionForm
           action={deleteProgramme}
           submit={w.deleteYes}

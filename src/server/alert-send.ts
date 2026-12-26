@@ -1,11 +1,13 @@
 import "server-only";
-import { AT_ONCE, isSentKind, NOW_OR_NEVER, ON_THE_SPOT, type SentKind } from "@/lib/alerts";
-import { alertButtons, alertText, answeredLine, arrivedButton, lateLine, morningMessage, thanksLine } from "@/lib/alert-text";
+import { ASKS, AT_ONCE, isSentKind, NOW_OR_NEVER, ON_THE_SPOT, type SentKind } from "@/lib/alerts";
+import { alertButtons, alertText, answeredLine, arrivedButton, lateLine, morningMessage, noAnswerLine, thanksLine } from "@/lib/alert-text";
+import { asksOffice } from "@/lib/journey-due";
 import { prisma } from "@/lib/db";
 import { heldUntil } from "@/lib/quiet-hours";
 import { istDateKey } from "@/lib/time";
 import { memberInSitting } from "@/server/parliament";
 import { answeredOf, factsOf, readerOf, recipientsOf } from "@/server/alerts";
+import { writeTo } from "@/server/telegram/chat";
 import { chatGone, telegramCall, telegramDown, TelegramError, telegramSlow } from "@/server/telegram/api";
 
 // Sends the alerts to Telegram and keeps the messages right: once somebody has answered, every
@@ -32,9 +34,6 @@ const OWN: ReadonlySet<string> = new Set<string>([...NOW_OR_NEVER, "daySheet", "
 /** Leaving first, then the day's schedule, the question about the works after it. */
 const rank = (kind: string) => (NOW_OR_NEVER.has(kind) ? 0 : kind === "daySheet" ? 1 : kind === "onTheWay" ? 3 : 2);
 
-/** Messages whose question is over keep their words; only these lose their buttons when settled. */
-const ASKS: ReadonlySet<string> = new Set<string>(["fileStuck", "fileStill", "lastDate", "yearEnd", "workDone", "onTheWay", ...ON_THE_SPOT]);
-
 /** Telegram will not take messages for this chat any more: remembered, and shown to the Global Admin. */
 export const refusedChat = (chatId: string) => prisma.telegramLink.updateMany({ where: { chatId, refusedAt: null }, data: { refusedAt: new Date() } });
 
@@ -51,7 +50,7 @@ export async function sendAlerts(token: string, now = new Date()): Promise<{ sen
       AND: [{ OR: [{ claimedAt: null }, { claimedAt: { lt: new Date(now.getTime() - CLAIM_MS) } }] }, { OR: [{ user: { active: true, telegramLink: { refusedAt: null } } }, { person: { active: true, telegramLink: { refusedAt: null } } }] }],
       alert: { state: "open", sendFrom: { lte: now }, expiresAt: { gt: now } },
     },
-    select: { id: true, attempts: true, claimedAt: true, user: USER, person: PERSON, alert: { select: { id: true, kind: true, workId: true, fundId: true, facts: true, sendFrom: true } } },
+    select: { id: true, attempts: true, claimedAt: true, user: USER, person: PERSON, alert: { select: { id: true, kind: true, workId: true, fundId: true, facts: true, sendFrom: true, toldAt: true } } },
     orderBy: { sendFrom: "asc" },
     take: 300,
   });
@@ -93,7 +92,9 @@ export async function sendAlerts(token: string, now = new Date()): Promise<{ sen
       if (!mine.length) continue;
       const items = mine.map((r) => ({ deliveryId: r.id, kind: r.alert.kind as SentKind, facts: factsOf(r.alert.facts) }));
       const one = items.length === 1 ? items[0] : null;
-      const m = one ? { text: alertText(one.kind, one.facts, reader, today), buttons: alertButtons(one.kind, one.deliveryId, mine[0].alert, reader, appUrl()) } : morningMessage(items, reader, today);
+      // A PA who did not get the question before is told why it comes now.
+      const late = one && mine[0].alert.toldAt && mine[0].user?.alertLabel === "pa" ? `${noAnswerLine(true, reader.locale)}\n\n` : "";
+      const m = one ? { text: late + alertText(one.kind, one.facts, reader, today), buttons: alertButtons(one.kind, one.deliveryId, mine[0].alert, reader, appUrl()) } : morningMessage(items, reader, today);
       try {
         const { message_id } = await send(token, chatId, m.text, m.buttons);
         await prisma.alertDelivery.updateMany({ where: { id: { in: ids } }, data: { chatId, messageId: message_id, sentAt: new Date(), problem: null, shownState: one ? "open" : "list" } });
@@ -136,6 +137,8 @@ export async function showAnswers(token: string, alertId?: string): Promise<numb
   for (const r of rows) {
     const { count } = await prisma.alertDelivery.updateMany({ where: { id: r.id, shownState: "open" }, data: { shownState: r.alert.state } });
     if (!count) continue;
+    // Told, not asked: nothing to put right.
+    if (r.alert.kind === "journey" && !asksOffice(factsOf(r.alert.facts))) continue;
     // The link ended or moved to another phone: nothing more is written there.
     const who = r.user ?? r.person;
     if (!who?.active || who.telegramLink?.chatId !== r.chatId) continue;
@@ -171,7 +174,7 @@ export async function showAnswers(token: string, alertId?: string): Promise<numb
       if (!same) continue;
     }
     if (ON_THE_SPOT.has(kind) && a.answer === "later" && a.state === "answered" && !own && !(r.user?.alertLabel === MEMBER && (await memberInSitting(prisma, new Date()))))
-      await send(token, r.chatId!, lateLine(kind, a, reader), []).catch((err) => console.error("Telegram note not sent:", err instanceof Error ? err.message : err));
+      await writeTo(token, r.chatId!, lateLine(kind, a, reader)).catch((err) => console.error("Telegram note not sent:", err instanceof Error ? err.message : err));
   }
   return shown;
 }

@@ -1,6 +1,6 @@
 import "server-only";
 import { done, refuse, type ActionResult } from "@/lib/action-result";
-import { actorOf, type CurrentUser } from "@/lib/authz";
+import { actorOf, type CurrentUser } from "@/lib/current-user";
 import { prisma } from "@/lib/db";
 import { pointKey } from "@/lib/road-route";
 import { MAX_BASES, type BaseKind } from "@/lib/stay-rules";
@@ -10,6 +10,13 @@ import type { Found } from "@/server/places";
 
 // The member's homes and offices (DECISIONS 47). The history says that one was added, changed or
 // taken off, never its address.
+
+/** Takes back what was written so far and gives the refusal. */
+class Refused extends Error {
+  constructor(readonly answer: ActionResult) {
+    super("refused");
+  }
+}
 
 type Tx = Parameters<Parameters<typeof prisma.$transaction>[0]>[0];
 const lock = async (tx: Tx) => {
@@ -41,6 +48,20 @@ export interface BaseInput {
   found: Found | null;
   /** A day usually starts here. */
   usual: boolean;
+  /** Who is in charge there; null = nobody. */
+  inChargeId: string | null;
+}
+
+/** Puts somebody (or nobody) in charge; the caller holds the row of the home or office. A refusal, or null. */
+export async function putInCharge(tx: Tx, user: CurrentUser, baseId: string, personId: string | null): Promise<ActionResult | null> {
+  const b = await tx.memberBase.findUniqueOrThrow({ where: { id: baseId }, select: { kind: true, label: true, inChargeId: true, inCharge: { select: { name: true } } } });
+  if (b.inChargeId === personId) return null;
+  if (personId) await tx.$queryRaw`SELECT 1 FROM "people" WHERE "id" = ${personId}::uuid FOR SHARE`;
+  const p = personId ? await tx.person.findFirst({ where: { id: personId, active: true, deletedAt: null }, select: { name: true } }) : null;
+  if (personId && !p) return refuse("tripChoiceGone", ["inCharge"]);
+  await tx.memberBase.update({ where: { id: baseId }, data: { inChargeId: personId, updatedById: user.id } });
+  await audit(tx, actorOf(user), "app", { action: "member.inCharge", entityType: "member", entityId: "1", summary: `In charge of ${b.label || word(b.kind)}: ${b.inCharge?.name ?? "nobody"} → ${p?.name ?? "nobody"}`, before: { person: b.inCharge?.name ?? null }, after: { person: p?.name ?? null } });
+  return null;
 }
 
 export async function saveBase(user: CurrentUser, v: BaseInput): Promise<ActionResult> {
@@ -70,8 +91,13 @@ export async function saveBase(user: CurrentUser, v: BaseInput): Promise<ActionR
     const starts = member.startBaseId !== id && (v.usual || !rows.some((r) => r.id === member.startBaseId));
     if (starts) await tx.member.update({ where: { id: 1 }, data: { startBaseId: id, dayStart: kind, updatedById: user.id } });
     const what = [cur && v.found ? "place" : null, cur && cur.label !== v.label ? "name" : null, starts ? "usual start" : null].filter(Boolean);
+    const no = await putInCharge(tx, user, id!, v.inChargeId);
+    if (no) throw new Refused(no);
     if (!cur || what.length) await audit(tx, actorOf(user), "app", { action: "member.bases", entityType: "member", entityId: "1", summary: cur ? `${word(kind)} changed: ${what.join(", ")}` : `${word(kind)} added` });
     return done("saved");
+  }).catch((err: unknown) => {
+    if (err instanceof Refused) return err.answer;
+    throw err;
   });
 }
 
@@ -95,8 +121,8 @@ export async function endBase(user: CurrentUser, id: string, version: string): P
       await tx.member.update({ where: { id: 1 }, data: { startBaseId: null, updatedById: user.id } });
     }
     // Nobody works there any more.
-    await tx.person.updateMany({ where: { baseId: id }, data: { baseId: null, mainContact: false, version: { increment: 1 } } });
-    if (used) await tx.memberBase.update({ where: { id }, data: { endedAt: new Date(), updatedById: user.id } });
+    await tx.person.updateMany({ where: { baseId: id }, data: { baseId: null, version: { increment: 1 } } });
+    if (used) await tx.memberBase.update({ where: { id }, data: { endedAt: new Date(), inChargeId: null, updatedById: user.id } });
     else {
       await tx.memberBase.delete({ where: { id } });
       await dropPlace(tx, cur.placeId);

@@ -1,0 +1,96 @@
+import "server-only";
+import { prisma } from "@/lib/db";
+import { FIELD, openField, sealField } from "@/lib/field-crypto";
+import { liveEnds, packPlace, readPlace, type LivePlace } from "@/lib/live-place";
+import { istDateKey, istDayRange } from "@/lib/time";
+import { audit } from "@/server/audit";
+import type { Doer } from "@/server/alert-settle";
+
+// Where somebody going along is now, while they share it in Telegram (owner, 26 Dec 2026). They
+// switch it on and off themselves. Only the last place is kept, sealed; it goes when they stop, when
+// they are taken off the trips, or with the day. Logins only. The history says on and off, never where.
+
+type Link = { id: string; userId: string | null; personId: string | null };
+const LIVE = { status: { notIn: ["cancelled", "postponed"] }, OR: [{ invitation: null }, { invitation: "accepted" }] };
+
+/** The people list's ids of everybody on a trip of that day: driver or going along. */
+async function onTrips(day: string): Promise<Set<string>> {
+  const { start, end } = istDayRange(day);
+  const trips = await prisma.trip.findMany({ where: { programme: { startsAt: { gte: start, lt: end }, ...LIVE } }, select: { driverId: true, people: { select: { personId: true } } } });
+  return new Set(trips.flatMap((t) => [...(t.driverId ? [t.driverId] : []), ...t.people.map((p) => p.personId)]));
+}
+
+/** The row in the people list behind a chat. */
+const personOf = async (l: { userId: string | null; personId: string | null }) => l.personId ?? (l.userId ? ((await prisma.person.findFirst({ where: { userId: l.userId, active: true }, select: { id: true } }))?.id ?? null) : null);
+
+/** One place from Telegram. "on": the sharing has just begun; "notFor": nobody who travels today, so nothing is kept. */
+export async function keepPlace(link: Link, d: Doer, m: { messageId: number; place: LivePlace; period: number; startedAt: Date; at: Date }, now = new Date()): Promise<"on" | "kept" | "notFor" | "over"> {
+  const endsAt = liveEnds(m.startedAt, m.period);
+  if (endsAt <= now) {
+    await prisma.livePlace.deleteMany({ where: { linkId: link.id, messageId: m.messageId } });
+    return "over";
+  }
+  const person = await personOf(link);
+  if (!person || !(await onTrips(istDateKey(now))).has(person)) {
+    await prisma.livePlace.deleteMany({ where: { linkId: link.id } });
+    return "notFor";
+  }
+  const data = { messageId: m.messageId, placeSealed: sealField(packPlace(m.place), FIELD.livePlace)!, seenAt: m.at, endsAt };
+  return prisma.$transaction(async (tx) => {
+    // One after the other for this chat; the link may have ended meanwhile.
+    const [still] = await tx.$queryRaw<{ id: string }[]>`SELECT "id" FROM "telegram_links" WHERE "id" = ${link.id}::uuid FOR UPDATE`;
+    if (!still) return "over";
+    const old = await tx.livePlace.findUnique({ where: { linkId: link.id }, select: { messageId: true, seenAt: true } });
+    if (old && (old.messageId > m.messageId || (old.messageId === m.messageId && old.seenAt > m.at))) return "kept";
+    await tx.livePlace.upsert({ where: { linkId: link.id }, create: { linkId: link.id, startedAt: m.startedAt, ...data }, update: { startedAt: m.startedAt, ...data } });
+    if (old) return "kept";
+    await audit(tx, d.actor, "telegram", { action: "live.on", entityType: "person", entityId: person, summary: `${d.actor.name}: live location on` });
+    return "on";
+  });
+}
+
+/** They stopped sharing. */
+export async function endPlace(link: Link, d: Doer, messageId: number): Promise<boolean> {
+  const person = await personOf(link);
+  return prisma.$transaction(async (tx) => {
+    const { count } = await tx.livePlace.deleteMany({ where: { linkId: link.id, messageId } });
+    if (count) await audit(tx, d.actor, "telegram", { action: "live.off", entityType: person ? "person" : "user", entityId: person ?? link.userId!, summary: `${d.actor.name}: live location off` });
+    return count > 0;
+  });
+}
+
+/** Worker: whatever is over, or belongs to somebody who no longer travels today. */
+export async function dropPlaces(now: Date): Promise<number> {
+  const rows = await prisma.livePlace.findMany({ select: { linkId: true, endsAt: true, link: { select: { userId: true, personId: true } } } });
+  if (!rows.length) return 0;
+  const on = await onTrips(istDateKey(now));
+  const gone: string[] = [];
+  for (const r of rows) {
+    const person = r.endsAt > now ? await personOf(r.link) : null;
+    if (!person || !on.has(person)) gone.push(r.linkId);
+  }
+  return gone.length ? (await prisma.livePlace.deleteMany({ where: { linkId: { in: gone } } })).count : 0;
+}
+
+const WHO = { user: { select: { name: true, active: true } }, person: { select: { name: true, active: true } } } as const;
+
+/** Who shares now: names and when last seen, for the pages of a login. The place itself is not in it. */
+export async function placesNow(now: Date): Promise<{ id: string; name: string; seenAt: Date }[]> {
+  const rows = await prisma.livePlace.findMany({ where: { endsAt: { gt: now } }, orderBy: { startedAt: "asc" }, select: { linkId: true, seenAt: true, link: { select: { userId: true, personId: true, ...WHO } } } });
+  if (!rows.length) return [];
+  const on = await onTrips(istDateKey(now));
+  const out: { id: string; name: string; seenAt: Date }[] = [];
+  for (const r of rows) {
+    const who = r.link.user ?? r.link.person;
+    const person = who?.active ? await personOf(r.link) : null;
+    if (person && on.has(person)) out.push({ id: r.linkId, name: who!.name, seenAt: r.seenAt });
+  }
+  return out;
+}
+
+/** The last place of one of them. The caller has checked the sign-in. */
+export async function placeOf(id: string, now: Date): Promise<LivePlace | null> {
+  if (!(await placesNow(now)).some((x) => x.id === id)) return null;
+  const row = await prisma.livePlace.findUnique({ where: { linkId: id }, select: { placeSealed: true } });
+  return row ? readPlace(openField(row.placeSealed, FIELD.livePlace)) : null;
+}

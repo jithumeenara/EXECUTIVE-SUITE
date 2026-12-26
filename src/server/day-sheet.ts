@@ -3,6 +3,7 @@ import { at, type Due } from "@/lib/alert-due";
 import { packRows, readSheetTime, type SheetRow } from "@/lib/day-sheet";
 import { istDateKey, istDayRange, toInputDateTime } from "@/lib/time";
 import { dayWays } from "@/server/day-ways";
+import { legsOfDay } from "@/server/journeys";
 import { cardsBetween, cardsOfDay, type ProgrammeCard } from "@/server/programmes";
 import { getSetting } from "@/server/system-settings";
 
@@ -19,18 +20,26 @@ const toRow = (c: ProgrammeCard, leave: Date | null = null): SheetRow => {
 };
 
 export async function sheetOfDay(day: string, now: Date): Promise<SheetRow[]> {
-  const [cards, ways] = await Promise.all([
+  const [cards, legs, ways] = await Promise.all([
     cardsOfDay(day, now),
+    legsOfDay(day, now),
     // Without the ways the sheet is still right: only "leave by" is missing.
     dayWays(day).catch(() => new Map<string, { leaveBy: Date | null; name: string | null; from: string }>()),
   ]);
-  return cards
+  const hm = (d: Date) => toInputDateTime(d).slice(11, 16);
+  const travel = legs.flatMap((l): SheetRow[] =>
+    l.leavesToday && l.state !== "off" && (l.mode === "flight" || l.mode === "train")
+      ? [{ start: hm(l.departsAt), reach: null, leave: l.before?.leaveBy ? hm(l.before.leaveBy) : null, title: `${l.from} → ${l.to}`, place: null, leg: { mode: l.mode, carrier: l.carrier, arrives: istDateKey(l.arrivesAt) === day ? hm(l.arrivesAt) : null } }]
+      : [],
+  );
+  const rows = cards
     .filter((c) => c.date === day && !off.has(c.stored))
     .map((c) => {
       const w = ways.get(c.id);
       // After a private programme the time to leave would tell where that one was.
       return toRow(c, w && !(w.from === "programme" && w.name === null) ? w.leaveBy : null);
     });
+  return [...rows, ...travel].sort((a, b) => a.start.localeCompare(b.start));
 }
 
 /** Every day of an IST month ("2026-12") with its programmes. */

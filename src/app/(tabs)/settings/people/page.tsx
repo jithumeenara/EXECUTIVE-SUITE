@@ -26,10 +26,11 @@ export default signedIn(async function PeoplePage({ user }: { user: CurrentUser 
   const today = todayKey();
   const memberPhoto = memberPhotoUrl(await getMember());
   const [people, vehicles, logins] = await Promise.all([
-    prisma.person.findMany({ where: { deletedAt: null }, orderBy: [{ active: "desc" }, { name: "asc" }], select: { id: true, name: true, role: true, active: true, ownStaff: true, designation: true, standIn: true, untilDay: true, licenceUntil: true, mainContact: true, base: { select: { kind: true, label: true } }, userId: true, photoKey: true, photoAt: true, user: { select: { photoKey: true, photoAt: true, alertLabel: true } } } }),
+    prisma.person.findMany({ where: { deletedAt: null }, orderBy: [{ active: "desc" }, { name: "asc" }], select: { id: true, name: true, role: true, active: true, ownStaff: true, designation: true, standIn: true, untilDay: true, licenceUntil: true, inChargeOf: { where: { endedAt: null }, orderBy: { createdAt: "asc" }, select: { kind: true, label: true } }, base: { select: { kind: true, label: true } }, userId: true, photoKey: true, photoAt: true, user: { select: { photoKey: true, photoAt: true, alertLabel: true } } } }),
     prisma.vehicle.findMany({ orderBy: [{ active: "desc" }, { name: "asc" }], select: { id: true, name: true, number: true, active: true, papers: { where: { validUntil: { not: null } }, select: { validUntil: true } }, defaultDriver: { select: { name: true } } } }),
     ga ? prisma.user.findMany({ where: { deletedAt: null, person: null }, orderBy: [{ active: "desc" }, { name: "asc" }], select: { id: true, name: true, username: true, role: true, active: true } }) : [],
   ]);
+  const baseName = (b: { kind: string; label: string }) => b.label || t.stay.kinds[b.kind === "home" ? "home" : "office"];
   return (
     <>
       <PageHeader title={w.title} leading={<BackLink href="/settings" label={t.common.back} />}>
@@ -52,7 +53,7 @@ export default signedIn(async function PeoplePage({ user }: { user: CurrentUser 
                     {p.active ? <ValidTag w={w} name={w.licenceShort} until={dayOf(p.licenceUntil)} today={today} /> : <span className="tag tag-off">{w.off}</span>}
                   </>
                 }
-                note={personNote(w, { ...p, until: p.untilDay?.toISOString().slice(0, 10) ?? null, office: p.base ? p.base.label || t.stay.kinds[p.base.kind === "home" ? "home" : "office"] : null })}
+                note={personNote(w, { ...p, until: p.untilDay?.toISOString().slice(0, 10) ?? null, office: p.base ? baseName(p.base) : null, inCharge: p.inChargeOf.map(baseName) })}
               />
             ))}
           </ListBox>

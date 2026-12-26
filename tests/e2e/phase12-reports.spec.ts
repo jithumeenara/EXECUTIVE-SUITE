@@ -79,8 +79,9 @@ test("the list: five reports, three periods, PDF and Excel on each; 44 px target
   await expect(page.locator(".rep-card")).toHaveCount(5);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 
-  const small = await page.locator(".rep-card a, .rep-card button, .chips a, .rep-when a").evaluateAll((els) => els.filter((e) => e.getBoundingClientRect().height < 44 || e.getBoundingClientRect().width < 44).map((e) => e.textContent));
-  expect(small).toEqual([]);
+  // Measured until the page has come to rest: while it slides in, a height can read 43.99.
+  const small = () => page.locator(".rep-card a, .rep-card button, .chips a, .rep-when a").evaluateAll((els) => els.filter((e) => e.getBoundingClientRect().height < 44 || e.getBoundingClientRect().width < 44).map((e) => e.textContent));
+  await expect.poll(small).toEqual([]);
 
   await expect(page.getByRole("link", { name: "Programmes: save as PDF" })).toHaveAttribute("href", /r=programmes.*print=1|print=1.*r=programmes/);
   await expect(page.getByRole("link", { name: "Fund: download Excel" })).toHaveAttribute("href", /^\/api\/reports\?r=funds/);

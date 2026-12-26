@@ -2,10 +2,11 @@ import "server-only";
 import { alertWords } from "@/i18n/alert-messages";
 import { fmt } from "@/i18n/format";
 import type { Locale } from "@/i18n/locale";
-import { alertText, alertTitle, daysWords, minutesWords, paperPath, timeWords, type Reader } from "@/lib/alert-text";
+import { alertText, alertTitle, daysWords, minutesWords, paperPath, timeWords, journeyLink, journeyPath, noLabel, type Reader } from "@/lib/alert-text";
 import type { Facts } from "@/lib/alert-due";
 import { ON_THE_SPOT, QUICK, type SentKind } from "@/lib/alerts";
 import { readWayFacts } from "@/lib/on-the-way";
+import { asksOffice } from "@/lib/journey-due";
 import { prisma } from "@/lib/db";
 import { FIELD, openField } from "@/lib/field-crypto";
 import { officersOf } from "@/lib/officers";
@@ -23,7 +24,7 @@ export interface AlertCard {
   /** Where the work, fund or programme is. */
   link: { href: string; label: string } | null;
   /** The answers besides a later time. */
-  answers: { type: "left" | "arrived" | "onTime" | "call" | "pa" | "no"; label: string }[];
+  answers: { type: "left" | "arrived" | "onTime" | "call" | "pa" | "no" | "landed"; label: string }[];
   /** A time of one's own can be given for this. */
   clock: "left" | "arrived" | null;
   /** Not asked yet: when it will be ("9:50 AM"). */
@@ -63,7 +64,9 @@ export async function alertCards(now: Date, reader: Reader): Promise<AlertCard[]
     const file = a.kind === "fileStuck" || a.kind === "fileStill";
     const work = `/fund/work/${a.workId}`;
     const link =
-      ON_THE_SPOT.has(a.kind) || a.kind === "runningLate"
+      a.kind === "journey" || a.kind === "journeyNow" || a.kind === "landedYet"
+        ? { href: journeyPath(a.facts), label: w.journey.links[journeyLink(a.facts)] }
+        : ON_THE_SPOT.has(a.kind) || a.kind === "runningLate"
         ? { href: `/programmes/${a.programmeId}`, label: ON_THE_SPOT.has(a.kind) ? "" : w.buttons.programme }
         : a.kind === "workDone"
           ? { href: `/programmes/new?work=${a.workId}`, label: w.buttons.addProgramme }
@@ -94,6 +97,8 @@ export async function alertCards(now: Date, reader: Reader): Promise<AlertCard[]
         ...(a.kind === "arrivedYet" ? [{ type: "arrived" as const, label: w.buttons.arrived }] : []),
         ...(a.kind === "fileStill" ? [{ type: "call" as const, label: w.buttons.call }, { type: "pa" as const, label: w.buttons.pa }] : []),
         ...(a.kind === "workDone" ? [{ type: "no" as const, label: w.buttons.no }] : []),
+        ...(a.kind === "journey" && asksOffice(a.facts) ? [{ type: "no" as const, label: noLabel(a.facts, w) }] : []),
+        ...(a.kind === "landedYet" ? [{ type: "landed" as const, label: w.landedYet.button[a.facts.mode === "train" ? "train" : "flight"] }] : []),
         ...(a.kind === "onTheWay" ? [{ type: "no" as const, label: w.buttons.noVisit }] : []),
       ],
       visits: a.kind === "onTheWay" ? readWayFacts(a.facts).map((x, i, all) => ({ href: `/programmes/new?visit=${x.id}&date=${String(a.facts.day)}`, label: all.length === 1 ? w.buttons.visit : fmt(w.buttons.visitOf, { n: i + 1, work: x.name }) })) : [],

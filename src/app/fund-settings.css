@@ -128,3 +128,16 @@
   border: 0;
   cursor: pointer;
 }
+/* A few ticks under one name. */
+.fs-group {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.fs-group legend {
+  margin-bottom: 4px;
+  padding: 0;
+  font-weight: 600;
+}

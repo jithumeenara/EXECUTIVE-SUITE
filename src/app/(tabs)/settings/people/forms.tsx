@@ -25,7 +25,8 @@ export interface PersonValues {
   licence: string;
   licenceUntil: string;
   base: string;
-  mainContact: boolean;
+  /** The homes and offices they are in charge of. */
+  inCharge: string[];
   version: number;
 }
 
@@ -54,7 +55,7 @@ export function PersonForm({ person, mayLogin = false, executiveTaken = false, t
   const [standIn, setStandIn] = useState(person?.standIn ?? false);
   const [login, setLogin] = useState(!!forMember);
   const [base, setBase] = useState(person?.base ?? "");
-  const [main, setMain] = useState(person?.mainContact ?? false);
+  const [charge, setCharge] = useState<string[]>(person?.inCharge ?? []);
   return (
     <ActionForm action={sendPerson} submit={person ? w.save : w.addPerson} working={w.saving} className="form-card" keep>
       {person ? (
@@ -106,7 +107,20 @@ export function PersonForm({ person, mayLogin = false, executiveTaken = false, t
           </select>
         </Field>
       ) : null}
-      {base ? <Tick name="mainContact" label={w.mainContact} hint={w.mainContactHint} checked={main} onChange={setMain} /> : null}
+      {bases.length ? (
+        <fieldset className="fs-group">
+          <legend>{w.inCharge}</legend>
+          <input type="hidden" name="inChargeAsked" value="1" />
+          {person?.inCharge.map((x) => <input key={x} type="hidden" name="inChargeWas" value={x} />)}
+          {bases.map((b) => (
+            <label key={b.id} className="fs-check">
+              <input type="checkbox" name="inCharge" value={b.id} checked={charge.includes(b.id)} onChange={(e) => setCharge((c) => (e.target.checked ? [...c, b.id] : c.filter((x) => x !== b.id)))} />
+              <span>{b.name}</span>
+            </label>
+          ))}
+          <small className="field-hint">{w.inChargeHint}</small>
+        </fieldset>
+      ) : null}
       <Tick name="ownStaff" label={w.ownStaff} hint={w.ownStaffHint} checked={own} onChange={setOwn} />
       {own ? (
         <Field label={w.designation} htmlFor="designation" hint={w.designationHint}>

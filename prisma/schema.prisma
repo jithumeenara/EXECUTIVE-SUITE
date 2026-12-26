@@ -83,10 +83,12 @@ model User {
   memberUpdated     Member[]
   recipientsUpdated AlertRecipient[]
   whereMarks        WhereMark[]
+  visitNotes        VisitNote[]
   delhiDays         DelhiDay[]
   nightStays        NightStay[]
   memberBases       MemberBase[]
   organiserLinks    OrganiserLink[]
+  rideLinks         RideLink[]
   telegramLink      TelegramLink?
   telegramCode      TelegramCode?
   pushBrowsers      PushSubscription[]
@@ -249,10 +251,14 @@ model MemberBase {
   updatedAt   DateTime    @default(now()) @updatedAt
   updatedById String?
   updatedBy   User?       @relation(fields: [updatedById], references: [id], onDelete: SetNull)
+  /// Who is in charge there: one for each, and one person may have several.
+  inChargeId  String?     @db.Uuid
+  inCharge    Person?     @relation("InCharge", fields: [inChargeId], references: [id], onDelete: SetNull)
   startOf     Member[]
   nights      NightStay[]
-  staff       Person[]
+  staff       Person[]    @relation("WorksAt")
 
+  @@index([inChargeId])
   @@map("member_bases")
 }
 
@@ -333,6 +339,8 @@ model Place {
   updatedById   String?
   programmes    Programme[]
   tripsFrom     Trip[]
+  legsFrom      TripLeg[]   @relation("LegFrom")
+  legsTo        TripLeg[]   @relation("LegTo")
   homeOf        Member[]    @relation("MemberHome")
   officeOf      Member[]    @relation("MemberOffice")
   nights        NightStay[]
@@ -407,6 +415,7 @@ model Programme {
   files              ProgrammeFile[]
   todos              Todo[]
   trip               Trip?
+  cancelledLegs      TripLeg[]
   organiserLink      OrganiserLink?
 
   @@index([startsAt])
@@ -508,11 +517,12 @@ model Person {
   /// Driving licence, only of somebody who drives: number sealed with FIELD.licence, and its last day.
   licenceSealed   String?
   licenceUntil    DateTime?       @db.Date
-  /// The home or office where they work, and whether they answer the phone there (one for each,
-  /// people_one_main_contact).
+  /// The home or office where they work.
   baseId          String?         @db.Uuid
-  base            MemberBase?     @relation(fields: [baseId], references: [id], onDelete: SetNull)
+  base            MemberBase?     @relation("WorksAt", fields: [baseId], references: [id], onDelete: SetNull)
+  /// Not used any more: member_bases.inChargeId says who is in charge.
   mainContact     Boolean         @default(false)
+  inChargeOf      MemberBase[]    @relation("InCharge")
   /// Without a login, but gets the day's schedule on Telegram every morning (Global Admin).
   daySheet        Boolean         @default(false)
   /// Only without a login: with one the photo is on the login (user.photoKey), one for each person.
@@ -535,6 +545,7 @@ model Person {
   arrived         Trip[]          @relation("TripArrivedBy")
   trips           TripPerson[]
   pickups         TripLeg[]
+  rideLinks       RideLink[]
   vehicles        Vehicle[]
   works           Work[]
 
@@ -645,29 +656,103 @@ model TripPerson {
 
 /// One part of a long trip: flight, train, car, bus or other, with ticket and pickup.
 model TripLeg {
-  id                String   @id @default(uuid(7)) @db.Uuid
-  tripId            String   @db.Uuid
-  trip              Trip     @relation(fields: [tripId], references: [id], onDelete: Cascade)
-  position          Int
-  mode              String
-  fromText          String
-  toText            String
-  departsAt         DateTime
-  arrivesAt         DateTime
+  id                      String     @id @default(uuid(7)) @db.Uuid
+  /// The programme's trip it belongs to; null: it stands on its own (its programme was deleted, or it was called off).
+  tripId                  String?    @db.Uuid
+  trip                    Trip?      @relation(fields: [tripId], references: [id], onDelete: SetNull)
+  version                 Int        @default(1)
+  position                Int
+  mode                    String
+  fromText                String
+  toText                  String
+  departsAt               DateTime
+  arrivesAt               DateTime
+  /// The station or airport on the map.
+  fromPlaceId             String?    @db.Uuid
+  fromPlace               Place?     @relation("LegFrom", fields: [fromPlaceId], references: [id], onDelete: SetNull)
+  toPlaceId               String?    @db.Uuid
+  toPlace                 Place?     @relation("LegTo", fields: [toPlaceId], references: [id], onDelete: SetNull)
+  /// The times on the ticket, once a new time was given: departsAt and arrivesAt are always the ones that count.
+  plannedDepartsAt        DateTime?
+  plannedArrivesAt        DateTime?
+  cancelledAt             DateTime?
+  cancelledForId          String?    @db.Uuid
+  cancelledFor            Programme? @relation(fields: [cancelledForId], references: [id], onDelete: SetNull)
+  boardedAt               DateTime?
+  landedAt                DateTime?
+  /// The ticket itself, a photo or PDF: seen by logins only, deleted 30 days after.
+  fileName                String?    @db.VarChar(200)
+  fileType                String?    @db.VarChar(40)
+  fileSize                Int?
+  fileKey                 String?    @unique @db.VarChar(60)
+  /// The vehicle at the other end: who arranges it ("organisers", "office", "us") and how far it is
+  /// ("none", "asked", "ready", or "no" when none is needed). Its driver is the pickup below.
+  rideBy                  String?    @db.VarChar(12)
+  rideState               String     @default("none") @db.VarChar(10)
+  rideArranger            String?    @db.VarChar(120)
+  rideArrangerPhoneSealed String?
+  rideVehicle             String?    @db.VarChar(80)
+  /// Where it waits, such as "Exit 2".
+  rideWait                String?    @db.VarChar(160)
+  /// It stays with them the whole time, not only to the place.
+  rideWhole               Boolean    @default(false)
   /// Flight or train number and name, such as "6E 2131" or "12625 Kerala Express".
-  carrier           String?
+  carrier                 String?
   /// PNR / ticket number, sealed with FIELD.ticket. Never sent to Telegram.
-  ticketSealed      String?
-  pickupPersonId    String?  @db.Uuid
-  pickupPerson      Person?  @relation(fields: [pickupPersonId], references: [id], onDelete: SetNull)
-  pickupName        String?
-  pickupPhoneSealed String?
-  note              String?
-  createdAt         DateTime @default(now())
-  updatedAt         DateTime @updatedAt
+  ticketSealed            String?
+  pickupPersonId          String?    @db.Uuid
+  pickupPerson            Person?    @relation(fields: [pickupPersonId], references: [id], onDelete: SetNull)
+  pickupName              String?
+  pickupPhoneSealed       String?
+  note                    String?
+  createdAt               DateTime   @default(now())
+  updatedAt               DateTime   @updatedAt
+
+  links RideLink[]
 
   @@unique([tripId, position])
+  @@index([departsAt])
+  @@index([arrivesAt])
+  @@index([cancelledForId])
   @@map("trip_legs")
+}
+
+/// A link about the vehicle at the other end: "fill" (who arranges it writes the driver, once) or
+/// "driver" (the driver there sees the arrival and whom to call). src/server/ride-links.ts
+model RideLink {
+  id           String    @id @db.Uuid
+  legId        String    @db.Uuid
+  leg          TripLeg   @relation(fields: [legId], references: [id], onDelete: Cascade)
+  purpose      String    @db.VarChar(10)
+  /// SHA-256 of the token in the address; the token itself is never kept.
+  tokenHash    String    @unique @db.Char(64)
+  /// Whom the driver may call.
+  contactId    String?   @db.Uuid
+  contact      Person?   @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  tries        Int       @default(0)
+  createdAt    DateTime  @default(now())
+  createdById  String?
+  createdBy    User?     @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  endedAt      DateTime?
+  usedAt       DateTime?
+  /// What was sent in, sealed with FIELD.rideAnswer; gone once the office has decided.
+  answerSealed String?
+  decidedAt    DateTime?
+
+  @@index([legId])
+  @@map("ride_links")
+}
+
+/// An answer about a stay in Delhi: "no ticket needed" for a way, "home or Delhi" for a weekend.
+model VisitNote {
+  /// Such as "way:out:2027-02-01" or "weekend:2027-02-06".
+  key    String   @id @db.VarChar(60)
+  answer String   @db.VarChar(12)
+  byId   String?
+  by     User?    @relation(fields: [byId], references: [id], onDelete: SetNull)
+  at     DateTime @default(now())
+
+  @@map("visit_notes")
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1041,6 +1126,8 @@ model Alert {
   answeredName       String?
   /// "app" or "telegram".
   answeredVia        String?
+  /// Nobody on the trip answered a question: since then the PAs belong to it (step 9 of update 7).
+  toldAt             DateTime?
   createdAt          DateTime        @default(now())
   deliveries         AlertDelivery[]
   questions          AlertQuestion[]
@@ -1073,6 +1160,9 @@ model AlertDelivery {
   /// The message shows this state of the alert; behind it, the message is changed.
   shownState String          @default("open")
   editTries  Int             @default(0)
+  /// How often the question came again, and when last.
+  askedAgain Int             @default(0)
+  askedAt    DateTime?
   pushedAt   DateTime?
   pushTries  Int             @default(0)
   createdAt  DateTime        @default(now())
@@ -1101,21 +1191,49 @@ model AlertQuestion {
 
 /// The Telegram chat of a login or of a person without one, never both (telegram_links_who_check).
 model TelegramLink {
-  id             String    @id @default(uuid(7)) @db.Uuid
-  userId         String?   @unique
-  user           User?     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  personId       String?   @unique @db.Uuid
-  person         Person?   @relation(fields: [personId], references: [id], onDelete: Cascade)
-  chatId         String    @unique
+  id             String     @id @default(uuid(7)) @db.Uuid
+  userId         String?    @unique
+  user           User?      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  personId       String?    @unique @db.Uuid
+  person         Person?    @relation(fields: [personId], references: [id], onDelete: Cascade)
+  chatId         String     @unique
   telegramUserId String
-  username       String?   @db.VarChar(64)
-  linkedAt       DateTime  @default(now())
+  username       String?    @db.VarChar(64)
+  linkedAt       DateTime   @default(now())
   /// Telegram refused a message here (blocked bot, closed account): shown to the Global Admin.
   refusedAt      DateTime?
   testSentAt     DateTime?
   testOkAt       DateTime?
+  /// When this chat is cleared: "never", "day", "three" or "five" programmes (telegram_links_clear_check).
+  clearAfter     String     @default("never") @db.VarChar(10)
+  livePlace      LivePlace?
 
   @@map("telegram_links")
+}
+
+/// Another message in a chat that is cleared: its number only, for two days at most.
+model TelegramMessage {
+  chatId    String
+  messageId Int
+  at        DateTime @default(now())
+
+  @@id([chatId, messageId])
+  @@index([at])
+  @@map("telegram_messages")
+}
+
+/// Where somebody going along is, while they share it in Telegram: the last place only, sealed.
+model LivePlace {
+  linkId      String       @id @db.Uuid
+  link        TelegramLink @relation(fields: [linkId], references: [id], onDelete: Cascade)
+  messageId   Int
+  placeSealed String
+  seenAt      DateTime
+  endsAt      DateTime
+  startedAt   DateTime     @default(now())
+
+  @@index([endsAt])
+  @@map("live_places")
 }
 
 /// A one-time code to link a login's chat, kept as SHA-256.

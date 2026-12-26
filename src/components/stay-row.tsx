@@ -19,6 +19,8 @@ export interface StayProps {
   value: string;
   note: string | null;
   noPosition: boolean;
+  /** In a train or plane that night: where it goes ("" when not known). */
+  onTheWay: string | null;
   version: string;
   /** The homes and offices; the value is a kind while none of that kind is filled in. */
   choices: { value: string; kind: BaseKind; label: string }[];
@@ -51,18 +53,18 @@ export function StayRow({ stay, as }: { stay: StayProps; as: "stay" | "start" })
   const w = t.stay;
   const [open, setOpen] = useState(false);
   const [kind, setKind] = useState(stay.value);
-  const label = stay.name ?? w.kinds[stay.kind];
+  const label = stay.onTheWay !== null ? (stay.onTheWay ? fmt(t.ticket.onTheWay, { place: stay.onTheWay }) : t.ticket.onTheWayBare) : (stay.name ?? w.kinds[stay.kind]);
   const title = as === "start" ? w.startsFrom : w.tonight;
   const place = stay.kind === "away" ? (stay.name ?? "") : "";
   return (
     <>
       <div className="stay-row">
-        <IconTile name={ICON[stay.kind]} tone={stay.kind === "away" ? "violet" : "blue"} />
+        <IconTile name={stay.onTheWay !== null ? "train" : ICON[stay.kind]} tone={stay.kind === "away" ? "violet" : "blue"} />
         <span>
           <small>{title}</small>
           <b>{label}</b>
           {stay.note ? <small>{stay.note}</small> : null}
-          {stay.noPosition ? stay.kind === "away" ? <small className="stay-warn">{w.noPosition}</small> : <Link href="/settings/bases">{fmt(w.fillIn, { place: label })}</Link> : null}
+          {stay.noPosition && stay.onTheWay === null ? stay.kind === "away" ? <small className="stay-warn">{w.noPosition}</small> : <Link href="/settings/bases">{fmt(w.fillIn, { place: label })}</Link> : null}
         </span>
         <button
           type="button"

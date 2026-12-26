@@ -140,7 +140,7 @@ export function AlertAnswers({ items }: { items: AlertCard[] }) {
             ) : null}
             {open.later ? (
               <>
-                <h3>{open.kind === "arrivedYet" ? w.moreArrive : open.kind === "overYet" ? w.moreOver : open.later.unit === "minutes" ? w.laterMinutes : w.laterDays}</h3>
+                <h3>{open.kind === "arrivedYet" ? w.moreArrive : open.kind === "landedYet" ? w.moreLand : open.kind === "overYet" ? w.moreOver : open.later.unit === "minutes" ? w.laterMinutes : w.laterDays}</h3>
                 <div className="quick-times">
                   {open.later.values.map((v) => (
                     <form key={v.n} action={run}>

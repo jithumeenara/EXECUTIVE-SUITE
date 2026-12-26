@@ -150,6 +150,9 @@
   .dash .empty {
     padding: 22px 16px;
   }
+  .dash-leg {
+    margin: 10px 0;
+  }
   .dash-waits {
     margin-top: 10px;
   }

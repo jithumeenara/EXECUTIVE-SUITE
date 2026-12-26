@@ -162,6 +162,55 @@ test("attended: arrived and left there answer it, arrived alone once it is over,
   await page.goto("/?tab=answers");
   await expect(asks("Silent")).toBeVisible();
   await expect(asks("There")).toHaveCount(0);
+  // The question names the time, not only AM or PM.
+  await expect(asks("Silent").locator("small")).toHaveText(/\d{1,2}:\d{2} (AM|PM)$/);
+
+  // Opened after "arrived": what was asked and when they came, not "be there at"; left from there follows.
+  await row(`UPDATE "programmes" SET "reachAt" = "startsAt" - interval '10 minutes' WHERE "id" = ANY($1::uuid[])`, [[there, none]]);
+  await page.goto(`/programmes/${none}`);
+  await expect(page.locator(".prog-reach:visible")).toContainText("Be there at");
+  await expect(page.locator(".prog-times:visible")).toHaveCount(0);
+  await page.goto(`/programmes/${there}`);
+  const times = page.locator(".prog-times:visible");
+  await expect(times.locator("dt")).toHaveText(["Was to be there by", "Arrived"]);
+  await expect(page.locator(".prog-reach:visible")).toHaveCount(0);
+  await row(`UPDATE "programmes" SET "overAt" = "endsAt" WHERE "id" = $1::uuid`, [there]);
+  await page.reload();
+  await expect(times.locator("dt")).toHaveText(["Was to be there by", "Arrived", "Left from there"]);
+  const said = await row(`SELECT to_char(x AT TIME ZONE 'UTC' AT TIME ZONE 'Asia/Kolkata', 'FMHH12:MI AM') AS t FROM (SELECT unnest(ARRAY[p."reachAt", t."arrivedAt", p."overAt"]) AS x FROM "programmes" p JOIN "trips" t ON t."programmeId" = p."id" WHERE p."id" = $1::uuid) q`, [there]);
+  await expect(times.locator("dd")).toHaveText(said.map((x) => String(x.t)));
+  await row(`UPDATE "programmes" SET "overAt" = NULL, "reachAt" = NULL WHERE "id" = $1::uuid`, [there]);
+  await row(`UPDATE "programmes" SET "reachAt" = NULL WHERE "id" = $1::uuid`, [none]);
+
+  // The pressed "Attended" tapped again: asked first, and "Cancel" keeps the mark (DECISIONS 96).
+  await page.goto(`/programmes/${there}`);
+  const pressed = page.locator(".mark-row:visible").getByRole("button", { name: "Attended", exact: true });
+  await expect(pressed).toHaveAttribute("aria-pressed", "true");
+  await pressed.click();
+  const off = page.getByRole("alertdialog", { name: "Take this mark away?" });
+  await expect(off).toContainText("asked again");
+  await off.getByRole("button", { name: "Cancel" }).click();
+  await expect(off).toBeHidden();
+  expect(await status(there)).toBe("attended");
+  // "OK" takes it away; what a person took away the app does not put back by itself.
+  await pressed.click();
+  await off.getByRole("button", { name: "OK" }).click();
+  await expect.poll(() => status(there)).toBe("planned");
+  work([{ do: "jobs" }]);
+  expect(await status(there)).toBe("planned");
+  await expect(pressed).toHaveAttribute("aria-pressed", "false");
+  // Marked "arrived" once more after that: it is answered again, and the question goes (owner, 26 Dec 2026).
+  await page.goto("/?tab=answers");
+  await expect(asks("There")).toBeVisible();
+  await row(`UPDATE "trips" SET "arrivedAt" = NULL, "departedAt" = (now() AT TIME ZONE 'UTC') - interval '150 minutes' WHERE "programmeId" = $1::uuid`, [there]);
+  await page.goto(`/programmes/${there}?tab=travel`);
+  await page.getByRole("button", { name: /^Arrived/ }).click();
+  await page.getByRole("alertdialog", { name: "When did they arrive?" }).getByRole("button", { name: /^On time \(/ }).click();
+  await expect.poll(() => status(there)).toBe("attended");
+  await page.goto("/?tab=answers");
+  await expect(asks("There")).toHaveCount(0);
+  // Back to how the app itself left it, for the next step.
+  await row(`UPDATE "programmes" SET "statusById" = NULL WHERE "id" = $1::uuid`, [there]);
 
   // "Arrived" taken back: not attended either.
   await page.goto(`/programmes/${there}?tab=travel`);

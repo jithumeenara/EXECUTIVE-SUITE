@@ -37,7 +37,9 @@ export async function submitBase(_: ActionState, form: FormData): Promise<Action
     // A place that was not changed is kept without a new look-up.
     const p = id && typed === text(form, "placeWas") ? ({ ok: true, found: null } as const) : await readPlace(typed, user.id);
     if (!p.ok) return refuse(p.say, ["place"]);
-    return saveBase(user, { id: id || null, version: text(form, "version", 40), kind, label, found: p.found, usual: text(form, "usual", 1) === "1" });
+    const inCharge = text(form, "inCharge", 40);
+    if (inCharge && !isUuid(inCharge)) return refuse("invalid");
+    return saveBase(user, { id: id || null, version: text(form, "version", 40), kind, label, found: p.found, usual: text(form, "usual", 1) === "1", inChargeId: inCharge || null });
   });
   if (!r.ok) return r;
   revalidatePath("/", "layout");

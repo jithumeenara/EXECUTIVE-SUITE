@@ -18,17 +18,16 @@ async function todays(now: Date) {
   const { start, end } = istDayRange(istDateKey(now));
   const rows = await prisma.programme.findMany({
     where: { ...LIVE, startsAt: { gte: start, lt: end } },
-    select: { id: true, title: true, kind: true, startsAt: true, reachAt: true, endsAt: true, overAt: true, place: { select: { name: true } }, trip: { select: { departedAt: true, arrivedAt: true, legs: { select: { arrivesAt: true, departsAt: true } } } } },
+    select: { id: true, title: true, kind: true, startsAt: true, reachAt: true, endsAt: true, overAt: true, place: { select: { name: true } }, trip: { select: { departedAt: true, arrivedAt: true } } },
     orderBy: { startsAt: "asc" },
   });
   // Nothing marked: nothing to work out.
   if (!rows.some((r) => r.trip?.departedAt || r.trip?.arrivedAt || r.overAt)) return { rows, delays: new Map<string, Delay>() };
-  const views = new Map(await Promise.all(rows.map(async (r) => [r.id, r.trip?.arrivedAt ? null : ((await tripView(r.id, now))?.minutes ?? null)] as const)));
+  const views = new Map(await Promise.all(rows.map(async (r) => [r.id, r.trip?.arrivedAt ? null : await tripView(r.id, now)] as const)));
   const delays = delaysOf(
     rows.map((r) => {
       const due = dueAt(r);
-      const legs = r.trip?.legs.filter((l) => l.departsAt < due) ?? [];
-      return { id: r.id, due, startsAt: r.startsAt, endsAt: r.endsAt, fixedEnd: isSitting(r.kind), departedAt: r.trip?.departedAt ?? null, arrivedAt: r.trip?.arrivedAt ?? null, overAt: r.overAt, minutes: views.get(r.id) ?? null, landing: legs.length ? new Date(Math.max(...legs.map((l) => l.arrivesAt.getTime()))) : null };
+      return { id: r.id, due, startsAt: r.startsAt, endsAt: r.endsAt, fixedEnd: isSitting(r.kind), departedAt: r.trip?.departedAt ?? null, arrivedAt: r.trip?.arrivedAt ?? null, overAt: r.overAt, minutes: views.get(r.id)?.minutes ?? null, landing: views.get(r.id)?.legsReach ?? null };
     }),
   );
   // One that is over by the clock is not ahead any more.

@@ -17,7 +17,7 @@ import { StayRow } from "@/components/stay-row";
 import { stayOf, stayProps } from "@/server/stays";
 import { CallLink, WhatsAppLink } from "@/components/ui/contact";
 import { placeHref } from "@/lib/maps-link";
-import { telDigits } from "@/lib/tel";
+import { whatsappDigits } from "@/lib/tel";
 import { isUuid } from "@/lib/ids";
 import { formatDate, formatTime, toInputDateTime, todayKey } from "@/lib/time";
 import type { CurrentUser } from "@/lib/authz";
@@ -27,6 +27,7 @@ import { programmeFull } from "@/server/programmes";
 import { orNone, worksNearPlace } from "@/server/on-the-way";
 import { tripView } from "@/server/trips";
 import { PdfThumb } from "@/components/pdf-view";
+import { ticketLines, troubleText } from "@/lib/trip-troubles";
 import { DeclineSheet, DeleteSheet, InviteAccept, MarkButtons, TodoAdd } from "../programme-parts";
 import { TripCard, TripMark } from "../trip-parts";
 import { DayMark, UnmarkedMark } from "@/components/ui/day-mark";
@@ -34,16 +35,10 @@ import { lateNote, oddNote, oddTrip } from "@/lib/day-note";
 import { dayDelays } from "@/server/delays";
 import { whenAsked } from "@/server/trip-marks";
 
-type FileRow = { id: string; fileName: string; contentType: string; sizeBytes: number };
+/** From so many minutes by road, a train or flight is offered. */
+const LONG_ROAD = 180;
 
-/** Indian mobiles (and numbers typed with a country code) get a WhatsApp button too. */
-function whatsappDigits(phone: string): string | null {
-  const d = telDigits(phone).replace(/^\+/, "");
-  if (/^[6-9]\d{9}$/.test(d)) return `91${d}`;
-  if (/^91[6-9]\d{9}$/.test(d)) return d;
-  if (phone.trim().startsWith("+") && d.length >= 8 && d.length <= 15) return d;
-  return null;
-}
+type FileRow = { id: string; fileName: string; contentType: string; sizeBytes: number };
 
 /** One programme (cal-05, cal-06): the invitation first, then the details, then what happened. */
 export default signedIn(async function ProgrammePage({ params, searchParams, user }: PageProps<"/programmes/[id]"> & { user: CurrentUser }) {
@@ -106,6 +101,13 @@ export default signedIn(async function ProgrammePage({ params, searchParams, use
   const odd = trip ? oddTrip({ ...trip, legs: trip.legs.length > 0 }) : null;
   // Nobody marked it and its time is over: said on top. Without a way there is nothing to leave for.
   const unmarked = trip?.markable && trip.step && !trip.overAt && p.stored === "planned" ? await whenAsked(p.id, trip.minutes === 0 ? "arrived" : trip.step) : null;
+  // Once they are there (or it is over) the time section tells what happened, never "be there at".
+  const wentBy = !!trip?.arrivedAt || !!trip?.overAt || p.stored !== "planned";
+  const happened = [
+    [w.wasDue, wentBy && p.reach ? clock(p.reach) : null],
+    [w.cameAt, trip?.arrivedAt ? at(trip.arrivedAt) : null],
+    [w.wentAt, trip?.overAt ? at(trip.overAt) : null],
+  ].filter((x): x is [string, string] => !!x[1]);
   const back = p.onSchedule ? `/calendar/${p.date}` : "/programmes?f=invitations";
 
   const nearHere = near?.works.length ? <NearWorks title={t.nearWorks.here} works={near.works} more={near.more} /> : null;
@@ -117,7 +119,17 @@ export default signedIn(async function ProgrammePage({ params, searchParams, use
             <small>{w.start}</small>
             <b>{p.until ? `${clock(p.start)} – ${clock(p.until)}` : clock(p.start)}</b>
             {p.quiet ? <p className="note">{t.where.quiet}</p> : null}
-            {p.reach ? <p className="prog-reach">{fmt(w.reachAt, { time: clock(p.reach) })}</p> : null}
+            {p.reach && !wentBy ? <p className="prog-reach">{fmt(w.reachAt, { time: clock(p.reach) })}</p> : null}
+            {happened.length ? (
+              <dl className="prog-times">
+                {happened.map(([word, time]) => (
+                  <div key={word}>
+                    <dt>{word}</dt>
+                    <dd>{time}</dd>
+                  </div>
+                ))}
+              </dl>
+            ) : null}
             </div>
           </div>
           {trip && travel ? (
@@ -216,8 +228,10 @@ export default signedIn(async function ProgrammePage({ params, searchParams, use
                 <ul className="trip-legs">
                   {trip.legs.map((l) => (
                     <li key={l.id}>
-                      <b>{fmt(tw.legLine, { mode: tw.modes[l.mode as keyof typeof tw.modes] ?? l.mode, carrier: l.carrier ?? "" }).trim()}</b>
-                      <span>{fmt(tw.legTimes, { from: l.fromText, a: at(l.departsAt), to: l.toText, b: at(l.arrivesAt) })}</span>
+                      <Link href={`/tickets/${l.id}`} className="press">
+                        <b>{fmt(tw.legLine, { mode: tw.modes[l.mode as keyof typeof tw.modes] ?? l.mode, carrier: l.carrier ?? "" }).trim()}</b>
+                        <span>{fmt(tw.legTimes, { from: l.fromText, a: at(l.departsAt), to: l.toText, b: at(l.arrivesAt) })}</span>
+                      </Link>
                     </li>
                   ))}
                 </ul>
@@ -230,6 +244,11 @@ export default signedIn(async function ProgrammePage({ params, searchParams, use
               ) : null}
               {!delay && trip.lateMinutes > 0 && !trip.arrivedAt ? <p className="trip-warn">{fmt(tw.late, { time: minutesText(trip.lateMinutes, tw) })}</p> : null}
               {trip.driver && trip.driverBusy.length ? <p className="trip-warn is-red">{fmt(tw.busy, { driver: trip.driver.name, title: trip.driverBusy.map((x) => x ?? tw.privateOne).join(", ") })}</p> : null}
+              {trip.troubles.map((x) => (
+                <p key={`${x.why}${x.name}${x.paper?.kind ?? ""}${x.paper?.label ?? ""}`} className="trip-warn is-red">
+                  {troubleText(t, x)}
+                </p>
+              ))}
               <TripCard
                 programmeId={p.id}
                 version={trip.version}
@@ -249,12 +268,26 @@ export default signedIn(async function ProgrammePage({ params, searchParams, use
                 sub={travel.along}
                 choices={trip.choices}
               />
-              <Link href={`/programmes/${p.id}/trip`} className="trip-long press">
-                <span>{trip.legs.length ? tw.longOpen : tw.longAdd}</span>
-                <svg className="ic" viewBox="0 0 24 24" aria-hidden="true">
-                  <path d="M9 6l6 6-6 6" />
-                </svg>
-              </Link>
+              {!trip.legs.length && trip.minutes !== null && trip.minutes >= LONG_ROAD ? <p className="trip-sub">{fmt(t.ticket.longRoad, { time: minutesText(trip.minutes, tw) })}</p> : null}
+              {trip.legs.length ? (
+                <Link href={`/programmes/${p.id}/trip`} className="trip-long press">
+                  <span>{tw.longOpen}</span>
+                  <Arrow />
+                </Link>
+              ) : (
+                <div className="how-go" role="group" aria-label={t.ticket.how3}>
+                  <small>{t.ticket.how3}</small>
+                  <span className="is-on">
+                    <Icon name="car" /> {t.ticket.byCar}
+                  </span>
+                  <Link href={`/programmes/${p.id}/trip?add=train`} className="press">
+                    <Icon name="train" /> {tw.modes.train}
+                  </Link>
+                  <Link href={`/programmes/${p.id}/trip?add=flight`} className="press">
+                    <Icon name="flight" /> {tw.modes.flight}
+                  </Link>
+                </div>
+              )}
               {trip.markable ? (
                 <TripMark
                   key={`${trip.version}${trip.overAt?.getTime() ?? ""}`}
@@ -311,7 +344,7 @@ export default signedIn(async function ProgrammePage({ params, searchParams, use
             <Link href={`/programmes/${p.id}/edit`} className="icon-btn press" aria-label={w.editLink} title={w.editLink}>
               <Icon name="edit" />
             </Link>
-            <DeleteSheet id={p.id} version={p.version} title={p.title} promises={p.todos.length > 0} />
+            <DeleteSheet id={p.id} version={p.version} title={p.title} promises={p.todos.length > 0} tickets={ticketLines(trip?.legs ?? [], t)} />
           </>
         }
       />

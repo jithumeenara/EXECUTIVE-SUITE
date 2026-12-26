@@ -349,10 +349,10 @@ test("quiet hours, phone alerts and the end of a link", async ({ browser }) => {
   const me = await user("one");
   await page.goto("/settings/telegram");
   await page.getByLabel("From", { exact: true }).fill("22:00");
-  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await page.locator("form").filter({ has: page.getByLabel("Until", { exact: true }) }).getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByText("Fill in both times, not the same, or leave both empty.")).toBeVisible();
   await page.getByLabel("Until", { exact: true }).fill("06:30");
-  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await page.locator("form").filter({ has: page.getByLabel("Until", { exact: true }) }).getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByText("Saved.")).toBeVisible();
   expect((await row(`SELECT "quietFrom", "quietUntil" FROM "user" WHERE "id" = $1`, [me]))[0]).toEqual({ quietFrom: 1320, quietUntil: 390 });
 

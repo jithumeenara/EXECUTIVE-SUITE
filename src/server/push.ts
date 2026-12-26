@@ -122,7 +122,7 @@ export async function pushAlerts(now = new Date()): Promise<number> {
     const { count } = await prisma.alertDelivery.updateMany({ where: { id: r.id, pushedAt: null, pushTries: r.pushTries }, data: { pushedAt: new Date(), pushTries: { increment: 1 } } });
     if (!count) continue;
     const urgent = NOW_OR_NEVER.has(r.alert.kind);
-    const title = alertWords(r.user!.locale === "en" ? "en" : "ml").push[r.alert.kind as Extract<SentKind, "fileStuck" | "lastDate" | "leftYet" | "arrivedYet" | "overYet" | "runningLate">];
+    const title = alertWords(r.user!.locale === "en" ? "en" : "ml").push[r.alert.kind as Extract<SentKind, "fileStuck" | "lastDate" | "leftYet" | "arrivedYet" | "overYet" | "runningLate" | "journeyNow" | "landedYet">];
     let any = false;
     let waits = false;
     for (const b of r.user!.pushBrowsers) {

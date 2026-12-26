@@ -508,3 +508,30 @@ These add to `REBUILD.md`. Where they differ, this file wins.
 87. **Keys and the bot as rows (owner, 26 Dec 2026).** On the System page a missing key or bot is "+ Add"; one that is
     there has a tick and is tapped to change it. A saved key is never shown again. "Verify Google keys" asks Google
     once for each use and shows a tick or the reason in a popup; it counts in the free daily amount.
+88. **A flight or train of its own (owner, 26 Dec 2026; update 7).** It has its own page with the ticket (number, photo or
+    PDF, for logins only; the file goes 30 days after), new time, got on, landed, called off. It stands on its own date
+    in the day, and nights follow it. Postponing or deleting a programme does not take the ticket with it; those of a
+    private programme go with that. Extends 26.
+89. **Vehicle there (owner, 26 Dec 2026).** Every arrival by train or flight has one part for the car at the other end:
+    who arranges it, its driver, vehicle and where it waits. The constituency car never goes ahead by road; the day's
+    driver and car end at the station.
+90. **One person in charge of each home or office (owner, 26 Dec 2026).** Chosen on either page; one person may have
+    several. They get only that place's messages, the PA gets all. Nobody chosen: the PAs.
+91. **Links without a login (owner, 26 Dec 2026).** One to fill in the driver there (works once; counts when the office
+    says yes), one for that driver (arrival, place, whom to call; the number on the day, or from 12 hours before; over 12 hours after). Sent
+    by the office on WhatsApp. Changing the driver, who arranges it or the place ends the old link.
+92. **Asked again (owner, 26 Dec 2026).** "Left yet?", "arrived?", "over?", "landed?" without an answer come again to
+    those on the trip after 15 and 30 minutes, then the PAs are told, whatever the switches say. Settings: twice, once,
+    not at all. The member is never asked twice. The older message leaves the chat (`src/lib/ask-again.ts`).
+93. **Live location (owner, 26 Dec 2026).** Shared by the person going along or the driver with Telegram's own button;
+    they switch it on and off. Only on a day they travel, only the last place, sealed, for logins only; gone when they
+    stop or the day ends. The history says on and off, never where (`src/server/live-places.ts`).
+94. **Clearing the Telegram chat (owner, 26 Dec 2026).** For each person: never (as it starts), after 1 day, 3 or 5
+    programmes. Only what is answered or over; 48 hours are Telegram's limit, so 46 at the latest. The app keeps its own.
+95. **Numbers in sentences.** A phone number somebody types into a title, reason or note is masked in the history and in
+    Telegram (`src/lib/mask-phones.ts`); the page itself shows what was typed.
+96. **A mark is taken away only after asking (owner's report, 26 Dec 2026).** A pressed "Attended" or "Not attended" tapped
+    again asks in a popup first. What a person took away the app does not put back by itself; it asks again, until "arrived"
+    or "left from there" is marked anew: that answers it. The question row names the time.
+97. **The time section after arriving (owner, 26 Dec 2026).** Once "arrived" is marked: was to be there by, arrived, and
+    after leaving, left from there. The times are the marked ones (put right on Travel). "Be there at" is only for before.

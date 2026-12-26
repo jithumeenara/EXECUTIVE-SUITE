@@ -15,18 +15,25 @@ async function vehiclePaper(id: string) {
   return p?.storageKey ? { fileName: p.fileName ?? "file", contentType: p.contentType ?? "application/octet-stream", storageKey: p.storageKey } : null;
 }
 
+/** The photo or PDF of a ticket: for every login, like the rest of the journey. */
+async function ticketFile(id: string) {
+  const l = await prisma.tripLeg.findUnique({ where: { id }, select: { fileName: true, fileType: true, fileKey: true } });
+  return l?.fileKey ? { fileName: l.fileName ?? "ticket", contentType: l.fileType ?? "application/octet-stream", storageKey: l.fileKey } : null;
+}
+
 export async function GET(req: Request, ctx: RouteContext<"/api/files/[id]">) {
   await connection();
   const user = await getCurrentUser();
   if (!user) return new Response("Sign in", { status: 401, headers: { "Cache-Control": "no-store" } });
   const { id } = await ctx.params;
   if (!isUuid(id)) return NOT_FOUND();
-  // A programme's file, a document of a work that has not been taken off, or a paper of a vehicle.
+  // A programme's file, a document of a work that has not been taken off, a paper of a vehicle, or a ticket.
   const select = { fileName: true, contentType: true, storageKey: true } as const;
   const f =
     (await prisma.programmeFile.findUnique({ where: { id }, select })) ??
     (await prisma.workFile.findFirst({ where: { id, work: { removedAt: null } }, select })) ??
-    (await vehiclePaper(id));
+    (await vehiclePaper(id)) ??
+    (await ticketFile(id));
   if (!f) return NOT_FOUND();
   const bytes = await readStoredFile(f.storageKey);
   if (!bytes) return NOT_FOUND();

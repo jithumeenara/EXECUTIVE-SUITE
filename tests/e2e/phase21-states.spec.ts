@@ -107,32 +107,47 @@ test("a session is added from the calendar; the day before is spent in Delhi; th
   await expect(page.locator(".stay-row").filter({ hasText: "The day starts from" })).toContainText(name("Delhi office"));
   await expect(page.locator(".delhi-who")).toBeVisible();
 
-  // Two people at that office: one main contact only, the one chosen last.
+  // Two people at that office: one in charge only, the one chosen last.
   const add = async (who: string, phone: string) => {
     await page.goto("/settings/people/new?kind=person");
     await page.getByLabel("Name", { exact: true }).fill(name(who));
     await page.locator("#phone").fill(phone);
-    await expect(page.getByLabel("Main contact there")).toHaveCount(0);
     await page.locator("#base").selectOption(base);
-    await page.getByLabel("Main contact there").check();
+    await page.getByRole("group", { name: "In charge of" }).getByLabel(name("Delhi office")).check();
     await page.getByRole("button", { name: "Add a person" }).dblclick();
     await page.waitForURL(/\/settings\/people$/);
   };
   await add("Anil", "9847011111");
   await add("Biju", "9847022222");
-  expect(await row(`SELECT "name" FROM "people" WHERE "baseId" = $1::uuid AND "mainContact"`, [base])).toEqual([{ name: name("Biju") }]);
-  await expect(page.getByRole("link", { name: new RegExp(name("Biju")) })).toContainText("main contact");
+  const inCharge = async () => (await row(`SELECT p."name" FROM "member_bases" b LEFT JOIN "people" p ON p."id" = b."inChargeId" WHERE b."id" = $1::uuid`, [base]))[0].name;
+  expect(await inCharge()).toBe(name("Biju"));
+  await expect(page.getByRole("link", { name: new RegExp(name("Biju")) })).toContainText("In charge");
   await page.goto(`/calendar/${days[0]}`);
   const who = page.locator(".stay-row").filter({ hasText: name("Biju") });
   await expect(who.locator("a.btn-call")).toHaveAttribute("href", /9847022222/);
   await page.goto("/settings/bases");
-  await expect(page.locator(".list-row").filter({ hasText: name("Delhi office") })).toContainText(`Contact: ${name("Biju")}`);
+  await expect(page.locator(".list-row").filter({ hasText: name("Delhi office") })).toContainText(`In charge: ${name("Biju")}`);
+
+  // The office's own page chooses too; a person's page that is still open does not put the old one back.
+  const [biju] = await row(`SELECT "id" FROM "people" WHERE "name" = $1`, [name("Biju")]);
+  const old = await page.context().newPage();
+  await old.goto(`/settings/people/${biju.id}`);
+  await expect(old.getByRole("group", { name: "In charge of" }).getByLabel(name("Delhi office"))).toBeChecked();
+  await page.goto(`/settings/bases/${base}`);
+  await page.getByLabel("In charge here").selectOption({ label: name("Anil") });
+  await page.getByRole("button", { name: "Save" }).click();
+  await page.waitForURL(/\/settings\/bases$/);
+  expect(await inCharge()).toBe(name("Anil"));
+  await old.getByRole("button", { name: "Save" }).click();
+  await expect(old.getByText("Somebody changed this")).toBeVisible();
+  expect(await inCharge()).toBe(name("Anil"));
+  await old.close();
 
   // Taking the office off the list leaves its staff without one, not deleted.
   await page.goto(`/settings/bases/${base}`);
   await page.getByRole("button", { name: "Remove", exact: true }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "OK" }).click();
   await page.waitForURL(/\/settings\/bases$/);
-  expect(await row(`SELECT count(*)::int AS n FROM "people" WHERE "name" LIKE $1 AND "baseId" IS NULL AND NOT "mainContact" AND "deletedAt" IS NULL`, [`E2E T21 %${tag}`])).toEqual([{ n: 2 }]);
+  expect(await row(`SELECT count(*)::int AS n FROM "people" WHERE "name" LIKE $1 AND "baseId" IS NULL AND "deletedAt" IS NULL`, [`E2E T21 %${tag}`])).toEqual([{ n: 2 }]);
   errors();
 });

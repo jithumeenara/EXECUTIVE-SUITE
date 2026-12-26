@@ -10,7 +10,8 @@ import { istDateKey } from "@/lib/time";
 import { StatusIcon } from "@/components/ui/status";
 import { workerStatus } from "@/server/worker-status";
 import { botName } from "@/server/telegram/settings";
-import { LinkForm, LinkedButtons, PushButton, QuietForm, RemoveBrowser } from "./parts";
+import { isClearAfter } from "@/lib/chat-clear";
+import { ClearForm, LinkForm, LinkedButtons, PushButton, QuietForm, RemoveBrowser } from "./parts";
 
 // One's own Telegram chat, quiet hours and phone alerts. Everybody with a login; who receives which
 // alert is the Global Admin's page (/settings/alerts).
@@ -19,7 +20,7 @@ export default signedIn(async function MyAlertsPage({ user }) {
   const t = await getDictionary();
   const w = t.myAlerts;
   const [me, bot, worker] = await Promise.all([
-    prisma.user.findUniqueOrThrow({ where: { id: user.id }, select: { quietFrom: true, quietUntil: true, telegramLink: { select: { username: true, linkedAt: true, refusedAt: true, testOkAt: true } }, pushBrowsers: { select: { id: true, label: true, createdAt: true }, orderBy: { createdAt: "asc" } } } }),
+    prisma.user.findUniqueOrThrow({ where: { id: user.id }, select: { quietFrom: true, quietUntil: true, telegramLink: { select: { username: true, linkedAt: true, refusedAt: true, testOkAt: true, clearAfter: true } }, pushBrowsers: { select: { id: true, label: true, createdAt: true }, orderBy: { createdAt: "asc" } } } }),
     botName(),
     workerStatus(new Date()),
   ]);
@@ -49,6 +50,7 @@ export default signedIn(async function MyAlertsPage({ user }) {
             {link.refusedAt || link.testOkAt ? null : <Note>{w.testNow}</Note>}
             {quiet ? <p className="sys-stop">{w.botAsleep}</p> : null}
             <LinkedButtons />
+            <ClearForm key={link.clearAfter} after={isClearAfter(link.clearAfter) ? link.clearAfter : "never"} />
           </>
         ) : (
           <>

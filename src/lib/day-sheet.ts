@@ -3,6 +3,7 @@
 import { alertWords } from "@/i18n/alert-messages";
 import { clockWords, dmy, fmt } from "@/i18n/format";
 import type { Locale } from "@/i18n/locale";
+import { maskPhones } from "./mask-phones";
 import { b, esc } from "./tg-html";
 import { addDaysKey, parseDateKey } from "./time";
 
@@ -15,6 +16,8 @@ export interface SheetRow {
   /** null: a private programme. */
   title: string | null;
   place: string | null;
+  /** A flight or train: `title` says from where to where. */
+  leg?: { mode: "flight" | "train"; carrier: string | null; /** "HH:MM" of the same day, else null. */ arrives: string | null };
 }
 
 /** The time the sheet goes out when nothing else is set (IST). */
@@ -22,7 +25,7 @@ export const SHEET_TIME = "07:00";
 export const readSheetTime = (v: string | null | undefined): string => (v && /^([01]\d|2[0-3]):[0-5]\d$/.test(v) ? v : SHEET_TIME);
 
 const one = (s: string, max = 160) => {
-  const x = s.replace(/\s+/g, " ").trim();
+  const x = maskPhones(s.replace(/\s+/g, " ").trim());
   return x.length > max ? `${x.slice(0, max - 1)}…` : x;
 };
 
@@ -52,8 +55,8 @@ export function sheetLines(rows: readonly SheetRow[], locale: Locale, outside: b
   const most = shown.slice(0, DAY_MOST);
   return [
     ...most.flatMap((r, i) => {
-    const what = r.title === null ? w.private : [one(r.title), r.place ? one(r.place, 100) : null].filter(Boolean).join(" · ");
-    const times = [r.reach && r.reach !== r.start ? fmt(w.reach, { time: clockWords(r.reach) }) : null, r.leave ? fmt(w.leave, { time: clockWords(r.leave) }) : null].filter(Boolean).join(" · ");
+    const what = r.leg && r.title ? `${w.legs[r.leg.mode] ?? ""}${r.leg.carrier ? ` ${one(r.leg.carrier, 40)}` : ""}: ${one(r.title)}` : r.title === null ? w.private : [one(r.title), r.place ? one(r.place, 100) : null].filter(Boolean).join(" · ");
+    const times = [r.reach && r.reach !== r.start ? fmt(w.reach, { time: clockWords(r.reach) }) : null, r.leave ? fmt(w.leave, { time: clockWords(r.leave) }) : null, r.leg?.arrives ? fmt(w.arrives, { time: clockWords(r.leg.arrives) }) : null].filter(Boolean).join(" · ");
     return [`${i ? "\n" : ""}${clockWords(r.start)}  ${esc(what)}`, ...(times ? [esc(times)] : [])];
     }),
     ...(shown.length > most.length ? ["", esc(w.rest)] : []),

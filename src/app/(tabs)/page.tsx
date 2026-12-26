@@ -1,6 +1,7 @@
 import { io } from "next/cache";
 import Link from "next/link";
 import { Fragment } from "react";
+import { LegLine, LegRow, inOrder } from "@/components/leg-row";
 import { WayLine } from "@/components/ui/way-line";
 import { DayMark } from "@/components/ui/day-mark";
 import { dayLineNow } from "@/server/delays";
@@ -10,7 +11,7 @@ import { signedIn } from "@/components/page-boundary";
 import { AddButton } from "@/components/ui/add-button";
 import { CallLink } from "@/components/ui/contact";
 import { kindIcon } from "@/components/ui/icon-map";
-import { Icon, PersonIcon } from "@/components/ui/icons";
+import { Arrow, Icon, IconTile, PersonIcon } from "@/components/ui/icons";
 import { StatusIcon } from "@/components/ui/status";
 import { ListBox, ListRow } from "@/components/ui/list-box";
 import { Empty, PageBody, PageHeader, SectionTitle } from "@/components/ui/page";
@@ -37,6 +38,9 @@ import { markProgramme } from "@/app/(full)/programmes/actions";
 import { alertCards } from "@/server/alert-cards";
 import { dashboardFigures } from "@/server/dashboard";
 import { homeViewOf } from "@/server/home-view";
+import { crewOfDay } from "@/server/day-crew";
+import { placesNow } from "@/server/live-places";
+import { legsOfDay, rideNow } from "@/server/journeys";
 import { getMember } from "@/server/member";
 import { dayAnalysis } from "@/server/programme-plan";
 import { cardsOfDay, countOpenInvitations, dueTodos, listCards, programmeFull, type ProgrammeCard } from "@/server/programmes";
@@ -56,15 +60,18 @@ export default signedIn(async function TodayPage({ searchParams, user }: PagePro
   const now = new Date();
   const me = await prisma.user.findUniqueOrThrow({ where: { id: user.id }, select: { name: true, alertLabel: true } });
   const reader = { honorific: me.alertLabel === "executive" ? member.honorific : null, name: me.name, locale, outside: false };
-  const [list, tomorrow, asks, invites, due, alerts] = await Promise.all([
+  const [list, tomorrow, asks, invites, due, alerts, ride] = await Promise.all([
     cardsOfDay(today, now),
     cardsOfDay(addDaysKey(today, 1), now),
     listCards("ask", "", now, 200),
     countOpenInvitations(),
     dueTodos(today),
     alertCards(now, reader),
+    rideNow(now),
   ]);
   const figures = tab === "dashboard" ? await dashboardFigures({ from: member.from, to: member.to }, today, now) : null;
+  // The flight or train that comes first, on the dashboard too.
+  const ahead = figures ? (await legsOfDay(today, now)).find((l) => l.state !== "off" && l.state !== "landed" && !l.forNothing) : undefined;
   const waiting = asks.length + invites + due.length + alerts.length;
   const tabs = {
     dashboard: { key: "dashboard", label: t.dash.tab, href: homeHref("dashboard", view) },
@@ -91,10 +98,22 @@ export default signedIn(async function TodayPage({ searchParams, user }: PagePro
       </PageHeader>
       <PageBody>
         {figures ? (
-          <Dashboard t={t} name={calledAs(reader)} now={now} list={list} next={await nextCard({ t, locale, list, today, now })} urgent={alerts.filter((a) => a.urgent)} waiting={waiting} figures={figures} dayHref={tabs.day.href} answersHref={tabs.answers.href} />
+          <Dashboard t={t} name={calledAs(reader)} now={now} list={list} next={await nextCard({ t, locale, list, today, now })} leg={ahead ? <ListBox small className="dash-leg"><LegLine t={t} leg={ahead} /></ListBox> : null} urgent={alerts.filter((a) => a.urgent)} waiting={waiting} figures={figures} dayHref={tabs.day.href} answersHref={tabs.answers.href} />
         ) : (
         <div className="split">
           <section data-tab-off={tab !== "day" || undefined}>
+            {ride ? (
+              <div className="ride-now">
+                <Link href={`/tickets/${ride.id}`}>
+                  <Icon name="car" />
+                  <span>
+                    <b>{fmt(t.today.ridePicks, { name: ride.name })}</b>
+                    {ride.wait || ride.vehicle ? <small>{[ride.vehicle, ride.wait].filter(Boolean).join(" · ")}</small> : null}
+                  </span>
+                </Link>
+                {ride.phone ? <CallLink phone={ride.phone}>{t.today.rideCall}</CallLink> : null}
+              </div>
+            ) : null}
             {tab === "day" && alerts.some((a) => a.urgent) ? <div className="day-urgent"><AlertAnswers items={alerts.filter((a) => a.urgent)} /></div> : null}
             <Day t={t} locale={locale} list={list} tomorrow={tomorrow} today={today} now={now} />
           </section>
@@ -154,7 +173,7 @@ function AskRow({ t, p, today }: { t: Dictionary; p: ProgrammeCard; today: strin
     <div className="list-row ask-row">
       <Link href={`/programmes/${p.id}`}>
         {p.kind === "private" ? t.prog.privateBusy : p.title}
-        <small>{`${p.date === today ? "" : `${dmy(p.date).slice(0, 5)} `}${halfDay(p.start)}`}</small>
+        <small>{`${p.date === today ? "" : `${dmy(p.date).slice(0, 5)} `}${clockWords(p.start)}`}</small>
       </Link>
       {mark("attended", t.today.yes, t.today.attended)}
       {mark("missed", t.today.no, t.today.notAttended)}
@@ -239,17 +258,41 @@ async function nextCard({ t, locale, list, today, now }: { t: Dictionary; locale
 /** The day: the card for now or next, the day's line, and one line for tomorrow. */
 async function Day({ t, locale, list, tomorrow, today, now }: { t: Dictionary; locale: Locale; list: ProgrammeCard[]; tomorrow: ProgrammeCard[]; today: string; now: Date }) {
   const clock = (hhmm: string) => clockWords(hhmm);
-  const [card, { ways, clashes, notes }] = await Promise.all([nextCard({ t, locale, list, today, now }), dayLineNow(today, now, t)]);
+  const [card, { ways, clashes, notes }, crew, legs, places] = await Promise.all([nextCard({ t, locale, list, today, now }), dayLineNow(today, now, t), crewOfDay(today, now), legsOfDay(today, now), placesNow(now)]);
+  const along = crew ? [crew.people.join(", "), crew.drivers.length ? fmt(t.today.alongDriver, { names: crew.drivers.join(", ") }) : "", crew.vehicles.join(", ")].filter(Boolean).join(" · ") : "";
   const first = tomorrow.find((p) => p.stored === "planned") ?? tomorrow[0];
   return (
     <>
       {card}
+      {crew && (along || !crew.over) ? (
+        <ListBox spaced className="mt-[14px]">
+          <ListRow href={`/programmes/${crew.programmeId}?tab=travel`} icon="people" tone="blue" title={t.today.along} note={along || t.today.alongNone} />
+        </ListBox>
+      ) : null}
+      {places.length ? (
+        <ListBox spaced>
+          {places.map((x) => (
+            // Not a <Link>: the place is looked up at the tap, never beforehand.
+            <a key={x.id} href={`/api/live-place/${x.id}`} target="_blank" rel="noopener noreferrer" className="list-row press">
+              <IconTile name="here" tone="green" />
+              <span>
+                {fmt(t.today.liveTitle, { name: x.name })}
+                <small>{fmt(t.today.liveNote, { time: formatTime(x.seenAt) })}</small>
+              </span>
+              <Arrow />
+            </a>
+          ))}
+        </ListBox>
+      ) : null}
       <SectionTitle className="mt-[22px]" icon="programmes">{t.today.todays}</SectionTitle>
-      {list.length === 0 ? (
+      {list.length === 0 && legs.length === 0 ? (
         <Empty icon="sun">{t.today.noneToday}</Empty>
       ) : (
         <Timeline icons live>
-          {list.map((p) => (
+          {inOrder(list, legs, today).map((x) => {
+            if ("leg" in x) return <LegRow key={x.leg.id} t={t} leg={x.leg} day={today} />;
+            const p = x.card;
+            return (
             <Fragment key={p.id}>
             {p.stored === "planned" && (p.status === "next" || p.status === "now") ? <WayLine t={t} way={ways.get(p.id)} clock={clock} clash={clashWords(t, locale, clashes.get(p.id), list)} /> : null}
             <TimelineItem
@@ -265,7 +308,8 @@ async function Day({ t, locale, list, tomorrow, today, now }: { t: Dictionary; l
               mark={notes.has(p.id) ? <DayMark note={notes.get(p.id)!} title={p.kind === "private" ? t.prog.privateBusy : p.title} /> : null}
             />
             </Fragment>
-          ))}
+            );
+          })}
         </Timeline>
       )}
       <ListBox spaced className="mt-[16px]">

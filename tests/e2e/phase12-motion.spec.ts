@@ -25,7 +25,9 @@ const names = async (page: Page) => (await seen(page)).map(([k]) => k).join("\n"
 
 async function programme(): Promise<string> {
   const [p] = await query<{ id: string }>(`SELECT "id" FROM "programmes" WHERE "invitation" IS NULL AND "status" = 'planned' AND "startsAt" < now() - interval '1 hour' AND "endsAt" < now() - interval '1 hour' ORDER BY "startsAt" DESC LIMIT 1`);
-  return p.id;
+  if (p) return p.id;
+  // A new test database has none that is over and not marked yet.
+  return (await query<{ id: string }>(`INSERT INTO "programmes" ("id","title","startsAt","endsAt","updatedAt") VALUES (gen_random_uuid(), 'E2E Motion', now() - interval '3 hours', now() - interval '2 hours', now()) RETURNING "id"`))[0].id;
 }
 
 test("pages slide in, a programme grows, the tick draws once; the bars stay still", async ({ browser }) => {
@@ -66,6 +68,8 @@ test("pages slide in, a programme grows, the tick draws once; the bars stay stil
   await page.waitForTimeout(300);
   expect(await names(page)).not.toContain("tick-draw");
   await mark.click();
+  // Taking a mark away asks first (DECISIONS 96).
+  await page.getByRole("alertdialog", { name: "Take this mark away?" }).getByRole("button", { name: "OK" }).click();
   await expect(mark).toHaveAttribute("aria-pressed", "false");
   clean();
 });

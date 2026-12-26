@@ -55,8 +55,8 @@ export async function dueMoves(now: Date, lead: number): Promise<Due[]> {
         departedAt: t.departedAt,
         // With a flight or train its landing counts, not the road.
         minutes: there.length ? 0 : t.minutes,
-        leg: there[0] ?? null,
-        landing: there.length ? new Date(Math.max(...there.map((l) => l.arrivesAt.getTime()))) : null,
+        leg: there[0] ? { ...there[0], leaveBy: there[0].mode === "flight" || there[0].mode === "train" ? t.legsLeave : null } : null,
+        landing: t.legsReach,
         open: { left: !!left, leftAgain: left && isLaterRound(left.key) ? left.sendFrom : null, arrived: !!arrived },
       };
       // Somebody who has left from there was there.

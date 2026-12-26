@@ -25,7 +25,7 @@ const API = "https://api.telegram.org";
  * bot) keeps them from us: it is taken off once, with the messages still waiting kept.
  */
 export async function getUpdates<T>(token: string, offset: number, timeout: number): Promise<T[]> {
-  const ask = () => telegramCall<T[]>("getUpdates", { offset, timeout, allowed_updates: ["message", "callback_query"] }, { token, timeoutMs: (timeout + 10) * 1000 });
+  const ask = () => telegramCall<T[]>("getUpdates", { offset, timeout, allowed_updates: ["message", "edited_message", "callback_query"] }, { token, timeoutMs: (timeout + 10) * 1000 });
   try {
     return await ask();
   } catch (err) {

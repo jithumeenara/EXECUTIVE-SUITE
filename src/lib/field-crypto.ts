@@ -10,8 +10,11 @@ export const FIELD = {
   licence: "person.licence",
   ticket: "trip_leg.ticket",
   pickupPhone: "trip_leg.pickupPhone",
+  ridePhone: "trip_leg.rideArrangerPhone",
+  rideAnswer: "ride_link.answer",
   officerPhone: "officer.phone",
   pushBrowser: "push.browser",
+  livePlace: "telegram_link.place",
 } as const;
 export type SealedField = (typeof FIELD)[keyof typeof FIELD];
 

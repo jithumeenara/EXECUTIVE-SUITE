@@ -6,6 +6,7 @@ import type { Facts } from "@/lib/alert-due";
 
 const ID = "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b";
 const evil = `<b>Road</b> & "x"\n<a href="https://bad.example">tap</a>`;
+const LEG = { legId: ID, mode: "flight", carrier: evil, from: evil, to: evil, departs: "2026-12-18T05:30:00.000Z", arrives: "2026-12-18T08:40:00.000Z" };
 const FACTS: Record<SentKind, Facts> = {
   fileStuck: { work: evil, stage: evil, officer: evil, days: 9 },
   fileStill: { work: evil, stage: evil, officer: null, days: 12 },
@@ -20,6 +21,9 @@ const FACTS: Record<SentKind, Facts> = {
   overYet: { title: evil, private: false, place: evil, startsAt: "2026-12-18T05:30:00.000Z" },
   runningLate: { programmeId: ID, title: evil, private: false, place: evil, startsAt: "2026-12-18T05:30:00.000Z", expected: "2026-12-18T05:55:00.000Z", late: 25, mark: "left", markAt: "2026-12-18T05:10:00.000Z", then0: evil, thenPrivate0: false, thenLate0: 10, then1: null, thenPrivate1: null, thenLate1: null },
   paperEnds: { paper: "other", label: evil, vehicle: evil, person: null, vehicleId: ID, personId: null, driverId: ID, date: "2027-01-10", level: 30 },
+  journey: { what: "noRide", asked: false, ...LEG },
+  journeyNow: { what: "leave", ...LEG, leaveBy: "2026-12-18T02:30:00.000Z", beBy: "2026-12-18T03:30:00.000Z" },
+  landedYet: { ...LEG, driver: evil, wait: evil },
   followUp: { work: evil },
   promise: { text: evil, at: evil, on: "2026-12-10", programmeId: ID, private: false },
   taskDone: { text: evil, by: evil, at: evil, on: "2026-12-10", programmeId: ID, private: false },
@@ -41,6 +45,38 @@ describe("messages", () => {
             expect(readButton(b.callback_data)?.deliveryId).toBe(ID);
           }
       });
+
+  const WHATS: Facts[] = [
+    ...["noTicketOut", "noTicketBack", "weekend"].map((what) => ({ what, day: "2026-12-18", programmeId: ID })),
+    ...["noRide", "rideSent", "checkin", "moved", "coming", "leaving", "off", "newTime", "leave", "miss"].map((what) => ({ what, ...LEG })),
+    { what: "moved", now: "2026-12-21", ...LEG, mode: "train", carrier: null },
+    { what: "noRide", asked: true, ...LEG },
+    { what: "miss", ...LEG, mode: "train" },
+  ];
+  for (const locale of ["en", "ml"] as const)
+    it(`flights and trains (${locale}): every message has its words, and "not needed" is for the office only`, () => {
+      for (const f of WHATS) {
+        const kind = ["newTime", "leave", "miss"].includes(String(f.what)) ? "journeyNow" : "journey";
+        const text = alertText(kind, f, reader({ locale }), today);
+        expect(text.replace(/^<b>[^<]*<\/b>/, "")).not.toMatch(/<(?!\/?b>)|<a|<b>/);
+        expect(text, String(f.what)).not.toMatch(/\{\w+\}|undefined|null|NaN|Invalid/);
+        expect(text.split("\n")[1].length).toBeGreaterThan(5);
+        const outside = alertButtons(kind, ID, { workId: null, fundId: null, facts: f }, reader({ locale, outside: true }), "https://app.example");
+        expect(outside).toEqual([]);
+        const codes = JSON.stringify(alertButtons(kind, ID, { workId: null, fundId: null, facts: f }, reader({ locale }), "https://app.example"));
+        expect(codes.includes(':N"')).toBe(["noTicketOut", "noTicketBack", "weekend", "noRide", "moved"].includes(String(f.what)));
+      }
+    });
+  it("landed: one tap answers, and the thanks say so", () => {
+    const [[b]] = alertButtons("landedYet", ID, { workId: null, fundId: null, facts: FACTS.landedYet }, reader(), "https://a.example");
+    expect(b.text).toBe("Landed");
+    expect(readButton("callback_data" in b ? b.callback_data : "")?.pressed).toEqual({ type: "answer", answer: { type: "landed" } });
+    const a = { state: "answered", answer: "landed", value: null, at: new Date("2026-12-18T08:50:00Z"), name: "Anu", facts: {}, unit: "minutes" as const };
+    expect(answeredLine(a, "en")).toBe("Anu: arrived at 2:20 PM");
+    expect(answeredLine({ ...a, answer: "no", facts: { what: "weekend" } }, "en")).toBe("Anu: they stay in Delhi");
+    expect(answeredLine({ ...a, answer: "no", facts: { what: "noRide" } }, "en")).toBe("Anu: not needed");
+    expect(answeredLine({ ...a, answer: "no" }, "en")).toBe("Anu: not now");
+  });
 
   it("speaks to the member as Sir or Madam, to others by name", () => {
     expect(alertText("fileStuck", { ...FACTS.fileStuck, work: "Road" }, reader({ honorific: "sir", locale: "ml" }), today)).toContain("സാർ");

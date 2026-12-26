@@ -12,7 +12,7 @@ import "@/app/fund-settings.css";
 // Settings → homes and offices, one or more of each: from where a day starts (DECISIONS 28, 47).
 export default signedIn(async function BasesPage() {
   const [t, bases] = await Promise.all([getDictionary(), getBases()]);
-  const contacts = new Map((await prisma.person.findMany({ where: { mainContact: true, active: true }, select: { name: true, baseId: true } })).map((p) => [p.baseId, p.name]));
+  const contacts = new Map((await prisma.memberBase.findMany({ where: { inCharge: { is: { active: true } } }, select: { id: true, inCharge: { select: { name: true } } } })).map((b) => [b.id, b.inCharge!.name]));
   const w = t.stay;
   return (
     <>

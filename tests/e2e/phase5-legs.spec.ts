@@ -1,9 +1,10 @@
 import { expect, test } from "@playwright/test";
 import { noConsoleErrors, query, signedInPage } from "./helpers";
 
-// The long-trip page: a flight or train leg added, changed and removed; the ticket and the
-// pickup phone kept sealed and never written to the audit log; a double tap saves once; an old
-// page is refused. The test data is made in the e2e database only.
+// Flights and trains (update 7): one added from "how do they go?", its own page with new times, got on,
+// landed, called off and the vehicle there; the ticket and every phone sealed and never in the history; a
+// double tap saves once; an old page is refused; the day shows it with when to leave. Made in the e2e
+// database only.
 
 const tag = Math.random().toString(36).slice(2, 8);
 const off = 40 + Math.floor(Math.random() * 600);
@@ -11,8 +12,8 @@ const ist = (offsetDays: number) =>
   new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(Date.now() + offsetDays * 86_400_000));
 const row = <T extends Record<string, unknown>>(sql: string, p: unknown[] = []) => query<T>(sql, p);
 
-test("long trip: add, change and remove a leg; ticket sealed; one save per double tap; old page refused", async ({ browser }) => {
-  test.setTimeout(300_000);
+test("a flight: added once, on the day, new time, vehicle there, marks, called off, removed", async ({ browser }) => {
+  test.setTimeout(420_000);
   const page = await signedInPage(browser, "one");
   const clean = noConsoleErrors(page);
   // A day with nothing on it yet (earlier runs leave their programmes in the e2e database).
@@ -21,121 +22,156 @@ test("long trip: add, change and remove a leg; ticket sealed; one save per doubl
   const title = `E2E Delhi meeting ${tag}`;
   const ticket = `PNR${tag.toUpperCase()}`;
   const phone = "9876501234";
-  const r = await row<{ id: string }>(`INSERT INTO "programmes" ("id", "title", "startsAt", "endsAt", "updatedAt") VALUES (uuidv7(), $1, $2::timestamptz, $3::timestamptz, now()) RETURNING "id"`, [
-    title,
-    `${day}T15:00:00+05:30`,
-    `${day}T16:00:00+05:30`,
-  ]);
-  const id = r[0].id;
+  const id = (await row<{ id: string }>(`INSERT INTO "programmes" ("id", "title", "startsAt", "endsAt", "updatedAt") VALUES (uuidv7(), $1, $2::timestamptz, $3::timestamptz, now()) RETURNING "id"`, [title, `${day}T15:00:00+05:30`, `${day}T16:00:00+05:30`]))[0].id;
+  const legs = () => row<{ id: string; ticketSealed: string | null; pickupPhoneSealed: string | null; rideArrangerPhoneSealed: string | null; tripId: string | null; cancelledForId: string | null; plannedArrivesAt: Date | null; landedAt: Date | null }>(`SELECT l.* FROM "trip_legs" l LEFT JOIN "trips" t ON t."id" = l."tripId" WHERE t."programmeId" = $1::uuid OR l."cancelledForId" = $1::uuid`, [id]);
 
-  // 1. From the programme page to the trip page; nothing there yet.
+  // 1. "How do they go?" on the travel tab: flight opens the form at once.
   await page.goto(`/programmes/${id}?tab=travel`);
-  await page.getByRole("link", { name: "Add a flight or train" }).click();
-  await expect(page).toHaveURL(new RegExp(`/programmes/${id}/trip$`));
-  await expect(page.getByText("No flight or train yet.")).toBeVisible();
+  await page.getByRole("group", { name: "How do they go?" }).getByRole("link", { name: "Flight" }).click();
+  await expect(page).toHaveURL(new RegExp(`/programmes/${id}/trip\\?add=flight$`));
+  const sheet = page.getByRole("dialog", { name: "Add the way there" });
+  await expect(sheet.getByRole("radio", { name: "Flight" })).toBeChecked();
 
-  // 2. A wrong time is refused in words; then a flight is saved once with a double tap.
-  await page.getByRole("button", { name: "+ Add a leg" }).click();
-  const sheet = page.getByRole("dialog", { name: "Add a leg" });
-  await sheet.getByLabel("From", { exact: true }).fill("Thiruvananthapuram");
+  // 2. A wrong time is refused in words; then it is saved once with a double tap.
+  await sheet.getByLabel("From", { exact: true }).fill("Kochi");
   await sheet.getByLabel("To", { exact: true }).fill("Delhi");
-  await sheet.getByLabel("Leaves", { exact: true }).fill(`${day}T12:00`);
-  await sheet.getByLabel("Arrives", { exact: true }).fill(`${day}T11:00`);
+  await sheet.getByLabel("Leaves at", { exact: true }).fill("11:00");
+  await sheet.getByLabel("Arrives at", { exact: true }).fill("10:00");
   await sheet.getByLabel("Flight or train number").fill("6E 2131");
   await sheet.getByLabel("PNR / ticket number").fill(ticket);
-  await sheet.getByRole("radio", { name: "Someone else" }).check();
-  await sheet.getByLabel("Name", { exact: true }).fill(`E2E Pickup ${tag}`);
-  await sheet.getByLabel("Phone", { exact: true }).fill(phone);
   await sheet.getByRole("button", { name: "Save" }).click();
   await expect(sheet.getByRole("alert")).toHaveText("It must arrive after it leaves.");
-  await sheet.getByLabel("Arrives", { exact: true }).fill(`${day}T14:50`);
+  await sheet.getByLabel("Arrives at", { exact: true }).fill("14:30");
   await sheet.getByRole("button", { name: "Save" }).dblclick();
   await expect(sheet).toBeHidden();
-
   const card = page.locator(".leg-card:visible");
   await expect(card).toHaveCount(1);
   await expect(card).toContainText("Flight 6E 2131");
-  await expect(card).toContainText(ticket);
-  await expect(card.getByRole("link", { name: `Call E2E Pickup ${tag}` })).toHaveAttribute("href", `tel:${phone}`);
+  await expect(card).toContainText("Vehicle there: Not arranged");
+  expect(await legs()).toHaveLength(1);
+  expect((await legs())[0].ticketSealed).not.toContain(ticket);
 
-  const legs = await row<{ ticketSealed: string; pickupPhoneSealed: string; position: number }>(
-    `SELECT l."ticketSealed", l."pickupPhoneSealed", l."position" FROM "trip_legs" l JOIN "trips" t ON t."id" = l."tripId" WHERE t."programmeId" = $1::uuid`,
-    [id],
-  );
-  expect(legs).toHaveLength(1);
-  expect(legs[0].ticketSealed).not.toContain(ticket);
-  expect(legs[0].pickupPhoneSealed).not.toContain(phone);
-  const audits = await row<{ line: string }>(`SELECT a::text AS "line" FROM "audit_logs" a WHERE a."entityId" = $1`, [id]);
-  expect(audits.filter((a) => a.line.includes("trip.leg.add"))).toHaveLength(1);
-  for (const a of audits) {
-    expect(a.line).not.toContain(ticket);
-    expect(a.line).not.toContain(phone);
-  }
-
-  // 2b. A second leg starts from an empty form (it once kept the first one's numbers), and
-  // removing it leaves the first.
-  await page.getByRole("button", { name: "+ Add a leg" }).click();
-  const second = page.getByRole("dialog", { name: "Add a leg" });
-  await expect(second.getByLabel("Flight or train number")).toHaveValue("");
-  await expect(second.getByLabel("PNR / ticket number")).toHaveValue("");
-  await second.getByRole("radio", { name: "Car" }).check();
-  await second.getByLabel("From", { exact: true }).fill("Delhi airport");
-  await second.getByLabel("To", { exact: true }).fill("Kerala House");
-  await second.getByLabel("Leaves", { exact: true }).fill(`${day}T14:55`);
-  await second.getByLabel("Arrives", { exact: true }).fill(`${day}T15:40`);
-  await second.getByRole("button", { name: "Save" }).click();
-  await expect(second).toBeHidden();
-  const car = page.locator(".leg-card:visible").filter({ hasText: "Delhi airport" });
-  // The card's own lines (its closed sheet holds hints such as "6E 2131"): no number, ticket or pickup.
-  await expect(car.locator(".leg-top b")).toHaveText("Car");
-  await expect(car.locator(".leg-more")).toHaveCount(0);
-  await expect(car.locator(".leg-times")).toContainText("Delhi airport");
-  await car.getByRole("button", { name: "Change this leg" }).click();
-  const carSheet = page.getByRole("dialog", { name: "Change this leg" });
-  await carSheet.getByRole("button", { name: "Remove this leg" }).click();
-  await carSheet.getByRole("button", { name: "Remove", exact: true }).click();
-  await expect(page.locator(".leg-card:visible")).toHaveCount(1);
-  expect((await row<{ kind: string }>(`SELECT "kind" FROM "trips" WHERE "programmeId" = $1::uuid`, [id]))[0].kind).toBe("long");
-
-  // 3. The programme page shows the leg, says it lands too close to the start, links back here.
+  // 3. The programme says they will be there too late: half an hour out of the airport counts.
   await page.goto(`/programmes/${id}?tab=travel`);
   const travel = page.locator(".inf.trip:visible");
   await expect(travel.locator(".trip-legs")).toContainText("Flight 6E 2131");
   await expect(travel.locator(".trip-warn.is-red")).toContainText("Arrives at");
   await expect(travel).not.toContainText(ticket);
-  await travel.getByRole("link", { name: "Flight, train and tickets" }).click();
-  await expect(page).toHaveURL(new RegExp(`/programmes/${id}/trip$`));
 
-  // 4. Change it: an earlier landing, and the warning goes.
-  await page.locator(".leg-card:visible").getByRole("button", { name: "Change this leg" }).click();
-  const edit = page.getByRole("dialog", { name: "Change this leg" });
-  await edit.getByLabel("Arrives", { exact: true }).fill(`${day}T14:00`);
-  await edit.getByRole("button", { name: "Save" }).click();
-  await expect(edit).toBeHidden();
-  expect(await row(`SELECT 1 FROM "audit_logs" WHERE "entityId" = $1 AND "action" = 'trip.leg.change'`, [id])).toHaveLength(1);
-  await page.goto(`/programmes/${id}?tab=travel`);
-  await expect(page.locator(".inf.trip:visible .trip-warn.is-red")).toHaveCount(0);
-
-  // 5. Somebody else changes the trip meanwhile: this page's save is refused.
-  await page.goto(`/programmes/${id}/trip`);
-  await row(`UPDATE "trips" SET "version" = "version" + 1 WHERE "programmeId" = $1::uuid`, [id]);
-  await page.locator(".leg-card:visible").getByRole("button", { name: "Change this leg" }).click();
-  const late = page.getByRole("dialog", { name: "Change this leg" });
-  await late.getByLabel("To", { exact: true }).fill("New Delhi");
+  // 4. Its own page: an earlier time given once keeps the one on the ticket, and the warning goes.
+  await travel.locator(".trip-legs a").click();
+  await expect(page).toHaveURL(/\/tickets\/[0-9a-f-]{36}$/);
+  const legId = page.url().split("/").at(-1)!;
+  await expect(page.locator(".leg-ticket:visible")).toHaveText(ticket);
+  await page.getByRole("button", { name: "New time" }).click();
+  const late = page.getByRole("dialog", { name: "New time" });
+  await late.getByLabel("Leaves at", { exact: true }).fill("09:30");
+  await late.getByLabel("Arrives at", { exact: true }).fill("12:30");
   await late.getByRole("button", { name: "Save" }).click();
-  await expect(late.getByRole("alert")).toHaveText("Somebody changed this meanwhile. Look again and retry.");
-  expect(await row(`SELECT 1 FROM "trip_legs" l JOIN "trips" t ON t."id" = l."tripId" WHERE t."programmeId" = $1::uuid AND l."toText" = 'New Delhi'`, [id])).toHaveLength(0);
+  await expect(late).toBeHidden();
+  await expect(page.locator(".tk-was:visible").first()).toContainText("On the ticket:");
+  expect((await legs())[0].plannedArrivesAt).not.toBeNull();
 
-  // 6. Remove it (asked once more); the trip goes back to road.
+  // 5. The vehicle there: asked of the organisers, then its driver; both phones sealed, call buttons here.
+  await page.getByRole("button", { name: "Add the vehicle there" }).click();
+  let ride = page.getByRole("dialog", { name: "Vehicle there" });
+  await ride.getByRole("button", { name: "Save" }).click();
+  await expect(ride.getByRole("alert")).toBeVisible();
+  await ride.getByRole("radio", { name: "Organisers" }).check();
+  await ride.locator('[name="arranger"]').fill(`E2E Asked ${tag}`);
+  await ride.locator('[name="arrangerPhone"]').fill("9876509999");
+  await ride.getByRole("button", { name: "Save" }).click();
+  await expect(ride).toBeHidden();
+  await expect(page.locator("#ride:visible .leg-tag")).toHaveText("Asked for");
+  await page.getByRole("button", { name: "Vehicle there: change" }).click();
+  ride = page.getByRole("dialog", { name: "Vehicle there" });
+  await ride.locator('[name="driver"]').fill(`E2E Pickup ${tag}`);
+  await ride.locator('[name="driverPhone"]').fill(phone);
+  await ride.getByLabel("Vehicle and number").fill("Innova DL 1C 0001");
+  await ride.getByLabel("Where it waits").fill("Exit 2");
+  await ride.getByRole("button", { name: "Save" }).click();
+  await expect(ride).toBeHidden();
+  await expect(page.locator("#ride:visible .leg-tag")).toHaveText("Arranged");
+  await expect(page.getByRole("link", { name: `Call E2E Pickup ${tag}` })).toHaveAttribute("href", `tel:${phone}`);
+  const kept = (await legs())[0];
+  expect(kept.pickupPhoneSealed).not.toContain(phone);
+  expect(kept.rideArrangerPhoneSealed).not.toContain("9876509999");
+
+  // 6. The day: when to leave for the airport, the flight, the vehicle there.
+  await page.goto(`/calendar/${day}`);
+  await expect(page.locator(".tl-leg:visible")).toContainText("Flight 6E 2131");
+  await expect(page.locator(".tl-way:visible").filter({ hasText: "to the airport" })).toBeVisible();
+  await expect(page.locator(".tl-way.is-ride:visible")).toContainText(`Driver: E2E Pickup ${tag}`);
+  await expect(page.locator(".page-body:visible")).not.toContainText(phone);
+
+  // 7. An old page is refused.
+  await page.goto(`/tickets/${legId}`);
+  await row(`UPDATE "trip_legs" SET "version" = "version" + 1 WHERE "id" = $1::uuid`, [legId]);
+  await page.getByRole("button", { name: "Change", exact: true }).click();
+  const edit = page.getByRole("dialog", { name: "Change", exact: true });
+  await edit.getByLabel("To", { exact: true }).fill("New Delhi");
+  await edit.getByRole("button", { name: "Save" }).click();
+  await expect(edit.getByRole("alert")).toHaveText("Somebody changed this meanwhile. Look again and retry.");
+
+  // 8. Got on and landed: only near the time; the marks can be taken back.
   await page.reload();
-  await page.locator(".leg-card:visible").getByRole("button", { name: "Change this leg" }).click();
-  const rm = page.getByRole("dialog", { name: "Change this leg" });
-  await rm.getByRole("button", { name: "Remove this leg" }).click();
-  await expect(rm).toContainText("Remove Thiruvananthapuram → Delhi?");
-  await rm.getByRole("button", { name: "Remove", exact: true }).click();
-  await expect(page.getByText("No flight or train yet.")).toBeVisible();
-  expect(await row(`SELECT 1 FROM "trip_legs" l JOIN "trips" t ON t."id" = l."tripId" WHERE t."programmeId" = $1::uuid`, [id])).toHaveLength(0);
-  expect((await row<{ kind: string }>(`SELECT "kind" FROM "trips" WHERE "programmeId" = $1::uuid`, [id]))[0].kind).toBe("road");
+  await expect(page.getByRole("button", { name: "Got on" })).toHaveCount(0);
+  await row(`UPDATE "trip_legs" SET "departsAt" = now() - interval '3 hours', "arrivesAt" = now() + interval '10 minutes', "plannedDepartsAt" = NULL, "plannedArrivesAt" = NULL WHERE "id" = $1::uuid`, [legId]);
+  await page.reload();
+  await page.getByRole("button", { name: "Landed" }).dblclick();
+  await expect(page.locator(".tk-card:visible .leg-tag").first()).toHaveText("Arrived");
+  expect((await legs())[0].landedAt).not.toBeNull();
+  expect(await row(`SELECT 1 FROM "audit_logs" WHERE "entityId" = $1 AND "action" = 'ticket.landed'`, [id])).toHaveLength(1);
+  await page.getByRole("button", { name: "Marked by mistake? Undo" }).click();
+  await expect(page.getByRole("button", { name: "Landed" })).toBeVisible();
 
+  // 9. Called off: it stays to be seen but no way counts it; then it is on again on the same programme.
+  await page.getByRole("button", { name: "Called off" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "OK" }).click();
+  await expect(page.getByRole("button", { name: "It is on again" })).toBeVisible();
+  expect((await legs())[0]).toMatchObject({ tripId: null, cancelledForId: id });
+  await page.getByRole("button", { name: "It is on again" }).click();
+  await expect(page.getByRole("button", { name: "Landed" })).toBeVisible();
+  expect((await legs())[0].tripId).not.toBeNull();
+
+  // 10. Deleted, asked once more; the trip goes by road again. Nothing secret is in the history.
+  await page.getByRole("button", { name: "Delete this journey" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "OK" }).click();
+  await expect(page).toHaveURL(new RegExp(`/programmes/${id}/trip$`));
+  await expect(page.getByText("Nothing added yet.").first()).toBeVisible();
+  expect(await legs()).toHaveLength(0);
+  expect((await row<{ kind: string }>(`SELECT "kind" FROM "trips" WHERE "programmeId" = $1::uuid`, [id]))[0].kind).toBe("road");
+  const audits = await row<{ line: string }>(`SELECT a::text AS "line" FROM "audit_logs" a WHERE a."entityId" = $1`, [id]);
+  expect(audits.filter((a) => a.line.includes("trip.leg.add"))).toHaveLength(1);
+  for (const a of audits) for (const secret of [ticket, phone, "9876509999", `E2E Asked ${tag}`]) expect(a.line).not.toContain(secret);
   clean();
+});
+
+test("a postponed programme gives its flight to the next one, and a day without any keeps it", async ({ browser }) => {
+  test.setTimeout(240_000);
+  const page = await signedInPage(browser, "one");
+  const day = ist(off + 1500);
+  const next = ist(off + 1501);
+  const add = async (title: string, on: string) => (await row<{ id: string }>(`INSERT INTO "programmes" ("id", "title", "startsAt", "endsAt", "updatedAt") VALUES (uuidv7(), $1, $2::timestamptz, $3::timestamptz, now()) RETURNING "id"`, [title, `${on}T15:00:00+05:30`, `${on}T16:00:00+05:30`]))[0].id;
+  const [a, b] = [await add(`E2E First ${tag}`, day), await add(`E2E Second ${tag}`, next)];
+  const trip = (await row<{ id: string }>(`INSERT INTO "trips" ("id", "programmeId", "kind", "updatedAt") VALUES (uuidv7(), $1::uuid, 'long', now()) RETURNING "id"`, [a]))[0].id;
+  const leg = (await row<{ id: string }>(`INSERT INTO "trip_legs" ("id", "tripId", "position", "mode", "fromText", "toText", "departsAt", "arrivesAt", "updatedAt") VALUES (uuidv7(), $1::uuid, 1, 'train', 'Ernakulam', $2, $3::timestamptz, $4::timestamptz, now()) RETURNING "id"`, [trip, `Kozhikode ${tag}`, `${day}T06:00:00+05:30`, `${day}T10:00:00+05:30`]))[0].id;
+  const at = async () => (await row<{ programmeId: string | null }>(`SELECT t."programmeId" FROM "trip_legs" l LEFT JOIN "trips" t ON t."id" = l."tripId" WHERE l."id" = $1::uuid`, [leg]))[0]?.programmeId ?? null;
+  for (const [from, to] of [
+    [a, b],
+    [b, null],
+  ] as const) {
+    await page.goto(`/programmes/${from}`);
+    await page.getByRole("button", { name: "Postponed" }).click();
+    await page.getByLabel("New date").fill(ist(off + 1504));
+    await page.getByRole("button", { name: "Postpone", exact: true }).click();
+    // The ticket is for the old day: said first.
+    await page.getByRole("button", { name: "Save anyway" }).click();
+    await expect.poll(at).toBe(to);
+  }
+  // It is still on its day, and says so itself.
+  await page.goto(`/calendar/${day}`);
+  await page.locator(".tl-leg:visible").filter({ hasText: `Kozhikode ${tag}` }).click();
+  await expect(page.getByText("Not tied to a programme.")).toBeVisible();
+  await row(`DELETE FROM "trip_legs" WHERE "id" = $1::uuid`, [leg]);
 });
