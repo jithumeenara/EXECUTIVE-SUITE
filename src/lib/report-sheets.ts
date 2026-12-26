@@ -5,7 +5,8 @@
 import { kindName } from "@/lib/kinds";
 import type { Dictionary } from "@/i18n/dictionaries/en";
 import { fmt } from "@/i18n/format";
-import type { DaySheetData, FundLine, FundsReportData, AnswerStats, ProgrammesReportData } from "@/lib/report-data";
+import type { DaySheetData, FundLine, FundsReportData, AnswerStats, OnTimeReportData, ProgrammesReportData } from "@/lib/report-data";
+import { GRACE_MIN } from "@/lib/on-time";
 import { dayBucket } from "@/lib/report-stats";
 import type { Sheet, Cell } from "@/lib/xlsx";
 
@@ -81,6 +82,30 @@ export function programmesSheets(r: ProgrammesReportData, w: Words, t: Dictionar
       rows: safe([
         [w.cols.date, w.cols.start, w.cols.reach, w.cols.title, w.cols.type, w.cols.place, w.cols.status],
         ...r.list.map((p) => [dmy(p.day), p.start, p.reach ?? "", p.title, kind(p.kind), p.place, w.bucket[p.bucket]]),
+        ...(r.notListed > 0 ? [[fmt(w.notListed, { n: r.notListed })]] : []),
+      ]),
+    },
+  ];
+}
+
+/** How late or early, in words. */
+export const lateWords = (late: number, w: Words): string => (late > 0 ? fmt(w.lateBy, { n: minutesWords(late, w) }) : late < 0 ? fmt(w.earlyBy, { n: minutesWords(-late, w) }) : w.onTimeN);
+
+export function onTimeSheets(r: OnTimeReportData, w: Words): Sheet[] {
+  const state = { onTime: w.onTimeN, late: w.lateN, unmarked: w.unmarkedN };
+  return [
+    {
+      name: w.cards.ontime.title,
+      widths: [34, 14],
+      rows: safe([[w.cols.item, w.cols.count], [w.onTimeN, r.onTime], [w.lateN, r.late], [w.unmarkedN, r.unmarked], [w.averageLate, r.averageLate === null ? "" : minutesWords(r.averageLate, w)], [fmt(w.onTimeRule, { n: GRACE_MIN })]]),
+    },
+    {
+      name: w.sheetList,
+      widths: [12, 14, 12, 36, 26, 14, 20],
+      rows: safe([
+        [w.cols.date, w.cols.due, w.cols.arrived, w.cols.title, w.cols.place, w.cols.late, w.cols.status],
+        // Early is not a minus figure: 0 minutes late.
+        ...r.list.map((p) => [dmy(p.day), p.due, p.arrived ?? "", p.title, p.place, p.late === null ? null : Math.max(0, p.late), state[p.state]]),
         ...(r.notListed > 0 ? [[fmt(w.notListed, { n: r.notListed })]] : []),
       ]),
     },

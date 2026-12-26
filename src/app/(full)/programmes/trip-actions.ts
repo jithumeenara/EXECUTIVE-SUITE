@@ -1,19 +1,21 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { refuse, type ActionResult, type ActionState } from "@/lib/action-result";
+import { askWhen, refuse, type ActionResult, type ActionState } from "@/lib/action-result";
 import { actorOf, authorize } from "@/lib/authz";
 import { prisma } from "@/lib/db";
+import { timesKey } from "@/lib/day-note";
 import { isUuid } from "@/lib/ids";
 import { FIELD, sealField } from "@/lib/field-crypto";
 import { parseISTDateTime } from "@/lib/time";
+import { readClock } from "@/i18n/format";
 import { checkLeg, checkTrip, freePosition, type TripStep } from "@/lib/trip-rules";
 import { askAgain, inApp } from "@/server/alert-settle";
 import { audit } from "@/server/audit";
 import { carryCrew } from "@/server/day-crew";
 import { guarded } from "@/server/guarded";
 import { placeRow, readPlace } from "@/server/places";
-import { liveProgramme, lockedProgramme, markTripIn } from "@/server/trip-marks";
+import { attendIn, liveProgramme, lockedProgramme, markTripIn, setTimesIn, whenAsked } from "@/server/trip-marks";
 
 // The travel of a programme (app-18, app-19): who drives, which vehicle, who goes along, the
 // office's own km and minutes, and "Left" / "Arrived". Every action: authorize, check, one
@@ -112,9 +114,53 @@ export async function markTrip(_: ActionState, form: FormData): Promise<ActionRe
     const id = str(form, "programmeId");
     const shown = str(form, "step") as TripStep;
     if (!isUuid(id) || (shown !== "left" && shown !== "arrived")) return refuse("invalid");
+    // Tapped late it is asked when it was: on time, now, or a time of one's own.
+    const given = form.has("clock") ? readClock(str(form, "clock").slice(0, 20)) : null;
+    if (form.has("clock") && !given) return refuse("timeWrong", ["clock"]);
+    const at = given ? { clock: given } : str(form, "at") === "now" ? ("now" as const) : undefined;
+    const now = new Date();
+    const when = at ? null : await whenAsked(id, shown, now);
+    if (when) return askWhen(when);
     return prisma.$transaction(async (tx) => {
-      const r = await markTripIn(tx, inApp(user), id, shown);
+      const r = await markTripIn(tx, inApp(user), id, shown, now, at);
       return r.ok ? { ok: true as const, say: r.say } : r;
+    });
+  });
+  if (result.ok) revalidatePath("/", "layout");
+  return result;
+}
+
+/** When they left, arrived and left from there, given or corrected by hand. */
+export async function saveTripTimes(_: ActionState, form: FormData): Promise<ActionResult> {
+  const result = await guarded(async () => {
+    const user = await authorize();
+    const id = str(form, "programmeId");
+    if (!isUuid(id)) return refuse("invalid");
+    return prisma.$transaction((tx) => setTimesIn(tx, inApp(user), id, str(form, "version"), { left: str(form, "left"), arrived: str(form, "arrived"), over: str(form, "over"), overWas: str(form, "overWas") }));
+  });
+  if (result.ok) revalidatePath("/", "layout");
+  return result;
+}
+
+/** Times that look wrong are right: why, kept with the two times it was said for. */
+export async function keepOddTimes(_: ActionState, form: FormData): Promise<ActionResult> {
+  const result = await guarded(async () => {
+    const user = await authorize();
+    const id = str(form, "programmeId");
+    const reason = str(form, "reason").replace(/\s+/g, " ").trim();
+    if (!isUuid(id)) return refuse("invalid");
+    if (!reason) return refuse("reasonWhy", ["reason"]);
+    if (reason.length > 300) return refuse("invalid", ["reason"]);
+    return prisma.$transaction(async (tx) => {
+      const p = await lockedProgramme(tx, id);
+      if (!p) return refuse("gone");
+      const trip = await tx.trip.findUnique({ where: { programmeId: id }, select: { id: true, departedAt: true, arrivedAt: true, timesReasonFor: true } });
+      if (!trip?.departedAt || !trip.arrivedAt || timesKey(trip.departedAt, trip.arrivedAt) !== str(form, "shown")) return refuse("stale");
+      // A second tap finds it said already.
+      if (trip.timesReasonFor === str(form, "shown")) return { ok: true as const, say: "saved" as const };
+      await tx.trip.update({ where: { id: trip.id }, data: { timesReason: reason, timesReasonFor: str(form, "shown"), updatedById: user.id, version: { increment: 1 } } });
+      await audit(tx, actorOf(user), "app", { action: "trip.timesKept", entityType: "programme", entityId: id, summary: `${p.title}: the times are right`, after: { reason } });
+      return { ok: true as const, say: "saved" as const };
     });
   });
   if (result.ok) revalidatePath("/", "layout");
@@ -140,7 +186,7 @@ export async function undoTripMark(_: ActionState, form: FormData): Promise<Acti
           ? { arrivedAt: null, arrivedById: null, arrivedByPersonId: null, arrivedVia: null }
           : { departedAt: null, departedById: null, departedByPersonId: null, departedVia: null };
       await tx.trip.update({ where: { id: trip.id }, data: { ...data, updatedById: user.id, version: { increment: 1 } } });
-      if (what === "left") await askAgain(tx, p);
+      await askAgain(tx, p, what === "left" ? "leftYet" : "arrivedYet");
       await audit(tx, actorOf(user), "app", {
         action: "trip.undo",
         entityType: "programme",
@@ -148,6 +194,7 @@ export async function undoTripMark(_: ActionState, form: FormData): Promise<Acti
         summary: `${p.title}: "${what}" taken back`,
         before: { [what]: (what === "arrived" ? trip.arrivedAt : trip.departedAt)?.toISOString() ?? null },
       });
+      await attendIn(tx, id, new Date());
       return { ok: true as const, say: "undone" as const };
     });
   });

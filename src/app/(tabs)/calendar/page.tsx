@@ -20,7 +20,7 @@ import { clashWords } from "@/lib/clash-words";
 import { cardStatusText, placeLine } from "@/lib/card-words";
 import { type Spot } from "@/lib/day-states";
 import { stateName } from "@/lib/state-names";
-import { showsDelhi } from "@/lib/term";
+import { houseOf } from "@/lib/term";
 import { addDaysKey, istDayRange, parseDateKey, todayKey } from "@/lib/time";
 import { cardsBetween, type ProgrammeCard } from "@/server/programmes";
 import { getMember } from "@/server/member";
@@ -73,7 +73,7 @@ export default signedIn(async function CalendarPage({ searchParams }: PageProps<
   const countText = (n: number) => (n === 1 ? w.countOne : fmt(w.count, { n }));
   const week = weekDays(askedWeek);
   const weekCount = week.some((k) => byDay.has(k));
-  const spotName = (x: Spot) => (x === "PARL" ? t.where.inParliament : stateName(x, locale));
+  const spotName = (x: Spot) => (x === "PARL" ? t.where.inParliament : x === "ASM" ? t.prog.kinds.assembly : stateName(x, locale));
   const whereOf = (key: string) => (states.get(key)?.spots ?? []).map(spotName).join(", ");
   const labelOf = (key: string) => fmt(w.dayLabel, { date: dmy(key), weekday: t.days[weekday(key)], n: byDay.has(key) ? countText(byDay.get(key)!.length) : t.common.none }) + (whereOf(key) ? `, ${whereOf(key)}` : "");
   // The states seen this month, for the line under it.
@@ -93,7 +93,7 @@ export default signedIn(async function CalendarPage({ searchParams }: PageProps<
         <Timeline>
           {list.map((c) => (
             <Fragment key={c.id}>
-              {c.stored === "planned" && c.status === "next" ? <WayLine t={t} way={undefined} clock={clockWords} clash={clashWords(t, locale, clashes.get(c.id), list)} /> : null}
+              {c.stored === "planned" && (c.status === "next" || c.status === "now") ? <WayLine t={t} way={undefined} clock={clockWords} clash={clashWords(t, locale, clashes.get(c.id), list)} /> : null}
               <TimelineItem href={`/programmes/${c.id}`} status={c.status} time={clock12(c.start)} part={halfDay(c.start)} title={c.kind === "private" ? t.prog.privateBusy : c.title} place={placeLine(t, c, clockWords)} statusText={cardStatusText(t, c)} />
             </Fragment>
           ))}
@@ -160,12 +160,13 @@ export default signedIn(async function CalendarPage({ searchParams }: PageProps<
             days={Object.fromEntries(days.map((k) => [k, board(k)]))}
             first={chosen}
             today={today}
-            sessions={!!member && showsDelhi(member.post)}
+            house={member ? houseOf(member.post) : null}
             legend={
               <p className="cal-legend">
                 {(
                   [
                     ["done", w.legendDone],
+                    ["now", t.status.now],
                     ["next", w.legendNext],
                     ["ask", w.legendAsk],
                     ["no", w.legendNo],

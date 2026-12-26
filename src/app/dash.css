@@ -254,6 +254,38 @@
     font-variant-numeric: tabular-nums;
   }
 
+  .dash-ontime {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-height: 64px;
+    padding: 14px;
+    border-radius: 18px;
+    background: var(--card);
+  }
+  .dash-ontime > span:first-child {
+    display: grid;
+    flex: 1;
+    gap: 6px;
+    min-width: 0;
+  }
+  .dash-ontime small {
+    color: var(--mute);
+  }
+  .dash-ontime-bar {
+    display: block;
+    height: 8px;
+    overflow: hidden;
+    border-radius: 4px;
+    background: var(--noT);
+  }
+  .dash-ontime-bar i {
+    display: block;
+    height: 100%;
+    border-radius: 4px;
+    background: var(--doneI);
+  }
   .dash-tiles {
     display: grid;
     grid-template-columns: 1fr 1fr;

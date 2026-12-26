@@ -3,7 +3,7 @@ import { assumedEnd, checkProgramme, dueAt, markAs, onSchedule, planStatus, post
 import { parseISTDateTime } from "@/lib/time";
 
 const at = (s: string) => parseISTDateTime(s)!;
-const p = (over: Partial<{ status: string; startsAt: Date; endsAt: Date; invitation: string | null }> = {}) => ({
+const p = (over: Partial<{ status: string; startsAt: Date; endsAt: Date; invitation: string | null; overAt: Date | null; trip: { arrivedAt: Date | null } | null }> = {}) => ({
   status: "planned",
   startsAt: at("2026-12-24T18:00"),
   endsAt: at("2026-12-24T19:00"),
@@ -12,9 +12,16 @@ const p = (over: Partial<{ status: string; startsAt: Date; endsAt: Date; invitat
 });
 
 describe("shownStatus (REBUILD.md 10)", () => {
-  it("upcoming until the end, then 'mark it' until somebody marks it", () => {
-    expect(shownStatus(p(), at("2026-12-24T18:59"))).toBe("next");
+  it("upcoming, on now from its time until the end, then 'mark it' until somebody marks it", () => {
+    expect(shownStatus(p(), at("2026-12-24T17:59"))).toBe("next");
+    expect(shownStatus(p(), at("2026-12-24T18:00"))).toBe("now");
+    expect(shownStatus(p(), at("2026-12-24T18:59"))).toBe("now");
     expect(shownStatus(p(), at("2026-12-24T19:00"))).toBe("ask");
+  });
+  it("there early it is on now; left from there it is over", () => {
+    expect(shownStatus(p({ trip: { arrivedAt: at("2026-12-24T17:40") } }), at("2026-12-24T17:45"))).toBe("now");
+    expect(shownStatus(p({ overAt: at("2026-12-24T18:20") }), at("2026-12-24T18:30"))).toBe("ask");
+    expect(shownStatus(p({ overAt: at("2026-12-24T18:20") }), at("2026-12-24T18:10"))).toBe("now");
   });
   it("attended is green, not attended and cancelled are red, postponed is violet", () => {
     expect(shownStatus(p({ status: "attended" }), at("2026-12-24T10:00"))).toBe("done");

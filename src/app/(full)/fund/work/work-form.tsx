@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { ActionForm, Field, TextInput } from "@/components/form";
+import { OfficersField } from "@/components/officers-field";
 import { HereButton } from "@/components/here-button";
 import { useT } from "@/i18n/client";
 import { submitWork } from "./actions";
@@ -42,6 +43,7 @@ export function WorkForm({
   election,
   esakshi,
   todos = [],
+  fromTodo,
 }: {
   work?: WorkFormValues;
   categories: Option[];
@@ -57,11 +59,13 @@ export function WorkForm({
   esakshi: boolean;
   /** Promises a new work can be made from. */
   todos?: TodoChoice[];
+  /** The one it was opened for. */
+  fromTodo?: TodoChoice;
 }) {
   const t = useT();
   const w = t.work;
   const [cat, setCat] = useState(work?.categoryId ?? categoryId);
-  const [name, setName] = useState(work?.name ?? "");
+  const [name, setName] = useState(work?.name ?? fromTodo?.text.slice(0, 200) ?? "");
   const [stage, setStage] = useState(stages[0]?.id ?? "");
   const ids = stageLists?.[cat];
   const choices = ids ? ids.flatMap((id) => stages.find((s) => s.id === id) ?? []) : stages;
@@ -77,7 +81,7 @@ export function WorkForm({
         </>
       ) : null}
       {election && !work ? <p className="fund-warn">{w.electionWarn}</p> : null}
-      {work ? null : <FromTodo choices={todos} onPick={(text) => setName(text.slice(0, 200))} />}
+      {work ? null : <FromTodo choices={todos} first={fromTodo} onPick={(text) => setName(text.slice(0, 200))} />}
       <Field label={w.category} htmlFor="categoryId">
         <select id="categoryId" name="categoryId" value={cat} onChange={(e) => setCat(e.target.value)} required>
           {categories.map((c) => (
@@ -114,16 +118,7 @@ export function WorkForm({
               ))}
             </select>
           </Field>
-          <Field label={w.withWhom} htmlFor="officerId">
-            <select id="officerId" name="officerId" defaultValue="">
-              <option value="">{w.nobody}</option>
-              {officers.map((o) => (
-                <option key={o.id} value={o.id}>
-                  {o.name}
-                </option>
-              ))}
-            </select>
-          </Field>
+          <OfficersField label={w.withWhom} officers={officers} />
         </>
       )}
       <Field label={w.fy} htmlFor="fy">

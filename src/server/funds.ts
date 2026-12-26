@@ -1,5 +1,6 @@
 import "server-only";
 import { prisma } from "@/lib/db";
+import { MOVE_OFFICERS, officersOf } from "@/lib/officers";
 import {
   areaShare,
   categoryFigures,
@@ -89,13 +90,19 @@ const workSelect = {
       onDay: true,
       createdAt: true,
       stage: { select: { id: true, name: true, alertDays: true, mark: true } },
-      officer: { select: { id: true, name: true } },
+      ...MOVE_OFFICERS,
       extensions: { select: { days: true } },
     },
   },
 } as const;
 
-type WorkRead = { id: string; categoryId: string; name: string; place: string | null; fy: number; since: Date; sanctioned: bigint; spent: bigint; area: string | null; moves: { id: string; onDay: Date; createdAt: Date; stage: { id: string; name: string; alertDays: number; mark: string | null }; officer: { id: string; name: string } | null; extensions: { days: number }[] }[] };
+type WorkRead = { id: string; categoryId: string; name: string; place: string | null; fy: number; since: Date; sanctioned: bigint; spent: bigint; area: string | null; moves: { id: string; onDay: Date; createdAt: Date; stage: { id: string; name: string; alertDays: number; mark: string | null }; officer: { id: string; name: string } | null; officers: { officer: { id: string; name: string } }[]; extensions: { days: number }[] }[] };
+
+/** All the officers of a move as one name, so lists and messages show everybody. */
+const joined = (m: WorkRead["moves"][number]) => {
+  const all = officersOf(m);
+  return all.length ? { id: all[0].id, name: all.map((o) => o.name).join(", ") } : null;
+};
 
 export function toMoves(moves: WorkRead["moves"]): Move[] {
   return moves.map((m) => ({
@@ -103,7 +110,7 @@ export function toMoves(moves: WorkRead["moves"]): Move[] {
     onDay: day(m.onDay),
     createdAt: m.createdAt.getTime(),
     stage: { id: m.stage.id, name: m.stage.name, alertDays: m.stage.alertDays, mark: isStageMark(m.stage.mark) ? m.stage.mark : null },
-    officer: m.officer,
+    officer: joined(m),
     added: m.extensions.reduce((a, x) => a + x.days, 0),
   }));
 }

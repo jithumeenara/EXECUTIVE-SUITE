@@ -1,9 +1,10 @@
 import "server-only";
-import { AT_ONCE, isSentKind, type SentKind } from "@/lib/alerts";
-import { alertButtons, alertText, answeredLine, lateLine, morningMessage, thanksLine } from "@/lib/alert-text";
+import { AT_ONCE, isSentKind, NOW_OR_NEVER, ON_THE_SPOT, type SentKind } from "@/lib/alerts";
+import { alertButtons, alertText, answeredLine, arrivedButton, lateLine, morningMessage, thanksLine } from "@/lib/alert-text";
 import { prisma } from "@/lib/db";
 import { heldUntil } from "@/lib/quiet-hours";
 import { istDateKey } from "@/lib/time";
+import { memberInSitting } from "@/server/parliament";
 import { answeredOf, factsOf, readerOf, recipientsOf } from "@/server/alerts";
 import { chatGone, telegramCall, telegramDown, TelegramError, telegramSlow } from "@/server/telegram/api";
 
@@ -13,6 +14,8 @@ import { chatGone, telegramCall, telegramDown, TelegramError, telegramSlow } fro
 
 const MAX_TRIES = 7;
 const CLAIM_MS = 2 * 60_000;
+/** The member's own login (User.alertLabel). */
+const MEMBER = "executive";
 /** After a failure the next try waits longer each time: 2, 4, 8 … minutes, so a short trouble does not use them all up. */
 const nextTry = (tries: number) => new Date(Date.now() + 2 ** Math.min(tries, 6) * 60_000 - CLAIM_MS);
 /** A chat gets at most this many messages in one run. */
@@ -25,12 +28,12 @@ export const appUrl = () => (process.env.BETTER_AUTH_URL ?? "http://localhost:30
 const PERSON = { select: { id: true, name: true, locale: true, active: true, telegramLink: { select: { id: true, chatId: true, refusedAt: true } } } } as const;
 const USER = { select: { id: true, name: true, locale: true, active: true, alertLabel: true, quietFrom: true, quietUntil: true, telegramLink: { select: { id: true, chatId: true, refusedAt: true } } } } as const;
 
-const OWN: ReadonlySet<string> = new Set<SentKind>(["leftYet", "daySheet", "onTheWay"]);
+const OWN: ReadonlySet<string> = new Set<string>([...NOW_OR_NEVER, "daySheet", "onTheWay"]);
 /** Leaving first, then the day's schedule, the question about the works after it. */
-const rank = (kind: string) => (kind === "leftYet" ? 0 : kind === "daySheet" ? 1 : kind === "onTheWay" ? 3 : 2);
+const rank = (kind: string) => (NOW_OR_NEVER.has(kind) ? 0 : kind === "daySheet" ? 1 : kind === "onTheWay" ? 3 : 2);
 
 /** Messages whose question is over keep their words; only these lose their buttons when settled. */
-const ASKS: ReadonlySet<string> = new Set<SentKind>(["fileStuck", "fileStill", "lastDate", "yearEnd", "workDone", "leftYet", "onTheWay"]);
+const ASKS: ReadonlySet<string> = new Set<string>(["fileStuck", "fileStill", "lastDate", "yearEnd", "workDone", "onTheWay", ...ON_THE_SPOT]);
 
 /** Telegram will not take messages for this chat any more: remembered, and shown to the Global Admin. */
 export const refusedChat = (chatId: string) => prisma.telegramLink.updateMany({ where: { chatId, refusedAt: null }, data: { refusedAt: new Date() } });
@@ -53,11 +56,14 @@ export async function sendAlerts(token: string, now = new Date()): Promise<{ sen
     take: 300,
   });
   const chats = new Map<string, typeof rows>();
+  const sitting = rows.some((r) => r.user?.alertLabel === MEMBER) && (await memberInSitting(prisma, now));
   for (const r of rows) {
     const chatId = (r.user ?? r.person)?.telegramLink?.chatId;
     if (!chatId || !isSentKind(r.alert.kind)) continue;
-    // Quiet hours hold everything but "left yet?".
-    if (r.alert.kind !== "leftYet" && heldUntil(now, r.user)) continue;
+    // In the house with the messages off: everything to the member waits, these too.
+    if (sitting && r.user?.alertLabel === MEMBER) continue;
+    // Quiet hours hold everything but "left yet?", "arrived?", "left from there?" and "running late".
+    if (!NOW_OR_NEVER.has(r.alert.kind) && heldUntil(now, r.user)) continue;
     chats.set(chatId, [...(chats.get(chatId) ?? []), r]);
   }
 
@@ -65,7 +71,7 @@ export async function sendAlerts(token: string, now = new Date()): Promise<{ sen
   let sent = 0;
   let failed = 0;
   // "Left yet?" cannot wait behind other people's messages.
-  const urgent = (list: typeof rows) => Number(list.some((r) => r.alert.kind === "leftYet"));
+  const urgent = (list: typeof rows) => Number(list.some((r) => ON_THE_SPOT.has(r.alert.kind)));
   for (const [chatId, list] of [...chats].sort((a, b) => urgent(b[1]) - urgent(a[1]))) {
     const reader = await readerOf(list[0]);
     const now1 = list.filter((r) => AT_ONCE.has(r.alert.kind as SentKind));
@@ -151,7 +157,9 @@ export async function showAnswers(token: string, alertId?: string): Promise<numb
     const own = a.state === "answered" && ((!!r.userId && r.userId === r.alert.answeredById) || (!!r.personId && r.personId === r.alert.answeredByPersonId));
     const text = `${alertText(kind, a.facts, reader, istDateKey(r.sentAt ?? new Date()))}\n\n${own ? thanksLine(a, reader.locale) : answeredLine(a, reader.locale)}`;
     try {
-      await telegramCall("editMessageText", { chat_id: r.chatId, message_id: r.messageId, text }, { token });
+      // They have left: "arrived" can be said on the same message.
+      const there = kind === "leftYet" && a.answer === "left" && a.state === "answered" && !(await prisma.trip.findUnique({ where: { programmeId: r.alert.programmeId! }, select: { arrivedAt: true } }))?.arrivedAt;
+      await telegramCall("editMessageText", { chat_id: r.chatId, message_id: r.messageId, text, ...(there ? { reply_markup: { inline_keyboard: arrivedButton(r.id, reader.locale) } } : {}) }, { token });
       shown++;
     } catch (err) {
       const same = err instanceof TelegramError && err.code === 400 && /not modified|message to edit not found|can't be edited/i.test(err.description);
@@ -162,8 +170,8 @@ export async function showAnswers(token: string, alertId?: string): Promise<numb
       if (!same && !chatGone(err)) await prisma.alertDelivery.updateMany({ where: { id: r.id }, data: { shownState: "open", editTries: { increment: 1 } } });
       if (!same) continue;
     }
-    if (kind === "leftYet" && a.answer === "later" && a.state === "answered" && !own)
-      await send(token, r.chatId!, lateLine(a, reader), []).catch((err) => console.error("Telegram note not sent:", err instanceof Error ? err.message : err));
+    if (ON_THE_SPOT.has(kind) && a.answer === "later" && a.state === "answered" && !own && !(r.user?.alertLabel === MEMBER && (await memberInSitting(prisma, new Date()))))
+      await send(token, r.chatId!, lateLine(kind, a, reader), []).catch((err) => console.error("Telegram note not sent:", err instanceof Error ? err.message : err));
   }
   return shown;
 }

@@ -61,6 +61,7 @@ export const ICONS = {
   check: "M12 20.5a8.5 8.5 0 100-17 8.5 8.5 0 000 17M8.3 12.3l2.5 2.5 5-5.4",
   wallet: "M4 8h16v11H4zM4 8l11-4v4M16 13.5h.1",
   sun: "M12 16a4 4 0 100-8 4 4 0 000 8M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6L7 7M17 17l1.4 1.4M18.4 5.6L17 7M7 17l-1.4 1.4",
+  ask: "M9 9a3 3 0 115 2.2c-1.2 1-2 1.6-2 3.3M12 18.2v.1",
   clock: "M12 20.5a8.5 8.5 0 100-17 8.5 8.5 0 000 17M12 7.5V12l3 2",
 } as const;
 export type IconName = keyof typeof ICONS;

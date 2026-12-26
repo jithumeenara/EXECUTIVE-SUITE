@@ -1,10 +1,15 @@
 import "server-only";
 import type { Prisma } from "@/generated/prisma/client";
-import { refuse, type ActionResult } from "@/lib/action-result";
-import { onSchedule } from "@/lib/programme-rules";
-import { mayMark, type TripStep } from "@/lib/trip-rules";
-import { loginId, personId, settleAlerts, type Doer } from "@/server/alert-settle";
+import { refuse, type ActionResult, type AskWhen } from "@/lib/action-result";
+import type { Clock, MarkAt, SentKind } from "@/lib/alerts";
+import { momentOf } from "@/lib/mark-time";
+import { dueAt, fromAt, onSchedule } from "@/lib/programme-rules";
+import { toInputDateTime } from "@/lib/time";
+import { lateMark, markFrom, MARK_UNTIL_HOURS, mayMark, wasThere, type TripStep } from "@/lib/trip-rules";
+import { prisma } from "@/lib/db";
+import { askAgain, loginId, personId, settleAlerts, type Doer } from "@/server/alert-settle";
 import { audit } from "@/server/audit";
+import { tripView } from "@/server/trips";
 
 // "Left" and "Arrived": the one place that records them, for the app and Telegram alike.
 
@@ -14,36 +19,178 @@ type Tx = Prisma.TransactionClient;
 export async function lockedProgramme(tx: Tx, id: string) {
   const rows = await tx.$queryRaw<{ id: string }[]>`SELECT "id" FROM "programmes" WHERE "id" = ${id}::uuid FOR UPDATE`;
   if (!rows[0]) return null;
-  return tx.programme.findUniqueOrThrow({ where: { id }, select: { id: true, title: true, kind: true, startsAt: true, reachAt: true, endsAt: true, status: true, invitation: true } });
+  return tx.programme.findUniqueOrThrow({ where: { id }, select: { id: true, title: true, kind: true, startsAt: true, reachAt: true, endsAt: true, status: true, invitation: true, overAt: true } });
 }
 
 export const liveProgramme = (p: { status: string; invitation: string | null }) => onSchedule(p) && p.status !== "cancelled" && p.status !== "postponed";
 
+/**
+ * Somebody who arrived there and is gone, or was there until its end, attended it: nobody is asked again
+ * (owner, 26 Dec 2026). Kept without a person's name, and only while nobody has said it by hand; when
+ * such a mark is taken back, so is this. The caller holds the lock on the programme.
+ */
+export async function attendIn(tx: Tx, id: string, now: Date): Promise<boolean> {
+  const p = await tx.programme.findUniqueOrThrow({ where: { id }, select: { title: true, status: true, invitation: true, statusAt: true, statusById: true, startsAt: true, reachAt: true, endsAt: true, overAt: true, trip: { select: { arrivedAt: true, legs: { select: { departsAt: true } } } } } });
+  if (!onSchedule(p)) return false;
+  const was = wasThere({ ...p, arrivedAt: p.trip?.arrivedAt ?? null, legs: p.trip?.legs }, now);
+  const to = was && p.status === "planned" && !p.statusAt ? "attended" : !was && p.status === "attended" && p.statusAt && !p.statusById ? "planned" : null;
+  if (!to) return false;
+  await tx.programme.update({ where: { id }, data: { status: to, statusAt: to === "attended" ? now : null, version: { increment: 1 } } });
+  await audit(tx, { kind: "app" }, "system", { action: "programme.status", entityType: "programme", entityId: id, summary: `${p.title}: ${p.status} → ${to}`, before: { status: p.status }, after: { status: to } });
+  return true;
+}
+
+/** Those whose end came after "arrived" was marked: run by the worker. How many. */
+export async function attendArrived(now: Date): Promise<number> {
+  const rows = await prisma.programme.findMany({
+    where: { status: "planned", statusAt: null, AND: [{ OR: [{ invitation: null }, { invitation: "accepted" }] }, { OR: [{ overAt: { not: null }, startsAt: { lte: new Date(now.getTime() + 24 * 3_600_000) } }, { endsAt: { lte: now }, trip: { arrivedAt: { not: null } } }] }] },
+    select: { id: true },
+    orderBy: { startsAt: "desc" },
+    take: 200,
+  });
+  let n = 0;
+  for (const r of rows) {
+    // One that fails is tried again in a minute; the others do not wait behind it.
+    try {
+      if (await prisma.$transaction(async (tx) => !!(await lockedProgramme(tx, r.id)) && attendIn(tx, r.id, now))) n++;
+    } catch (err) {
+      console.error("Not marked as attended:", err instanceof Error ? err.message : err);
+    }
+  }
+  return n;
+}
+
+/** Left, then there, then away again; and none of them on another day. */
+function wrongTimes(t: { left: Date | null; arrived: Date | null; over: Date | null }, p: { startsAt: Date; reachAt: Date | null; endsAt: Date }, legs?: readonly { departsAt: Date }[]) {
+  const given = [t.left, t.arrived, t.over].filter((x): x is Date => x !== null);
+  if (given.some((x, i) => i > 0 && x < given[i - 1])) return "timeOrder" as const;
+  if (given.some((x) => x < markFrom(fromAt(p), legs))) return "tripTooEarly" as const;
+  if (given.some((x) => x.getTime() > p.endsAt.getTime() + MARK_UNTIL_HOURS * 3_600_000)) return "tripTooLate" as const;
+  return null;
+}
+
+/** They have left the place of this programme (asked at its end, when no other programme follows soon). */
+export async function markOverIn(tx: Tx, d: Doer, id: string, now = new Date(), at?: Clock): Promise<ActionResult & { already?: boolean }> {
+  const p = await lockedProgramme(tx, id);
+  if (!p) return refuse("gone");
+  if (!liveProgramme(p)) return refuse("tripNotLive");
+  if (p.overAt) return { ok: true, already: true };
+  const when = at ? momentOf(at, p.endsAt, now) : now;
+  if (!when) return refuse("timeFuture");
+  const trip = await tx.trip.findUnique({ where: { programmeId: id }, select: { departedAt: true, arrivedAt: true, legs: { select: { departsAt: true } } } });
+  const bad = when < fromAt(p) && !trip?.arrivedAt ? "tripTooEarly" : wrongTimes({ left: trip?.departedAt ?? null, arrived: trip?.arrivedAt ?? null, over: when }, p, trip?.legs);
+  if (bad) return refuse(bad);
+  await tx.programme.update({ where: { id }, data: { overAt: when, overVia: d.via } });
+  await settleAlerts(tx, { programmeId: id }, ["overYet"], d, { type: "left", facts: { markedAt: when.toISOString() } });
+  await audit(tx, d.actor, d.via, { action: "programme.over", entityType: "programme", entityId: id, summary: `${p.title}: left from there`, after: { at: when.toISOString() } });
+  await attendIn(tx, id, now);
+  return { ok: true, say: "overSaved" };
+}
+
+const isClock = (v: string) => /^([01]\d|2[0-3]):[0-5]\d$/.test(v);
+const shownTime = (x: Date | null) => (x ? toInputDateTime(x).slice(11, 16) : "");
+export interface GivenTimes {
+  left: string;
+  arrived: string;
+  over: string;
+  /** "Left from there" as the form showed it: somebody may have marked it in Telegram meanwhile. */
+  overWas: string;
+}
+
+/** The three times given or corrected together in the app. An empty one is taken back. */
+export async function setTimesIn(tx: Tx, d: Doer, id: string, version: string, given: GivenTimes, now = new Date()): Promise<ActionResult> {
+  const p = await lockedProgramme(tx, id);
+  if (!p) return refuse("gone");
+  if (!liveProgramme(p)) return refuse("tripNotLive");
+  const trip = await tx.trip.findUnique({ where: { programmeId: id }, select: { id: true, version: true, departedAt: true, arrivedAt: true, legs: { select: { departsAt: true } } } });
+  if (String(trip?.version ?? 0) !== version) return refuse("stale");
+  const was = { left: trip?.departedAt ?? null, arrived: trip?.arrivedAt ?? null, over: p.overAt };
+  if (given.overWas !== shownTime(was.over)) return refuse("stale");
+  const is: typeof was = { ...was };
+  for (const k of ["left", "arrived", "over"] as const) {
+    const v = given[k].trim();
+    if (v === shownTime(was[k])) continue;
+    if (v && !isClock(v)) return refuse("timeWrong", [k]);
+    is[k] = v ? momentOf({ clock: v }, k === "over" ? p.endsAt : dueAt(p), now) : null;
+    if (v && !is[k]) return refuse("timeFuture", [k]);
+  }
+  const changed = (["left", "arrived", "over"] as const).filter((k) => is[k]?.getTime() !== was[k]?.getTime());
+  if (!changed.length) return { ok: true, say: "timesSaved" };
+  const bad = wrongTimes(is, p, trip?.legs);
+  if (bad) return refuse(bad, changed);
+  const by = loginId(d);
+  if (changed.includes("left") || changed.includes("arrived")) {
+    const data = {
+      ...(changed.includes("left") ? { departedAt: is.left, departedById: is.left && by, departedByPersonId: is.left && personId(d), departedVia: is.left && d.via } : {}),
+      ...(changed.includes("arrived") ? { arrivedAt: is.arrived, arrivedById: is.arrived && by, arrivedByPersonId: is.arrived && personId(d), arrivedVia: is.arrived && d.via } : {}),
+      updatedById: by,
+    };
+    if (trip) await tx.trip.update({ where: { id: trip.id }, data: { ...data, version: { increment: 1 } } });
+    else await tx.trip.create({ data: { ...data, programmeId: id, createdById: by } });
+  }
+  if (changed.includes("over")) await tx.programme.update({ where: { id }, data: { overAt: is.over, overVia: is.over && d.via } });
+  const settle = (kinds: SentKind[], type: string, at: Date) => settleAlerts(tx, { programmeId: id }, kinds, d, { type, facts: { markedAt: at.toISOString() } });
+  if (is.over) await settle(["overYet"], "left", is.over);
+  if (is.arrived) await settle(["leftYet", "arrivedYet"], "arrived", is.arrived);
+  else if (is.left) await settle(["leftYet"], "left", is.left);
+  // What was taken back is asked again.
+  if (was.over && !is.over) await askAgain(tx, p, "overYet", now);
+  if (was.arrived && !is.arrived) await askAgain(tx, p, "arrivedYet", now);
+  if (was.left && !is.left && !is.arrived) await askAgain(tx, p, "leftYet", now);
+  const iso = (t: typeof was) => Object.fromEntries(changed.map((k) => [k, t[k]?.toISOString() ?? null]));
+  await audit(tx, d.actor, d.via, { action: "trip.times", entityType: "programme", entityId: id, summary: `${p.title}: times corrected`, before: iso(was), after: iso(is) });
+  await attendIn(tx, id, now);
+  return { ok: true, say: "timesSaved" };
+}
+
+/** Tapped late, so it is asked when it was; null when a tap means this minute. Changes nothing. */
+export async function whenAsked(id: string, step: TripStep, now = new Date()): Promise<AskWhen | null> {
+  const p = await prisma.programme.findUnique({ where: { id }, select: { startsAt: true, reachAt: true, endsAt: true, status: true, invitation: true, trip: { select: { departedAt: true, arrivedAt: true, legs: { select: { departsAt: true } } } } } });
+  if (!p || !liveProgramme(p)) return null;
+  const leaveBy = step === "left" ? ((await tripView(id, now))?.leaveBy ?? null) : null;
+  const late = lateMark(step, p.trip, { ...p, legs: p.trip?.legs }, leaveBy, now);
+  return late && { step, onTime: late.onTime && toInputDateTime(late.onTime).slice(11, 16) };
+}
+
 /** `already`: somebody marked it before; nothing was changed. */
-export async function markTripIn(tx: Tx, d: Doer, id: string, shown: TripStep, now = new Date()): Promise<ActionResult & { already?: boolean }> {
+export async function markTripIn(tx: Tx, d: Doer, id: string, shown: TripStep, now = new Date(), at?: MarkAt): Promise<ActionResult & { already?: boolean }> {
   const p = await lockedProgramme(tx, id);
   if (!p) return refuse("gone");
   if (!liveProgramme(p)) return refuse("tripNotLive");
   const trip = await tx.trip.findUnique({ where: { programmeId: id }, select: { id: true, departedAt: true, arrivedAt: true, legs: { select: { departsAt: true } } } });
   // A repeated tap (or a second phone) finds it marked already: nothing changes the second time.
   if ((shown === "left" && trip?.departedAt) || (shown === "arrived" && trip?.arrivedAt)) return { ok: true, already: true };
-  const ok = mayMark(shown, trip, { ...p, legs: trip?.legs }, now);
-  if (!ok.ok) return refuse(ok.say);
+  let when = now;
+  if (at && at !== "now") {
+    const given = at === "due" ? dueAt(p) : momentOf(at, dueAt(p), now);
+    if (!given || given > now) return refuse("timeFuture");
+    const bad = wrongTimes({ left: shown === "left" ? given : (trip?.departedAt ?? null), arrived: shown === "left" ? (trip?.arrivedAt ?? null) : given, over: p.overAt }, p, trip?.legs);
+    if (bad) return refuse(bad);
+    when = given;
+  } else {
+    const ok = mayMark(shown, trip, { ...p, legs: trip?.legs }, now);
+    if (!ok.ok) return refuse(ok.say);
+  }
   const by = loginId(d);
+  const said = { type: shown, facts: { markedAt: when.toISOString() } };
   if (shown === "left") {
-    const mark = { departedAt: now, departedById: by, departedByPersonId: personId(d), departedVia: d.via, updatedById: by };
+    const mark = { departedAt: when, departedById: by, departedByPersonId: personId(d), departedVia: d.via, updatedById: by };
     if (trip) await tx.trip.update({ where: { id: trip.id }, data: { ...mark, version: { increment: 1 } } });
     else await tx.trip.create({ data: { ...mark, programmeId: id, createdById: by } });
-    await settleAlerts(tx, { programmeId: id }, ["leftYet"], d, { type: "left" });
+    await settleAlerts(tx, { programmeId: id }, ["leftYet"], d, said);
   } else {
-    await tx.trip.update({ where: { id: trip!.id }, data: { arrivedAt: now, arrivedById: by, arrivedByPersonId: personId(d), arrivedVia: d.via, updatedById: by, version: { increment: 1 } } });
+    const mark = { arrivedAt: when, arrivedById: by, arrivedByPersonId: personId(d), arrivedVia: d.via, updatedById: by };
+    if (trip) await tx.trip.update({ where: { id: trip.id }, data: { ...mark, version: { increment: 1 } } });
+    else await tx.trip.create({ data: { ...mark, programmeId: id, createdById: by } });
+    await settleAlerts(tx, { programmeId: id }, ["leftYet", "arrivedYet"], d, said);
   }
   await audit(tx, d.actor, d.via, {
     action: shown === "left" ? "trip.left" : "trip.arrived",
     entityType: "programme",
     entityId: id,
     summary: `${p.title}: ${shown === "left" ? "left" : "arrived"}`,
-    after: { at: now.toISOString() },
+    after: { at: when.toISOString() },
   });
+  await attendIn(tx, id, now);
   return { ok: true, say: shown === "left" ? "leftSaved" : "arrivedSaved" };
 }

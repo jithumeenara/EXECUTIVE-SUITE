@@ -5,7 +5,7 @@ import { z } from "zod";
 import { fyEnd, fyLabel, fyOf, fyStart } from "@/lib/fund-sums";
 import { addDaysKey, parseDateKey } from "@/lib/time";
 
-export const REPORTS = ["day", "programmes", "funds", "answers"] as const;
+export const REPORTS = ["day", "programmes", "ontime", "funds", "answers"] as const;
 export type ReportKind = (typeof REPORTS)[number];
 export const PERIODS = ["month", "year", "term"] as const;
 export type PeriodKind = (typeof PERIODS)[number];
@@ -25,7 +25,7 @@ const FIELDS = {
 } as const;
 
 export interface ReportQuery {
-  /** Which report to show in full; none = the list of four. */
+  /** Which report to show in full; none = the list. */
   r: ReportKind | null;
   p: PeriodKind;
   /** A day inside the month or year asked for. */

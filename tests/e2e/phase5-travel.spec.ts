@@ -119,6 +119,8 @@ test("travel: leave time, the sheet, own minutes, clash, busy driver, left and a
   await page.getByRole("button", { name: "Marked by mistake? Undo" }).click();
   await expect(page.getByRole("button", { name: "Left", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Left", exact: true }).click();
+  // Saved first ("Arrived" stands there before leaving too), then the time is put back.
+  await expect(travel.locator("b").first()).toContainText("Left at");
   await expect(page.getByRole("button", { name: /^Arrived/ })).toBeVisible();
   await row(`UPDATE "trips" SET "departedAt" = now() - interval '20 minutes' WHERE "programmeId" = $1::uuid`, [todayId]);
   await page.reload();

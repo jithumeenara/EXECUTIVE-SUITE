@@ -4,6 +4,7 @@ import { Suspense } from "react";
 import { getLocale } from "@/i18n/server";
 import { getCurrentUser } from "@/lib/authz";
 import { prisma } from "@/lib/db";
+import { getMember, isMemberLogin, memberPhotoUrl } from "@/server/member";
 import { whereNow } from "@/server/where";
 import { MeMenu } from "./me-menu";
 import { WhereNow } from "./where-now";
@@ -25,8 +26,9 @@ export function WhereSlot() {
 async function Me() {
   const user = await getCurrentUser();
   if (!user) return null;
+  if (await isMemberLogin(user.id)) return <MeMenu member name={user.name} photo={memberPhotoUrl(await getMember())} />;
   const p = await prisma.user.findUnique({ where: { id: user.id }, select: { photoKey: true, photoAt: true } });
-  return <MeMenu name={user.name} photo={p?.photoKey ? `/api/my-photo?v=${p.photoAt?.getTime() ?? 0}` : null} />;
+  return <MeMenu member={false} name={user.name} photo={p?.photoKey ? `/api/my-photo?v=${p.photoAt?.getTime() ?? 0}` : null} />;
 }
 
 async function Slot() {

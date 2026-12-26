@@ -15,11 +15,13 @@ import {
   type FundLine,
   type FundReport,
   type FundsReportData,
+  type OnTimeReportData,
   type ProgrammeListLine,
   type ProgrammeRow,
   type ProgrammesReportData,
   type ShownStatus,
 } from "@/lib/report-data";
+import { onTimeOf } from "@/lib/on-time";
 import { answerStats, bucketOf, countable, isPrivateAlert, programmeStats, PRIVATE_KIND } from "@/lib/report-stats";
 import { istDateKey, istDayRange, toInputDateTime } from "@/lib/time";
 
@@ -154,6 +156,29 @@ export async function programmesReport(period: Pick<Period, "from" | "to">, now:
     bucket: bucketOf(p, now),
   }));
   return { stats: programmeStats(kept, now), list, notListed: Math.max(0, counted.length - list.length), capped };
+}
+
+// ---- On time: at how many places, at how many not ----
+
+/** Programmes they went to: marked attended, or with a time of arrival; private ones are never counted. */
+export async function arrivals(period: Pick<Period, "from" | "to">, now: Date) {
+  const end = istDayRange(period.to).end;
+  const rows = await prisma.programme.findMany({
+    where: { ...NOT_PRIVATE, startsAt: { gte: istDayRange(period.from).start, lt: end < now ? end : now }, AND: [SCHEDULED, { OR: [{ status: "attended" }, { status: "planned", trip: { arrivedAt: { not: null } } }] }] },
+    orderBy: { startsAt: "desc" },
+    take: PROGRAMMES_COUNTED,
+    select: { id: true, title: true, kind: true, startsAt: true, reachAt: true, place: { select: { name: true } }, trip: { select: { arrivedAt: true } } },
+  });
+  return onTimeOf(rows.map((r) => ({ id: r.id, title: r.title, kind: r.kind, place: r.place?.name ?? null, startsAt: r.startsAt, reachAt: r.reachAt, arrivedAt: r.trip?.arrivedAt ?? null })));
+}
+
+export async function onTimeReport(period: Pick<Period, "from" | "to">, now: Date): Promise<OnTimeReportData> {
+  const { rows, ...counts } = await arrivals(period, now);
+  return {
+    ...counts,
+    list: rows.slice(0, LIST_MAX).map((r) => ({ day: istDateKey(r.due), due: hm(r.due), arrived: r.arrivedAt ? hm(r.arrivedAt) : null, title: r.title, place: r.place, late: r.late, state: r.state })),
+    notListed: Math.max(0, rows.length - LIST_MAX),
+  };
 }
 
 // ---- Funds (the same sums as the fund page and the profile; nothing is added up here) ----

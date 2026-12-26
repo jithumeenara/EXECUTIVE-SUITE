@@ -6,6 +6,7 @@ import { dueAt } from "@/lib/programme-rules";
 import { startOf } from "@/server/stays";
 import { visitedOn } from "@/server/visits";
 import { prisma } from "@/lib/db";
+import { MOVE_OFFICERS, officerNames } from "@/lib/officers";
 import { istDayRange } from "@/lib/time";
 import { haversineKm, type Point } from "@/lib/travel-estimate";
 import { getSetting } from "@/server/system-settings";
@@ -58,7 +59,7 @@ async function near(ways: readonly (readonly Point[])[], s: WaySettings, limit: 
     },
     select: {
       id: true, name: true, place: true, latitude: true, longitude: true, sanctioned: true, spent: true,
-      moves: { orderBy: [{ onDay: "desc" }, { createdAt: "desc" }], take: 1, select: { stage: { select: { name: true, mark: true } }, officer: { select: { name: true } } } },
+      moves: { orderBy: [{ onDay: "desc" }, { createdAt: "desc" }], take: 1, select: { stage: { select: { name: true, mark: true } }, ...MOVE_OFFICERS } },
     },
     orderBy: { createdAt: "desc" },
     take: 2000,
@@ -77,7 +78,7 @@ async function near(ways: readonly (readonly Point[])[], s: WaySettings, limit: 
     works: all.slice(0, limit).map((f) => {
       const w = byId.get(f.id)!;
       const m = w.moves[0];
-      return { id: w.id, name: w.name, place: w.place, km: f.distanceKm, approx: f.approx, amount: Number(w.sanctioned), spent: Number(w.spent), stage: m?.stage.name ?? null, officer: m?.officer?.name ?? null };
+      return { id: w.id, name: w.name, place: w.place, km: f.distanceKm, approx: f.approx, amount: Number(w.sanctioned), spent: Number(w.spent), stage: m?.stage.name ?? null, officer: m ? officerNames(m) : null };
     }),
     more: Math.max(0, all.length - limit),
   };

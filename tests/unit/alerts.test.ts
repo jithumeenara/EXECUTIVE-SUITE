@@ -3,8 +3,8 @@ import { ALERT_KEYS, AUDIENCES, recipientsFor } from "@/lib/alerts";
 
 // The ten alerts and who gets them by default (REBUILD.md section 7).
 describe("alert recipients", () => {
-  it("has the nine alerts of the brief in their order, task done and the day's schedule", () => {
-    expect([...ALERT_KEYS]).toEqual(["fileStuck", "fileStill", "lastDate", "fundUsed", "yearEnd", "workDone", "weekly", "onTheWay", "leftYet", "taskDone", "daySheet"]);
+  it("has the alerts of the brief in their order, arrived and left from there, task done, the day's schedule and papers", () => {
+    expect([...ALERT_KEYS]).toEqual(["fileStuck", "fileStill", "lastDate", "fundUsed", "yearEnd", "workDone", "weekly", "onTheWay", "leftYet", "arrivedYet", "overYet", "taskDone", "daySheet", "paperEnds", "runningLate"]);
   });
 
   it("has four switches", () => {
@@ -21,8 +21,8 @@ describe("alert recipients", () => {
     expect(recipientsFor("lastDate")).toEqual({ executive: false, pa: true, along: false, driver: false });
   });
 
-  it("sends 'Left yet?' to all four by default", () => {
-    expect(recipientsFor("leftYet")).toEqual({ executive: true, pa: true, along: true, driver: true });
+  it("sends 'Left yet?', 'Arrived?' and 'Left from there?' to all four by default", () => {
+    for (const k of ["leftYet", "arrivedYet", "overYet"] as const) expect(recipientsFor(k)).toEqual({ executive: true, pa: true, along: true, driver: true });
   });
 
   it("uses what the Global Admin saved over the default", () => {

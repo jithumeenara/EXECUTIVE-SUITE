@@ -1,5 +1,7 @@
 import "server-only";
 import type { Prisma } from "@/generated/prisma/client";
+import { spanOf, type Span } from "@/lib/day-progress";
+import { isSitting } from "@/lib/kinds";
 import { prisma } from "@/lib/db";
 import { FIELD, openField } from "@/lib/field-crypto";
 import { onSchedule, shownStatus, dueAt, nextByDue } from "@/lib/programme-rules";
@@ -20,6 +22,10 @@ export interface ProgrammeCard {
   start: string;
   /** The time asked for by the organisers; null = at the start. */
   reach: string | null;
+  /** The end of a sitting; null for every other programme: nobody typed one. */
+  until: string | null;
+  /** From when to when it takes the member up, for the day's line. */
+  span: Span;
   place: string | null;
   status: Status;
   stored: string;
@@ -37,6 +43,8 @@ const cardSelect = {
   startsAt: true,
   reachAt: true,
   endsAt: true,
+  overAt: true,
+  trip: { select: { arrivedAt: true } },
   status: true,
   invitation: true,
   invitedBy: true,
@@ -52,6 +60,8 @@ type CardRow = {
   startsAt: Date;
   reachAt: Date | null;
   endsAt: Date;
+  overAt: Date | null;
+  trip: { arrivedAt: Date | null } | null;
   status: string;
   invitation: string | null;
   invitedBy: string | null;
@@ -68,6 +78,8 @@ export function toCard(r: CardRow, now: Date): ProgrammeCard {
     date: istDateKey(r.startsAt),
     start: hm(r.startsAt),
     reach: r.reachAt ? hm(r.reachAt) : null,
+    until: isSitting(r.kind) ? hm(r.endsAt) : null,
+    span: spanOf(r),
     place: r.place?.name ?? null,
     status: shownStatus(r, now),
     stored: r.status,
@@ -162,6 +174,8 @@ export async function openInvitations(now: Date): Promise<InvitationCard[]> {
 export interface ProgrammeFull extends ProgrammeCard {
   description: string | null;
   contactName: string | null;
+  /** The member's own messages wait until it is over. */
+  quiet: boolean;
   contactPhone: string | null;
   latitude: number | null;
   longitude: number | null;
@@ -170,7 +184,7 @@ export interface ProgrammeFull extends ProgrammeCard {
   movedFrom: { id: string; date: string } | null;
   movedToId: string | null;
   files: { id: string; fileName: string; contentType: string; sizeBytes: number }[];
-  todos: { id: string; text: string; dueOn: string | null; done: boolean; work: TodoWork | null }[];
+  todos: { id: string; text: string; dueOn: string | null; done: boolean; outcome: string | null; note: string | null; closedOn: string | null; work: TodoWork | null }[];
   last: { byId: string | null; name: string | null; at: Date } | null;
   onSchedule: boolean;
   clashes: (string | null)[];
@@ -184,13 +198,14 @@ export async function programmeFull(id: string, now: Date): Promise<ProgrammeFul
       placeId: true,
       description: true,
       contactName: true,
+      quiet: true,
       contactPhoneSealed: true,
       declineReply: true,
       place: { select: { name: true, latitude: true, longitude: true, link: true } },
       postponedFrom: { select: { id: true, startsAt: true } },
       postponedTo: { select: { id: true, startsAt: true } },
       files: { select: { id: true, fileName: true, contentType: true, sizeBytes: true }, orderBy: { createdAt: "asc" } },
-      todos: { select: { id: true, text: true, dueOn: true, doneAt: true, work: todoWork }, orderBy: [{ doneAt: { sort: "asc", nulls: "first" } }, { createdAt: "asc" }] },
+      todos: { select: { id: true, text: true, dueOn: true, doneAt: true, outcome: true, outcomeNote: true, work: todoWork }, orderBy: [{ doneAt: { sort: "asc", nulls: "first" } }, { createdAt: "asc" }] },
     },
   });
   if (!p) return null;
@@ -199,6 +214,7 @@ export async function programmeFull(id: string, now: Date): Promise<ProgrammeFul
     ...toCard(p, now),
     description: p.description,
     contactName: p.contactName,
+    quiet: p.quiet,
     contactPhone: openField(p.contactPhoneSealed, FIELD.programmeContactPhone),
     latitude: p.place?.latitude ?? null,
     longitude: p.place?.longitude ?? null,
@@ -207,7 +223,7 @@ export async function programmeFull(id: string, now: Date): Promise<ProgrammeFul
     movedFrom: p.postponedFrom ? { id: p.postponedFrom.id, date: istDateKey(p.postponedFrom.startsAt) } : null,
     movedToId: p.postponedTo?.id ?? null,
     files: p.files,
-    todos: p.todos.map((t) => ({ id: t.id, text: t.text, dueOn: t.dueOn ? t.dueOn.toISOString().slice(0, 10) : null, done: t.doneAt !== null, work: toTodoWork(t.work) })),
+    todos: p.todos.map((t) => ({ id: t.id, text: t.text, dueOn: t.dueOn ? t.dueOn.toISOString().slice(0, 10) : null, done: t.doneAt !== null, ...closing(t), work: toTodoWork(t.work) })),
     last: last ? { byId: last.actorId, name: last.actorName, at: last.createdAt } : null,
     onSchedule: onSchedule(p),
     clashes: p.invitation === "open" ? await clashTitles(prisma, { id: p.id, title: p.title, startsAt: p.startsAt, reachAt: p.reachAt, endsAt: p.endsAt, placeId: p.placeId }) : [],
@@ -231,10 +247,16 @@ export interface TodoRow {
   text: string;
   dueOn: string | null;
   done: boolean;
+  /** How it ended: "work", "done" or "cannot"; its words, and the day. */
+  outcome: string | null;
+  note: string | null;
+  closedOn: string | null;
   /** Where it was promised. */
   programme: { id: string; title: string; kind: string; date: string } | null;
   work: TodoWork | null;
 }
+
+const closing = (t: { outcome: string | null; outcomeNote: string | null; doneAt: Date | null }) => ({ outcome: t.outcome, note: t.outcomeNote, closedOn: t.doneAt ? istDateKey(t.doneAt) : null });
 
 /** The work made from a promise, and how far its file is. */
 export interface TodoWork {
@@ -250,12 +272,13 @@ const todoWork = { select: { id: true, name: true, removedAt: true, moves: { ord
 const toTodoWork = (w: WorkRow): TodoWork | null =>
   !w || w.removedAt ? null : { id: w.id, name: w.name, stage: w.moves[0]?.stage.name ?? null, since: w.moves[0]?.onDay.toISOString().slice(0, 10) ?? null, finished: w.moves[0]?.stage.mark === "finished" || w.moves[0]?.stage.mark === "billPassed" };
 
-const todoSelect = { id: true, text: true, dueOn: true, doneAt: true, programme: { select: { id: true, title: true, kind: true, startsAt: true } }, work: todoWork } as const;
-const toTodo = (t: { id: string; text: string; dueOn: Date | null; doneAt: Date | null; programme: { id: string; title: string; kind: string; startsAt: Date } | null; work: WorkRow }): TodoRow => ({
+const todoSelect = { id: true, text: true, dueOn: true, doneAt: true, outcome: true, outcomeNote: true, programme: { select: { id: true, title: true, kind: true, startsAt: true } }, work: todoWork } as const;
+const toTodo = (t: { id: string; text: string; dueOn: Date | null; doneAt: Date | null; outcome: string | null; outcomeNote: string | null; programme: { id: string; title: string; kind: string; startsAt: Date } | null; work: WorkRow }): TodoRow => ({
   id: t.id,
   text: t.text,
   dueOn: t.dueOn ? t.dueOn.toISOString().slice(0, 10) : null,
   done: t.doneAt !== null,
+  ...closing(t),
   programme: t.programme ? { id: t.programme.id, title: t.programme.title, kind: t.programme.kind, date: istDateKey(t.programme.startsAt) } : null,
   work: toTodoWork(t.work),
 });

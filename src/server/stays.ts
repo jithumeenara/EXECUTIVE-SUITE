@@ -3,6 +3,7 @@ import { prisma } from "@/lib/db";
 import { showsDelhi } from "@/lib/term";
 import { addDaysKey } from "@/lib/time";
 import { getMember } from "@/server/member";
+import { sittingDays } from "@/server/parliament";
 import { baseRegion } from "@/server/where";
 import { isBaseKind, isStayKind, nightBefore, type BaseKind, type StayKind } from "@/lib/stay-rules";
 
@@ -75,10 +76,10 @@ export interface StayView {
 
 /** Where the night `night` is spent; null before the member is filled in. */
 export async function stayOf(night: string): Promise<StayView | null> {
-  const [bases, sitting, row] = await Promise.all([getBases(), prisma.delhiDay.findUnique({ where: { day: new Date(`${addDaysKey(night, 1)}T00:00:00Z`) }, select: { day: true } }), prisma.nightStay.findUnique({ where: { night: new Date(`${night}T00:00:00Z`) }, include: { place } })]);
+  const [bases, sitting, row] = await Promise.all([getBases(), sittingDays(prisma, addDaysKey(night, 1)), prisma.nightStay.findUnique({ where: { night: new Date(`${night}T00:00:00Z`) }, include: { place } })]);
   if (!bases) return null;
   // The night before a Parliament day is spent in Delhi, unless somebody says otherwise.
-  const there = !row && sitting ? await delhiBase(bases) : null;
+  const there = !row && sitting.size ? await delhiBase(bases) : null;
   const usual = there ? { kind: there.kind, base: there } : bases.usual;
   const kind: StayKind = row && isStayKind(row.kind) ? row.kind : usual.kind;
   const base = kind === "away" ? null : row ? baseOf(bases, kind, row.baseId) : usual.base;

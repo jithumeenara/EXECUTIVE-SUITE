@@ -18,6 +18,7 @@ import { prisma } from "@/lib/db";
 import { CallLink } from "@/components/ui/contact";
 import { FIELD, openField } from "@/lib/field-crypto";
 import { amountForInput } from "@/lib/fund-input";
+import { officersOf } from "@/lib/officers";
 import { fyLabel, rupees } from "@/lib/fund-sums";
 import { stagesAhead } from "@/lib/stage-list";
 import { showsDelhi } from "@/lib/term";
@@ -29,6 +30,9 @@ import { stageData } from "@/server/works";
 import { submitWorkFile } from "../actions";
 import { AddDaysSheet, FileMovedSheet, RemoveWorkSheet, StagePlanner } from "../work-parts";
 import "@/app/fund.css";
+
+const OFFICER = { id: true, name: true, designation: true, office: true, phoneSealed: true } as const;
+const officerLabel = (o: { name: string; designation: string | null }) => (o.designation ? `${o.name} (${o.designation})` : o.name);
 
 // A work (fund-05, fund-06): name, status, amount, spent, place; a tinted box with who holds the
 // file now and for how many days (വിളിക്കുക, ദിവസം കൂട്ടുക, മാപ്പ്); the timeline of moves and the
@@ -63,6 +67,7 @@ export default signedIn(async function WorkPage({ params, searchParams, user }: 
         responsible: { select: { name: true } },
         todos: { orderBy: { createdAt: "asc" }, take: 5, select: { id: true, text: true, programme: { select: { id: true, title: true, kind: true, startsAt: true } } } },
         category: { select: { id: true, name: true } },
+        officers: { orderBy: { position: "asc" }, select: { stageId: true, officer: { select: { id: true, name: true, designation: true, active: true } } } },
         moves: {
           orderBy: [{ onDay: "asc" }, { createdAt: "asc" }],
           select: {
@@ -73,7 +78,8 @@ export default signedIn(async function WorkPage({ params, searchParams, user }: 
             byId: true,
             byName: true,
             stage: { select: { id: true, name: true, alertDays: true, mark: true, position: true } },
-            officer: { select: { id: true, name: true, designation: true, office: true, phoneSealed: true } },
+            officer: { select: OFFICER },
+            officers: { orderBy: { position: "asc" }, select: { officer: { select: OFFICER } } },
             extensions: { select: { days: true } },
           },
         },
@@ -91,12 +97,13 @@ export default signedIn(async function WorkPage({ params, searchParams, user }: 
   const cur = work.moves.find((m) => m.id === hold?.move.id) ?? null;
   const status = workStatus(hold);
   const closed = isClosed(hold?.move ?? null);
-  const phone = cur?.officer ? openField(cur.officer.phoneSealed, FIELD.officerPhone) : null;
+  const holders = (cur ? officersOf(cur) : []).map((o) => ({ ...o, phone: openField(o.phoneSealed, FIELD.officerPhone) }));
   const map = work.latitude !== null && work.longitude !== null ? `https://www.google.com/maps/search/?api=1&query=${work.latitude},${work.longitude}` : null;
   // Stages still to come: the work's own list after the current stage, not visited yet.
   const curPos = cur?.stage.position ?? -1;
   const visited = new Set(work.moves.map((m) => m.stage.id));
   const ahead = stagesAhead(d.list, cur?.stage.id ?? null, visited, curPos, new Set(d.plan.filter((p) => p.mode === "added").map((p) => p.stageId)));
+  const officersAt = (stageId: string) => work.officers.filter((o) => o.stageId === stageId && o.officer.active).map((o) => o.officer);
   const planOf = new Map(d.plan.map((p) => [p.stageId, p]));
   const dayKeyOf = (x: Date | null | undefined) => (x ? x.toISOString().slice(0, 10) : "");
   const planStage = (s: { id: string; name: string; mark: string | null }, canSkip: boolean) => {
@@ -110,6 +117,8 @@ export default signedIn(async function WorkPage({ params, searchParams, user }: 
       expectedText: on ? fmt(late ? w.pastShort : w.expectedShort, { date: dmy(on) }) : "",
       amount: amountForInput(p?.amount ?? null),
       amountText: p?.amount != null ? rupees(Number(p.amount)) : "",
+      officerIds: officersAt(s.id).map((o) => o.id),
+      officerText: officersAt(s.id).map(officerLabel).join(", "),
       past: late,
       canSkip,
     };
@@ -130,8 +139,9 @@ export default signedIn(async function WorkPage({ params, searchParams, user }: 
   // The file's stage choices: the work's list, and the stage it is at when that is not in it.
   const moveStages = [...d.list.map((s) => ({ id: s.id, name: s.name }))];
   if (cur && !moveStages.some((s) => s.id === cur.stage.id) && d.active.some((s) => s.id === cur.stage.id)) moveStages.push({ id: cur.stage.id, name: cur.stage.name });
+  const plannedOfficers: Record<string, string[]> = {};
+  for (const s of moveStages) if (officersAt(s.id).length) plannedOfficers[s.id] = officersAt(s.id).map((o) => o.id);
   const nextStage = ahead[0]?.id ?? cur?.stage.id ?? moveStages[0]?.id ?? "";
-  const officerLabel = (o: { name: string; designation: string | null }) => (o.designation ? `${o.name} (${o.designation})` : o.name);
   const stateWord = !hold ? w.states.none : closed ? w.states.closed : w.states[hold.state];
   const kicker = hold ? (hold.days === 1 ? w.fileNowOne : fmt(w.fileNow, { n: hold.days })) : "";
   const limitText = hold ? (hold.days > hold.limit ? fmt(w.limitCrossed, { n: hold.limit }) : fmt(w.limitLeft, { n: hold.days, m: hold.limit })) : "";
@@ -147,6 +157,7 @@ export default signedIn(async function WorkPage({ params, searchParams, user }: 
             done={donePlans}
             addable={addable}
             skipped={skipped}
+            officers={officers.map((o) => ({ id: o.id, name: officerLabel(o) }))}
             plannedText={plannedText}
             overText={overText}
             past={work.moves.map((m) => {
@@ -162,7 +173,7 @@ export default signedIn(async function WorkPage({ params, searchParams, user }: 
                   <i className="nd" aria-hidden="true" />
                   <div className="cd">
                     <b>{m.stage.name}</b>
-                    <small>{[m.officer ? officerLabel(m.officer) : null, m.note, added ? fmt(w.added, { n: added }) : null, m.byName ? fmt(w.by, { name: shown(m.byId, m.byName) ?? "" }) : null].filter(Boolean).join(" · ") || "–"}</small>
+                    <small>{[officersOf(m).map(officerLabel).join(", "), m.note, added ? fmt(w.added, { n: added }) : null, m.byName ? fmt(w.by, { name: shown(m.byId, m.byName) ?? "" }) : null].filter(Boolean).join(" · ") || "–"}</small>
                   </div>
                 </div>
               );
@@ -311,15 +322,17 @@ export default signedIn(async function WorkPage({ params, searchParams, user }: 
           {hold && hold.state !== "done" && cur ? (
             <div className={`work-hold ${statusClass(status)}`}>
               <small>{kicker}</small>
-              <b>{cur.officer ? officerLabel(cur.officer) : cur.stage.name}</b>
-              <p>{[cur.officer?.office, cur.officer ? cur.stage.name : null, limitText].filter(Boolean).join(" · ")}</p>
+              {holders.length ? holders.map((o) => <b key={o.id}>{officerLabel(o)}</b>) : <b>{cur.stage.name}</b>}
+              <p>{[...new Set(holders.map((o) => o.office)), holders.length ? cur.stage.name : null, limitText].filter(Boolean).join(" · ")}</p>
               {inElection(today, election) ? <p>{w.electionDays}</p> : null}
               <div className="work-acts">
-                {phone ? (
-                  <CallLink phone={phone} className="">
-                    {w.call}
-                  </CallLink>
-                ) : null}
+                {holders.map((o) =>
+                  o.phone ? (
+                    <CallLink key={o.id} phone={o.phone} className="">
+                      {holders.length > 1 ? `${w.call}: ${o.name}` : w.call}
+                    </CallLink>
+                  ) : null,
+                )}
                 <AddDaysSheet workId={work.id} moveId={cur.id} shown={hold.move.added} />
                 {map ? (
                   <a href={map} target="_blank" rel="noopener noreferrer">
@@ -347,7 +360,8 @@ export default signedIn(async function WorkPage({ params, searchParams, user }: 
             stages={moveStages}
             officers={officers.map((o) => ({ id: o.id, name: officerLabel(o) }))}
             stageId={nextStage}
-            officerId={cur?.officer?.id ?? ""}
+            officerIds={holders.map((o) => o.id)}
+            planned={plannedOfficers}
             today={today}
             minDay={lastDay}
             spent={rupees(Number(work.spent))}

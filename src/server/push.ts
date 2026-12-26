@@ -2,10 +2,11 @@ import "server-only";
 import { createHash } from "node:crypto";
 import { request as httpsRequest } from "node:https";
 import { alertWords } from "@/i18n/alert-messages";
-import { PUSHED, type SentKind } from "@/lib/alerts";
+import { NOW_OR_NEVER, PUSHED, type SentKind } from "@/lib/alerts";
 import { prisma } from "@/lib/db";
 import { FIELD, openField, sealField } from "@/lib/field-crypto";
 import { heldUntil } from "@/lib/quiet-hours";
+import { memberInSitting } from "@/server/parliament";
 import { sealSecret } from "@/lib/secret-box";
 import { encryptPayload, newVapidKeys, pushHostAllowed, vapidAuthorization, type BrowserKeys, type VapidKeys } from "@/lib/web-push";
 import { appUrl } from "@/server/alert-send";
@@ -104,11 +105,13 @@ export async function pushTo(b: StoredBrowser, message: { title: string; url: st
 export async function pushAlerts(now = new Date()): Promise<number> {
   const rows = await prisma.alertDelivery.findMany({
     where: { pushedAt: null, pushTries: { lt: MAX_TRIES }, sendFrom: { lte: now }, user: { active: true, pushBrowsers: { some: {} } }, alert: { state: "open", kind: { in: [...PUSHED] }, sendFrom: { lte: now }, expiresAt: { gt: now } } },
-    select: { id: true, pushTries: true, createdAt: true, alert: { select: { id: true, kind: true } }, user: { select: { locale: true, quietFrom: true, quietUntil: true, pushBrowsers: { select: { id: true, sealed: true } } } } },
+    select: { id: true, pushTries: true, createdAt: true, alert: { select: { id: true, kind: true } }, user: { select: { alertLabel: true, locale: true, quietFrom: true, quietUntil: true, pushBrowsers: { select: { id: true, sealed: true } } } } },
     orderBy: { sendFrom: "asc" },
     take: 100,
   });
-  const due = rows.filter((r) => r.alert.kind === "leftYet" || !heldUntil(now, r.user));
+  // In the house with the messages off: those to the member wait until the sitting is over.
+  const sitting = rows.some((r) => r.user?.alertLabel === "executive") && (await memberInSitting(prisma, now));
+  const due = rows.filter((r) => !(sitting && r.user?.alertLabel === "executive") && (NOW_OR_NEVER.has(r.alert.kind) || !heldUntil(now, r.user)));
   if (!due.length) return 0;
   const keys = await vapidKeys();
   let sent = 0;
@@ -118,8 +121,8 @@ export async function pushAlerts(now = new Date()): Promise<number> {
     // Claimed first; a failed try is given back below.
     const { count } = await prisma.alertDelivery.updateMany({ where: { id: r.id, pushedAt: null, pushTries: r.pushTries }, data: { pushedAt: new Date(), pushTries: { increment: 1 } } });
     if (!count) continue;
-    const urgent = r.alert.kind === "leftYet";
-    const title = alertWords(r.user!.locale === "en" ? "en" : "ml").push[r.alert.kind as Extract<SentKind, "fileStuck" | "lastDate" | "leftYet">];
+    const urgent = NOW_OR_NEVER.has(r.alert.kind);
+    const title = alertWords(r.user!.locale === "en" ? "en" : "ml").push[r.alert.kind as Extract<SentKind, "fileStuck" | "lastDate" | "leftYet" | "arrivedYet" | "overYet" | "runningLate">];
     let any = false;
     let waits = false;
     for (const b of r.user!.pushBrowsers) {

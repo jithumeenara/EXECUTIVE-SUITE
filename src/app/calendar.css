@@ -227,6 +227,19 @@
     height: 24px;
     flex: none;
   }
+  .sitting-title {
+    text-align: left;
+    margin-bottom: 14px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .sitting-title .pic {
+    width: 30px;
+    height: 30px;
+    flex: none;
+    color: var(--delI);
+  }
   .cal-legend {
     display: flex;
     flex-wrap: wrap;

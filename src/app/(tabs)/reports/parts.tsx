@@ -4,11 +4,12 @@ import { StatusDot, type Status } from "@/components/ui/status";
 import type { Dictionary } from "@/i18n/dictionaries/en";
 import { clockWords, dmy, fmt } from "@/i18n/format";
 import { rupees } from "@/lib/fund-sums";
-import type { AnswerStats, Bucket, DaySheetData, FundLine, FundsReportData, ProgrammesReportData } from "@/lib/report-data";
+import type { AnswerStats, Bucket, DaySheetData, FundLine, FundsReportData, OnTimeReportData, ProgrammesReportData } from "@/lib/report-data";
 import { dayBucket } from "@/lib/report-stats";
-import { minutesWords } from "@/lib/report-sheets";
+import { GRACE_MIN } from "@/lib/on-time";
+import { lateWords, minutesWords } from "@/lib/report-sheets";
 
-// The four reports as they show on screen and print: rows, never wide tables, so they read on a
+// The reports as they show on screen and print: rows, never wide tables, so they read on a
 // 360 px phone. The same markup is printed (report.css hides the menu and the buttons).
 
 const STATUS_OF: Record<Bucket, Status> = { attended: "done", upcoming: "next", unmarked: "ask", missed: "no", cancelled: "no", postponed: "put" };
@@ -186,6 +187,45 @@ export function ProgrammesView({ r, t, cap }: { r: ProgrammesReportData; t: Dict
               {kind(p.kind)}
               {p.place ? ` · ${p.place}` : ""}
             </small>
+          </li>
+        ))}
+      </ol>
+      {r.notListed > 0 ? <p className="note">{fmt(w.notListed, { n: r.notListed })}</p> : null}
+    </>
+  );
+}
+
+// ---- On time ----
+
+const ON_TIME = { onTime: "done", late: "no", unmarked: "ask" } as const;
+
+export function OnTimeView({ r, t }: { r: OnTimeReportData; t: Dictionary }) {
+  const w = t.reports;
+  if (r.list.length === 0) return <p className="rep-empty">{w.empty}</p>;
+  return (
+    <>
+      <Rows label={w.cards.ontime.title}>
+        <Row label={w.onTimeN} value={r.onTime} strong />
+        <Row label={w.lateN} value={r.late} strong />
+        {r.averageLate === null ? null : <Row label={w.averageLate} value={minutesWords(r.averageLate, w)} />}
+        <Row label={w.unmarkedN} value={r.unmarked} />
+      </Rows>
+      <p className="note">{fmt(w.onTimeRule, { n: GRACE_MIN })}</p>
+      <H>{w.list}</H>
+      <ol className="rep-items is-tight">
+        {r.list.map((p, i) => (
+          <li key={i} className="rep-item">
+            <div className="rep-item-head">
+              <span className="rep-time">
+                {dmy(p.day).slice(0, 5)} · {fmt(w.dueAt, { time: clock(p.due) })}
+              </span>
+              <span className="rep-badge">
+                <StatusDot status={ON_TIME[p.state]} />
+                {p.late === null ? w.unmarkedN : p.state === "onTime" ? w.onTimeN : lateWords(p.late, w)}
+              </span>
+            </div>
+            <b className="rep-name">{p.title}</b>
+            <small>{[p.place, p.arrived ? fmt(w.arrivedAt, { time: clock(p.arrived) }) : null].filter(Boolean).join(" · ")}</small>
           </li>
         ))}
       </ol>

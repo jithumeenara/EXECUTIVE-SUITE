@@ -1,4 +1,5 @@
 import "@/app/profile.css";
+import { redirect } from "next/navigation";
 import { signedIn } from "@/components/page-boundary";
 import { ProfileCover } from "@/components/profile-cover";
 import { ProfileTabs } from "@/components/profile-tabs";
@@ -10,12 +11,15 @@ import { dmy, fmt } from "@/i18n/format";
 import { getDictionary } from "@/i18n/server";
 import { prisma } from "@/lib/db";
 import { istDateKey } from "@/lib/time";
+import { isMemberLogin } from "@/server/member";
 import { submitOwnPhoto } from "../actions";
 import { NameForm } from "./name-form";
 
 // The profile of the person signed in (DECISIONS 25): photo, name, user name, and the ways to their
 // own Telegram, alerts and password. Everything is read for the login of the session only.
 export default signedIn(async function MyProfilePage({ user }) {
+  // The member has one profile: the member's.
+  if (await isMemberLogin(user.id)) redirect("/profile");
   const t = await getDictionary();
   const p = t.profile;
   const me = await prisma.user.findUniqueOrThrow({ where: { id: user.id }, select: { createdAt: true, photoKey: true, photoAt: true, telegramLink: { select: { id: true } } } });

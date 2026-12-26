@@ -42,6 +42,12 @@ export const timeWords = (d: Date) => clockWords(toInputDateTime(d).slice(11, 16
 
 const date = (v: unknown) => new Date(String(v));
 
+/** "Kerala car: Insurance", or "Raju: Driving licence". */
+function paperWords(f: Facts, w: AlertWords): string {
+  const paper = f.paper === "other" && f.label ? line(f.label, 40) : w.paperEnds.papers[(f.paper ?? "other") as keyof AlertWords["paperEnds"]["papers"]];
+  return f.vehicle || f.person ? `${line(f.vehicle ?? f.person, 60)}: ${paper}` : paper;
+}
+
 /** The title: also the line in the morning message and on ഇന്ന് (plain text, not escaped). */
 export function alertTitle(kind: SentKind, f: Facts, r: Pick<Reader, "locale" | "outside">): string {
   const w = alertWords(r.locale);
@@ -62,11 +68,17 @@ export function alertTitle(kind: SentKind, f: Facts, r: Pick<Reader, "locale" | 
     case "promise":
       return plain(w.promise.title, { text: f.text });
     case "taskDone":
-      return plain(w.taskDone.title, { text: f.text });
+      return plain(f.how === "cannot" ? w.taskDone.cannotTitle : w.taskDone.title, { text: f.text });
     case "daySheet":
       return plain(w.sheet.title, { day: dayTitle(String(f.day), r.locale) });
+    case "paperEnds":
+      return plain(w.paperEnds.title, { what: paperWords(f, w), date: dmy(String(f.date)) });
     case "leftYet":
+    case "arrivedYet":
+    case "overYet":
       return plain(w.leftYet.title, { time: timeWords(date(f.startsAt)), what: f.private ? w.leftYet.private : f.title });
+    case "runningLate":
+      return plain(w.runningLate.title, { n: minutesWords(Number(f.late), w), what: f.private ? w.leftYet.private : f.title });
     case "onTheWay": {
       const works = readWayFacts(f);
       const n = works.length + Number(f.more ?? 0);
@@ -102,7 +114,7 @@ function alertBody(kind: SentKind, f: Facts, r: Reader, today: string): string {
     case "promise":
       return [say(w.promise.body, { to, text: f.text }), ...promisedAt].join("\n");
     case "taskDone":
-      return [say(w.taskDone.body, { to }), ...promisedAt, say(w.taskDone.by, { by: f.by ?? w.theOffice })].join("\n");
+      return [say(f.how === "cannot" ? w.taskDone.cannot : f.how === "work" ? w.taskDone.work : w.taskDone.body, { to }), ...(f.note ? [say(f.how === "cannot" ? w.taskDone.reason : w.taskDone.did, { note: f.note })] : []), ...promisedAt, say(w.taskDone.by, { by: f.by ?? w.theOffice })].join("\n");
     case "weekly":
       return [
         say(w.weekly.body, { to }),
@@ -114,6 +126,30 @@ function alertBody(kind: SentKind, f: Facts, r: Reader, today: string): string {
       ].join("\n");
     case "daySheet":
       return [say(w.sheet.body, { to }), "", ...sheetLines(unpackRows(f.rows), r.locale, r.outside)].join("\n");
+    case "paperEnds": {
+      const left = Math.round((Date.parse(String(f.date)) - Date.parse(today)) / 86_400_000);
+      const when = left < 0 ? w.lastDate.past : left === 0 ? w.lastDate.today : fmt(w.lastDate.left, { n: daysWords(left, w) });
+      return say(w.paperEnds.body, { to, what: paperWords(f, w), date: dmy(String(f.date)), when });
+    }
+    case "arrivedYet": {
+      const time = timeWords(date(f.startsAt));
+      return [say(w.arrivedYet.body, { to }), f.place && !(f.private && r.outside) ? say(w.leftYet.due, { place: f.place, time }) : say(w.leftYet.dueNoPlace, { time })].join("\n");
+    }
+    case "runningLate": {
+      const l = w.runningLate;
+      const time = (v: unknown) => timeWords(date(v));
+      const place = f.place && !(f.private && r.outside) ? f.place : null;
+      const words = { to, at: time(f.markAt), place, time: time(f.expected), due: time(f.startsAt) };
+      // Somebody without a login is told about their own programme only: not when a private one before
+      // it was left, nor what comes after (DECISIONS 60).
+      return [
+        r.outside && f.causePrivate ? say("{to},", { to }) : say(l[f.mark as "left" | "arrived" | "over"], words),
+        say(place ? l.there : l.thereNoPlace, words),
+        ...[0, 1].filter((i) => !r.outside && f[`then${i}`]).map((i) => say(l.then, { what: f[`thenPrivate${i}`] ? w.leftYet.private : f[`then${i}`], n: minutesWords(Number(f[`thenLate${i}`]), w) })),
+      ].join("\n");
+    }
+    case "overYet":
+      return [say(w.overYet.body, { to }), ...(f.place && !(f.private && r.outside) ? [esc(line(f.place))] : [])].join("\n");
     case "leftYet": {
       const time = timeWords(date(f.startsAt));
       const place = f.place && !(f.private && r.outside) ? f.place : null;
@@ -144,7 +180,7 @@ export type Button = { text: string; callback_data: string } | { text: string; u
 /** "a:<delivery id without dashes>:<code>"; 36 bytes and the code. */
 export const buttonData = (deliveryId: string, code: string) => `a:${deliveryId.replaceAll("-", "")}:${code}`;
 
-export type Pressed = { type: "answer"; answer: AlertAnswer } | { type: "other" } | { type: "stages" } | { type: "stage"; id8: string } | { type: "visit"; id8: string; at: string | null } | { type: "back" } | { type: "view" };
+export type Pressed = { type: "answer"; answer: AlertAnswer } | { type: "other" } | { type: "clock" } | { type: "stages" } | { type: "stage"; id8: string } | { type: "visit"; id8: string; at: string | null } | { type: "back" } | { type: "view" };
 
 /** Reads a button; null for anything that is not one of ours. */
 export function readButton(data: unknown): { deliveryId: string; pressed: Pressed } | null {
@@ -158,8 +194,15 @@ export function readButton(data: unknown): { deliveryId: string; pressed: Presse
   // A visit to a work: which one, and once a time is chosen, that time.
   if (code === "A" && value?.length === 8) return { deliveryId, pressed: { type: "visit", id8: value, at: null } };
   if (code === "Y" && value && /^[0-9a-f]{8}([01]\d|2[0-3])[0-5]\d$/.test(value)) return { deliveryId, pressed: { type: "visit", id8: value.slice(0, 8), at: `${value.slice(8, 10)}:${value.slice(10)}` } };
+  // Tapped late and asked when it was: on time (that time), or now.
+  if ((code === "E" || code === "G") && value && /^([01]\d|2[0-3])[0-5]\d$/.test(value)) return answer({ type: code === "E" ? "left" : "arrived", at: { clock: `${value.slice(0, 2)}:${value.slice(2)}` } });
   if (value) return null;
+  if (code === "W") return answer({ type: "left", at: "now" });
+  if (code === "X") return answer({ type: "arrived", at: "now" });
   if (code === "L") return answer({ type: "left" });
+  if (code === "R") return answer({ type: "arrived" });
+  if (code === "D") return answer({ type: "arrived", at: "due" });
+  if (code === "K") return { deliveryId, pressed: { type: "clock" } };
   if (code === "C") return answer({ type: "call" });
   if (code === "P") return answer({ type: "pa" });
   if (code === "N") return answer({ type: "no" });
@@ -176,6 +219,24 @@ export interface Subject {
   facts?: unknown;
 }
 
+/** The page of the vehicle or the person whose paper it is. */
+export const paperPath = (f: Facts) => (f.vehicleId ? `/settings/people/vehicle/${String(f.vehicleId)}` : f.personId ? `/settings/people/${String(f.personId)}` : "/settings/people");
+
+/** After "left": the same message lets them say when they are there, also before the time. */
+export const arrivedButton = (deliveryId: string, locale: Locale): Button[][] => [[{ text: alertWords(locale).buttons.arrived, callback_data: buttonData(deliveryId, "R") }]];
+
+/** Tapped late: on time, now, or a time of one's own. `typeAt`: the message whose question about the time may be answered. */
+export function whenButtons(deliveryId: string, step: "left" | "arrived", onTime: string | null, typeAt: string | null, locale: Locale): Button[][] {
+  const w = alertWords(locale).buttons;
+  const left = step === "left";
+  return [
+    ...(onTime ? [[{ text: fmt(left ? w.leftOnTime : w.arrivedOnTime, { time: clockWords(onTime) }), callback_data: buttonData(deliveryId, `${left ? "E" : "G"}${onTime.replace(":", "")}`) }]] : []),
+    [{ text: left ? w.leftNow : w.arrived, callback_data: buttonData(deliveryId, left ? "W" : "X") }],
+    ...(typeAt ? [[{ text: w.clock, callback_data: buttonData(typeAt, "K") }]] : []),
+    ...(left ? [[{ text: `← ${w.back}`, callback_data: buttonData(deliveryId, "B") }]] : []),
+  ];
+}
+
 /** Telegram takes https addresses only; without one there is no such button. */
 const link = (text: string, app: string, path: string): Button[] => (app.startsWith("https://") ? [{ text, url: `${app}${path}` }] : []);
 
@@ -185,7 +246,9 @@ export function alertButtons(kind: SentKind, deliveryId: string, s: Subject, r: 
   const btn = (text: string, code: string): Button => ({ text, callback_data: buttonData(deliveryId, code) });
   const go = (text: string, path: string) => (r.outside ? [] : link(text, app, path));
   const rows: Button[][] = [];
-  if (kind === "leftYet") rows.push([btn(w.buttons.left, "L")]);
+  if (kind === "leftYet" || kind === "overYet") rows.push([btn(w.buttons.left, "L"), btn(w.buttons.clock, "K")]);
+  if (kind === "arrivedYet") rows.push([...((s.facts as Facts | undefined)?.onTime ? [btn(w.buttons.onTime, "D")] : []), btn(w.buttons.arrived, "R")], [btn(w.buttons.clock, "K")]);
+  if (kind === "paperEnds") rows.push(go(w.buttons.papers, paperPath((s.facts ?? {}) as Facts)));
   if (kind === "fileStuck") rows.push([btn(w.buttons.moved, "F")]);
   if (kind === "fileStill") rows.push([btn(w.buttons.call, "C"), btn(w.buttons.pa, "P")], [btn(w.buttons.moved, "F")]);
   if (kind === "lastDate" || kind === "followUp") rows.push(go(w.buttons.work, `/fund/work/${s.workId}`));
@@ -203,6 +266,7 @@ export function alertButtons(kind: SentKind, deliveryId: string, s: Subject, r: 
     const at = (s.facts as Facts | undefined)?.programmeId;
     rows.push([...(at ? go(w.buttons.programme, `/programmes/${String(at)}`) : []), ...go(w.buttons.todo, "/todo")]);
   }
+  if (kind === "runningLate") rows.push(go(w.buttons.programme, `/programmes/${String((s.facts as Facts | undefined)?.programmeId ?? "")}`));
   if (kind === "daySheet") rows.push(go(w.buttons.day, `/calendar/${String((s.facts as Facts | undefined)?.day ?? "")}`));
   const quick = QUICK[kind];
   if (quick) {
@@ -263,12 +327,13 @@ function answerValues(a: Answered, locale: Locale) {
     name: a.name ?? w.theOffice,
     stage: a.facts.movedTo ?? "",
     n: a.unit === "minutes" ? minutesWords(n, w) : daysWords(n, w),
-    time: timeWords(a.answer === "left" ? (a.at ?? new Date()) : againAt(a)),
+    // The time they gave, else the minute it was tapped.
+    time: timeWords(a.answer === "left" || a.answer === "arrived" ? (a.facts.markedAt ? date(a.facts.markedAt) : (a.at ?? new Date())) : againAt(a)),
     date: dmy(String(a.facts.until ?? istDateKey(a.at ?? new Date()))),
   };
 }
 
-const keyOf = (a: Answered) => (a.answer === "later" ? a.unit : a.answer) as "left" | "minutes" | "days" | "moved" | "call" | "pa" | "no";
+const keyOf = (a: Answered) => (a.answer === "later" ? a.unit : a.answer) as "left" | "arrived" | "minutes" | "days" | "moved" | "call" | "pa" | "no";
 
 /** Under the message once somebody answered: who, and what. */
 export function answeredLine(a: Answered, locale: Locale): string {
@@ -280,4 +345,4 @@ export function answeredLine(a: Answered, locale: Locale): string {
 export const thanksLine = (a: Answered, locale: Locale): string => say(alertWords(locale).thanks[keyOf(a)], answerValues(a, locale));
 
 /** "Late by 15 minutes" told to the others as a message of its own. */
-export const lateLine = (a: Answered, r: Reader): string => say(alertWords(r.locale).late, { to: calledAs(r), ...answerValues(a, r.locale) });
+export const lateLine = (kind: SentKind, a: Answered, r: Reader): string => say(alertWords(r.locale)[kind === "arrivedYet" ? "lateArrive" : kind === "overYet" ? "lateOver" : "late"], { to: calledAs(r), ...answerValues(a, r.locale) });

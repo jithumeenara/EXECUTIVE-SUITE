@@ -3,6 +3,7 @@ import { cache } from "react";
 import type { Where } from "@/components/where-now";
 import type { Locale } from "@/i18n/locale";
 import { prisma } from "@/lib/db";
+import { ASSEMBLY, PARLIAMENT, SITTING_KINDS } from "@/lib/kinds";
 import { dueAt } from "@/lib/programme-rules";
 import { hasPosition } from "@/lib/on-the-way";
 import { STATE_CODES, stateName, type StateCode } from "@/lib/state-names";
@@ -15,6 +16,7 @@ import { haversineKm } from "@/lib/travel-estimate";
 import { KNOWN_HOURS, pickWhere, stateOfStop, type Maybe, type Sighting } from "@/lib/where-now";
 import { regionOf } from "@/lib/where-region";
 import { getMember } from "@/server/member";
+import { sittingDays } from "@/server/parliament";
 
 // "Where now" from what was marked, never live location: programmes attended or on now, trips left
 // and arrived, flights landed, a Delhi day marked by hand, and what somebody said with one tap.
@@ -31,6 +33,9 @@ export const placeRegion = (p: PlaceRow) => {
   return state ? { state, parliament: false } : null;
 };
 
+/** Where a programme is: one of the type Parliament is there, whatever its place says. */
+const programmeRegion = (p: { kind: string; place: PlaceRow | null }) => (p.kind === PARLIAMENT ? { state: "DL" as const, parliament: true } : p.kind === ASSEMBLY ? { state: "KL" as const, parliament: false } : p.place ? placeRegion(p.place) : null);
+
 /** The state of a home or office: its address, else the name the office gave it ("Delhi flat"). */
 export const baseRegion = (b: { label: string; place: PlaceRow }) => placeRegion(b.place) ?? placeRegion({ name: b.label, address: null, latitude: null, longitude: null });
 
@@ -44,33 +49,33 @@ async function sightings(now: Date, delhi: boolean): Promise<{ seen: Sighting[];
   const [programmes, lastSeen, mark, day] = await Promise.all([
     prisma.programme.findMany({
       where: { ...LIVE, status: { in: ["planned", "attended"] }, startsAt: { lte: new Date(now.getTime() + 4 * 86_400_000) }, endsAt: { gte: since } },
-      select: { status: true, statusAt: true, startsAt: true, reachAt: true, endsAt: true, place: PLACE, trip: { select: { departedAt: true, arrivedAt: true, legs: { select: { toText: true, arrivesAt: true } } } } },
+      select: { kind: true, status: true, statusAt: true, startsAt: true, reachAt: true, endsAt: true, place: PLACE, trip: { select: { departedAt: true, arrivedAt: true, legs: { select: { toText: true, arrivesAt: true } } } } },
       orderBy: { startsAt: "asc" },
       take: 300,
     }),
     // For "last known", however long ago.
-    prisma.programme.findFirst({ where: { ...LIVE, status: "attended", place: { isNot: null }, endsAt: { lt: since } }, select: { endsAt: true, place: PLACE }, orderBy: { endsAt: "desc" } }),
+    prisma.programme.findFirst({ where: { ...LIVE, status: "attended", place: { isNot: null }, endsAt: { lt: since } }, select: { kind: true, endsAt: true, place: PLACE }, orderBy: { endsAt: "desc" } }),
     prisma.whereMark.findFirst({ orderBy: [{ at: "desc" }, { id: "desc" }] }),
-    delhi ? prisma.delhiDay.findUnique({ where: { day: new Date(`${today}T00:00:00Z`) } }) : null,
+    delhi ? sittingDays(prisma, today) : null,
   ]);
   const seen: Sighting[] = [];
   const maybes: Maybe[] = [];
-  const at = (when: Date, p: PlaceRow) => seen.push({ at: when, region: placeRegion(p), place: p.name, latitude: p.latitude, longitude: p.longitude });
-  if (lastSeen?.place) at(lastSeen.endsAt, lastSeen.place);
-  if (day) seen.push({ at: istDayRange(today).start, region: { state: "DL", parliament: false }, place: "", byHand: true });
+  const at = (when: Date, p: { kind: string; place: PlaceRow | null }) => seen.push({ at: when, region: programmeRegion(p), place: p.place?.name ?? "", latitude: p.place?.latitude ?? null, longitude: p.place?.longitude ?? null });
+  if (lastSeen) at(lastSeen.endsAt, lastSeen);
+  if (day?.size) seen.push({ at: istDayRange(today).start, region: { state: "DL", parliament: false }, place: "", byHand: true });
   for (const p of programmes) {
     const t = p.trip;
     if (t?.departedAt) {
       for (const l of t.legs) if (l.arrivesAt <= now && l.arrivesAt >= t.departedAt) { const state = stateOfStop(l.toText); seen.push({ at: l.arrivesAt, region: state ? { state, parliament: false } : null, place: l.toText }); }
-      if (!t.arrivedAt) maybes.push({ at: t.departedAt, to: p.place ? (placeRegion(p.place)?.state ?? null) : null });
+      if (!t.arrivedAt) maybes.push({ at: t.departedAt, to: programmeRegion(p)?.state ?? null });
     }
-    if (!p.place) continue;
-    if (t?.arrivedAt) at(t.arrivedAt, p.place);
-    if (p.status === "attended") at(p.statusAt && p.statusAt < p.endsAt ? p.statusAt : p.endsAt, p.place);
-    else if (dueAt(p) <= now && now < p.endsAt) at(dueAt(p), p.place);
+    if (!p.place && !SITTING_KINDS.includes(p.kind)) continue;
+    if (t?.arrivedAt) at(t.arrivedAt, p);
+    if (p.status === "attended") at(p.statusAt && p.statusAt < p.endsAt ? p.statusAt : p.endsAt, p);
+    else if (dueAt(p) <= now && now < p.endsAt) at(dueAt(p), p);
     // Over and nobody marked it: they may be there now, so an older place is no longer sure.
     else if (p.endsAt <= now) {
-      const to = placeRegion(p.place)?.state;
+      const to = programmeRegion(p)?.state;
       if (to) maybes.push({ at: p.startsAt, to });
     }
   }
@@ -130,8 +135,8 @@ export const whereNow = cache(async (locale: Locale): Promise<Where | null> => {
   return { ...base, kind: "state", state: stateName(state, locale), code: state, near };
 });
 
-/** In which state each day (IST) of this range is spent, from the schedule. Without Delhi for a member of the assembly. */
-export async function dayStates(from: string, to: string): Promise<Map<string, DayState>> {
+/** In which state each day (IST) of this range is spent, from the schedule. `said`: also what somebody said with one tap. Without Delhi for a member of the assembly. */
+export async function dayStates(from: string, to: string, said = true): Promise<Map<string, DayState>> {
   const member = await getMember();
   if (!member) return new Map();
   const start = istDayRange(from).start;
@@ -139,19 +144,19 @@ export async function dayStates(from: string, to: string): Promise<Map<string, D
   const day = (k: string) => new Date(`${k}T00:00:00Z`);
   const [hand, programmes, legs, nights, marks] = await Promise.all([
     prisma.delhiDay.findMany({ where: { day: { gte: day(from), lte: day(to) } }, select: { day: true } }),
-    prisma.programme.findMany({ where: { ...LIVE, status: { in: ["planned", "attended"] }, place: { isNot: null }, startsAt: { lt: end }, endsAt: { gt: start } }, select: { startsAt: true, endsAt: true, place: PLACE } }),
+    prisma.programme.findMany({ where: { ...LIVE, status: { in: ["planned", "attended"] }, OR: undefined, AND: [{ OR: LIVE.OR }, { OR: [{ place: { isNot: null } }, { kind: { in: [...SITTING_KINDS] } }] }], startsAt: { lt: end }, endsAt: { gt: start } }, select: { kind: true, startsAt: true, endsAt: true, place: PLACE } }),
     prisma.tripLeg.findMany({ where: { arrivesAt: { gte: start, lt: end }, trip: { programme: { ...LIVE, status: { in: ["planned", "attended"] } } } }, select: { toText: true, arrivesAt: true } }),
     prisma.nightStay.findMany({ where: { night: { gte: day(from), lte: day(to) } }, select: { night: true, place: PLACE, base: { select: { label: true, place: PLACE } } } }),
-    prisma.whereMark.findMany({ where: { at: { gte: start, lt: end } }, orderBy: { at: "desc" }, take: 500, select: { state: true, parliament: true, at: true } }),
+    said ? prisma.whereMark.findMany({ where: { at: { gte: start, lt: end } }, orderBy: { at: "desc" }, take: 500, select: { state: true, parliament: true, at: true } }) : [],
   ]);
   const seen: SeenAt[] = [];
-  const add = (k: string, at: Date, r: { state: StateCode; parliament: boolean } | null) => {
-    if (r && k >= from && k <= to) seen.push({ day: k, at: at.getTime(), spot: r.parliament ? "PARL" : r.state });
+  const add = (k: string, at: Date, r: { state: StateCode; parliament: boolean } | null, assembly = false) => {
+    if (r && k >= from && k <= to) seen.push({ day: k, at: at.getTime(), spot: r.parliament ? "PARL" : assembly ? "ASM" : r.state });
   };
   for (const p of programmes) {
-    const r = placeRegion(p.place!);
+    const r = programmeRegion(p);
     const last = istDateKey(new Date(Math.max(p.startsAt.getTime(), p.endsAt.getTime() - 1)));
-    for (let d = istDateKey(p.startsAt) < from ? from : istDateKey(p.startsAt); d <= last && d <= to; d = addDaysKey(d, 1)) add(d, p.startsAt, r);
+    for (let d = istDateKey(p.startsAt) < from ? from : istDateKey(p.startsAt); d <= last && d <= to; d = addDaysKey(d, 1)) add(d, p.startsAt, r, p.kind === ASSEMBLY);
   }
   for (const l of legs) {
     const state = stateOfStop(l.toText);
@@ -162,15 +167,30 @@ export async function dayStates(from: string, to: string): Promise<Map<string, D
     const r = n.place ? placeRegion(n.place) : n.base ? baseRegion(n.base) : null;
     add(k, istDayRange(k).end, r && { state: r.state, parliament: false });
   }
-  const said = new Set<string>();
+  const heard = new Set<string>();
   // The last thing said on a day counts; an earlier one may have been a wrong tap.
   for (const m of marks) {
     const k = istDateKey(m.at);
-    if (said.has(k) || !(STATE_CODES as readonly string[]).includes(m.state)) continue;
-    said.add(k);
+    if (heard.has(k) || !(STATE_CODES as readonly string[]).includes(m.state)) continue;
+    heard.add(k);
     add(k, m.at, { state: m.state as StateCode, parliament: m.parliament });
   }
   return dayStatesOf(seen, new Set(hand.map((h) => h.day.toISOString().slice(0, 10))), showsDelhi(member.post));
+}
+
+/**
+ * Is that state on today's schedule? Kerala always is. Another state, Delhi or Parliament has to be
+ * there: a programme, a train or flight, the stay of last night or of this one (owner, 26 Dec 2026).
+ */
+export async function isPlanned(state: StateCode, parliament: boolean, now = new Date()): Promise<boolean> {
+  if (state === "KL") return true;
+  const today = istDateKey(now);
+  const days = await dayStates(today, today, false);
+  const spots = days.get(today)?.spots ?? [];
+  if (parliament) return spots.includes("PARL");
+  if (spots.includes(state) || (state === "DL" && spots.includes("PARL"))) return true;
+  const night = await prisma.nightStay.findUnique({ where: { night: new Date(`${addDaysKey(today, -1)}T00:00:00Z`) }, select: { place: PLACE, base: { select: { label: true, place: PLACE } } } });
+  return (night?.place ? placeRegion(night.place) : night?.base ? baseRegion(night.base) : null)?.state === state;
 }
 
 /** Who answers the phone at the home or office in Delhi, for a day spent there; an office before a home. */

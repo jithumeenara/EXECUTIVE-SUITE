@@ -23,6 +23,7 @@ const clean = async () => {
   await row(`DELETE FROM "people" WHERE "name" LIKE 'E2E T21 %'`);
   await row(`DELETE FROM "member_bases" WHERE "label" LIKE 'E2E T21 %'`);
   await row(`DELETE FROM "delhi_days" WHERE "day" BETWEEN $1::date AND $2::date`, [day(1), day(31)]);
+  await row(`DELETE FROM "programmes" WHERE "kind" = 'parliament' AND "startsAt" BETWEEN $1::date - 1 AND $2::date + 1`, [day(1), day(31)]);
 };
 test.beforeAll(async () => {
   await clean();
@@ -83,19 +84,23 @@ test("a session is added from the calendar; the day before is spent in Delhi; th
   test.setTimeout(240_000);
   const page = await signedInPage(browser, "one");
   const errors = noConsoleErrors(page);
-  const count = async () => (await row(`SELECT "day"::text AS d FROM "delhi_days" WHERE "day" BETWEEN $1::date AND $2::date ORDER BY 1`, [day(1), day(31)])).map((x) => String(x.d));
+  const count = async () => (await row(`SELECT (("startsAt" AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Kolkata')::date::text AS d FROM "programmes" WHERE "kind" = 'parliament' AND "startsAt" BETWEEN $1::date - 1 AND $2::date + 1 ORDER BY 1`, [day(1), day(31)])).map((x) => String(x.d));
   await page.goto(`/calendar?m=${month}&d=${day(16)}`);
-  await page.getByRole("button", { name: "Add Parliament days" }).click();
-  const sheet = page.getByRole("dialog", { name: "Add Parliament days" });
+  await page.getByRole("button", { name: "Add Parliament to the schedule" }).click();
+  const sheet = page.getByRole("dialog", { name: "Add Parliament to the schedule" });
   await sheet.getByLabel("From").fill(day(16));
   await sheet.getByLabel("Until").fill(day(24));
   await sheet.getByRole("button", { name: "Add", exact: true }).dblclick();
+  // Programmes other tests left on those days are told first.
+  const anyway = page.getByRole("button", { name: "Add anyway" });
+  await expect(async () => expect((await count()).length > 5 || (await anyway.isVisible())).toBe(true)).toPass();
+  if (await anyway.isVisible()) await anyway.click();
   await expect.poll(async () => (await count()).length).toBeGreaterThan(5);
   const days = await count();
   expect(days.every((d) => ![0, 6].includes(new Date(`${d}T00:00:00Z`).getUTCDay()))).toBe(true);
   await page.goto(`/calendar?m=${month}&d=${days[0]}`);
   await expect(page.locator(`.cal-cell[href="/calendar/${days[0]}"] .parliament`)).toHaveCount(1);
-  await expect(page.locator(".cal-day .delhi-day")).toContainText("Parliament day");
+  await expect(page.locator(".cal-day")).toContainText("Parliament House, New Delhi");
 
   // The day starts from the Delhi office, although the usual start is another one.
   await page.goto(`/calendar/${days[0]}`);

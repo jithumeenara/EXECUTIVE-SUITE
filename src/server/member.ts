@@ -1,4 +1,5 @@
 import "server-only";
+import { cache } from "react";
 import { prisma } from "@/lib/db";
 import { isHonorific, isPost, type Honorific, type Post } from "@/lib/term";
 
@@ -26,3 +27,9 @@ export async function getMember(): Promise<MemberView | null> {
   if (!m || !isPost(m.post)) return null;
   return { name: m.name, post: m.post, honorific: isHonorific(m.honorific) ? m.honorific : "sir", designation: m.designation, seat: m.seat, from: dayKey(m.termFrom), to: dayKey(m.termTo), version: m.updatedAt.toISOString(), photo: m.photoKey && m.photoAt ? String(m.photoAt.getTime()) : null };
 }
+
+/** The member's own login: it shows the member's photo and profile, and has none of its own (DECISIONS 72). */
+export const isMemberLogin = cache(async (userId: string) => (await prisma.user.findUnique({ where: { id: userId }, select: { alertLabel: true } }))?.alertLabel === "executive");
+
+/** Where the member's photo is served; null without one. */
+export const memberPhotoUrl = (m: { photo: string | null } | null) => (m?.photo ? `/api/member-photo?v=${m.photo}` : null);

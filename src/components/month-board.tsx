@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState, type ReactNode } from "react";
-import { DelhiDay } from "@/components/delhi-day";
+import { ParliamentMark, SittingAdd, type House } from "@/components/sitting";
 import { AddButton } from "@/components/ui/add-button";
 import { Icon } from "@/components/ui/icons";
 import { StatusDot, type Status } from "@/components/ui/status";
@@ -28,14 +28,14 @@ export interface BoardDay {
 /** The small picture of a day's state at the corner of its date. */
 export function DayMark({ spots }: { spots: Spot[] }) {
   const spot = mainSpot(spots);
-  return spot ? <SpotIcon spot={spot} className={`cal-spot${spot === "PARL" ? " cal-delhi" : ""}`} /> : null;
+  return spot ? <SpotIcon spot={spot} className={`cal-spot${spot === "PARL" || spot === "ASM" ? " cal-delhi" : ""}`} /> : null;
 }
 
 /**
  * The month: a tap on a date shows its schedule below, at once; the corner arrows open that date
  * alone on the whole screen. The address keeps the chosen date, so "back" comes to it again.
  */
-export function MonthBoard({ month, rows, days, first, today, sessions, legend }: { month: string; rows: (string | null)[][]; days: Record<string, BoardDay>; first: string; today: string; /** Parliament days may be added (never for a member of the assembly). */ sessions: boolean; legend: ReactNode }) {
+export function MonthBoard({ month, rows, days, first, today, house, legend }: { month: string; rows: (string | null)[][]; days: Record<string, BoardDay>; first: string; today: string; /** The member's own house, whose sittings may be added. */ house: House | null; legend: ReactNode }) {
   const t = useT();
   const w = t.calendar;
   const [day, setDay] = useState(first);
@@ -107,7 +107,7 @@ export function MonthBoard({ month, rows, days, first, today, sessions, legend }
         </h2>
         <div key={day} className="cal-day-list">
           {d.list}
-          {sessions ? <DelhiDay key={day} date={day} mark={d.parliament ? "hand" : null} /> : null}
+          {d.parliament ? <ParliamentMark date={day} /> : house && !d.spots.includes(house === "assembly" ? "ASM" : "PARL") ? <SittingAdd key={day} house={house} date={day} /> : null}
         </div>
       </section>
       <AddButton href={`/programmes/new?date=${day}&back=${encodeURIComponent(`/calendar?m=${month}&d=${day}`)}`} label={t.common.addProgramme} />

@@ -59,7 +59,7 @@ test("a work from adding to bill passed, with the fund's figures", async ({ brow
   await expect(page.locator(".form-answer[role=alert]")).toHaveText("Check the amount.");
   await page.getByLabel("Amount (₹)").fill("1,00,000");
   await page.getByLabel("Stage now").selectOption(recommend);
-  await page.getByLabel("With whom").selectOption(officerId);
+  await page.locator(`input[name=officerId][value="${officerId}"]`).check();
   await page.getByRole("button", { name: "Add", exact: true }).dblclick();
   await page.waitForURL(/\/fund\/work\/[0-9a-f-]{36}$/, { timeout: 45_000 });
   const works = await row(`SELECT "id", "sanctioned"::text AS s, "fy" FROM "works" WHERE "name" = $1`, [work]);

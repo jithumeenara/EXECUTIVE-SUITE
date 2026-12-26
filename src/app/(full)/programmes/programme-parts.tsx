@@ -122,7 +122,7 @@ export function DeclineSheet({ id, version, text, wa }: { id: string; version: n
   );
 }
 
-/** A promise: a tap on it asks first, so a touch by mistake changes nothing; OK ticks it done (or back). */
+/** Something to do that is no promise of a programme: a tap on it asks first, so a touch by mistake changes nothing; OK ticks it done (or back). */
 export function TodoTick({ id, done, text, due, late }: { id: string; done: boolean; text: string; due: string | null; late: boolean }) {
   const t = useT();
   // What it was when asked: once the server has changed it, the question is over.

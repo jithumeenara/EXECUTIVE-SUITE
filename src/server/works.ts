@@ -5,11 +5,14 @@ import { prisma } from "@/lib/db";
 import { amountOf, cleanText, dayOf, esakshiOf, extraDaysOf } from "@/lib/fund-input";
 import { fyOf, rupees, termYears } from "@/lib/fund-sums";
 import { categoryStages, planMode, workStages } from "@/lib/stage-list";
+import { MOVE_OFFICERS, officerNames, type OfficerPicks } from "@/lib/officers";
 import { todayKey } from "@/lib/time";
 import { limitDay } from "@/lib/work-rules";
 import { inApp, loginId, settleAlerts, type Doer } from "@/server/alert-settle";
 import { audit } from "@/server/audit";
+import { pickOfficers } from "@/server/officer-picks";
 import { getMember } from "@/server/member";
+import { isFinished, promisesFollow } from "@/server/promises";
 import { readPlace } from "@/server/places";
 
 // Works of a fund (REBUILD.md 6.5, 6.6): every office login. A work is never deleted: it is taken
@@ -29,6 +32,9 @@ export async function stageData(db: Tx | typeof prisma, categoryId: string, work
   return { active, own, plan, list: workStages(active, own, plan), usual: categoryStages(active, own) };
 }
 
+/** The officers of a new move: the first also stands on the move itself. */
+const officerRows = (list: { id: string }[]) => ({ officerId: list[0]?.id ?? null, officers: { create: list.map((o, position) => ({ officerId: o.id, position })) } });
+
 const dbDay = (d: string) => new Date(`${d}T00:00:00Z`);
 const dayKey = (d: Date) => d.toISOString().slice(0, 10);
 
@@ -44,7 +50,7 @@ export interface WorkInput {
   fy: unknown;
   since: unknown;
   stageId?: unknown;
-  officerId?: unknown;
+  officers?: OfficerPicks;
   area: unknown;
   esakshi: unknown;
   followUpOn: unknown;
@@ -115,16 +121,13 @@ export async function saveWork(by: CurrentUser, input: WorkInput): Promise<{ r: 
 
     if (!editing) {
       const stageId = typeof input.stageId === "string" && input.stageId ? input.stageId : null;
-      const officerId = typeof input.officerId === "string" && input.officerId ? input.officerId : null;
+      let mark: string | null = null;
       const stages = await tx.workStage.count({ where: { active: true } });
       if (stages > 0 && !stageId) return { r: refuse("stageMissing", ["stageId"]) };
       if (stageId) {
-        const [s] = await tx.$queryRaw<{ id: string }[]>`SELECT "id" FROM "work_stages" WHERE "id" = ${stageId}::uuid AND "active" FOR SHARE`;
+        const [s] = await tx.$queryRaw<{ id: string; mark: string | null }[]>`SELECT "id", "mark" FROM "work_stages" WHERE "id" = ${stageId}::uuid AND "active" FOR SHARE`;
         if (!s || !(await stageData(tx, fields.categoryId)).list.some((x) => x.id === stageId)) return { r: refuse("tripChoiceGone", ["stageId"]) };
-      }
-      if (officerId) {
-        const [o] = await tx.$queryRaw<{ id: string }[]>`SELECT "id" FROM "officers" WHERE "id" = ${officerId}::uuid AND "active" FOR SHARE`;
-        if (!o) return { r: refuse("tripChoiceGone", ["officerId"]) };
+        mark = s.mark;
       }
       // The same work sent twice within two minutes (a second tap, a retry) is added once.
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${"work-add:" + fields.categoryId + ":" + name.toLowerCase()}))`;
@@ -138,6 +141,8 @@ export async function saveWork(by: CurrentUser, input: WorkInput): Promise<{ r: 
         if (twin && d?.workId === twin.id) return { r: done("workAdded"), id: twin.id };
         if (!d || d.doneAt || (d.work && !d.work.removedAt)) return { r: refuse("todoTaken", ["todoId"]) };
       }
+      const picked = await pickOfficers(tx, by, stageId && input.officers ? input.officers : { ids: [], fresh: [] });
+      if (!picked.ok) return { r: picked.r };
       const w = await tx.work.create({
         data: {
           ...fields,
@@ -147,7 +152,7 @@ export async function saveWork(by: CurrentUser, input: WorkInput): Promise<{ r: 
           spent: BigInt(spentTyped ?? 0),
           createdById: by.id,
           updatedById: by.id,
-          ...(stageId ? { moves: { create: { stageId, officerId, onDay: dbDay(today), spent: spentTyped === null ? null : BigInt(spentTyped), byId: by.id, byName: by.name } } } : {}),
+          ...(stageId ? { moves: { create: { stageId, ...officerRows(picked.list), onDay: dbDay(today), spent: spentTyped === null ? null : BigInt(spentTyped), byId: by.id, byName: by.name } } } : {}),
         },
         select: { id: true },
       });
@@ -161,6 +166,7 @@ export async function saveWork(by: CurrentUser, input: WorkInput): Promise<{ r: 
       if (input.todoId) {
         const d = await tx.todo.update({ where: { id: input.todoId }, data: { workId: w.id }, select: { text: true } });
         await audit(tx, actorOf(by), "app", { action: "todo.work", entityType: "todo", entityId: input.todoId, summary: `Work made from “${d.text}”: ${name}`.slice(0, 500), after: { workId: w.id } });
+        if (isFinished(mark)) await promisesFollow(tx, w.id, true, inApp(by));
       }
       return { r: done("workAdded"), id: w.id };
     }
@@ -192,19 +198,19 @@ export interface MoveInput {
   /** The move the page showed as the latest, or "" when it showed none. */
   was: string;
   stageId: unknown;
-  officerId: unknown;
+  /** Not given (Telegram): the officers planned for that stage. */
+  officers?: OfficerPicks;
   day: unknown;
   spent: unknown;
   note: unknown;
 }
 
 /** "File moved": a new row with stage, officer, date, spent so far, note and who recorded it. */
-export const moveFile = (by: CurrentUser, input: MoveInput) => prisma.$transaction((tx) => moveFileIn(tx, inApp(by), input));
+export const moveFile = (by: CurrentUser, input: MoveInput) => prisma.$transaction((tx) => moveFileIn(tx, inApp(by), input, by));
 
 /** The same inside a transaction, for the app and Telegram alike; it answers the open alerts about the file. */
-export async function moveFileIn(tx: Tx, d: Doer, input: MoveInput): Promise<ActionResult> {
+export async function moveFileIn(tx: Tx, d: Doer, input: MoveInput, by: CurrentUser | null = null): Promise<ActionResult> {
   if (typeof input.stageId !== "string" || !input.stageId) return refuse("stageMissing", ["stageId"]);
-  const officerId = typeof input.officerId === "string" && input.officerId ? input.officerId : null;
   const today = todayKey();
   const day = input.day === "" || input.day === undefined ? today : dayOf(input.day);
   if (!day) return refuse("invalid", ["day"]);
@@ -215,31 +221,30 @@ export async function moveFileIn(tx: Tx, d: Doer, input: MoveInput): Promise<Act
   if (note && note.length > 500) return refuse("invalid", ["note"]);
   const [w] = await tx.$queryRaw<{ name: string; categoryId: string; spent: bigint; removedAt: Date | null }[]>`SELECT "name", "categoryId", "spent", "removedAt" FROM "works" WHERE "id" = ${input.workId}::uuid FOR UPDATE`;
   if (!w || w.removedAt) return refuse("gone");
-  const last = await tx.workMove.findFirst({ where: { workId: input.workId }, orderBy: [{ onDay: "desc" }, { createdAt: "desc" }], select: { id: true, onDay: true, stageId: true, stage: { select: { name: true } }, officer: { select: { name: true } } } });
+  const last = await tx.workMove.findFirst({ where: { workId: input.workId }, orderBy: [{ onDay: "desc" }, { createdAt: "desc" }], select: { id: true, onDay: true, stageId: true, stage: { select: { name: true } }, ...MOVE_OFFICERS } });
   // A second tap, or a page that showed an older move, changes nothing.
   if ((last?.id ?? "") !== input.was) return refuse("stale");
   if (last && day < dayKey(last.onDay)) return refuse("dayBeforeLast", ["day"]);
-  const [s] = await tx.$queryRaw<{ name: string }[]>`SELECT "name" FROM "work_stages" WHERE "id" = ${input.stageId as string}::uuid AND "active" FOR SHARE`;
+  const [s] = await tx.$queryRaw<{ name: string; mark: string | null }[]>`SELECT "name", "mark" FROM "work_stages" WHERE "id" = ${input.stageId as string}::uuid AND "active" FOR SHARE`;
   if (!s) return refuse("tripChoiceGone", ["stageId"]);
   // Only a stage of this work; the one it is at now stays possible (another officer, same stage).
   if (input.stageId !== last?.stageId && !(await stageData(tx, w.categoryId, input.workId)).list.some((x) => x.id === input.stageId)) return refuse("tripChoiceGone", ["stageId"]);
-  let officerName: string | null = null;
-  if (officerId) {
-    const [o] = await tx.$queryRaw<{ name: string }[]>`SELECT "name" FROM "officers" WHERE "id" = ${officerId}::uuid AND "active" FOR SHARE`;
-    if (!o) return refuse("tripChoiceGone", ["officerId"]);
-    officerName = o.name;
-  }
-  await tx.workMove.create({ data: { workId: input.workId, stageId: input.stageId as string, officerId, onDay: dbDay(day), spent: spent === null ? null : BigInt(spent), note, byId: loginId(d), byName: d.actor.name } });
+  const picks = input.officers ?? { ids: (await tx.workStageOfficer.findMany({ where: { workId: input.workId, stageId: input.stageId, officer: { active: true } }, orderBy: { position: "asc" }, select: { officerId: true } })).map((x) => x.officerId), fresh: [] };
+  const picked = await pickOfficers(tx, by, picks);
+  if (!picked.ok) return picked.r;
+  const officerName = picked.list.map((o) => o.name).join(", ") || null;
+  await tx.workMove.create({ data: { workId: input.workId, stageId: input.stageId as string, ...officerRows(picked.list), onDay: dbDay(day), spent: spent === null ? null : BigInt(spent), note, byId: loginId(d), byName: d.actor.name } });
   await tx.work.update({ where: { id: input.workId }, data: { ...(spent === null ? {} : { spent: BigInt(spent) }), version: { increment: 1 }, updatedById: loginId(d) } });
   await audit(tx, d.actor, d.via, {
     action: "work.move",
     entityType: "work",
     entityId: input.workId,
     summary: `File moved: ${w.name} → ${s.name}${officerName ? `, ${officerName}` : ""}`.slice(0, 500),
-    before: last ? { stage: last.stage.name, officer: last.officer?.name ?? null, spent: rupees(Number(w.spent)) } : undefined,
+    before: last ? { stage: last.stage.name, officer: officerNames(last), spent: rupees(Number(w.spent)) } : undefined,
     after: { stage: s.name, officer: officerName, day, spent: spent === null ? rupees(Number(w.spent)) : rupees(spent), note: note ? "given" : null },
   });
   await settleAlerts(tx, { workId: input.workId }, ["fileStuck", "fileStill"], d, { type: "moved", facts: { movedTo: s.name } });
+  await promisesFollow(tx, input.workId, isFinished(s.mark), d);
   return done("fileMoved");
 }
 
@@ -252,6 +257,8 @@ export interface StagePlanInput {
   use: unknown;
   expectedOn: unknown;
   amount: unknown;
+  /** Given only by the sheet that shows the officers. */
+  officers?: OfficerPicks;
 }
 
 /** One work's own word on a stage: add or skip it, an expected date, an amount (an instalment). */
@@ -276,22 +283,28 @@ export async function saveStagePlan(by: CurrentUser, input: StagePlanInput): Pro
     // Nothing of its own left to say: no row. A skipped stage has no date or amount.
     const day = use ? expectedOn : null;
     const sum = use ? amount : null;
+    const picked = await pickOfficers(tx, by, use && input.officers ? input.officers : { ids: [], fresh: [] });
+    if (!picked.ok) return picked.r;
     if (mode === null || (mode === "usual" && !day && sum === null)) {
-      if (!cur) return done("saved");
-      await tx.workStagePlan.delete({ where: key });
+      if (cur) await tx.workStagePlan.delete({ where: key });
     } else {
       const data = { mode, expectedOn: day ? dbDay(day) : null, amount: sum === null ? null : BigInt(sum), updatedById: by.id };
       await tx.workStagePlan.upsert({ where: key, create: { workId: input.workId, stageId: input.stageId, ...data }, update: data });
     }
     await tx.work.update({ where: { id: input.workId }, data: { version: { increment: 1 }, updatedById: by.id } });
+    const wasOfficers = await tx.workStageOfficer.findMany({ where: { workId: input.workId, stageId: input.stageId }, orderBy: { position: "asc" }, select: { officer: { select: { name: true } } } });
+    if (input.officers || !use) {
+      await tx.workStageOfficer.deleteMany({ where: { workId: input.workId, stageId: input.stageId } });
+      if (picked.list.length) await tx.workStageOfficer.createMany({ data: picked.list.map((o, position) => ({ workId: input.workId, stageId: input.stageId, officerId: o.id, position })) });
+    }
     const say = (m: string | null, on: string | null, a: number | null) => ({ use: m, expectedOn: on, amount: a === null ? null : rupees(a) });
     await audit(tx, actorOf(by), "app", {
       action: "work.stage",
       entityType: "work",
       entityId: input.workId,
       summary: `Stage of ${w.name}: ${s.name}${mode === "added" ? " added" : mode === "skipped" ? " skipped" : ""}`.slice(0, 500),
-      before: cur ? say(cur.mode, cur.expectedOn ? dayKey(cur.expectedOn) : null, cur.amount === null ? null : Number(cur.amount)) : undefined,
-      after: { stage: s.name, ...say(mode, day, sum) },
+      before: cur || wasOfficers.length ? { ...say(cur?.mode ?? null, cur?.expectedOn ? dayKey(cur.expectedOn) : null, cur?.amount == null ? null : Number(cur.amount)), officer: wasOfficers.map((o) => o.officer.name).join(", ") || null } : undefined,
+      after: { stage: s.name, ...say(mode, day, sum), ...(input.officers || !use ? { officer: picked.list.map((o) => o.name).join(", ") || null } : {}) },
     });
     return done("saved");
   });
@@ -336,6 +349,8 @@ export async function removeWork(by: CurrentUser, id: string, version: unknown):
     if (String(w.version) !== String(version)) return refuse("stale");
     await tx.work.update({ where: { id }, data: { removedAt: new Date(), removedById: by.id, version: { increment: 1 }, updatedById: by.id } });
     await audit(tx, actorOf(by), "app", { action: "work.remove", entityType: "work", entityId: id, summary: `Work taken off: ${w.name}, ${rupees(Number(w.sanctioned))}`.slice(0, 500) });
+    // Its promise is open again.
+    await promisesFollow(tx, id, false, inApp(by));
     return done("workRemoved");
   });
 }

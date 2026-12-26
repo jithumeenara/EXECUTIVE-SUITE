@@ -3,8 +3,10 @@
 // said by the office, and Parliament days. Never from a private programme.
 import type { StateCode } from "./state-names";
 
-/** A state, or "PARL": the Parliament building in Delhi. */
-export type Spot = StateCode | "PARL";
+/** A state, "PARL": the Parliament building in Delhi, or "ASM": the legislative assembly of Kerala. */
+export type Spot = StateCode | "PARL" | "ASM";
+/** The state a house sits in: the two are one, and the house is shown. */
+const HOUSE_IN: Partial<Record<Spot, Spot>> = { PARL: "DL", ASM: "KL" };
 export interface DayState {
   /** In the order of the day, each once. */
   spots: Spot[];
@@ -25,16 +27,16 @@ export function dayStatesOf(seen: readonly SeenAt[], parliamentDays: ReadonlySet
     // A member of the assembly is never shown Delhi.
     if (!delhi && (s.spot === "DL" || s.spot === "PARL")) continue;
     const d = out.get(s.day) ?? { spots: [], parliament: false };
-    // Delhi and the Parliament in it are one: the building is shown.
-    if (s.spot === "PARL" && d.spots.includes("DL")) d.spots = d.spots.map((x) => (x === "DL" ? "PARL" : x));
-    else if (!d.spots.includes(s.spot) && !(s.spot === "DL" && d.spots.includes("PARL"))) d.spots.push(s.spot);
+    const state = HOUSE_IN[s.spot];
+    if (state && d.spots.includes(state)) d.spots = d.spots.map((x) => (x === state ? s.spot : x));
+    else if (!d.spots.includes(s.spot) && !d.spots.some((x) => HOUSE_IN[x] === s.spot)) d.spots.push(s.spot);
     out.set(s.day, d);
   }
   return out;
 }
 
-/** The one picture a small date has room for: the Parliament, else the last state away from home, else the last. */
-export const mainSpot = (spots: readonly Spot[]): Spot | null => (spots.includes("PARL") ? "PARL" : (spots.findLast((s) => s !== "KL") ?? spots.at(-1) ?? null));
+/** The one picture a small date has room for: the house, else the last state away from home, else the last. */
+export const mainSpot = (spots: readonly Spot[]): Spot | null => (spots.find((s) => HOUSE_IN[s]) ?? (spots.findLast((s) => s !== "KL") ?? spots.at(-1)) ?? null);
 export const inDelhi = (d: DayState | undefined) => !!d && d.spots.some((s) => s === "DL" || s === "PARL");
 
 /** Saturday or Sunday: a Parliament session leaves them out. */

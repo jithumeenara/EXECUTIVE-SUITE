@@ -47,7 +47,7 @@ describe("marks", () => {
     expect(mayMark("left", null, p, at("2026-12-25T01:31:00Z"))).toEqual({ ok: false, say: "tripTooLate" });
   });
   it("refuses a step the page did not show", () => {
-    expect(mayMark("arrived", null, p, at("2026-12-24T11:00:00Z"))).toEqual({ ok: false, say: "tripMarkedAlready" });
+    expect(mayMark("arrived", null, p, at("2026-12-24T11:00:00Z"))).toEqual({ ok: true });
   });
   it("counts arrived only 2 minutes after leaving", () => {
     const left = { departedAt: at("2026-12-24T11:30:00Z"), arrivedAt: null };

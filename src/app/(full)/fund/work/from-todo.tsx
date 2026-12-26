@@ -17,10 +17,10 @@ export interface TodoChoice {
  * "Take from To do": the promise a new work is made from. Its words become the name of the work (they
  * can be changed), and To do then shows how far the work is.
  */
-export function FromTodo({ choices, onPick }: { choices: TodoChoice[]; onPick: (text: string) => void }) {
+export function FromTodo({ choices, first, onPick }: { choices: TodoChoice[]; /** Chosen already, on To do or at the programme. */ first?: TodoChoice; onPick: (text: string) => void }) {
   const w = useT().work;
   const [open, setOpen] = useState(false);
-  const [chosen, setChosen] = useState<TodoChoice | null>(null);
+  const [chosen, setChosen] = useState<TodoChoice | null>(first ?? null);
   const [find, setFind] = useState("");
   const bad = useInvalid("todoId");
   if (choices.length === 0) return null;

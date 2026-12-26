@@ -13,12 +13,12 @@ import { PERIODS, REPORTS, periodOf, readReportQuery, reportHref, shiftAt, type 
 import { houseOf } from "@/lib/term";
 import { istDateKey, todayKey, toInputDateTime } from "@/lib/time";
 import { getMember } from "@/server/member";
-import { PROGRAMMES_COUNTED, answersReport, daySheet, fundsReport, programmesReport } from "@/server/reports";
-import { AnswersView, DaySheetView, FundsView, ProgrammesView } from "./parts";
+import { PROGRAMMES_COUNTED, answersReport, daySheet, fundsReport, onTimeReport, programmesReport } from "@/server/reports";
+import { AnswersView, DaySheetView, FundsView, OnTimeView, ProgrammesView } from "./parts";
 import { PrintBar } from "./print-bar";
 
-// റിപ്പോർട്ട് (app-17, REBUILD.md 3 and 14): one page. A list of four reports (day sheet,
-// programmes, fund, answer times) with a period (month, year, term), each with PDF and Excel; a tap
+// റിപ്പോർട്ട് (app-17, REBUILD.md 3 and 14): one page. A list of five reports (day sheet,
+// programmes, on time, fund, answer times) with a period (month, year, term), each with PDF and Excel; a tap
 // on a report shows it in full. PDF = the browser's "Save as PDF" of that view (the menu and the
 // buttons are hidden when printing); Excel = /api/reports. A private programme is in none of it.
 export default signedIn(async function ReportsPage({ searchParams }: PageProps<"/reports">) {
@@ -66,6 +66,7 @@ export default signedIn(async function ReportsPage({ searchParams }: PageProps<"
           </header>
           {q.r === "day" ? <DaySheetView d={await daySheet(q.d, now)} t={t} /> : null}
           {q.r === "programmes" ? <ProgrammesView r={await programmesReport(period, now)} t={t} cap={PROGRAMMES_COUNTED} /> : null}
+          {q.r === "ontime" ? <OnTimeView r={await onTimeReport(period, now)} t={t} /> : null}
           {q.r === "funds" ? <FundsView r={await fundsReport(period, term, today)} t={t} whole={q.p === "term"} fy={fyLabel(period.fy)} /> : null}
           {q.r === "answers" ? <AnswersView a={await answersReport(period)} t={t} /> : null}
           <div className="rep-actions rep-noprint">

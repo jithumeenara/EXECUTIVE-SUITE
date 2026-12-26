@@ -16,6 +16,10 @@ const FACTS: Record<SentKind, Facts> = {
   weekly: { programmes: 3, waiting: 2, moving: 1, fund0: evil, left0: -500 },
   onTheWay: { day: "2026-12-18", more: 2, w0: ID, n0: evil, p0: evil, k0: 12.4, a0: true, m0: 50000000, x0: 100000, s0: evil, o0: evil, w1: ID, n1: "Road", p1: null, k1: 3, a1: false, m1: 100, x1: 0, s1: null, o1: null },
   leftYet: { title: evil, private: false, place: evil, startsAt: "2026-12-18T05:30:00.000Z", leaveBy: "2026-12-18T04:30:00.000Z", late: false, leg: null },
+  arrivedYet: { title: evil, private: false, place: evil, startsAt: "2026-12-18T05:30:00.000Z", onTime: true },
+  overYet: { title: evil, private: false, place: evil, startsAt: "2026-12-18T05:30:00.000Z" },
+  runningLate: { programmeId: ID, title: evil, private: false, place: evil, startsAt: "2026-12-18T05:30:00.000Z", expected: "2026-12-18T05:55:00.000Z", late: 25, mark: "left", markAt: "2026-12-18T05:10:00.000Z", then0: evil, thenPrivate0: false, thenLate0: 10, then1: null, thenPrivate1: null, thenLate1: null },
+  paperEnds: { paper: "other", label: evil, vehicle: evil, person: null, vehicleId: ID, personId: null, driverId: ID, date: "2027-01-10", level: 30 },
   followUp: { work: evil },
   promise: { text: evil, at: evil, on: "2026-12-10", programmeId: ID, private: false },
   taskDone: { text: evil, by: evil, at: evil, on: "2026-12-10", programmeId: ID, private: false },
@@ -44,11 +48,52 @@ describe("messages", () => {
     expect(alertText("workDone", { work: "Road" }, reader({ name: "Anu" }), today)).toContain("Anu,");
   });
 
+  it("arrived and left from there: a private one keeps its name and place too", () => {
+    for (const k of ["arrivedYet", "overYet"] as const) {
+      const f = { ...FACTS[k], private: true, title: "Family matter", place: "Clinic" };
+      expect(alertText(k, f, reader({ name: "Anu" }), today)).not.toContain("Family matter");
+      expect(alertText(k, f, reader({ name: "Anu", outside: true }), today)).not.toContain("Clinic");
+    }
+  });
+
+  it("arrived: on time is offered only while it can be true, a time that was given is said", () => {
+    const codes = (onTime: boolean) => JSON.stringify(alertButtons("arrivedYet", ID, { workId: null, fundId: null, facts: { ...FACTS.arrivedYet, onTime } }, reader(), "https://a.example"));
+    expect(codes(true)).toContain(":D");
+    expect(codes(false)).not.toContain(":D");
+    const a = { state: "answered", answer: "arrived", value: null, unit: "minutes" as const, at: new Date("2026-12-18T06:30:00Z"), name: "Anu", facts: { markedAt: "2026-12-18T05:20:00.000Z" } };
+    expect(answeredLine(a, "en")).toBe("Anu: arrived at 10:50 AM");
+  });
+
+  it("a promise that ended: by its work, without one, or not possible with the reason", () => {
+    const f = { text: "Bus", by: "Anu", at: null, on: null, programmeId: null, private: false };
+    const said = (x: object) => alertText("taskDone", { ...f, ...x }, reader({ name: "Anu" }), today);
+    expect(said({ how: "work" })).toContain("the work for this promise is finished");
+    expect(said({ how: "done", note: "Called <b>him</b>" })).toContain("What was done: Called &lt;b&gt;him&lt;/b&gt;");
+    expect(said({ how: "cannot", note: "The fund is used up" })).toContain("Cannot be done: Bus");
+    expect(said({ how: "cannot", note: "The fund is used up" })).toContain("Reason: The fund is used up");
+  });
+
+  it("a paper: which vehicle, until when, and nothing but the page as a button", () => {
+    const f = { paper: "insurance", label: null, vehicle: "Innova", person: null, vehicleId: ID, date: "2027-01-10", level: 30 };
+    expect(alertText("paperEnds", f, reader({ name: "Anu" }), today)).toContain("Innova: Insurance ends on 10/01/2027");
+    expect(JSON.stringify(alertButtons("paperEnds", ID, { workId: null, fundId: null, facts: f }, reader(), "https://a.example"))).toContain(`/settings/people/vehicle/${ID}`);
+  });
+
   it("a private programme: no name, and for somebody without a login no place", () => {
     const f = { ...FACTS.leftYet, private: true, title: "Family matter", place: "Clinic" };
     expect(alertText("leftYet", f, reader({ name: "Anu" }), today)).not.toContain("Family matter");
     expect(alertText("leftYet", f, reader({ name: "Anu", outside: true }), today)).not.toContain("Clinic");
     expect(alertTitle("leftYet", f, { locale: "ml", outside: false })).not.toContain("Family matter");
+  });
+
+  it("running late: without a login only the own programme, and never when a private one was left", () => {
+    const f = { ...FACTS.runningLate, title: "Own", place: "Hall", then0: "Secret next", thenPrivate0: false, mark: "over", causePrivate: true };
+    const out = alertText("runningLate", f, reader({ name: "Anu", outside: true }), today);
+    for (const x of ["Secret next", "10:40", "Then"]) expect(out).not.toContain(x);
+    expect(out).toContain("Hall");
+    const own = alertText("runningLate", f, reader({ name: "Anu" }), today);
+    for (const x of ["Secret next", "10:40"]) expect(own).toContain(x);
+    expect(alertText("runningLate", { ...f, causePrivate: false }, reader({ name: "Anu", outside: true }), today)).toContain("10:40");
   });
 
   it("task done: which programme, who, and a button to it; no name when the office did it", () => {
@@ -78,7 +123,7 @@ describe("messages", () => {
     expect(answeredLine(later, "en")).toBe("Anu &lt;x&gt;: 15 min more. I will ask again at 10:15 AM.");
     expect(answeredLine({ ...base, answer: "later", value: 3, unit: "days" }, "en")).toContain("21/12/2026");
     expect(thanksLine({ ...base, answer: "moved", value: null, unit: "days" }, "en")).toContain("Tender");
-    expect(lateLine(later, reader({ name: "Biju" }))).toContain("15 min");
+    expect(lateLine("leftYet", later, reader({ name: "Biju" }))).toContain("15 min");
     expect(answeredLine({ ...later, state: "closed" }, "en")).toBe("This is settled.");
   });
 });

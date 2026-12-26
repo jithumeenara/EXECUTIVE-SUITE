@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { refuse, type ActionResult, type ActionState } from "@/lib/action-result";
 import { authorize } from "@/lib/authz";
+import { officerPicks } from "@/lib/officers";
 import { guarded } from "@/server/guarded";
 import { addWorkFile } from "@/server/uploads";
 import { addHoldDays, moveFile, removeWork, saveStagePlan, saveWork } from "@/server/works";
@@ -24,7 +25,7 @@ export async function submitWork(_: ActionState, form: FormData): Promise<Action
   const r = await guarded(async () => {
     const user = await authorize();
     const id = str(form, "id");
-    const ids = [id, str(form, "categoryId"), str(form, "stageId"), str(form, "officerId"), str(form, "responsibleId"), str(form, "todoId")];
+    const ids = [id, str(form, "categoryId"), str(form, "stageId"), str(form, "responsibleId"), str(form, "todoId")];
     if (!ids.every(idOrEmpty)) return refuse("invalid");
     const out = await saveWork(user, {
       id: id || undefined,
@@ -38,7 +39,7 @@ export async function submitWork(_: ActionState, form: FormData): Promise<Action
       fy: str(form, "fy"),
       since: str(form, "since"),
       stageId: str(form, "stageId"),
-      officerId: str(form, "officerId"),
+      officers: officerPicks(form),
       area: str(form, "area"),
       esakshi: str(form, "esakshi"),
       followUpOn: str(form, "followUpOn"),
@@ -61,8 +62,8 @@ export async function submitMove(_: ActionState, form: FormData): Promise<Action
     const user = await authorize();
     const workId = str(form, "workId");
     const was = str(form, "was");
-    if (!okId(workId) || !idOrEmpty(was) || !idOrEmpty(str(form, "stageId")) || !idOrEmpty(str(form, "officerId"))) return refuse("invalid");
-    const r = await moveFile(user, { workId, was, stageId: str(form, "stageId"), officerId: str(form, "officerId"), day: str(form, "day"), spent: str(form, "spent"), note: str(form, "note") });
+    if (!okId(workId) || !idOrEmpty(was) || !idOrEmpty(str(form, "stageId"))) return refuse("invalid");
+    const r = await moveFile(user, { workId, was, stageId: str(form, "stageId"), officers: officerPicks(form), day: str(form, "day"), spent: str(form, "spent"), note: str(form, "note") });
     if (r.ok) revalidatePath("/", "layout");
     return r;
   });
@@ -75,7 +76,7 @@ export async function submitStagePlan(_: ActionState, form: FormData): Promise<A
     const stageId = str(form, "stageId");
     if (!okId(workId)) return refuse("invalid");
     if (!okId(stageId)) return refuse("tripChoiceGone", ["stageId"]);
-    const r = await saveStagePlan(user, { workId, version: str(form, "version"), stageId, use: str(form, "use"), expectedOn: str(form, "expectedOn"), amount: str(form, "amount") });
+    const r = await saveStagePlan(user, { workId, version: str(form, "version"), stageId, use: str(form, "use"), expectedOn: str(form, "expectedOn"), amount: str(form, "amount"), officers: str(form, "officersShown") ? officerPicks(form) : undefined });
     if (r.ok) revalidatePath("/", "layout");
     return r;
   });

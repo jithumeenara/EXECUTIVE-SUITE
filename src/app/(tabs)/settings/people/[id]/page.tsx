@@ -7,6 +7,7 @@ import { prisma } from "@/lib/db";
 import { FIELD, openField } from "@/lib/field-crypto";
 import type { CurrentUser } from "@/lib/authz";
 import { photoUrl } from "@/lib/people";
+import { getMember, memberPhotoUrl } from "@/server/member";
 import { may } from "@/lib/roles";
 import { todayKey } from "@/lib/time";
 import { getBases } from "@/server/stays";
@@ -35,7 +36,7 @@ export default signedIn(async function PersonPage({ params, user }: PageProps<"/
       <PageHeader title={p.name} leading={<BackLink href="/settings/people" label={t.common.back} />} />
       <PageBody>
         {p.active ? null : <p className="tag tag-off people-off">{w.off}</p>}
-        <PersonForm bases={bases} today={todayKey()} person={{ id: p.id, name: p.name, phone: openField(p.phoneSealed, FIELD.personPhone) ?? "", photo: photoUrl(p), mayPhoto: !p.userId || ga, drives: p.role === "driver", ownStaff: p.ownStaff, designation: p.designation ?? "", standIn: p.standIn, until: p.untilDay?.toISOString().slice(0, 10) ?? "", licence: openField(p.licenceSealed, FIELD.licence) ?? "", licenceUntil: p.licenceUntil?.toISOString().slice(0, 10) ?? "", base: p.baseId ?? "", mainContact: p.mainContact, version: p.version }} />
+        <PersonForm bases={bases} today={todayKey()} person={{ id: p.id, name: p.name, phone: openField(p.phoneSealed, FIELD.personPhone) ?? "", photo: photoUrl(p, memberPhotoUrl(await getMember())), mayPhoto: !p.userId || (ga && p.user?.alertLabel !== "executive"), drives: p.role === "driver", ownStaff: p.ownStaff, designation: p.designation ?? "", standIn: p.standIn, until: p.untilDay?.toISOString().slice(0, 10) ?? "", licence: openField(p.licenceSealed, FIELD.licence) ?? "", licenceUntil: p.licenceUntil?.toISOString().slice(0, 10) ?? "", base: p.baseId ?? "", mainContact: p.mainContact, version: p.version }} />
         {p.active ? (
           <>
             <SectionTitle>{w.telegram}</SectionTitle>

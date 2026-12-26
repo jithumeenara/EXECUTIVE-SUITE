@@ -2,7 +2,7 @@
 
 import { kindName as nameOfKind } from "@/lib/kinds";
 import Link from "next/link";
-import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { ActionForm, Field, TextInput } from "@/components/form";
 import { HereButton } from "@/components/here-button";
 import { Arrow, Icon } from "@/components/ui/icons";
@@ -11,6 +11,7 @@ import { StatusDot } from "@/components/ui/status";
 import { useLocale, useT } from "@/i18n/client";
 import { dmy, fmt } from "@/i18n/format";
 import type { Dictionary } from "@/i18n/dictionaries/en";
+import { googleName, googleWhy } from "@/lib/map-problem";
 import { FIRST_FILTER, pinsOf, shownPlaces, visits, yearsOf, type MapFilter, type MapPlace } from "@/lib/map-places";
 import { savePlace } from "./actions";
 
@@ -25,6 +26,11 @@ export function MapScreen({ places, problem: first, list: asked }: { places: Map
   const w = t.map;
   const [filter, setFilter] = useState(FIRST_FILTER);
   const [problem, setProblem] = useState(first);
+  const [detail, setDetail] = useState("");
+  const fail = useCallback((why: Problem, name: string) => {
+    setDetail(name);
+    setProblem(why);
+  }, []);
   const [openKey, setOpenKey] = useState<string | null>(null);
   const [editKey, setEditKey] = useState<string | null>(null);
   const list = asked || problem !== null;
@@ -79,10 +85,10 @@ export function MapScreen({ places, problem: first, list: asked }: { places: Map
         </div>
       )}
       {list ? (
-        <PlaceList places={places} problem={problem} onOpen={setOpenKey} onEdit={setEditKey} />
+        <PlaceList places={places} problem={problem} detail={detail} onOpen={setOpenKey} onEdit={setEditKey} />
       ) : (
         <div className="map-area">
-          <MapFrame places={shown} selected={openKey} onOpen={setOpenKey} onFail={setProblem} />
+          <MapFrame places={shown} selected={openKey} onOpen={setOpenKey} onFail={fail} />
           {pinsOf(shown).length ? null : <p className="map-none">{w.noneShown}</p>}
           {open ? (
             <section className="map-card" aria-label={open.name}>
@@ -117,7 +123,7 @@ function countsText(t: Dictionary, p: MapPlace): string {
 }
 
 /** The frame with Google's map: one opening is one map load, so it stays while the filters change. */
-function MapFrame({ places, selected, onOpen, onFail }: { places: MapPlace[]; selected: string | null; onOpen: (key: string) => void; onFail: (why: Problem) => void }) {
+function MapFrame({ places, selected, onOpen, onFail }: { places: MapPlace[]; selected: string | null; onOpen: (key: string) => void; onFail: (why: Problem, detail: string) => void }) {
   const t = useT();
   const locale = useLocale();
   const frame = useRef<HTMLIFrameElement>(null);
@@ -135,10 +141,10 @@ function MapFrame({ places, selected, onOpen, onFail }: { places: MapPlace[]; se
   useEffect(() => {
     const hear = (e: MessageEvent) => {
       if (e.origin !== location.origin || !frame.current || e.source !== frame.current.contentWindow) return;
-      const m = e.data as { type?: string; key?: string; why?: string } | null;
+      const m = e.data as { type?: string; key?: string; why?: string; detail?: unknown } | null;
       if (m?.type === "ready") setReady(true);
       if (m?.type === "open" && typeof m.key === "string") onOpen(m.key);
-      if (m?.type === "failed") onFail(m.why === "noKey" || m.why === "off" || m.why === "limit" ? m.why : "google");
+      if (m?.type === "failed") onFail(m.why === "noKey" || m.why === "off" || m.why === "limit" ? m.why : "google", typeof m.detail === "string" ? m.detail : "");
     };
     addEventListener("message", hear);
     return () => removeEventListener("message", hear);
@@ -207,7 +213,7 @@ function PlaceCard({ place, onClose }: { place: MapPlace; onClose: () => void })
   );
 }
 
-function PlaceList({ places, problem, onOpen, onEdit }: { places: MapPlace[]; problem: Problem | null; onOpen: (key: string) => void; onEdit: (key: string) => void }) {
+function PlaceList({ places, problem, detail, onOpen, onEdit }: { places: MapPlace[]; problem: Problem | null; detail: string; onOpen: (key: string) => void; onEdit: (key: string) => void }) {
   const t = useT();
   const w = t.map;
   const [q, setQ] = useState("");
@@ -220,6 +226,12 @@ function PlaceList({ places, problem, onOpen, onEdit }: { places: MapPlace[]; pr
       {problem ? (
         <p className="map-problem" role="status">
           {w.problems[problem]}
+          {problem === "google" ? (
+            <small>
+              {w.googleWhy[googleWhy(detail)].replace("{site}", location.origin)}
+              {googleName(detail) ? <code>{googleName(detail)}</code> : null}
+            </small>
+          ) : null}
         </p>
       ) : null}
       {places.length ? <input type="search" className="input search" aria-label={w.search} placeholder={w.search} value={q} maxLength={100} onChange={(e) => setQ(e.target.value)} /> : null}

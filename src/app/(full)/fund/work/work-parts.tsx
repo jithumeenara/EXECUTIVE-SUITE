@@ -3,6 +3,7 @@
 import { useState, type ReactNode } from "react";
 import { Icon } from "@/components/ui/icons";
 import { ActionForm, Field, QuickForm, TextInput } from "@/components/form";
+import { OfficersField } from "@/components/officers-field";
 import { Sheet } from "@/components/ui/sheet";
 import { useT } from "@/i18n/client";
 import { fmt } from "@/i18n/format";
@@ -17,7 +18,8 @@ export function FileMovedSheet({
   stages,
   officers,
   stageId,
-  officerId,
+  officerIds,
+  planned,
   today,
   minDay,
   spent,
@@ -27,17 +29,25 @@ export function FileMovedSheet({
   stages: Option[];
   officers: Option[];
   stageId: string;
-  officerId: string;
+  /** With whom it is now. */
+  officerIds: string[];
+  /** The officers chosen for a stage beforehand. */
+  planned: Record<string, string[]>;
   today: string;
   minDay: string;
   spent: string;
 }) {
   const w = useT().work;
   const [open, setOpen] = useState(false);
+  const [stage, setStage] = useState(stageId);
+  const show = () => {
+    setStage(stageId);
+    setOpen(true);
+  };
   return (
     <>
       <div className="work-foot">
-        <button type="button" className="btn-big btn-pri" onClick={() => setOpen(true)}>
+        <button type="button" className="btn-big btn-pri" onClick={show}>
           {w.fileMoved}
         </button>
       </div>
@@ -57,7 +67,7 @@ export function FileMovedSheet({
           <input type="hidden" name="workId" value={workId} />
           <input type="hidden" name="was" value={was} />
           <Field label={w.stage} htmlFor="stageId">
-            <select id="stageId" name="stageId" defaultValue={stageId} required>
+            <select id="stageId" name="stageId" value={stage} onChange={(e) => setStage(e.target.value)} required>
               {stages.map((s) => (
                 <option key={s.id} value={s.id}>
                   {s.name}
@@ -65,16 +75,7 @@ export function FileMovedSheet({
               ))}
             </select>
           </Field>
-          <Field label={w.nowWith} htmlFor="officerId">
-            <select id="officerId" name="officerId" defaultValue={officerId}>
-              <option value="">{w.nobody}</option>
-              {officers.map((o) => (
-                <option key={o.id} value={o.id}>
-                  {o.name}
-                </option>
-              ))}
-            </select>
-          </Field>
+          <OfficersField key={stage} label={w.nowWith} officers={officers} chosen={planned[stage] ?? officerIds} />
           <Field label={w.day} htmlFor="day">
             <TextInput name="day" type="date" defaultValue={today} max={today} min={minDay || undefined} required />
           </Field>
@@ -172,6 +173,9 @@ export interface PlanStage {
   /** The amount for the field, and shown with the rupee sign. */
   amount: string;
   amountText: string;
+  /** The officers chosen for it, and their names. */
+  officerIds: string[];
+  officerText: string;
   past: boolean;
   canSkip: boolean;
 }
@@ -189,6 +193,7 @@ export function StagePlanner({
   done,
   addable,
   skipped,
+  officers,
   plannedText,
   overText,
 }: {
@@ -200,6 +205,7 @@ export function StagePlanner({
   done: PlanStage[];
   addable: Option[];
   skipped: Option[];
+  officers: Option[];
   plannedText: string;
   overText: string;
 }) {
@@ -231,6 +237,7 @@ export function StagePlanner({
               {s.expectedText || s.amountText ? (
                 <small className={s.past ? "work-late" : undefined}>{[s.expectedText, s.amountText].filter(Boolean).join(" · ")}</small>
               ) : null}
+              {s.officerText ? <small>{s.officerText}</small> : null}
             </button>
           </div>
         ))}
@@ -294,6 +301,7 @@ export function StagePlanner({
               ) : (
                 <input type="hidden" name="stageId" value={planned?.id ?? ""} />
               )}
+              <OfficersField label={w.stageOfficers} officers={officers} chosen={planned?.officerIds} />
               <Field label={w.expectedOn} htmlFor="expectedOn">
                 <TextInput name="expectedOn" type="date" defaultValue={planned?.expectedOn ?? ""} />
               </Field>

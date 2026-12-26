@@ -9,7 +9,7 @@ import { isToken, isValidFor, linkState, MAP_TRIES, OPEN_LINKS, plainText, TRIES
 import { parseMapsLink } from "@/lib/maps-link";
 import { checkProgramme } from "@/lib/programme-rules";
 import { appAudit, audit } from "@/server/audit";
-import { PRIVATE, toChoose } from "@/lib/kinds";
+import { isSitting, PRIVATE, toChoose } from "@/lib/kinds";
 import { kindRows } from "@/server/kinds";
 import { placeRow, readNamedPlace } from "@/server/places";
 
@@ -24,7 +24,7 @@ const DAY = 86_400_000;
 export async function makeLink(input: { id: string; minutes: number; kind: string; forWhom: string }, user: CurrentUser): Promise<{ ok: true; token: string; expiresAt: Date } | { ok: false; result: ActionResult }> {
   if (!isUuid(input.id) || !isValidFor(input.minutes)) return { ok: false, result: refuse("invalid") };
   const kind = input.kind;
-  if (kind === PRIVATE || !toChoose(await kindRows()).includes(kind)) return { ok: false, result: refuse("kindFirst", ["kind"]) };
+  if (kind === PRIVATE || isSitting(kind) || !toChoose(await kindRows()).includes(kind)) return { ok: false, result: refuse("kindFirst", ["kind"]) };
   const token = randomBytes(24).toString("base64url");
   const forWhom = plainText(input.forWhom).trim().replace(/\s+/g, " ").slice(0, 120) || null;
   return prisma.$transaction(async (tx) => {

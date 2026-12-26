@@ -1,6 +1,7 @@
 // The sums of the programme report and of the answer-time report. Pure: rows in, numbers out.
 // Private programmes are dropped here again (the server already leaves them out of its queries), so
 // that no caller can count one by mistake.
+import { isSitting } from "@/lib/kinds";
 import { KINDS, onSchedule } from "@/lib/programme-rules";
 import { mayAnswer, type AlertAnswer, type SentKind } from "@/lib/alerts";
 import {
@@ -44,7 +45,7 @@ const TOP_PLACES = 10;
 
 export function programmeStats(rows: readonly ProgrammeRow[], now: Date): ProgrammeStats {
   const byBucket = Object.fromEntries(BUCKETS.map((b) => [b, 0])) as Record<Bucket, number>;
-  const kinds = new Map<string, { total: number; attended: number }>(KINDS.filter((k) => k !== PRIVATE_KIND).map((k) => [k, { total: 0, attended: 0 }]));
+  const kinds = new Map<string, { total: number; attended: number }>(KINDS.filter((k) => k !== PRIVATE_KIND && !isSitting(k)).map((k) => [k, { total: 0, attended: 0 }]));
   const places = new Map<string, { name: string; attended: number }>();
   let total = 0;
   for (const p of rows) {
@@ -73,7 +74,7 @@ export function programmeStats(rows: readonly ProgrammeRow[], now: Date): Progra
 
 // ---- Answer times ----
 
-const PROBES: AlertAnswer[] = [{ type: "left" }, { type: "later", value: 1 }, { type: "moved", stageId: "x" }, { type: "call" }, { type: "pa" }, { type: "no" }];
+const PROBES: AlertAnswer[] = [{ type: "left" }, { type: "arrived" }, { type: "later", value: 1 }, { type: "moved", stageId: "x" }, { type: "call" }, { type: "pa" }, { type: "no" }];
 /** Does this kind of alert ask for an answer? (The weekly report and "work on the way" only tell.) */
 export const asksAnswer = (kind: string) => PROBES.some((a) => mayAnswer(kind as SentKind, a));
 

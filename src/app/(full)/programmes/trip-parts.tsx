@@ -4,13 +4,15 @@ import Link from "next/link";
 import { startTransition, useActionState, useState, type FormEvent } from "react";
 import type { ActionState } from "@/lib/action-result";
 import { Icon } from "@/components/ui/icons";
-import { QuickForm } from "@/components/form";
+import { ActionForm, Field, QuickForm } from "@/components/form";
+import { TimeField } from "@/components/time-field";
 import { Sheet } from "@/components/ui/sheet";
+import { MarkButton } from "@/components/when-ask";
 import { useT } from "@/i18n/client";
 import { fmt } from "@/i18n/format";
 import type { BaseKind } from "@/lib/stay-rules";
 import type { PersonRole } from "@/lib/trip-rules";
-import { markTrip, saveTrip, undoTripMark } from "./trip-actions";
+import { markTrip, saveTrip, saveTripTimes, undoTripMark } from "./trip-actions";
 
 interface Person {
   id: string;
@@ -230,17 +232,50 @@ export function TripCard(props: TripCardProps) {
   );
 }
 
-/** പുറപ്പെട്ടു, then എത്തി; the last mark can be taken back once. */
-export function TripMark({ programmeId, version, step, leftAt, undo }: { programmeId: string; version: number; step: "left" | "arrived" | null; leftAt: string | null; undo: "left" | "arrived" | null }) {
+/** പുറപ്പെട്ടു, then എത്തി (also alone, when nobody marked the leaving); the last mark can be taken back, and every time given by hand. */
+export function TripMark({ programmeId, version, step, leftAt, undo, times, begun, open: first = false }: { programmeId: string; version: number; step: "left" | "arrived" | null; leftAt: string | null; undo: "left" | "arrived" | null; times: { left: string; arrived: string; over: string }; begun: boolean; /** The sheet with the times is open at once. */ open?: boolean }) {
   const w = useT().trip;
+  const [open, setOpen] = useState(first);
   return (
     <div className="trip-mark">
       {step ? (
-        <QuickForm action={markTrip} values={{ programmeId, step }} className="btn-big btn-sec trip-go">
+        <MarkButton action={markTrip} values={{ programmeId, step }} className="btn-big btn-sec trip-go">
           {step === "left" ? w.leftBtn : w.arrivedBtn}
           {step === "arrived" && leftAt ? <small> ({fmt(w.leftSince, { time: leftAt })})</small> : null}
-        </QuickForm>
+        </MarkButton>
       ) : null}
+      {step === "left" ? (
+        <MarkButton action={markTrip} values={{ programmeId, step: "arrived" }} className="btn-big btn-sec trip-go is-second">
+          {w.arrivedNow}
+        </MarkButton>
+      ) : null}
+      <button type="button" className="trip-undo" onClick={() => setOpen(true)}>
+        {w.timesOpen}
+      </button>
+      <Sheet open={open} onClose={() => setOpen(false)} label={w.timesTitle}>
+        {open ? (
+          <ActionForm action={saveTripTimes} submit={w.ok} working={w.saving}>
+            <h2 className="sheet-title">{w.timesTitle}</h2>
+            <p className="note">{w.timesHint}</p>
+            <input type="hidden" name="programmeId" value={programmeId} />
+            <input type="hidden" name="version" value={version} />
+            <input type="hidden" name="overWas" value={times.over} />
+            <Field label={w.timeLeft} htmlFor="left">
+              <TimeField name="left" value={times.left} />
+            </Field>
+            <Field label={w.timeArrived} htmlFor="arrived">
+              <TimeField name="arrived" value={times.arrived} />
+            </Field>
+            {begun ? (
+              <Field label={w.timeOver} htmlFor="over">
+                <TimeField name="over" value={times.over} />
+              </Field>
+            ) : (
+              <input type="hidden" name="over" value={times.over} />
+            )}
+          </ActionForm>
+        ) : null}
+      </Sheet>
       {undo ? (
         <QuickForm action={undoTripMark} values={{ programmeId, version: String(version), what: undo }} className="trip-undo">
           {w.undo}

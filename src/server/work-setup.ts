@@ -8,6 +8,7 @@ import { PHONE_RE } from "@/lib/people";
 import { categoryStages } from "@/lib/stage-list";
 import { STARTING_STAGES, isStageMark } from "@/lib/work-rules";
 import { audit } from "@/server/audit";
+import { createOfficer } from "@/server/officer-picks";
 
 // Stages and officers (REBUILD.md 6.6, DECISIONS.md 2): every office login. An officer is switched
 // off, never deleted; a stage can be removed only while nothing uses it, so old moves keep names. Each of the five marks the rules count from
@@ -103,7 +104,7 @@ export async function switchStage(by: CurrentUser, id: string, active: boolean):
 
 /** What still uses a stage: file moves, one work's own plan, or a category's own list. */
 export async function stageUses(id: string, db: Tx | typeof prisma = prisma) {
-  const works = await db.work.count({ where: { OR: [{ moves: { some: { stageId: id } } }, { plans: { some: { stageId: id } } }] } });
+  const works = await db.work.count({ where: { OR: [{ moves: { some: { stageId: id } } }, { plans: { some: { stageId: id } } }, { officers: { some: { stageId: id } } }] } });
   const categories = await db.fundCategoryStage.count({ where: { stageId: id } });
   return { works, categories };
 }
@@ -189,8 +190,7 @@ export async function saveOfficer(by: CurrentUser, input: OfficerInput): Promise
       // The same officer sent twice within a minute (a second tap) is added once.
       const same = await tx.officer.findFirst({ where: { name, designation, office, createdById: by.id, createdAt: { gte: new Date(Date.now() - 60_000) } }, select: { id: true } });
       if (same) return done("officerAdded");
-      const o = await tx.officer.create({ data: { name, designation, office, phoneSealed: sealField(phone, FIELD.officerPhone), createdById: by.id, updatedById: by.id }, select: { id: true } });
-      await audit(tx, actorOf(by), "app", { action: "officer.create", entityType: "officer", entityId: o.id, summary: `Officer added: ${name}${phone ? ", phone added" : ""}`, after: { name, designation, office } });
+      await createOfficer(tx, by, { name, designation, office, phone });
       return done("officerAdded");
     }
     const [cur] = await tx.$queryRaw<{ name: string; designation: string | null; office: string | null; version: number }[]>`SELECT "name", "designation", "office", "version" FROM "officers" WHERE "id" = ${input.id}::uuid FOR UPDATE`;

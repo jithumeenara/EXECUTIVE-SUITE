@@ -3,14 +3,16 @@
 import type { Status } from "@/components/ui/status";
 import type { Dictionary } from "@/i18n/dictionaries/en";
 import type { PlanStatus } from "@/lib/conflicts";
+import { spanOf } from "@/lib/day-progress";
+import { isSitting } from "@/lib/kinds";
 import { istDayRange, parseDateKey, parseISTDateTime, toInputDateTime } from "@/lib/time";
 
 type Say = keyof Dictionary["refusals"];
 
-export const KINDS = ["official", "wedding", "birthday", "function", "private"] as const;
+export const KINDS = ["official", "parliament", "assembly", "wedding", "birthday", "function", "private"] as const;
 export type AppKind = (typeof KINDS)[number];
 export const isAppKind = (v: unknown): v is AppKind => typeof v === "string" && (KINDS as readonly string[]).includes(v);
-/** One of the app's own five, or the code of one the office added (src/lib/kinds.ts). */
+/** One of the app's own, or the code of one the office added (src/lib/kinds.ts). */
 export type Kind = string;
 
 /** What is stored. "Over, not marked" is never stored: it comes from the clock. */
@@ -22,9 +24,12 @@ interface Timed {
   startsAt: Date;
   reachAt?: Date | null;
   endsAt: Date;
+  /** "Left from there" was marked. */
+  overAt?: Date | null;
+  trip?: { arrivedAt: Date | null } | null;
 }
 
-/** The colour and sign a programme shows: done, next, ask (over, not marked), no, put. */
+/** The colour and sign a programme shows: done, now (from being there until it is over), next, ask (over, not marked), no, put. */
 export function shownStatus(p: Timed, now: Date): Status {
   switch (p.status) {
     case "attended":
@@ -34,8 +39,12 @@ export function shownStatus(p: Timed, now: Date): Status {
       return "no";
     case "postponed":
       return "put";
-    default:
-      return p.endsAt.getTime() <= now.getTime() ? "ask" : "next";
+    default: {
+      // The same times as the moving mark on the day's line.
+      const [from, to] = spanOf({ ...p, reachAt: p.reachAt ?? null });
+      const t = now.getTime();
+      return t >= p.endsAt.getTime() || (p.overAt && t >= to) ? "ask" : t >= from ? "now" : "next";
+    }
   }
 }
 
@@ -83,6 +92,10 @@ export interface ProgrammeValue {
   start: string;
   /** The time asked for by the organisers, or null: at the start. */
   reach: string | null;
+  /** The end of a sitting; null for every other programme. */
+  until: string | null;
+  /** The member's own messages wait until the sitting is over. */
+  quiet: boolean;
   startsAt: Date;
   reachAt: Date | null;
   endsAt: Date;
@@ -118,7 +131,11 @@ export function checkProgramme(input: Record<string, unknown>, kinds: readonly s
   if (!title) return { ok: false, say: "titleMissing", fields: ["title"] };
   if (!parseDateKey(date)) return { ok: false, say: "dateMissing", fields: ["date"] };
   if (!TIME.test(start)) return { ok: false, say: "timeMissing", fields: ["start"] };
-  const reach = text(input.reach, 5) || null;
+  const sitting = isSitting(kind);
+  const until = sitting ? text(input.until, 5) : null;
+  if (until !== null && !TIME.test(until)) return { ok: false, say: "timeMissing", fields: ["until"] };
+  if (until !== null && until <= start) return { ok: false, say: "endFirst", fields: ["until"] };
+  const reach = sitting ? null : text(input.reach, 5) || null;
   if (reach && !TIME.test(reach)) return { ok: false, say: "timeMissing", fields: ["reach"] };
   const startsAt = parseISTDateTime(`${date}T${start}`);
   // The same time as the start says nothing more than the start.
@@ -135,9 +152,11 @@ export function checkProgramme(input: Record<string, unknown>, kinds: readonly s
       date,
       start,
       reach: reachAt ? reach : null,
+      until,
+      quiet: sitting && input.quiet === "1",
       startsAt,
       reachAt,
-      endsAt: assumedEnd(startsAt, reachAt),
+      endsAt: until ? parseISTDateTime(`${date}T${until}`)! : assumedEnd(startsAt, reachAt),
       place: text(input.place, 300) || null,
       contactName: text(input.contactName, 120) || null,
       contactPhone: contactPhone || null,

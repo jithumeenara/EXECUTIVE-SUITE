@@ -415,4 +415,43 @@
     width: 100%;
     text-align: left;
   }
+  /* The officers of a stage: ticked in a list of its own height, new ones typed below. */
+  .officers {
+    border: 0;
+    padding: 0;
+    margin-inline: 0;
+    min-width: 0;
+  }
+  .officers-list {
+    max-height: 232px;
+    overflow-y: auto;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 8px 12px;
+    margin-block: 8px;
+  }
+  .officers-list .fs-check {
+    align-items: center;
+    overflow-wrap: anywhere;
+  }
+  .officers-list .fs-check[hidden] {
+    display: none;
+  }
+  .officers[aria-invalid="true"] .officers-list {
+    border-color: var(--no);
+  }
+  .officers-new {
+    position: relative;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 12px;
+    margin-block: 8px;
+    display: grid;
+    gap: 10px;
+  }
+  .officers-new .icon-btn {
+    position: absolute;
+    right: 6px;
+    top: 4px;
+  }
 }

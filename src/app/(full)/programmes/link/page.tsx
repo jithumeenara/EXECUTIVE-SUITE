@@ -11,7 +11,7 @@ import { toInputDateTime } from "@/lib/time";
 import { getMember } from "@/server/member";
 import type { CurrentUser } from "@/lib/authz";
 import { nameFor } from "@/server/hidden-admin";
-import { kindName, PRIVATE, toChoose } from "@/lib/kinds";
+import { kindName, notSittings, PRIVATE, toChoose } from "@/lib/kinds";
 import { kindRows } from "@/server/kinds";
 import { recentLinks, type LinkRow } from "@/server/organiser-links";
 import { endOrganiserLink } from "./actions";
@@ -33,7 +33,7 @@ export default signedIn(async function OrganiserLinks({ user }: { user: CurrentU
       <PageHeader title={w.pageTitle} leading={<BackLink href="/programmes?f=invitations" label={t.common.back} />} />
       <PageBody>
         <p className="note">{w.pageLead}</p>
-        <LinkForm id={randomUUID()} member={member?.name ?? null} kinds={toChoose(kinds).filter((k) => k !== PRIVATE)} />
+        <LinkForm id={randomUUID()} member={member?.name ?? null} kinds={notSittings(toChoose(kinds)).filter((k) => k !== PRIVATE)} />
         {links.length ? (
           <>
             <SectionTitle>{w.recent}</SectionTitle>

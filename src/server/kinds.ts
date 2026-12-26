@@ -8,16 +8,21 @@ import { done, refuse, type ActionResult } from "@/lib/action-result";
 import { actorOf, type CurrentUser } from "@/lib/current-user";
 import { prisma } from "@/lib/db";
 import { cleanText } from "@/lib/fund-input";
-import { KIND_NAME_MAX, kindOfName, PRIVATE } from "@/lib/kinds";
+import { ASSEMBLY, KIND_NAME_MAX, kindOfName, PARLIAMENT, PRIVATE } from "@/lib/kinds";
 import { oneLine } from "@/lib/people";
+import { isPost, showsDelhi } from "@/lib/term";
 import { audit } from "@/server/audit";
+import { getMember } from "@/server/member";
 
 // The office's own types of programme: added, renamed and taken off by every office login.
 // One taken off is only switched off, so older programmes keep it.
 
-const read = (db: Prisma.TransactionClient) => db.programmeKind.findMany({ orderBy: [{ position: "asc" }, { createdAt: "asc" }], select: { code: true, name: true, active: true, version: true, position: true } });
+const all = (db: Prisma.TransactionClient) => db.programmeKind.findMany({ orderBy: [{ position: "asc" }, { createdAt: "asc" }], select: { code: true, name: true, active: true, version: true, position: true } });
+/** Only the sittings of the member's own house: the other one is not in a list, and not taken by an action. */
+const allowed = <T extends { code: string }>(rows: T[], post: string | null | undefined) => rows.filter((r) => r.code !== (post && isPost(post) && showsDelhi(post) ? ASSEMBLY : PARLIAMENT));
+const read = async (tx: Prisma.TransactionClient) => allowed(await all(tx), (await tx.member.findUnique({ where: { id: 1 }, select: { post: true } }))?.post);
 /** Every type, asked once for each page. */
-export const kindRows = cache(() => read(prisma));
+export const kindRows = cache(async () => allowed(await all(prisma), (await getMember())?.post));
 
 const MOST = 40;
 const lock = (tx: Prisma.TransactionClient) => tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('programme-kinds'))`;

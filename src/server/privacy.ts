@@ -52,14 +52,15 @@ export async function findPersonal(typed: string): Promise<{ rows: PersonalRow[]
   // Phone numbers are kept locked: they are opened one by one to compare.
   const has = (col: string, sealed: string) => (phone ? { [sealed]: { not: null } } : { [col]: { contains: (look as { name: string }).name, mode: "insensitive" as const } });
   const take = phone ? undefined : MOST + 1;
-  const [programmes, invited, legs, people, officers, logins, promises] = await Promise.all([
+  const [programmes, invited, legs, people, officers, logins, promises, reasons] = await Promise.all([
     prisma.programme.findMany({ where: has("contactName", "contactPhoneSealed"), select: { id: true, title: true, startsAt: true, contactName: true, contactPhoneSealed: true }, orderBy: { startsAt: "desc" }, take }),
     phone ? [] : prisma.programme.findMany({ where: has("invitedBy", ""), select: { id: true, title: true, startsAt: true, invitedBy: true }, orderBy: { startsAt: "desc" }, take }),
     prisma.tripLeg.findMany({ where: has("pickupName", "pickupPhoneSealed"), select: { pickupName: true, pickupPhoneSealed: true, trip: { select: { programme: { select: { id: true, title: true, startsAt: true } } } } }, take }),
     prisma.person.findMany({ where: { deletedAt: null, ...has("name", "phoneSealed") }, select: { id: true, name: true, phoneSealed: true, designation: true }, take }),
     prisma.officer.findMany({ where: has("name", "phoneSealed"), select: { id: true, name: true, phoneSealed: true, designation: true, office: true }, take }),
     phone ? [] : prisma.user.findMany({ where: { OR: [{ name: { contains: (look as { name: string }).name, mode: "insensitive" } }, { username: { contains: (look as { name: string }).name, mode: "insensitive" } }] }, select: { id: true, name: true, username: true, person: { select: { id: true } } }, take }),
-    phone ? [] : prisma.todo.findMany({ where: has("text", ""), select: { id: true, text: true, programme: { select: { id: true, title: true, startsAt: true } } }, orderBy: { createdAt: "desc" }, take }),
+    phone ? [] : prisma.todo.findMany({ where: { OR: [has("text", ""), has("outcomeNote", "")] }, select: { id: true, text: true, programme: { select: { id: true, title: true, startsAt: true } } }, orderBy: { createdAt: "desc" }, take }),
+    phone ? [] : prisma.trip.findMany({ where: has("timesReason", ""), select: { timesReason: true, programme: { select: { id: true, title: true, startsAt: true } } }, orderBy: { updatedAt: "desc" }, take }),
   ]);
   const all: PersonalRow[] = [
     ...people.map((p) => ({ where: "person" as const, name: p.name, phone: openField(p.phoneSealed, FIELD.personPhone), about: p.designation, day: null, href: `/settings/people/${p.id}` })),
@@ -67,6 +68,7 @@ export async function findPersonal(typed: string): Promise<{ rows: PersonalRow[]
     ...officers.map((o) => ({ where: "officer" as const, name: o.name, phone: openField(o.phoneSealed, FIELD.officerPhone), about: [o.designation, o.office].filter(Boolean).join(", ") || null, day: null, href: `/settings/officers/${o.id}` })),
     ...programmes.map((p) => ({ where: "programme" as const, name: p.contactName ?? "", phone: openField(p.contactPhoneSealed, FIELD.programmeContactPhone), about: p.title, day: istDateKey(p.startsAt), href: `/programmes/${p.id}/edit` })),
     ...invited.map((p) => ({ where: "invitedBy" as const, name: p.invitedBy ?? "", phone: null, about: p.title, day: istDateKey(p.startsAt), href: `/programmes/${p.id}/edit` })),
+    ...reasons.map((x) => ({ where: "programme" as const, name: x.timesReason ?? "", phone: null, about: x.programme.title, day: istDateKey(x.programme.startsAt), href: `/programmes/${x.programme.id}` })),
     ...legs.map((l) => ({ where: "pickup" as const, name: l.pickupName ?? "", phone: openField(l.pickupPhoneSealed, FIELD.pickupPhone), about: l.trip.programme.title, day: istDateKey(l.trip.programme.startsAt), href: `/programmes/${l.trip.programme.id}/trip` })),
   ];
   all.push(...promises.map((x) => ({ where: "promise" as const, name: x.text, phone: null, about: x.programme?.title ?? null, day: x.programme ? istDateKey(x.programme.startsAt) : null, href: x.programme ? `/programmes/${x.programme.id}` : "/todo" })));

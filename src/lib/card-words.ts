@@ -10,9 +10,11 @@ export function cardStatusText(t: Dictionary, c: ProgrammeCard): string {
   return t.status[c.status];
 }
 
+/** It takes the member's time: planned or attended, not called off, moved or missed. */
+export const holds = (c: Pick<ProgrammeCard, "stored">) => c.stored === "planned" || c.stored === "attended";
 
 /** Under the name in a list: the place, and the time asked for when it is not the start. Nothing of a private one. */
-export function placeLine(t: Dictionary, c: Pick<ProgrammeCard, "kind" | "place" | "reach">, clock: (hhmm: string) => string): string {
+export function placeLine(t: Dictionary, c: Pick<ProgrammeCard, "kind" | "place" | "reach" | "until">, clock: (hhmm: string) => string): string {
   if (c.kind === "private") return "";
-  return [c.place, c.reach ? fmt(t.prog.reachAt, { time: clock(c.reach) }) : null].filter(Boolean).join(" · ");
+  return [c.until ? fmt(t.prog.untilTime, { time: clock(c.until) }) : null, c.place, c.reach ? fmt(t.prog.reachAt, { time: clock(c.reach) }) : null].filter(Boolean).join(" · ");
 }

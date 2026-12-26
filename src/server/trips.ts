@@ -71,6 +71,12 @@ export interface TripView {
   people: Choice[];
   departedAt: Date | null;
   arrivedAt: Date | null;
+  /** The two times somebody said are right though they look wrong. */
+  reasonFor: string | null;
+  /** When they left from there. */
+  overAt: Date | null;
+  /** It has begun: leaving from there can be given. */
+  begun: boolean;
   step: TripStep | null;
   /** Left / Arrived may be marked now (from 12 h before the start to 12 h after the end). */
   markable: boolean;
@@ -95,6 +101,7 @@ export async function tripView(programmeId: string, now: Date): Promise<TripView
       startsAt: true,
       reachAt: true,
       endsAt: true,
+      overAt: true,
       status: true,
       invitation: true,
       place: { select: { latitude: true, longitude: true } },
@@ -198,6 +205,9 @@ export async function tripView(programmeId: string, now: Date): Promise<TripView
     people: (t?.people ?? []).map((x) => ({ id: x.person.id, name: x.person.name, role: x.person.role as PersonRole })),
     departedAt: t?.departedAt ?? null,
     arrivedAt: t?.arrivedAt ?? null,
+    reasonFor: t?.timesReasonFor ?? null,
+    overAt: p.overAt,
+    begun: now >= fromAt(p) || !!t?.arrivedAt,
     step: nextStep(t ?? null),
     markable: now >= markFrom(fromAt(p), t?.legs) && now.getTime() <= p.endsAt.getTime() + MARK_UNTIL_HOURS * 3_600_000,
     driverBusy,

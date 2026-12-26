@@ -3,7 +3,9 @@
 import Link from "next/link";
 import { useActionState, useState } from "react";
 import { sayWhere } from "@/app/(tabs)/where-actions";
-import { Answer, QuickForm } from "@/components/form";
+import { Answer } from "@/components/form";
+import { IconTile } from "@/components/ui/icons";
+import { Popup } from "@/components/ui/popup";
 import { StateIcon } from "@/components/state-icon";
 import { Sheet } from "@/components/ui/sheet";
 import { useT } from "@/i18n/client";
@@ -82,6 +84,22 @@ export function Parliament({ className }: { className?: string }) {
   );
 }
 
+/** The legislative assembly: the sloping Kerala roofs over a row of pillars. */
+export function Assembly({ className }: { className?: string }) {
+  return (
+    <svg className={`pic assembly ${className ?? ""}`} viewBox="0 0 100 100" fill="none" stroke="currentColor" strokeWidth="3.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path pathLength={1} d="M50 8v12" />
+      <path className="wn-flag" pathLength={1} d="M50 9h13v7H50" fill="var(--ask)" />
+      <path pathLength={1} d="M32 36l18-16 18 16z" />
+      <path pathLength={1} d="M12 54l16-14h44l16 14z" />
+      {[22, 36, 50, 64, 78].map((x) => (
+        <line key={x} pathLength={1} x1={x} y1="56" x2={x} y2="75" />
+      ))}
+      <path pathLength={1} d="M14 77h72M8 85h84" />
+    </svg>
+  );
+}
+
 function Pin({ faded, className }: { faded?: boolean; className?: string }) {
   return (
     <svg className={`pic pin${faded ? " faded" : ""} ${className ?? ""}`} viewBox="0 0 100 100" aria-hidden="true">
@@ -91,10 +109,11 @@ function Pin({ faded, className }: { faded?: boolean; className?: string }) {
   );
 }
 
-/** The picture of a state, or of the Parliament ("PARL"). The name is always said beside it. */
+/** The picture of a state, of the Parliament ("PARL") or the assembly ("ASM"). The name is always said beside it. */
 export function SpotIcon({ spot, className }: { spot: Spot; className?: string }) {
   if (spot === "KL") return <Kathakali className={className} />;
   if (spot === "PARL") return <Parliament className={className} />;
+  if (spot === "ASM") return <Assembly className={className} />;
   return <StateIcon code={spot} className={className} />;
 }
 
@@ -145,15 +164,7 @@ export function WhereNow({ where }: { where: Where }) {
                 </div>
               </>
             ) : null}
-            <h3>{w.wrong}</h3>
-            <div className="wn-say">
-              {say.map(([state, label]) => (
-                <QuickForm key={state} action={sayWhere} values={{ state }} className="wn-pick press">
-                  {label}
-                </QuickForm>
-              ))}
-            </div>
-            <OtherState states={where.states} />
+            <SayWhere say={say} states={where.states} onLeave={() => setOpen(false)} />
           </div>
         ) : null}
       </Sheet>
@@ -161,28 +172,59 @@ export function WhereNow({ where }: { where: Where }) {
   );
 }
 
-function OtherState({ states }: { states: Where["states"] }) {
-  const w = useT().where;
+/**
+ * "Not right? Tap to correct." Kerala can always be said; another state, Delhi or Parliament only
+ * when today's schedule has it. When it has not, a message says so and leads to the schedule.
+ */
+function SayWhere({ say, states, onLeave }: { say: string[][]; states: Where["states"]; onLeave: () => void }) {
+  const t = useT();
+  const w = t.where;
   const [state, run, pending] = useActionState(sayWhere, null);
+  const [asked, setAsked] = useState("");
+  const [seen, setSeen] = useState<typeof state>(null);
+  const missing = state && !state.ok && state.say === "whereNotPlanned" ? state : null;
   return (
-    <form action={run} className="form wn-other">
-      <label htmlFor="wn-state" className="sr-only">
-        {w.other}
-      </label>
-      <select id="wn-state" name="state" defaultValue="" required>
-        <option value="" disabled>
-          {w.other}
-        </option>
-        {states.map((s) => (
-          <option key={s.code} value={s.code}>
-            {s.name}
-          </option>
+    <>
+      <h3>{w.wrong}</h3>
+      <form action={run} className="wn-say" aria-busy={pending || undefined}>
+        {say.map(([value, label]) => (
+          <button key={value} type="submit" name="state" value={value} className="wn-pick press" disabled={pending} onClick={() => setAsked(value)}>
+            {label}
+          </button>
         ))}
-      </select>
-      <button type="submit" className="wn-pick press" disabled={pending} aria-busy={pending || undefined}>
-        {w.set}
-      </button>
-      {state && !state.ok ? <Answer state={state} /> : null}
-    </form>
+      </form>
+      <form action={run} className="form wn-other" onSubmit={() => setAsked("")}>
+        <label htmlFor="wn-state" className="sr-only">
+          {w.other}
+        </label>
+        <select id="wn-state" name="state" defaultValue="" required>
+          <option value="" disabled>
+            {w.other}
+          </option>
+          {states.map((s) => (
+            <option key={s.code} value={s.code}>
+              {s.name}
+            </option>
+          ))}
+        </select>
+        <button type="submit" className="wn-pick press" disabled={pending} aria-busy={pending || undefined}>
+          {w.set}
+        </button>
+        {state && !state.ok && !missing ? <Answer state={state} /> : null}
+      </form>
+      <Popup open={!!missing && seen !== state} onClose={() => setSeen(state)} label={w.notPlannedTitle}>
+        <IconTile name="warn" tone="red" />
+        <h2 className="popup-ask">{w.notPlannedTitle}</h2>
+        <p className="note">{t.refusals.whereNotPlanned}</p>
+        <div className="popup-btns">
+          <button type="button" className="btn-big btn-pri" onClick={() => setSeen(state)}>
+            {t.common.ok}
+          </button>
+          <Link className="btn-big btn-sec" href={asked === "parliament" ? "/programmes/new?kind=parliament" : "/programmes/new"} onClick={onLeave}>
+            {w.addToSchedule}
+          </Link>
+        </div>
+      </Popup>
+    </>
   );
 }

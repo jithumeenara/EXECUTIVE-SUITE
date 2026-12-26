@@ -378,6 +378,11 @@ model Programme {
   statusNote         String?
   statusAt           DateTime?
   statusById         String?
+  /// When this programme was left for the day ("Left?" where no next trip says it), and how it was marked.
+  overAt             DateTime?
+  overVia            String?
+  /// A sitting of the house: the member's own messages wait until it is over.
+  quiet              Boolean         @default(false)
   /// null = entered as a programme; "open" = invitation to decide; "accepted"; "declined".
   invitation         String?
   invitedBy          String?
@@ -464,6 +469,10 @@ model Todo {
   work        Work?      @relation(fields: [workId], references: [id], onDelete: SetNull)
   doneAt      DateTime?
   doneById    String?
+  /// How it ended: "work" (its work is finished), "done" (without a work) or "cannot"; null: open, or ticked.
+  outcome     String?
+  /// What was done, or why it cannot be done.
+  outcomeNote String?    @db.VarChar(500)
   createdById String?
   createdAt   DateTime   @default(now())
   updatedAt   DateTime   @updatedAt
@@ -535,18 +544,18 @@ model Person {
 
 /// One of the office's vehicles, with the driver who usually drives it.
 model Vehicle {
-  id              String   @id @default(uuid(7)) @db.Uuid
+  id              String         @id @default(uuid(7)) @db.Uuid
   name            String
   /// Registration, such as KL-02-AB-1234.
   number          String?
-  defaultDriverId String?  @db.Uuid
-  defaultDriver   Person?  @relation(fields: [defaultDriverId], references: [id], onDelete: SetNull)
-  active          Boolean  @default(true)
-  version         Int      @default(1)
+  defaultDriverId String?        @db.Uuid
+  defaultDriver   Person?        @relation(fields: [defaultDriverId], references: [id], onDelete: SetNull)
+  active          Boolean        @default(true)
+  version         Int            @default(1)
   createdById     String?
   updatedById     String?
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
   trips           Trip[]
   papers          VehiclePaper[]
 
@@ -605,6 +614,9 @@ model Trip {
   arrivedByPersonId  String?      @db.Uuid
   arrivedByPerson    Person?      @relation("TripArrivedBy", fields: [arrivedByPersonId], references: [id], onDelete: SetNull)
   arrivedVia         String?
+  /// Why times that look wrong are right, and the two times it was said for.
+  timesReason        String?
+  timesReasonFor     String?
   version            Int          @default(1)
   createdById        String?
   updatedById        String?
@@ -816,6 +828,7 @@ model WorkStage {
   moves       WorkMove[]
   categories  FundCategoryStage[]
   plans       WorkStagePlan[]
+  officers    WorkStageOfficer[]
 
   @@map("work_stages")
 }
@@ -854,27 +867,59 @@ model WorkStagePlan {
 
 /// An officer who holds files. The phone is sealed with FIELD.officerPhone and never logged.
 model Officer {
-  id          String     @id @default(uuid(7)) @db.Uuid
+  id          String             @id @default(uuid(7)) @db.Uuid
   name        String
   designation String?
   office      String?
   phoneSealed String?
-  active      Boolean    @default(true)
-  version     Int        @default(1)
+  active      Boolean            @default(true)
+  version     Int                @default(1)
   createdById String?
   updatedById String?
-  createdAt   DateTime   @default(now())
-  updatedAt   DateTime   @updatedAt
+  createdAt   DateTime           @default(now())
+  updatedAt   DateTime           @updatedAt
   moves       WorkMove[]
+  onMoves     WorkMoveOfficer[]
+  onStages    WorkStageOfficer[]
 
   @@map("officers")
 }
 
+/// The officers a file is with after one move, in the order chosen. The first is also
+/// WorkMove.officerId.
+model WorkMoveOfficer {
+  moveId    String   @db.Uuid
+  move      WorkMove @relation(fields: [moveId], references: [id], onDelete: Cascade)
+  officerId String   @db.Uuid
+  officer   Officer  @relation(fields: [officerId], references: [id], onDelete: Restrict)
+  position  Int      @default(0)
+
+  @@id([moveId, officerId])
+  @@index([officerId])
+  @@map("work_move_officers")
+}
+
+/// The officers of one work's coming stage; "the file moved" offers them ticked.
+model WorkStageOfficer {
+  workId    String    @db.Uuid
+  work      Work      @relation(fields: [workId], references: [id], onDelete: Restrict)
+  stageId   String    @db.Uuid
+  stage     WorkStage @relation(fields: [stageId], references: [id], onDelete: Restrict)
+  officerId String    @db.Uuid
+  officer   Officer   @relation(fields: [officerId], references: [id], onDelete: Restrict)
+  position  Int       @default(0)
+
+  @@id([workId, stageId, officerId])
+  @@index([stageId])
+  @@index([officerId])
+  @@map("work_stage_officers")
+}
+
 /// A work paid from a fund.
 model Work {
-  id            String          @id @default(uuid(7)) @db.Uuid
-  categoryId    String          @db.Uuid
-  category      FundCategory    @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  id            String             @id @default(uuid(7)) @db.Uuid
+  categoryId    String             @db.Uuid
+  category      FundCategory       @relation(fields: [categoryId], references: [id], onDelete: Restrict)
   name          String
   place         String?
   latitude      Float?
@@ -882,29 +927,30 @@ model Work {
   /// The financial year it belongs to, chosen when added.
   fy            Int
   /// The day it counts from for a category with its own dates.
-  since         DateTime        @db.Date
+  since         DateTime           @db.Date
   sanctioned    BigInt
-  spent         BigInt          @default(0)
+  spent         BigInt             @default(0)
   /// "sc" or "st": a work for a Scheduled Caste or Scheduled Tribe area.
   area          String?
   /// The work number on the eSAKSHI portal (an MP's fund).
-  esakshi       String?         @db.VarChar(40)
-  followUpOn    DateTime?       @db.Date
-  responsibleId String?         @db.Uuid
-  responsible   Person?         @relation(fields: [responsibleId], references: [id], onDelete: SetNull)
+  esakshi       String?            @db.VarChar(40)
+  followUpOn    DateTime?          @db.Date
+  responsibleId String?            @db.Uuid
+  responsible   Person?            @relation(fields: [responsibleId], references: [id], onDelete: SetNull)
   note          String?
   removedAt     DateTime?
   removedById   String?
-  version       Int             @default(1)
+  version       Int                @default(1)
   createdById   String?
   updatedById   String?
-  createdAt     DateTime        @default(now())
-  updatedAt     DateTime        @updatedAt
+  createdAt     DateTime           @default(now())
+  updatedAt     DateTime           @updatedAt
   moves         WorkMove[]
   todos         Todo[]
   files         WorkFile[]
   visits        Programme[]
   plans         WorkStagePlan[]
+  officers      WorkStageOfficer[]
 
   @@index([categoryId, fy])
   @@map("works")
@@ -913,19 +959,20 @@ model Work {
 /// "The file moved": stage, officer, day, spent so far, note and who recorded it. Never changed
 /// afterwards; the newest row is where the file is now.
 model WorkMove {
-  id         String          @id @default(uuid(7)) @db.Uuid
-  workId     String          @db.Uuid
-  work       Work            @relation(fields: [workId], references: [id], onDelete: Cascade)
-  stageId    String          @db.Uuid
-  stage      WorkStage       @relation(fields: [stageId], references: [id], onDelete: Restrict)
-  officerId  String?         @db.Uuid
-  officer    Officer?        @relation(fields: [officerId], references: [id], onDelete: Restrict)
-  onDay      DateTime        @db.Date
+  id         String            @id @default(uuid(7)) @db.Uuid
+  workId     String            @db.Uuid
+  work       Work              @relation(fields: [workId], references: [id], onDelete: Cascade)
+  stageId    String            @db.Uuid
+  stage      WorkStage         @relation(fields: [stageId], references: [id], onDelete: Restrict)
+  officerId  String?           @db.Uuid
+  officer    Officer?          @relation(fields: [officerId], references: [id], onDelete: Restrict)
+  officers   WorkMoveOfficer[]
+  onDay      DateTime          @db.Date
   spent      BigInt?
   note       String?
   byId       String?
   byName     String?
-  createdAt  DateTime        @default(now())
+  createdAt  DateTime          @default(now())
   extensions WorkExtension[]
 
   @@index([workId, onDay])

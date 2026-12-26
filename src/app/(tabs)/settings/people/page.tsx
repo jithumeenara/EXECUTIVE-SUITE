@@ -7,6 +7,7 @@ import { getDictionary } from "@/i18n/server";
 import { prisma } from "@/lib/db";
 import type { CurrentUser } from "@/lib/authz";
 import { photoUrl } from "@/lib/people";
+import { getMember, memberPhotoUrl } from "@/server/member";
 import { personNote } from "@/lib/person-note";
 import { may } from "@/lib/roles";
 import { todayKey } from "@/lib/time";
@@ -23,8 +24,9 @@ export default signedIn(async function PeoplePage({ user }: { user: CurrentUser 
   const w = t.people;
   const ga = may(user.role, "accounts");
   const today = todayKey();
+  const memberPhoto = memberPhotoUrl(await getMember());
   const [people, vehicles, logins] = await Promise.all([
-    prisma.person.findMany({ where: { deletedAt: null }, orderBy: [{ active: "desc" }, { name: "asc" }], select: { id: true, name: true, role: true, active: true, ownStaff: true, designation: true, standIn: true, untilDay: true, licenceUntil: true, mainContact: true, base: { select: { kind: true, label: true } }, userId: true, photoKey: true, photoAt: true, user: { select: { photoKey: true, photoAt: true } } } }),
+    prisma.person.findMany({ where: { deletedAt: null }, orderBy: [{ active: "desc" }, { name: "asc" }], select: { id: true, name: true, role: true, active: true, ownStaff: true, designation: true, standIn: true, untilDay: true, licenceUntil: true, mainContact: true, base: { select: { kind: true, label: true } }, userId: true, photoKey: true, photoAt: true, user: { select: { photoKey: true, photoAt: true, alertLabel: true } } } }),
     prisma.vehicle.findMany({ orderBy: [{ active: "desc" }, { name: "asc" }], select: { id: true, name: true, number: true, active: true, papers: { where: { validUntil: { not: null } }, select: { validUntil: true } }, defaultDriver: { select: { name: true } } } }),
     ga ? prisma.user.findMany({ where: { deletedAt: null, person: null }, orderBy: [{ active: "desc" }, { name: "asc" }], select: { id: true, name: true, username: true, role: true, active: true } }) : [],
   ]);
@@ -42,7 +44,7 @@ export default signedIn(async function PeoplePage({ user }: { user: CurrentUser 
             {people.map((p) => (
               <ListRow
                 key={p.id}
-                href={`/settings/people/${p.id}`} photo={photoUrl(p)} icon={p.role === "driver" ? "car" : "profile"} tone="violet"
+                href={`/settings/people/${p.id}`} photo={photoUrl(p, memberPhoto)} icon={p.role === "driver" ? "car" : "profile"} tone="violet"
                 title={
                   <>
                     {p.name}

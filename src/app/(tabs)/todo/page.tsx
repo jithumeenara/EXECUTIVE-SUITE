@@ -10,6 +10,7 @@ import { todayKey } from "@/lib/time";
 import { doneTodos, openTodos, type TodoRow } from "@/server/programmes";
 import type { Dictionary } from "@/i18n/dictionaries/en";
 import { TodoWorkLink } from "@/components/todo-work";
+import { PromiseRow } from "@/components/promise-row";
 import { TodoTick } from "@/app/(full)/programmes/programme-parts";
 
 const dueWords = (t: Dictionary, d: TodoRow, today: string) => (!d.dueOn ? null : d.dueOn < today && !d.done ? fmt(t.todo.past, { date: dmy(d.dueOn).slice(0, 5) }) : dmy(d.dueOn).slice(0, 5));
@@ -32,7 +33,8 @@ function PromisedAt({ t, p }: { t: Dictionary; p: NonNullable<TodoRow["programme
   );
 }
 
-// ചെയ്യാനുള്ളവ (app-13): promises not done yet, the late ones marked; ticked ones stay a while below.
+// ചെയ്യാനുള്ളവ (app-13): promises still open, the late ones marked; closed ones stay a while below. Only
+// something that belongs to no programme any more is simply ticked.
 export default signedIn(async function TodoPage() {
   await io();
   const t = await getDictionary();
@@ -43,7 +45,11 @@ export default signedIn(async function TodoPage() {
       {rows.map((d) => {
         return (
           <li key={d.id}>
-            <TodoTick id={d.id} done={d.done} text={d.text} due={dueWords(t, d, today)} late={!d.done && !!d.dueOn && d.dueOn < today} />
+            {d.programme || d.work || d.outcome ? (
+              <PromiseRow key={String(d.done)} promise={d} due={dueWords(t, d, today)} late={!!d.dueOn && d.dueOn < today} hasWork={!!d.work} />
+            ) : (
+              <TodoTick id={d.id} done={d.done} text={d.text} due={dueWords(t, d, today)} late={!d.done && !!d.dueOn && d.dueOn < today} />
+            )}
             {d.programme ? <PromisedAt t={t} p={d.programme} /> : null}
             {d.work ? <TodoWorkLink t={t} work={d.work} /> : null}
           </li>

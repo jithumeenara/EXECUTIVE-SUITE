@@ -65,7 +65,8 @@ test("stages: to the office and back, own lists, dates and instalments", async (
   await page.getByLabel("Name of the work").fill(`Clinic ${tag}`);
   await page.getByLabel("Amount (₹)").fill("1,00,000");
   await now.selectOption(String(before[0].id));
-  await page.getByLabel("With whom").selectOption({ label: mla });
+  // Several officers for a stage (DECISIONS 71): a tick instead of a list.
+  await page.locator(".officers:visible .fs-check", { hasText: mla }).locator("input").check();
   await page.getByRole("button", { name: "Add", exact: true }).click();
   await page.waitForURL(/\/fund\/work\/[0-9a-f-]{36}$/, { timeout: 45_000 });
   const workId = page.url().split("/").pop()!;
@@ -137,7 +138,8 @@ test("stages: to the office and back, own lists, dates and instalments", async (
   const moved = async (officer: string, stageId: string, count: number) => {
     await page.getByRole("button", { name: "File moved" }).click();
     await sheet.locator("#stageId").selectOption(stageId);
-    await sheet.locator("#officerId").selectOption({ label: officer });
+    for (const box of await sheet.locator("input[name=officerId]:checked").all()) await box.uncheck();
+    await sheet.locator(".officers .fs-check", { hasText: officer }).locator("input").check();
     await sheet.getByRole("button", { name: "Save", exact: true }).click();
     await expect.poll(async () => (await row(`SELECT 1 FROM "work_moves" WHERE "workId" = $1::uuid`, [workId])).length).toBe(count);
     await page.reload();

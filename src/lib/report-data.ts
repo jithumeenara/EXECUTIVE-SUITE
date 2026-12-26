@@ -37,7 +37,7 @@ export interface DayTrip {
   legs: DayLeg[];
 }
 
-export type ShownStatus = "done" | "next" | "ask" | "no" | "put";
+export type ShownStatus = "done" | "now" | "next" | "ask" | "no" | "put";
 
 export interface DayProgramme {
   id: string;
@@ -110,6 +110,27 @@ export interface ProgrammesReportData {
   notListed: number;
   /** More programmes than one report counts: the counts cover the first ones only. */
   capped: boolean;
+}
+
+// ---- On time ----
+
+export interface OnTimeLine {
+  day: string;
+  /** The time to be there, and when they were (HH:MM). */
+  due: string;
+  arrived: string | null;
+  title: string;
+  place: string | null;
+  late: number | null;
+  state: "onTime" | "late" | "unmarked";
+}
+export interface OnTimeReportData {
+  onTime: number;
+  late: number;
+  unmarked: number;
+  averageLate: number | null;
+  list: OnTimeLine[];
+  notListed: number;
 }
 
 // ---- Funds ----

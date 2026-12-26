@@ -5,8 +5,12 @@ import { useActionState, useState } from "react";
 import { answerFromApp } from "@/app/(tabs)/answer-actions";
 import { ALERT_ICONS } from "@/components/ui/icon-map";
 import { Arrow, IconTile } from "@/components/ui/icons";
+import { TimeField } from "@/components/time-field";
 import { Sheet } from "@/components/ui/sheet";
+import { CallLink } from "@/components/ui/contact";
+import { WhenAsk } from "@/components/when-ask";
 import { useT } from "@/i18n/client";
+import { fmt } from "@/i18n/format";
 import type { AlertCard } from "@/server/alert-cards";
 
 /** The lines between two empty ones belong together. */
@@ -18,7 +22,7 @@ const blocks = (lines: string[]) =>
     .filter((x) => x.length);
 
 /**
- * The alerts that wait for an answer: "left yet?" as a card with its two buttons, the rest one row
+ * The alerts that wait for an answer: "left yet?" and "arrived?" as a card with its buttons, the rest one row
  * each. A tap opens one sheet with the words and the answers, the same ones as in Telegram.
  */
 export function AlertAnswers({ items }: { items: AlertCard[] }) {
@@ -34,32 +38,43 @@ export function AlertAnswers({ items }: { items: AlertCard[] }) {
       <input type="hidden" name="type" value={type} />
     </>
   );
-  const answer = state?.say ? (
+  // Tapped late: the popup asks when it was, for the alert that was tapped.
+  const [tapped, setTapped] = useState<{ id: string; type: string } | null>(null);
+  const [closed, setClosed] = useState<typeof state>(null);
+  const when = state && !state.ok && state.when && state !== closed ? state.when : null;
+  const send = (form: FormData) => {
+    setTapped({ id: String(form.get("id")), type: String(form.get("type")) });
+    run(form);
+  };
+  const answer = state?.say && !(!state.ok && state.when) ? (
     <div className={`form-answer ${state.ok ? "is-ok" : "is-error"}`} role={state.ok ? "status" : "alert"}>
       <p>{t.refusals[state.say]}</p>
     </div>
   ) : null;
-  const urgent = items.filter((x) => x.kind === "leftYet");
-  const rest = items.filter((x) => x.kind !== "leftYet");
+  const urgent = items.filter((x) => x.urgent);
+  const rest = items.filter((x) => !x.urgent);
   return (
     <>
+      <WhenAsk when={when} action={answerFromApp} values={{ id: tapped?.id ?? "", type: tapped?.type ?? "" }} onClose={() => setClosed(state)} />
       {open ? null : answer}
       {urgent.map((x) => (
         <div key={x.id} className="tint-ask st-ask" data-alert={x.id}>
           <Link href={x.link?.href ?? "/"} className="press">
             <span>
-              <small>{x.lines[0]}</small>
+              <small>{x.asksAt ? fmt(w.askAt, { time: x.asksAt }) : x.lines[0]}</small>
               <b>{x.title}</b>
             </span>
             <Arrow />
           </Link>
           <div className="card-actions">
-            <form action={run}>
-              {hidden(x.id, "left")}
-              <button type="submit" disabled={pending} aria-busy={pending || undefined}>
-                {x.answers[0]?.label}
-              </button>
-            </form>
+            {x.answers.slice(0, 1).map((a) => (
+              <form key={a.type} action={send}>
+                {hidden(x.id, a.type)}
+                <button type="submit" disabled={pending} aria-busy={pending || undefined}>
+                  {a.label}
+                </button>
+              </form>
+            ))}
             <button type="button" onClick={() => setOpenId(x.id)}>
               {w.otherAnswer}
             </button>
@@ -90,27 +105,42 @@ export function AlertAnswers({ items }: { items: AlertCard[] }) {
                 ))
               : open.lines.map((l, i) => <p key={i}>{l}</p>)}
             {answer}
+            {open.calls.map((c) => (
+              <CallLink key={c.id} phone={c.phone}>
+                {fmt(w.callWho, { name: c.name })}
+              </CallLink>
+            ))}
             {open.visits.map((v) => (
               <Link key={v.href} href={v.href} className="btn-big btn-pri">
                 {v.label}
               </Link>
             ))}
-            {open.kind === "leftYet" || !open.link ? null : (
+            {open.urgent || !open.link ? null : (
               <Link href={open.link.href} className={`btn-big ${open.visits.length ? "btn-sec" : "btn-pri"}`}>
                 {open.link.label}
               </Link>
             )}
             {open.answers.map((a) => (
-              <form key={a.type} action={run}>
+              <form key={a.type} action={send}>
                 {hidden(open.id, a.type)}
-                <button type="submit" className={`btn-big ${a.type === "left" ? "btn-pri" : "btn-sec"}`} disabled={pending}>
+                <button type="submit" className={`btn-big ${a === open.answers[0] && open.urgent ? "btn-pri" : "btn-sec"}`} disabled={pending}>
                   {a.label}
                 </button>
               </form>
             ))}
+            {open.clock ? (
+              <form key={open.id} action={run} className="own-time">
+                {hidden(open.id, open.clock)}
+                <h3>{open.clock === "arrived" ? w.giveArrived : w.giveLeft}</h3>
+                <TimeField name="clock" />
+                <button type="submit" className="btn-big btn-sec" disabled={pending}>
+                  {pending ? w.sending : w.send}
+                </button>
+              </form>
+            ) : null}
             {open.later ? (
               <>
-                <h3>{open.later.unit === "minutes" ? w.laterMinutes : w.laterDays}</h3>
+                <h3>{open.kind === "arrivedYet" ? w.moreArrive : open.kind === "overYet" ? w.moreOver : open.later.unit === "minutes" ? w.laterMinutes : w.laterDays}</h3>
                 <div className="quick-times">
                   {open.later.values.map((v) => (
                     <form key={v.n} action={run}>

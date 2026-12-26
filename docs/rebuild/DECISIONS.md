@@ -442,3 +442,66 @@ These add to `REBUILD.md`. Where they differ, this file wins.
     as it was; the mark comes only where there is a real problem and goes by itself once the day fits.
 66. **The sign-in screen (owner, 25 Dec 2026).** A soft moving sky with two journeys, drawn by the page itself: no
     picture and no script to wait for (`src/app/login/`). The password can be looked at.
+67. **"Arrived?" and "Left from there?" (owner, 26 Dec 2026).** At the time to be there the app and Telegram ask
+    "arrived?"; on time, now, a time of one's own, or so many minutes more (5, 10 or any number), after which it is asked
+    again. At the end of a programme they ask whether they left; "so much longer" moves only the assumed end, never the
+    official time. Arriving early can be marked, also without "left". The first answer counts. No question about the end
+    when "left yet?" for the next programme says the same (`src/lib/alert-due.ts`, `src/server/alert-moves.ts`).
+68. **On time or not (owner, 26 Dec 2026).** A report and a line on the dashboard: at how many places on time, at how
+    many late, how many nobody marked. Up to 5 minutes after the time to be there is on time (`src/lib/on-time.ts`).
+    Private programmes are never counted.
+69. **Papers and licences (owner, 26 Dec 2026).** A reminder 30 and 7 days before a vehicle's paper or a driving
+    licence ends, once each, to the office and only the driver concerned. In the app only in the last week.
+70. **Parliament and other states follow the schedule (owner, 26 Dec 2026).** Parliament is a type of programme; a whole
+    session is added at once, one programme for each day, its place by itself. The picture follows the schedule: saying
+    "Delhi", "Parliament" or another state that today's schedule does not have opens a message and marks nothing.
+    Replaces the days marked by hand (57); old marks count until taken away. Never offered for a member of the assembly.
+71. **Several officers for a stage (owner, 26 Dec 2026).** Each stage and each move of a file takes one or more officers
+    from the list; a new one (name, designation, phone) can be added right there. Phones are sealed.
+72. **The member's login has one profile (owner, 26 Dec 2026).** It shows the member's photo by itself and has no
+    "My profile"; a photo changed there is the member's. Other logins keep both.
+73. **Why the map does not load is said on the page (owner, 26 Dec 2026).** Google's own reason (address not allowed,
+    service not enabled, billing, wrong key) stands above the list, in plain words (`src/lib/map-problem.ts`).
+74. **A promise ends in one of three ways (owner, 26 Dec 2026).** It is not ticked. "Make it a work" links a work, whose
+    stage then shows on the promise; when that work is finished the promise is kept by itself, and it opens again when the
+    file moves back or the work is removed. "Cannot be done" needs a reason. "Done without a work" needs a line on what
+    was done. Only something on To do without a programme keeps its tick (`src/server/promises.ts`). Replaces the last
+    sentence of 46.
+75. **Sittings of the member's house (owner, 26 Dec 2026).** One picture on the page that adds a programme (and on the
+    calendar's day): Parliament for a Member of Parliament, the assembly for a Member of Legislative Assembly, never the
+    other one. Days, start and end are given; one programme is made for each day, with its place by itself, and the
+    calendar shows the house on that day. Sittings are the only programmes with a typed end, so a programme inside one is
+    a clash that is told. They are no longer a type in the list of types. Extends 70.
+76. **Messages off during a sitting (owner, 26 Dec 2026).** Chosen with the sitting, on from the start. Everything that
+    goes to the member's own login (Telegram, phone alerts) waits until the sitting is over or "left" is said; the
+    office's own messages are not held (`memberInSitting`, `src/server/parliament.ts`).
+77. **How far the day has come (owner, 26 Dec 2026).** On today's line the way behind is green with a light running along
+    it, and a mark with two rings stands at the programme on now or on the way between two. By the clock; "arrived" and
+    "left" count first (`src/lib/day-progress.ts`). With reduced motion it stands still.
+78. **"Left" or "Arrived" tapped late (owner, 26 Dec 2026).** More than 5 minutes after the time it is asked when it was:
+    on time (that time), now, or another time; nothing is saved before one is chosen. The same in the app and in
+    Telegram. For leaving the time is "leave at"; where the travel time is not known the time to be there counts and "on
+    time" is not offered (`lateMark`, `src/lib/trip-rules.ts`). In time it stays one tap.
+79. **Each day of a session may have its own hours (owner, 26 Dec 2026).** The usual start and end count for every day;
+    a day that differs is tapped in the same sheet and gets its own (`src/lib/sitting-days.ts`). Extends 75.
+80. **The programme's page reminds (owner, 26 Dec 2026).** When the time to leave (or to be there) is over by more than
+    5 minutes and nobody marked it, a moving bell beside the status opens the question of 78. Marked, or still in time:
+    nothing is shown.
+81. **Calling who has the file (owner, 26 Dec 2026).** Each stage has its number of days (Settings) after which the
+    alert comes; in the app that alert has a call button for every officer of the stage with a phone. Phones never go to
+    Telegram.
+82. **Running late (owner, 26 Dec 2026).** From the time somebody marks ("left", "arrived", "left from there") the app
+    works out when the next programmes are reached. More than 5 minutes late: said on today's schedule and on the
+    programme's page, and one message for each mark (alert "The day is running late", not held by quiet hours). Never
+    from the clock alone, never where the travel time is not known, and no official time moves (`src/lib/delay.ts`).
+83. **A time that looks wrong (owner, 26 Dec 2026).** A way marked as done in less than half of the time it takes (20
+    minutes or more, without a flight or train) is asked about: correct the times, or say why it is right. The reason
+    is kept for those two times only and stands in the history. Nothing is changed by itself (`src/lib/day-note.ts`).
+84. **Pictures, not text (owner, 26 Dec 2026).** Late, a time that looks wrong and "not marked yet" are small moving
+    pictures beside the programme; the words come only in the popup of a tap (`src/components/ui/day-mark.tsx`).
+85. **On now has its own word and colour (owner, 26 Dec 2026).** Upcoming is yellow, on now is blue, attended is green,
+    over but not marked is orange. On now: from the time to be there (or "arrived") until its assumed end or "left from
+    there", the same times as the moving mark of 77, whose ring is blue at a programme (`shownStatus`).
+86. **Arrived answers "attended?" (owner, 26 Dec 2026).** "Left from there", or "arrived" once the programme is over,
+    marks it attended by itself (in the history as the app). Only a programme with neither mark is asked about. What a
+    person has said is never changed; a mark taken back takes this back too (`attendIn` in `src/server/trip-marks.ts`).

@@ -67,7 +67,7 @@ const wipe = clean;
 test.beforeAll(clean);
 test.afterAll(clean);
 
-test("the list: four reports, three periods, PDF and Excel on each; 44 px targets; no sideways scroll", async ({ browser }) => {
+test("the list: five reports, three periods, PDF and Excel on each; 44 px targets; no sideways scroll", async ({ browser }) => {
   test.setTimeout(300_000);
   const page = await signedInPage(browser, "one");
   const clean = noConsoleErrors(page);
@@ -75,8 +75,8 @@ test("the list: four reports, three periods, PDF and Excel on each; 44 px target
   await page.getByRole("link", { name: /Report/ }).first().click();
   await expect(page).toHaveURL(/\/reports$/);
   await expect(page.getByRole("heading", { name: "Report", level: 1 })).toBeVisible();
-  for (const title of ["Day sheet", "Programmes", "Fund", "Answer times"]) await expect(page.locator(".rep-card").filter({ hasText: title }).first()).toBeVisible();
-  await expect(page.locator(".rep-card")).toHaveCount(4);
+  for (const title of ["Day sheet", "Programmes", "Fund", "On time", "Answer times"]) await expect(page.locator(".rep-card").filter({ hasText: title }).first()).toBeVisible();
+  await expect(page.locator(".rep-card")).toHaveCount(5);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 
   const small = await page.locator(".rep-card a, .rep-card button, .chips a, .rep-when a").evaluateAll((els) => els.filter((e) => e.getBoundingClientRect().height < 44 || e.getBoundingClientRect().width < 44).map((e) => e.textContent));
@@ -290,5 +290,5 @@ test("attacks: no login, bad parameters, bad day, nothing but the file leaves", 
   expect((await page.request.get(`/api/reports?r=day&d=${DAY}`)).status()).toBe(200);
   // The page itself drops a bad value and still opens.
   await page.goto("/reports?r=nonsense&p=week&at=nope");
-  await expect(page.locator(".rep-card")).toHaveCount(4);
+  await expect(page.locator(".rep-card")).toHaveCount(5);
 });

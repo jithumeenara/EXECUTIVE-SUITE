@@ -7,7 +7,10 @@ import { clockWords, fmt } from "@/i18n/format";
 import { getDictionary } from "@/i18n/server";
 import { prisma } from "@/lib/db";
 import { parseDateKey, todayKey } from "@/lib/time";
-import { toChoose } from "@/lib/kinds";
+import { isSitting, notSittings, toChoose } from "@/lib/kinds";
+import { houseOf } from "@/lib/term";
+import { SittingAdd } from "@/components/sitting";
+import { getMember } from "@/server/member";
 import { kindRows } from "@/server/kinds";
 import { visitedOn, visitTimes, visitWork } from "@/server/visits";
 import { ProgrammeForm } from "../programme-form";
@@ -17,8 +20,8 @@ const BACK = /^\/(calendar(\/\d{4}-\d{2}-\d{2}|\?m=\d{4}-\d{2}&d=\d{4}-\d{2}-\d{
 /** Add a programme, or an invitation (?invitation=1). A day can be given: ?date=YYYY-MM-DD. */
 export default signedIn(async function NewProgramme({ searchParams }: PageProps<"/programmes/new">) {
   await io();
-  const [t, rows] = await Promise.all([getDictionary(), kindRows()]);
-  const kinds = toChoose(rows);
+  const [t, rows, member] = await Promise.all([getDictionary(), kindRows(), getMember()]);
+  const kinds = notSittings(toChoose(rows));
   const q = await searchParams;
   const one = (v: string | string[] | undefined) => (typeof v === "string" ? v : undefined);
   const asked = one(q.date);
@@ -32,6 +35,8 @@ export default signedIn(async function NewProgramme({ searchParams }: PageProps<
   const visitId = z.uuid().safeParse(one(q.visit));
   const stop = visitId.success ? await visitWork(prisma, visitId.data) : null;
   const [times, visited] = stop ? await Promise.all([visitTimes(stop, date, new Date()), visitedOn(prisma, date)]) : [[], new Set<string>()];
+  // The sittings of the member's own house have one picture above the form.
+  const house = member && !stop && !work && !invitation ? houseOf(member.post) : null;
   const typed = one(q.start);
   const start = typed && /^([01]\d|2[0-3]):[0-5]\d$/.test(typed) ? typed : (times[0]?.at ?? "10:00");
   const spot = stop && stop.latitude !== null && stop.longitude !== null ? `${stop.latitude}, ${stop.longitude}` : "";
@@ -51,6 +56,7 @@ export default signedIn(async function NewProgramme({ searchParams }: PageProps<
             ))}
           </section>
         ) : null}
+        {house ? <SittingAdd house={house} date={date} start={isSitting(one(q.kind) ?? "")} show /> : null}
         <ProgrammeForm key={stop ? start : "new"} kinds={kinds} invitation={invitation} workId={stop?.id} values={{ kind: kinds.includes("official") ? "official" : kinds[0], title: stop ? fmt(t.visit.name, { work: stop.name }).slice(0, 200) : work ? fmt(t.today.inauguration, { work: work.name }).slice(0, 200) : "", date, start, reach: "", place: stop ? (stop.place ?? stop.name) : (work?.place ?? ""), placeLink: spot, contactName: "", contactPhone: "", description: "", files: [] }} />
       </PageBody>
     </>

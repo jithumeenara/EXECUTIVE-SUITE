@@ -234,6 +234,14 @@ test("past the free amount, or when Google does not open: the list, and Google i
   await page.context().route("https://maps.googleapis.com/**", (r) => r.abort());
   await page.goto("/map");
   await expect(page.getByText("Google Maps could not be opened.")).toBeVisible();
+  await expect(page.getByText("Google did not answer.")).toBeVisible();
+
+  // Google refuses the key: the page says which reason Google gives and what to do.
+  await page.context().unroute("https://maps.googleapis.com/**");
+  await page.context().route("https://maps.googleapis.com/**", (r) => r.fulfill({ contentType: "text/javascript", body: `console.error("Google Maps JavaScript API error: RefererNotAllowedMapError\\nhttps://developers.google.com/maps"); window.gm_authFailure();` }));
+  await page.goto("/map");
+  await expect(page.getByText("RefererNotAllowedMapError")).toBeVisible();
+  await expect(page.locator(".map-problem")).toContainText(`${new URL(page.url()).origin}/*`);
 });
 
 test("“Use where I am now”: a typed name keeps its name and gets the phone's position; a refusal is said", async ({ browser }) => {

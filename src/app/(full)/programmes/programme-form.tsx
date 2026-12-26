@@ -7,7 +7,8 @@ import { TimeField } from "@/components/time-field";
 import { HereButton } from "@/components/here-button";
 import { useT } from "@/i18n/client";
 import { ATTACHMENT_ACCEPT } from "@/lib/attachment-rules";
-import { KIND_NAME_MAX, kindName, NEW_KIND } from "@/lib/kinds";
+import { QuietCheck } from "@/components/sitting";
+import { isSitting, KIND_NAME_MAX, kindName, NEW_KIND } from "@/lib/kinds";
 import { saveProgramme } from "./actions";
 
 export interface FormValues {
@@ -19,6 +20,9 @@ export interface FormValues {
   start: string;
   /** The time asked for by the organisers; empty = at the start. */
   reach: string;
+  /** A sitting of the house: its end, and whether the member's messages wait. */
+  until?: string;
+  quiet?: boolean;
   /** The name of the place, and below it its Google Maps link or position. */
   place: string;
   placeLink?: string;
@@ -67,6 +71,7 @@ export function ProgrammeForm({ values, kinds, invitation = false, workId }: { v
   const t = useT();
   const w = t.prog;
   const editing = !!values.id;
+  const sitting = isSitting(values.kind);
   return (
     <ActionForm
       action={send}
@@ -87,7 +92,7 @@ export function ProgrammeForm({ values, kinds, invitation = false, workId }: { v
       ) : null}
       {invitation ? <input type="hidden" name="mode" value="invitation" /> : null}
       {workId ? <input type="hidden" name="workId" value={workId} /> : null}
-      <Kinds value={values.kind} kinds={kinds} />
+      {sitting ? <input type="hidden" name="kind" value={values.kind} /> : <Kinds value={values.kind} kinds={kinds} />}
       <Field label={w.title} htmlFor="title">
         <TextInput name="title" defaultValue={values.title} autoComplete="off" maxLength={200} required />
       </Field>
@@ -103,13 +108,23 @@ export function ProgrammeForm({ values, kinds, invitation = false, workId }: { v
         <Field label={w.start} htmlFor="start">
           <TimeField name="start" value={values.start} required />
         </Field>
-        <Field label={w.reach} htmlFor="reach">
-          <TimeField name="reach" value={values.reach} sameAs="start" describedBy="reach-hint" />
-        </Field>
+        {sitting ? (
+          <Field label={t.where.ends} htmlFor="until">
+            <TimeField name="until" value={values.until ?? ""} required />
+          </Field>
+        ) : (
+          <Field label={w.reach} htmlFor="reach">
+            <TimeField name="reach" value={values.reach} sameAs="start" describedBy="reach-hint" />
+          </Field>
+        )}
       </div>
-      <p id="reach-hint" className="field-hint two-hint">
-        {w.reachHint}
-      </p>
+      {sitting ? (
+        <QuietCheck on={!!values.quiet} />
+      ) : (
+        <p id="reach-hint" className="field-hint two-hint">
+          {w.reachHint}
+        </p>
+      )}
       <Field label={w.place} htmlFor="place">
         <TextInput name="place" defaultValue={values.place} autoComplete="off" maxLength={300} placeholder={w.placeHint} />
       </Field>

@@ -1,7 +1,7 @@
 import "server-only";
 import type { Prisma } from "@/generated/prisma/client";
 import type { CurrentUser } from "@/lib/current-user";
-import { leftYetKey, nextRound, type SentKind } from "@/lib/alerts";
+import { arrivedYetKey, leftYetKey, nextRound, overYetKey, type SentKind } from "@/lib/alerts";
 import { dueAt } from "@/lib/programme-rules";
 import type { Actor, Channel } from "@/server/audit";
 
@@ -44,15 +44,16 @@ export async function settleAlerts(tx: Tx, about: { programmeId: string } | { wo
 }
 
 /**
- * "Left" was a mistake and is taken back: the question that it answered comes again in a few minutes
+ * A mark was a mistake and is taken back: the question that it answered comes again in a few minutes
  * (long enough to mark it right). The caller holds the lock on the programme.
  */
-export async function askAgain(tx: Tx, p: { id: string; startsAt: Date; reachAt: Date | null }, now = new Date()) {
-  const last = await tx.alert.findFirst({ where: { programmeId: p.id, kind: "leftYet", key: { startsWith: leftYetKey(p.id, dueAt(p)) } }, orderBy: [{ createdAt: "desc" }, { id: "desc" }] });
+export async function askAgain(tx: Tx, p: { id: string; startsAt: Date; reachAt: Date | null }, kind: "leftYet" | "arrivedYet" | "overYet" = "leftYet", now = new Date()) {
+  const key = kind === "leftYet" ? leftYetKey(p.id, dueAt(p)) : kind === "arrivedYet" ? arrivedYetKey(p.id, dueAt(p)) : overYetKey(p.id, p.startsAt);
+  const last = await tx.alert.findFirst({ where: { programmeId: p.id, kind, key: { startsWith: key } }, orderBy: [{ createdAt: "desc" }, { id: "desc" }] });
   const sendFrom = new Date(now.getTime() + ASK_AGAIN_MIN * 60_000);
   if (!last || last.state === "open" || last.expiresAt <= sendFrom) return;
   await tx.alert.createMany({
-    data: [{ key: nextRound(last.key), kind: "leftYet", programmeId: p.id, facts: last.facts as Prisma.InputJsonObject, sendFrom, expiresAt: last.expiresAt }],
+    data: [{ key: nextRound(last.key), kind, programmeId: p.id, facts: { ...(last.facts as Prisma.JsonObject), markedAt: null } as Prisma.InputJsonObject, sendFrom, expiresAt: last.expiresAt }],
     skipDuplicates: true,
   });
 }

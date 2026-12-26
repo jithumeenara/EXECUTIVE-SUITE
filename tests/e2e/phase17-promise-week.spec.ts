@@ -55,29 +55,32 @@ test("a promise: where it was made, asked before it is ticked, told on Telegram 
   const clean = noConsoleErrors(page);
   await page.goto("/todo");
   const item = page.locator(".todo-list li").filter({ hasText: say("books") });
-  const link = item.getByRole("link");
+  const link = item.getByRole("link", { name: /^Promised at/ });
   await expect(link).toContainText(`E2E Meet ${tag} books`);
   await expect(link).toContainText(dmy(ist(-3)));
   await expect(link).toHaveAttribute("href", `/programmes/${a.p}`);
   // Private: the name stays hidden here, as everywhere in the lists.
   await expect(page.locator(".todo-list li").filter({ hasText: say("secret") })).not.toContainText("E2E Meet");
 
-  // A tap asks; Cancel and Escape change nothing, and Cancel has the focus.
-  const ask = page.getByRole("alertdialog", { name: "Is this done?" });
-  await item.locator(".todo-row").click();
+  // It asks what was done; Cancel, Escape and OK without words change nothing.
+  const ask = page.getByRole("alertdialog", { name: "What was done?" });
+  const without = item.getByRole("button", { name: "Done without a work" });
+  await without.click();
   await expect(ask).toContainText(say("books"));
-  await expect(ask.getByRole("button", { name: "Cancel" })).toBeFocused();
   await ask.getByRole("button", { name: "Cancel" }).click();
   await expect(ask).toBeHidden();
-  await item.locator(".todo-row").click();
+  await without.click();
   await page.keyboard.press("Escape");
   await expect(ask).toBeHidden();
+  await without.click();
+  await ask.getByRole("button", { name: "OK" }).click();
+  await expect(ask.locator(".form-answer.is-error")).toBeVisible();
   expect(await doneAt(a.t)).toBeNull();
 
-  // OK, tapped twice, ticks it once.
-  await item.locator(".todo-row").click();
+  // OK, tapped twice, closes it once.
+  await ask.getByRole("textbox").fill("Sent by post");
   await ask.getByRole("button", { name: "OK" }).dblclick();
-  await expect(item.locator(".todo-row.is-done")).toBeVisible();
+  await expect(item.locator(".promise.is-kept")).toContainText("Sent by post");
   await expect(ask).toBeHidden();
   expect(await doneAt(a.t)).not.toBeNull();
   expect(await row(`SELECT 1 FROM "audit_logs" WHERE "entityId" = $1 AND "action" = 'todo.done'`, [a.t])).toHaveLength(1);
@@ -98,9 +101,9 @@ test("a promise: where it was made, asked before it is ticked, told on Telegram 
   expect(told("books")).toHaveLength(1);
 
   // Ticked back, asked too.
-  await item.locator(".todo-row").click();
+  await item.getByRole("button", { name: "Open it again" }).click();
   await page.getByRole("alertdialog", { name: "Not done yet?" }).getByRole("button", { name: "OK" }).click();
-  await expect(item.locator(".todo-row.is-done")).toHaveCount(0);
+  await expect(item.locator(".promise.is-kept")).toHaveCount(0);
   await expect.poll(() => doneAt(a.t)).toBeNull();
 
   // Deleting asks too: Cancel keeps it, OK twice deletes it once, and its alerts close.
@@ -273,7 +276,7 @@ test("a finger moves between the tabs: programme, settings, profile, day; not fr
   // A question on the screen is answered first.
   await open("/todo");
   await open(`/programmes/${p}?tab=promises`);
-  await page.locator(".todo-row").first().tap();
+  await page.getByRole("button", { name: "Cannot be done" }).first().tap();
   await expect(page.getByRole("alertdialog")).toBeVisible();
   const before = page.url();
   await drag(160);

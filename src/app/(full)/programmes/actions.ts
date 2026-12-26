@@ -11,14 +11,18 @@ import { isUuid } from "@/lib/ids";
 import { checkProgramme, markAs, onSchedule, postponeTo, type MarkChoice } from "@/lib/programme-rules";
 import { istDateKey, parseDateKey } from "@/lib/time";
 import { ATTACHMENTS_PER_PROGRAMME } from "@/lib/attachment-rules";
-import { getLocale } from "@/i18n/server";
+import { getDictionary, getLocale } from "@/i18n/server";
+import { isParliament } from "@/lib/where-region";
+import { assemblyPlace, parliamentPlace } from "@/server/parliament";
+import { attendIn } from "@/server/trip-marks";
 import { audit } from "@/server/audit";
 import { prepareUpload, removeStoredFile, storeFile, UploadRejected, type PreparedFile } from "@/server/files";
 import { inheritCrew } from "@/server/day-crew";
 import { kindByName, kindRows } from "@/server/kinds";
 import { cleanText } from "@/lib/fund-input";
-import { KIND_NAME_MAX, NEW_KIND, toChoose } from "@/lib/kinds";
+import { ASSEMBLY, isSitting, KIND_NAME_MAX, NEW_KIND, PARLIAMENT, toChoose } from "@/lib/kinds";
 import { guarded } from "@/server/guarded";
+import { closePromise, PROMISE_NOTE_MAX, tickPromise } from "@/server/promises";
 import { readNamedPlace, placeRow } from "@/server/places";
 import { clashLines } from "@/server/programme-plan";
 import { visitedOn } from "@/server/visits";
@@ -68,7 +72,10 @@ export async function saveProgramme(_: ActionState, form: FormData): Promise<Act
     const placeWas = str(form, "placeWas");
     const placeLink = str(form, "placeLink").trim().slice(0, 2001);
     const keepPlace = editing && v.place !== null && v.place === placeWas && placeLink === str(form, "linkWas");
-    const place = keepPlace ? ({ ok: true, found: null } as const) : await readNamedPlace(v.place, placeLink, user.id);
+    const place: Awaited<ReturnType<typeof readNamedPlace>> = keepPlace ? { ok: true, found: null } : await readNamedPlace(v.place, placeLink, user.id);
+    // Parliament without another place is at the Parliament House, with its position for the way there.
+    if (place.ok && !keepPlace && v.kind === PARLIAMENT && !placeLink && (!v.place || isParliament({ name: v.place, latitude: null, longitude: null }))) place.found = parliamentPlace(await getDictionary());
+    if (place.ok && !keepPlace && v.kind === ASSEMBLY && !placeLink && !v.place) place.found = assemblyPlace(await getDictionary());
     if (!place.ok) return refuse(place.say, [place.say === "linkInvalid" ? "placeLink" : "place"]);
 
     const file = await fileFrom(form);
@@ -111,7 +118,7 @@ export async function saveProgramme(_: ActionState, form: FormData): Promise<Act
 
       // An end typed before the app stopped asking for it is kept while the times stay the same.
       const sameTimes = !!cur && cur.startsAt.getTime() === v.startsAt.getTime() && (cur.reachAt?.getTime() ?? null) === (v.reachAt?.getTime() ?? null);
-      const endsAt = sameTimes ? cur!.endsAt : v.endsAt;
+      const endsAt = sameTimes && !isSitting(v.kind) && !isSitting(cur!.kind) ? cur!.endsAt : v.endsAt;
 
       const scheduled = cur ? onSchedule(cur) : !asInvitation;
       // A stop at one of our works: only a work that is there.
@@ -132,12 +139,13 @@ export async function saveProgramme(_: ActionState, form: FormData): Promise<Act
         startsAt: v.startsAt,
         reachAt: v.reachAt,
         endsAt,
+        quiet: v.quiet,
         contactName: v.contactName,
         contactPhoneSealed: sealField(v.contactPhone, FIELD.programmeContactPhone),
         updatedById: user.id,
       };
       const placeName = keepPlace ? (cur!.place?.name ?? null) : (place.found?.name ?? null);
-      const now = { kind: v.kind, title: v.title, date: v.date, start: v.start, reach: v.reach, place: placeName, contactName: v.contactName, description: v.description ? "…" : null };
+      const now = { kind: v.kind, title: v.title, date: v.date, start: v.start, reach: v.reach, until: v.until, quiet: v.quiet ? "on" : null, place: placeName, contactName: v.contactName, description: v.description ? "…" : null };
       let rowId: string;
       if (cur) {
         const oldPhone = openField(cur.contactPhoneSealed, FIELD.programmeContactPhone);
@@ -147,6 +155,8 @@ export async function saveProgramme(_: ActionState, form: FormData): Promise<Act
           date: istDateKey(cur.startsAt),
           start: formatHM(cur.startsAt),
           reach: cur.reachAt ? formatHM(cur.reachAt) : null,
+          until: isSitting(cur.kind) ? formatHM(cur.endsAt) : null,
+          quiet: cur.quiet ? "on" : null,
           place: cur.place?.name ?? null,
           contactName: cur.contactName,
           description: cur.description ? "…" : null,
@@ -159,7 +169,9 @@ export async function saveProgramme(_: ActionState, form: FormData): Promise<Act
           goTo = `/programmes/${cur.id}`;
           return { ok: true as const };
         }
-        await tx.programme.update({ where: { id: cur.id }, data: { ...data, version: { increment: 1 } } });
+        // "Left from there" was said about the old time.
+        const again = !!cur.overAt && cur.startsAt.getTime() !== v.startsAt.getTime();
+        await tx.programme.update({ where: { id: cur.id }, data: { ...data, ...(again ? { overAt: null, overVia: null } : {}), version: { increment: 1 } } });
         rowId = cur.id;
         const what = [...diff.changed.map(String), ...(placeMoved ? ["position of the place"] : []), ...(phoneChanged ? ["phone"] : []), ...(descChanged && !diff.changed.includes("description") ? ["description"] : []), ...(file.file ? ["file added"] : [])];
         await audit(tx, actorOf(user), "app", {
@@ -167,10 +179,12 @@ export async function saveProgramme(_: ActionState, form: FormData): Promise<Act
           entityType: "programme",
           entityId: cur.id,
           summary: `Programme changed: ${v.title} (${what.join(", ")})${anyway ? ", saved despite a clash" : ""}`,
-          before: diff.before as never,
+          before: { ...diff.before, ...(again ? { over: cur.overAt!.toISOString() } : {}) } as never,
           // Never the number itself, only that it changed.
           after: { ...diff.after, ...(placeMoved ? { position: "changed" } : {}), ...(phoneChanged ? { phone: "changed" } : {}), ...(descChanged ? { description: v.description ? "…" : null } : {}), ...(file.file ? { file: "added" } : {}) } as never,
         });
+        // Marked attended by its marks, and now at another time: that may no longer be so.
+        await attendIn(tx, cur.id, new Date());
       } else {
         const row = await tx.programme.create({
           data: { ...data, workId: work?.id ?? null, invitation: asInvitation ? "open" : null, invitedBy: asInvitation ? invitedBy : null, createdById: user.id },
@@ -275,6 +289,7 @@ export async function postponeProgramme(_: ActionState, form: FormData): Promise
           startsAt: to.startsAt,
           reachAt: to.reachAt,
           endsAt: to.endsAt,
+          quiet: p.quiet,
           invitation: p.invitation,
           invitedBy: p.invitedBy,
           contactName: p.contactName,
@@ -416,22 +431,29 @@ export async function addTodo(_: ActionState, form: FormData): Promise<ActionRes
   return result;
 }
 
-/** Ticks a promise done, or back. The form says which it showed, so a double tap does nothing. */
+/** Ticks something on To do done, or opens a promise again. The form says which it showed, so a double tap does nothing. */
 export async function setTodoDone(_: ActionState, form: FormData): Promise<ActionResult> {
   const result = await guarded(async () => {
     const user = await authorize();
     const id = str(form, "id");
     const done = str(form, "done");
     if (!isUuid(id) || (done !== "1" && done !== "0")) return refuse("invalid");
-    return prisma.$transaction(async (tx) => {
-      const t = await tx.todo.findUnique({ where: { id } });
-      if (!t) return refuse("gone");
-      if ((t.doneAt !== null) === (done === "1")) return { ok: true as const };
-      const changed = await tx.todo.updateMany({ where: { id, doneAt: done === "1" ? null : { not: null } }, data: done === "1" ? { doneAt: new Date(), doneById: user.id } : { doneAt: null, doneById: null } });
-      if (changed.count === 0) return { ok: true as const };
-      await audit(tx, actorOf(user), "app", { action: done === "1" ? "todo.done" : "todo.undone", entityType: "todo", entityId: id, summary: `${done === "1" ? "Done" : "Not done"}: ${t.text}` });
-      return { ok: true as const, say: done === "1" ? ("done" as const) : undefined };
-    });
+    return prisma.$transaction((tx) => tickPromise(tx, user, id, done === "1"));
+  });
+  if (result.ok) revalidatePath("/", "layout");
+  return result;
+}
+
+/** A promise ends without a work: done (what was done) or not possible (why). The words are required. */
+export async function closeTodo(_: ActionState, form: FormData): Promise<ActionResult> {
+  const result = await guarded(async () => {
+    const user = await authorize();
+    const id = str(form, "id");
+    const how = str(form, "how");
+    if (!isUuid(id) || (how !== "done" && how !== "cannot")) return refuse("invalid");
+    const note = str(form, "note").trim().replace(/\s+/g, " ").slice(0, PROMISE_NOTE_MAX);
+    if (!note) return refuse(how === "done" ? "todoWhat" : "todoWhy", ["note"]);
+    return prisma.$transaction((tx) => closePromise(tx, user, id, how, note));
   });
   if (result.ok) revalidatePath("/", "layout");
   return result;
@@ -446,7 +468,7 @@ export async function deleteTodo(_: ActionState, form: FormData): Promise<Action
     return prisma.$transaction(async (tx) => {
       const rows = await tx.$queryRaw<{ id: string }[]>`SELECT "id" FROM "todos" WHERE "id" = ${id}::uuid FOR UPDATE`;
       if (!rows[0]) return { ok: true as const, say: "deleted" as const };
-      const d = await tx.todo.findUniqueOrThrow({ where: { id }, select: { text: true, dueOn: true, doneAt: true, programmeId: true, programme: { select: { title: true, kind: true } } } });
+      const d = await tx.todo.findUniqueOrThrow({ where: { id }, select: { text: true, dueOn: true, doneAt: true, outcome: true, outcomeNote: true, programmeId: true, programme: { select: { title: true, kind: true } } } });
       // As with a deleted programme: reports still know that these were about a private one.
       if (d.programme?.kind === "private") await tx.alert.updateMany({ where: { todoId: id, programmeId: null }, data: { programmeId: d.programmeId } });
       await tx.alert.updateMany({ where: { todoId: id, state: "open" }, data: { state: "closed", answeredAt: new Date() } });
@@ -456,7 +478,7 @@ export async function deleteTodo(_: ActionState, form: FormData): Promise<Action
         entityType: "todo",
         entityId: id,
         summary: `Deleted from To do: ${d.text}`,
-        before: { text: d.text, dueOn: d.dueOn?.toISOString().slice(0, 10) ?? null, done: d.doneAt !== null, programme: d.programme?.title ?? null },
+        before: { text: d.text, dueOn: d.dueOn?.toISOString().slice(0, 10) ?? null, done: d.doneAt !== null, how: d.outcome, words: d.outcomeNote, programme: d.programme?.title ?? null },
       });
       return { ok: true as const, say: "deleted" as const };
     });

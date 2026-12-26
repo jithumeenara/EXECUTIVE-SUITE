@@ -85,6 +85,11 @@
     --k: var(--doneI);
     --c: var(--done);
   }
+  .st-now {
+    --t: var(--nowT);
+    --k: var(--nowI);
+    --c: var(--now);
+  }
   .st-next {
     --t: var(--nextT);
     --k: var(--nextI);
@@ -777,6 +782,49 @@
   .quick-times .pick {
     width: 100%;
     color: var(--ink);
+  }
+  .sitting-days {
+    display: grid;
+    gap: 14px;
+  }
+  .own-day {
+    border-top: 1px solid var(--line);
+    padding: 10px 0;
+  }
+  .own-day.is-usual {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+    min-height: 52px;
+    text-align: start;
+    color: var(--ink);
+  }
+  .own-day small {
+    display: block;
+    color: var(--mute);
+    font-size: 13px;
+  }
+  .own-day-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 6px;
+  }
+  .when-ask .own-time {
+    border-top: 1px solid var(--line);
+    padding-top: 12px;
+    text-align: start;
+  }
+  .own-time {
+    display: grid;
+    gap: 8px;
+  }
+  /* The answers stand beside the day there. */
+  @media (min-width: 1180px) {
+    .day-urgent {
+      display: none;
+    }
   }
   .other-time {
     display: grid;
@@ -2069,6 +2117,130 @@
     color: var(--k);
   }
 
+  /* Today's line: the way behind is green, and the mark shows how far the day has come. */
+  .tl-now {
+    --x: 66px;
+    --r: 20px;
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+  }
+  .has-icons .tl-now {
+    --x: 72px;
+    --r: 40px;
+  }
+  .tl-done {
+    position: absolute;
+    left: calc(var(--x) - 1.5px);
+    width: 3px;
+    border-radius: 2px;
+    overflow: hidden;
+    background: var(--done);
+    container-type: size;
+    animation: tl-in 400ms ease-out;
+  }
+  /* A light that runs down to where the day is. */
+  .tl-done i {
+    position: absolute;
+    inset: 0 0 auto;
+    height: 46px;
+    background: linear-gradient(transparent, color-mix(in srgb, white 85%, var(--done)), transparent);
+    animation: tl-run 2.6s linear infinite;
+  }
+  .tl-here {
+    position: absolute;
+    top: calc(var(--r) / -2);
+    left: calc(var(--x) - var(--r) / 2);
+    width: var(--r);
+    height: var(--r);
+    transition: transform 900ms cubic-bezier(0.77, 0, 0.175, 1);
+  }
+  .tl-now[data-at="between"] .tl-here {
+    --r: 16px;
+  }
+  .tl-here i,
+  .tl-here::before,
+  .tl-here::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: 50%;
+  }
+  .tl-here i {
+    border: 3px solid var(--done);
+  }
+  .tl-now[data-at="between"] .tl-here i {
+    background: var(--done);
+    box-shadow: 0 0 0 3px var(--bg);
+  }
+  .tl-here::before,
+  .tl-here::after {
+    border: 2px solid var(--done);
+    animation: tl-ring 2.2s cubic-bezier(0.23, 1, 0.32, 1) infinite;
+  }
+  .tl-here::after {
+    animation-delay: 1.1s;
+  }
+  /* At a programme the mark has the colour of "on now". */
+  .tl-now[data-at="on"] .tl-here i,
+  .tl-now[data-at="on"] .tl-here::before,
+  .tl-now[data-at="on"] .tl-here::after {
+    border-color: var(--now);
+  }
+  /* Above the green line, so that the icons stay readable. */
+  .timeline:has(.tl-now) > .tl-item,
+  .timeline:has(.tl-now) > .tl-way {
+    position: relative;
+    z-index: 1;
+  }
+  .tl-here {
+    z-index: 2;
+  }
+  .tl-now[data-at="on"] .tl-done {
+    clip-path: inset(0 0 calc(var(--r) / 2) 0);
+  }
+  @keyframes tl-in {
+    from {
+      opacity: 0;
+    }
+  }
+  @keyframes tl-run {
+    from {
+      transform: translateY(-46px);
+    }
+    to {
+      transform: translateY(100cqh);
+    }
+  }
+  @keyframes tl-ring {
+    from {
+      transform: scale(1);
+      opacity: 0.75;
+    }
+    to {
+      transform: scale(1.75);
+      opacity: 0;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .tl-done,
+    .tl-done i,
+    .tl-here,
+    .tl-here::before,
+    .tl-here::after {
+      animation: none;
+      transition: none;
+    }
+    .tl-done i,
+    .tl-here::after {
+      display: none;
+    }
+    .tl-here::before {
+      transform: scale(1.25);
+      opacity: 0.35;
+    }
+  }
+
   /* The kind of a programme stands on the day's line. */
   .timeline.has-icons::before {
     left: 71px;
@@ -2518,6 +2690,76 @@
     94% {
       transform: rotate(14deg) scale(1.08);
     }
+  }
+  /* Late, a time that looks wrong, not marked yet: a small moving picture, its words only after a tap. */
+  .day-mark {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    position: relative;
+    --mark: var(--no);
+  }
+  .day-mark.is-odd,
+  .day-mark.is-unmarked {
+    --mark: light-dark(#b45309, #e08a1e);
+  }
+  .day-mark > span {
+    display: grid;
+    place-items: center;
+    position: relative;
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    background: var(--mark);
+    color: #fff;
+    animation: clash-nod 3.2s ease-in-out infinite;
+  }
+  .day-mark .ic {
+    width: 17px;
+    height: 17px;
+  }
+  .day-mark::before {
+    content: "";
+    position: absolute;
+    inset: 8px;
+    border-radius: 50%;
+    border: 2px solid var(--mark);
+    animation: live-ring 1.6s var(--ease-out) infinite;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .day-mark::before,
+    .day-mark > span {
+      animation: none;
+    }
+  }
+  /* After its programme on the day's line: over the end of the card, in place of the arrow. */
+  .tl-marks {
+    position: relative;
+    height: 0;
+    z-index: 2;
+  }
+  .tl-marks > .day-mark {
+    position: absolute;
+    right: 6px;
+    bottom: 14px;
+  }
+  .tl-item:has(+ .tl-marks) .tl-card {
+    padding-right: 54px;
+  }
+  .tl-item:has(+ .tl-marks) .tl-card > .ic {
+    display: none;
+  }
+  .prog-state {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 4px 8px;
+  }
+  .odd-reason {
+    border-top: 1px solid var(--line);
+    padding-top: 14px;
+    text-align: start;
   }
   .clash-say {
     display: grid;

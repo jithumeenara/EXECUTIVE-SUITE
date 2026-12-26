@@ -116,9 +116,9 @@ describe("what the reports may read", () => {
     const queries = server.match(/prisma\.programme\.findMany\(/g) ?? [];
     const guarded = server.match(/\.\.\.NOT_PRIVATE/g) ?? [];
     expect(queries.length).toBeGreaterThanOrEqual(3);
-    // The day sheet and the programme report filter by NOT_PRIVATE; the answer times ask
+    // The day sheet, the programme report and on time filter by NOT_PRIVATE; the answer times ask
     // which programmes are open: any other one (private, or gone) is left out.
-    expect(guarded.length).toBe(3);
+    expect(guarded.length).toBe(4);
     expect(server).toMatch(/const NOT_PRIVATE = \{ kind: \{ not: PRIVATE_KIND \} \}/);
   });
 

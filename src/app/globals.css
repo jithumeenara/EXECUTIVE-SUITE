@@ -18,6 +18,9 @@
   --done: light-dark(#2fa866, #4fcf8b);
   --doneT: light-dark(#ebf9f1, #162b24);
   --doneI: light-dark(#17703f, #6fe0a3);
+  --now: light-dark(#1f78e0, #6cb0ff);
+  --nowT: light-dark(#eaf3ff, #17283f);
+  --nowI: light-dark(#0f4f9e, #9ccaff);
   --next: light-dark(#e8b400, #f5cb3d);
   --nextT: light-dark(#fff9e3, #2d2814);
   --nextI: light-dark(#7d5a00, #f7d25a);

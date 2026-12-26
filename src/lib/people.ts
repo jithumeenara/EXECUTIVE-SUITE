@@ -51,8 +51,9 @@ export const LICENCE_RE = /^(?=.*\d)[A-Z0-9][A-Z0-9 /-]{4,24}$/;
 /** Its last day has passed (India time). */
 export const isOver = (untilDay: Date | null | undefined, today = todayKey()) => !!untilDay && untilDay.toISOString().slice(0, 10) < today;
 
-/** Where the photo of somebody in the list is served (the login's when there is one); null without one. */
-export function photoUrl(p: { id: string; photoKey: string | null; photoAt: Date | null; user: { photoKey: string | null; photoAt: Date | null } | null }): string | null {
+/** Where the photo of somebody in the list is served (the login's when there is one, the member's for their own login); null without one. */
+export function photoUrl(p: { id: string; photoKey: string | null; photoAt: Date | null; user: { photoKey: string | null; photoAt: Date | null; alertLabel: string } | null }, memberPhoto: string | null): string | null {
+  if (p.user?.alertLabel === "executive") return memberPhoto;
   const has = p.user ?? p;
   return has.photoKey ? `/api/person-photo/${p.id}?v=${has.photoAt?.getTime() ?? 0}` : null;
 }

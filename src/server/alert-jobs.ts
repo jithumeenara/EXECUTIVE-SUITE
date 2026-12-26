@@ -2,6 +2,7 @@ import "server-only";
 import { sendAlerts, showAnswers } from "@/server/alert-send";
 import { addDeliveries, refreshAlerts } from "@/server/alerts";
 import { endTemporary } from "@/server/people";
+import { attendArrived } from "@/server/trip-marks";
 import { forgetPhones } from "@/server/privacy";
 import { pushAlerts } from "@/server/push";
 
@@ -18,6 +19,7 @@ export async function runAlertJobs(token: string | null, now = new Date()): Prom
   };
   await part("temporary", async () => ({ ended: await endTemporary(now) }));
   await part("privacy", async () => ({ forgotten: await forgetPhones(now) }));
+  await part("attended", async () => ({ attended: await attendArrived(now) }));
   await part("alerts", () => refreshAlerts(now));
   await part("people", async () => (await addDeliveries(now), {}));
   // Side by side: when one of the two is slow or cannot be reached, the other does not wait for it.

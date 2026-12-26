@@ -28,13 +28,21 @@
   let showsHome = true;
   let over = false;
 
-  const failed = () => {
+  const failed = (detail) => {
     if (over) return;
     over = true;
-    tell({ type: "failed", why: "google" });
+    tell({ type: "failed", why: "google", detail });
   };
-  window.gm_authFailure = failed;
-  const timer = setTimeout(failed, 15000);
+  // Google says why it refuses a key only on the console ("Google Maps JavaScript API error:
+  // RefererNotAllowedMapError"): the name goes to the page, which tells what to do about it.
+  let reason = "";
+  const log = console.error;
+  console.error = (...a) => {
+    log.apply(console, a);
+    reason ||= /Google Maps JavaScript API error: (\w{3,60})/.exec(String(a[0]))?.[1] ?? "";
+  };
+  window.gm_authFailure = () => setTimeout(() => failed(reason), 400);
+  const timer = setTimeout(() => failed(reason || "slow"), 15000);
 
   const fit = (list) => {
     if (!list.length) {
@@ -190,7 +198,7 @@
   const s = document.createElement("script");
   s.async = true;
   s.nonce = document.currentScript?.nonce ?? "";
-  s.onerror = failed;
+  s.onerror = () => failed("net");
   s.src = `https://maps.googleapis.com/maps/api/js?${new URLSearchParams({ key, v: "quarterly", loading: "async", callback: "esMapReady", region: "IN", language: lang, auth_referrer_policy: "origin" })}`;
   document.head.append(s);
 })();

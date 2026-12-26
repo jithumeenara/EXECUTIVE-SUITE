@@ -10,6 +10,7 @@ import { isUuid } from "@/lib/ids";
 import { BASE_LABEL_MAX, isBaseKind, isStayKind, nightsOf, type StayKind } from "@/lib/stay-rules";
 import { addDaysKey, todayKey } from "@/lib/time";
 import { audit } from "@/server/audit";
+import { sittingDays } from "@/server/parliament";
 import { endBase, saveBase } from "@/server/bases";
 import { guarded } from "@/server/guarded";
 import { placeRow, readPlace } from "@/server/places";
@@ -93,7 +94,7 @@ export async function saveStay(_: ActionState, form: FormData): Promise<ActionRe
       const before = others.length ? { nightsReplaced: others.map((r) => r.night.toISOString().slice(0, 10)) } : undefined;
       const range = nights.length > 1 ? `nights ${nights[0]} to ${nights[nights.length - 1]}` : `night of ${night}`;
       // Before a Parliament day the usual is Delhi, so the choice itself is kept.
-      const sitting = await tx.delhiDay.count({ where: { day: { in: nights.map((n) => new Date(`${addDaysKey(n, 1)}T00:00:00Z`)) } } });
+      const sitting = (await sittingDays(tx, addDaysKey(nights[0], 1), addDaysKey(nights[nights.length - 1], 1))).size;
       if (!away && !sitting && (member.startBaseId ? baseId === member.startBaseId : !baseId && kind === member.dayStart)) {
         // As usual again: nothing needs to be kept.
         const { count } = await tx.nightStay.deleteMany({ where: { night: { in: days } } });

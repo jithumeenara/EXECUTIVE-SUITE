@@ -2,7 +2,8 @@ import { io } from "next/cache";
 import Link from "next/link";
 import { Fragment } from "react";
 import { WayLine } from "@/components/ui/way-line";
-import { dayLine } from "@/server/day-ways";
+import { DayMark } from "@/components/ui/day-mark";
+import { dayLineNow } from "@/server/delays";
 import { redirect } from "next/navigation";
 import { QuickForm } from "@/components/form";
 import { signedIn } from "@/components/page-boundary";
@@ -25,7 +26,7 @@ import { getDictionary, getLocale } from "@/i18n/server";
 import type { CurrentUser } from "@/lib/authz";
 import { weekday } from "@/lib/calendar";
 import { clashWords } from "@/lib/clash-words";
-import { cardStatusText, placeLine } from "@/lib/card-words";
+import { cardStatusText, holds, placeLine } from "@/lib/card-words";
 import { calledAs } from "@/lib/alert-text";
 import { prisma } from "@/lib/db";
 import { homeHref, homeTab } from "@/lib/home-view";
@@ -90,10 +91,11 @@ export default signedIn(async function TodayPage({ searchParams, user }: PagePro
       </PageHeader>
       <PageBody>
         {figures ? (
-          <Dashboard t={t} name={calledAs(reader)} now={now} list={list} next={await nextCard({ t, locale, list, today, now })} waiting={waiting} figures={figures} dayHref={tabs.day.href} answersHref={tabs.answers.href} />
+          <Dashboard t={t} name={calledAs(reader)} now={now} list={list} next={await nextCard({ t, locale, list, today, now })} urgent={alerts.filter((a) => a.urgent)} waiting={waiting} figures={figures} dayHref={tabs.day.href} answersHref={tabs.answers.href} />
         ) : (
         <div className="split">
           <section data-tab-off={tab !== "day" || undefined}>
+            {tab === "day" && alerts.some((a) => a.urgent) ? <div className="day-urgent"><AlertAnswers items={alerts.filter((a) => a.urgent)} /></div> : null}
             <Day t={t} locale={locale} list={list} tomorrow={tomorrow} today={today} now={now} />
           </section>
           <aside data-tab-off={tab !== "answers" || undefined} aria-label={t.today.replies}>
@@ -166,7 +168,7 @@ const hm = (d: Date) => new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kolka
 async function nextCard({ t, locale, list, today, now }: { t: Dictionary; locale: Locale; list: ProgrammeCard[]; today: string; now: Date }) {
   // In the order of being there: the asked time counts before the official start.
   const due = (p: ProgrammeCard) => `${p.date} ${p.reach ?? p.start}`;
-  const live = list.filter((p) => p.stored === "planned" && p.status === "next").sort((a, b) => due(a).localeCompare(due(b)));
+  const live = list.filter((p) => p.stored === "planned" && (p.status === "next" || p.status === "now")).sort((a, b) => due(a).localeCompare(due(b)));
   const on = live.find((p) => p.date === today && (p.reach ?? p.start) <= hm(now));
   const next = on ?? live[0];
   const clock = (hhmm: string) => clockWords(hhmm);
@@ -181,7 +183,7 @@ async function nextCard({ t, locale, list, today, now }: { t: Dictionary; locale
   const priv = next.kind === "private";
   return (
     <NowCard
-      status="next"
+      status={on ? "now" : "next"}
       icon={kindIcon(next.kind)}
       live={!!on}
       href={`/programmes/${next.id}`}
@@ -191,7 +193,7 @@ async function nextCard({ t, locale, list, today, now }: { t: Dictionary; locale
         <>
           <em>
             <Icon name="clock" />
-            {clock(next.start)}
+            {next.until && !priv ? `${clock(next.start)} – ${clock(next.until)}` : clock(next.start)}
           </em>
           {next.place && !priv ? (
             <em>
@@ -237,7 +239,7 @@ async function nextCard({ t, locale, list, today, now }: { t: Dictionary; locale
 /** The day: the card for now or next, the day's line, and one line for tomorrow. */
 async function Day({ t, locale, list, tomorrow, today, now }: { t: Dictionary; locale: Locale; list: ProgrammeCard[]; tomorrow: ProgrammeCard[]; today: string; now: Date }) {
   const clock = (hhmm: string) => clockWords(hhmm);
-  const [card, { ways, clashes }] = await Promise.all([nextCard({ t, locale, list, today, now }), dayLine(today)]);
+  const [card, { ways, clashes, notes }] = await Promise.all([nextCard({ t, locale, list, today, now }), dayLineNow(today, now, t)]);
   const first = tomorrow.find((p) => p.stored === "planned") ?? tomorrow[0];
   return (
     <>
@@ -246,19 +248,21 @@ async function Day({ t, locale, list, tomorrow, today, now }: { t: Dictionary; l
       {list.length === 0 ? (
         <Empty icon="sun">{t.today.noneToday}</Empty>
       ) : (
-        <Timeline icons>
+        <Timeline icons live>
           {list.map((p) => (
             <Fragment key={p.id}>
-            {p.stored === "planned" && p.status === "next" ? <WayLine t={t} way={ways.get(p.id)} clock={clock} clash={clashWords(t, locale, clashes.get(p.id), list)} /> : null}
+            {p.stored === "planned" && (p.status === "next" || p.status === "now") ? <WayLine t={t} way={ways.get(p.id)} clock={clock} clash={clashWords(t, locale, clashes.get(p.id), list)} /> : null}
             <TimelineItem
               href={`/programmes/${p.id}`}
               status={p.status}
               icon={kindIcon(p.kind)}
+              span={holds(p) ? p.span : undefined}
               time={clock12(p.start)}
               part={halfDay(p.start)}
               title={p.kind === "private" ? t.prog.privateBusy : p.title}
               place={placeLine(t, p, clock)}
               statusText={cardStatusText(t, p)}
+              mark={notes.has(p.id) ? <DayMark note={notes.get(p.id)!} title={p.kind === "private" ? t.prog.privateBusy : p.title} /> : null}
             />
             </Fragment>
           ))}

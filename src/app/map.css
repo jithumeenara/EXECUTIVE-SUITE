@@ -119,6 +119,13 @@
     color: var(--nextI);
     font-size: 15px;
   }
+  .map-problem small,
+  .map-problem code {
+    display: block;
+    margin-top: 6px;
+    font-size: 14px;
+    overflow-wrap: anywhere;
+  }
   .place-list {
     margin-top: 12px;
   }

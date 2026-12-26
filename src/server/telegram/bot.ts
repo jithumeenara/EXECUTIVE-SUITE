@@ -1,15 +1,17 @@
 import "server-only";
 import { z } from "zod";
 import { alertWords } from "@/i18n/alert-messages";
-import { fmt } from "@/i18n/format";
+import { clockWords, fmt } from "@/i18n/format";
 import type { Locale } from "@/i18n/locale";
-import { QUICK, isSentKind, type AlertAnswer } from "@/lib/alerts";
-import { alertButtons, alertText, answeredLine, calledAs, readButton, stageButtons, thanksLine, timeWords, visitAsk, type Reader } from "@/lib/alert-text";
+import { QUICK, isSentKind, leftYetKey, mayAnswer, truthOf, type AlertAnswer } from "@/lib/alerts";
+import { dueAt } from "@/lib/programme-rules";
+import { alertButtons, alertText, answeredLine, calledAs, readButton, stageButtons, thanksLine, timeWords, visitAsk, whenButtons, type Reader } from "@/lib/alert-text";
 import { dayText, monthText, readAsked } from "@/lib/day-sheet";
 import { readWayFacts } from "@/lib/on-the-way";
 import { isRole } from "@/lib/roles";
 import { at } from "@/lib/alert-due";
 import { prisma } from "@/lib/db";
+import { readTyped } from "@/lib/mark-time";
 import { readSnooze } from "@/lib/snooze-text";
 import { stagesAhead } from "@/lib/stage-list";
 import { esc } from "@/lib/tg-html";
@@ -18,6 +20,7 @@ import type { Doer } from "@/server/alert-settle";
 import { appUrl, showAnswers } from "@/server/alert-send";
 import { answerAlert, answeredOf, factsOf, readerOf, recipientsOf, type AnswerResult } from "@/server/alerts";
 import { sheetOfDay, sheetOfMonth } from "@/server/day-sheet";
+import { markTripIn, whenAsked } from "@/server/trip-marks";
 import { addVisit, visitTimes, visitWork, type VisitWork } from "@/server/visits";
 import { stageData } from "@/server/works";
 import { telegramCall } from "./api";
@@ -130,16 +133,29 @@ async function onMessage(m: Message, token: string) {
   }
   const unit = q.unit === "minutes" ? "minutes" : "days";
   if (q.alert.state === "open") {
-    const value = readSnooze(text, unit);
-    // Not clear: asked again, nothing changed.
-    if (value === null) return void (await say(unit === "minutes" ? w.unclearMinutes : w.unclearDays, { force_reply: true }));
+    let answer: AlertAnswer;
+    if (q.unit === "clock") {
+      const at = readTyped(text);
+      if (!at) return void (await say(w.unclearClock, { force_reply: true }));
+      answer = { type: q.alert.kind === "arrivedYet" ? "arrived" : "left", at };
+    } else {
+      const value = readSnooze(text, unit);
+      // Not clear: asked again, nothing changed.
+      if (value === null) return void (await say(unit === "minutes" ? w.unclearMinutes : w.unclearDays, { force_reply: true }));
+      answer = { type: "later", value };
+    }
     if (!(await mayStill(owner, q.deliveryId))) {
       await prisma.alertQuestion.deleteMany({ where: { chatId } });
       return void (await say(w.notYours));
     }
     // Taken before the answer: a second message at the same moment finds no question.
     if (!(await prisma.alertQuestion.deleteMany({ where: { chatId, deliveryId: q.deliveryId } })).count) return;
-    const r = await answerAlert(doerOf(owner), q.alertId, { type: "later", value });
+    const r = await answerAlert(doerOf(owner), q.alertId, answer);
+    // A time that cannot be: the question stays for another one.
+    if (!r.ok && (r.why === "timeFuture" || r.why === "timeOrder")) {
+      await prisma.alertQuestion.createMany({ data: [{ chatId, alertId: q.alertId, deliveryId: q.deliveryId, unit: q.unit, expiresAt: q.expiresAt }], skipDuplicates: true });
+      return void (await say(w[r.why], { force_reply: true }));
+    }
     await say(resultLine(r, locale));
     return void (await showAnswers(token, q.alertId));
   }
@@ -164,7 +180,7 @@ const scheduleButtons = (locale: Locale) => {
 const resultLine = (r: AnswerResult, locale: Locale): string => {
   const w = alertWords(locale);
   if (r.ok) return thanksLine(r.answered, locale);
-  return r.why === "answered" ? esc(fmt(w.already, { name: r.name ?? w.theOffice })) : r.why === "tooLate" ? w.tooLate : w.settled;
+  return r.why === "answered" ? esc(fmt(w.already, { name: r.name ?? w.theOffice })) : r.why === "when" ? w.whenLeft : r.why === "tooLate" || r.why === "timeFuture" || r.why === "timeOrder" ? w[r.why] : w.settled;
 };
 
 /** The delivery this button belongs to, if it was sent to this person and still would be. */
@@ -231,6 +247,25 @@ async function tapped(q: Tap, owner: Owner, chatId: string, locale: Locale, toke
   if (!d || !isSentKind(d.alert.kind)) return w.notYours;
   const kind = d.alert.kind;
   const reader = await readerOf(owner);
+  // "Arrived" on the message that says they have left.
+  if (kind === "leftYet" && d.alert.state === "answered" && b.pressed.type === "answer" && b.pressed.answer.type === "arrived" && b.pressed.answer.at !== "due") {
+    const p = await prisma.programme.findUnique({ where: { id: d.alert.programmeId! }, select: { id: true, startsAt: true, reachAt: true } });
+    // Moved to another time since: this message was about the old one.
+    if (!p || truthOf(d.alert.key) !== leftYetKey(p.id, dueAt(p))) return w.settled;
+    const now = new Date();
+    const given = b.pressed.answer.at;
+    const when = given ? null : await whenAsked(p.id, "arrived", now);
+    if (when) {
+      // A time of one's own is typed for the open "arrived?" of this person, if it was sent.
+      const mine = await prisma.alertDelivery.findFirst({ where: { sentAt: { not: null }, ...(owner.userId ? { userId: owner.userId } : { personId: owner.personId }), alert: { kind: "arrivedYet", state: "open", programmeId: p.id } }, orderBy: { sentAt: "desc" }, select: { id: true } });
+      await telegramCall("editMessageReplyMarkup", { chat_id: chatId, message_id: q.message.message_id, reply_markup: { inline_keyboard: whenButtons(d.id, "arrived", when.onTime, mine?.id ?? null, locale) } }, { token }).catch(() => undefined);
+      return w.whenArrived;
+    }
+    const r = await prisma.$transaction((tx) => markTripIn(tx, doerOf(owner), p.id, "arrived", now, given));
+    // Too soon after leaving: the button stays.
+    if (r.ok) await telegramCall("editMessageReplyMarkup", { chat_id: chatId, message_id: q.message.message_id, reply_markup: { inline_keyboard: [] } }, { token }).catch(() => undefined);
+    return r.ok ? (r.already ? w.settled : esc(fmt(w.thanks.arrived, { time: typeof given === "object" ? clockWords(given.clock) : timeWords(now) }))) : w.tooLate;
+  }
   if (d.alert.state !== "open") {
     await showAnswers(token, d.alertId);
     return d.alert.state === "answered" ? answeredLine(await answeredOf(d.alert), locale) : w.settled;
@@ -269,6 +304,13 @@ async function tapped(q: Tap, owner: Owner, chatId: string, locale: Locale, toke
       await telegramCall("sendMessage", { chat_id: chatId, text: unit === "minutes" ? w.askMinutes : w.askDays, reply_markup: { force_reply: true } }, { token });
       return null;
     }
+    case "clock": {
+      if (!mayAnswer(kind, { type: "left" }) && !mayAnswer(kind, { type: "arrived" })) return w.notYours;
+      const data = { alertId: d.alertId, deliveryId: d.id, unit: "clock", expiresAt: new Date(Date.now() + QUESTION_MINUTES * 60_000), createdAt: new Date() };
+      await prisma.alertQuestion.upsert({ where: { chatId }, create: { chatId, ...data }, update: data });
+      await telegramCall("sendMessage", { chat_id: chatId, text: w.askClock, reply_markup: { force_reply: true } }, { token });
+      return null;
+    }
     case "stages":
       if (!file) return w.notYours;
       await keyboard(stageButtons(d.id, await stages(), locale));
@@ -287,6 +329,11 @@ async function tapped(q: Tap, owner: Owner, chatId: string, locale: Locale, toke
       answer = b.pressed.answer;
   }
   const r = await answerAlert(doerOf(owner), d.alertId, answer);
+  if (!r.ok && r.why === "when") {
+    // Tapped late: the same message asks when it was.
+    await keyboard(whenButtons(d.id, r.when.step, r.when.onTime, d.id, locale)).catch(() => undefined);
+    return w.whenLeft;
+  }
   await showAnswers(token, d.alertId);
   return resultLine(r, locale);
 }

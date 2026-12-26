@@ -26,6 +26,13 @@ describe("the state of a day", () => {
     expect(inDelhi(m.get("2026-12-26"))).toBe(false);
   });
 
+  it("the assembly stands for its day in Kerala", () => {
+    const at = (spots: SeenAt["spot"][]) => dayStatesOf(spots.map((spot, i) => ({ day: "2027-01-20", at: i, spot })), new Set(), false).get("2027-01-20")?.spots;
+    expect(at(["KL", "ASM"])).toEqual(["ASM"]);
+    expect(at(["ASM", "KL", "TN"])).toEqual(["ASM", "TN"]);
+    expect(mainSpot(["TN", "ASM"])).toBe("ASM");
+  });
+
   it("a member of the assembly is never shown Delhi", () => {
     const m = dayStatesOf(seen, new Set(["2026-12-29"]), false);
     expect([...m.keys()]).toEqual(["2026-12-26"]);

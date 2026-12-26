@@ -5,6 +5,7 @@ import type { ActionResult, ActionState } from "@/lib/action-result";
 import { authorize } from "@/lib/authz";
 import { guarded } from "@/server/guarded";
 import { rename } from "@/server/accounts";
+import { isMemberLogin } from "@/server/member";
 import { setMemberPhoto, setOwnPhoto } from "@/server/uploads";
 
 // The member's photo: every office login may change it, like the member's other details.
@@ -23,7 +24,8 @@ export async function submitMemberPhoto(_: ActionState, form: FormData): Promise
 export async function submitOwnPhoto(_: ActionState, form: FormData): Promise<ActionResult> {
   return guarded(async () => {
     const user = await authorize();
-    const r = await setOwnPhoto(user, form.get("file"));
+    // The member's login has no photo of its own: it is the member's.
+    const r = await ((await isMemberLogin(user.id)) ? setMemberPhoto : setOwnPhoto)(user, form.get("file"));
     if (r.ok) revalidatePath("/", "layout");
     return r;
   });

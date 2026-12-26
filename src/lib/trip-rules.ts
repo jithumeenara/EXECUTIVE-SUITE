@@ -3,7 +3,8 @@
 // minutes (they win over the map estimate). "Left" and "Arrived" are marked by a person; the app
 // never marks them by itself and never changes the programme's official times.
 
-import { fromAt } from "@/lib/programme-rules";
+import { GRACE_MIN } from "@/lib/on-time";
+import { dueAt, fromAt } from "@/lib/programme-rules";
 import { isUuid } from "./ids";
 
 /** Who may be chosen as people going along, at most. */
@@ -69,22 +70,50 @@ export interface MarkState {
 /** Marks count from here: 12 hours before the programme, or before the first flight or train of the trip. */
 export const markFrom = (startsAt: Date, legs: readonly { departsAt: Date }[] = []) => new Date(Math.min(startsAt.getTime(), ...legs.map((l) => l.departsAt.getTime())) - MARK_FROM_HOURS * 3_600_000);
 
+/**
+ * Do the marks say that they attended it? They left from there, or arrived and it is over. Never before it
+ * starts, and never from a mark of the day it was moved from.
+ */
+export function wasThere(p: { startsAt: Date; reachAt: Date | null; endsAt: Date; overAt: Date | null; arrivedAt: Date | null; legs?: readonly { departsAt: Date }[] }, now: Date): boolean {
+  const from = p.reachAt && p.reachAt < p.startsAt ? p.reachAt : p.startsAt;
+  if (now < from) return false;
+  return !!p.overAt || (!!p.arrivedAt && p.arrivedAt >= markFrom(from, p.legs) && p.endsAt <= now);
+}
+
 /** What the one button does now: "left", then "arrived", then nothing. */
 export const nextStep = (t: MarkState | null): TripStep | null => (!t?.departedAt ? "left" : !t.arrivedAt ? "arrived" : null);
 
 type MarkCheck = { ok: true } | { ok: false; say: "tripTooEarly" | "tripTooLate" | "tripMarkedAlready" | "tripArriveSoon" | "tripNotLive" };
 
 /**
- * May this step be marked now? `shown` is the step the page showed, so a repeated or stale tap does
+ * May this step be marked now, by a tap? `shown` is the step the page showed, so a repeated or stale tap does
  * nothing the second time.
  */
 export function mayMark(shown: TripStep, t: MarkState | null, p: { startsAt: Date; reachAt?: Date | null; endsAt: Date; status: string; legs?: readonly { departsAt: Date }[] }, now: Date): MarkCheck {
   if (p.status === "cancelled" || p.status === "postponed") return { ok: false, say: "tripNotLive" };
   if (now < markFrom(fromAt(p), p.legs)) return { ok: false, say: "tripTooEarly" };
   if (now.getTime() > p.endsAt.getTime() + MARK_UNTIL_HOURS * 3_600_000) return { ok: false, say: "tripTooLate" };
-  if (nextStep(t) !== shown) return { ok: false, say: "tripMarkedAlready" };
+  // Arriving may be marked although nobody marked the leaving; leaving afterwards no more by a tap.
+  if (t?.arrivedAt || (shown === "left" && t?.departedAt)) return { ok: false, say: "tripMarkedAlready" };
   if (shown === "arrived" && t?.departedAt && now.getTime() < t.departedAt.getTime() + ARRIVE_AFTER_MIN * 60_000) return { ok: false, say: "tripArriveSoon" };
   return { ok: true };
+}
+
+/** A tap so many minutes after the time is asked about: they may have forgotten to mark it (the same grace as "on time"). */
+export const ASK_WHEN_MIN = GRACE_MIN;
+
+/**
+ * "Left" or "Arrived" tapped late (owner, 26 Dec 2026): when was it? Null when it is not late or cannot be
+ * marked by a tap at all. `leaveBy`: when they had to leave; without it the time to be there counts, and
+ * "on time" is not offered for leaving.
+ */
+export function lateMark(step: TripStep, t: MarkState | null, p: { startsAt: Date; reachAt: Date | null; endsAt: Date; status: string; legs?: readonly { departsAt: Date }[] }, leaveBy: Date | null, now: Date): { onTime: Date | null } | null {
+  if (!mayMark(step, t, p, now).ok) return null;
+  const due = dueAt(p);
+  const right = step === "left" ? leaveBy : due;
+  if (now.getTime() <= (right ?? due).getTime() + ASK_WHEN_MIN * 60_000) return null;
+  const possible = right && right >= markFrom(fromAt(p), p.legs) && !(step === "arrived" && t?.departedAt && t.departedAt > right);
+  return { onTime: possible ? right : null };
 }
 
 /** Two time spans overlap (end exclusive). */

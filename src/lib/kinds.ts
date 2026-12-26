@@ -1,5 +1,5 @@
 // The types of a programme (owner, 25 Dec 2026): the office's own list in "programme_kinds". Pure.
-// The five the app came with have a word in both languages until somebody renames them; "private"
+// The six the app came with have a word in both languages until somebody renames them; "private"
 // is always there, because it hides the programme.
 import type { Dictionary } from "@/i18n/dictionaries/en";
 
@@ -10,6 +10,15 @@ export interface KindRow {
   active: boolean;
 }
 export const PRIVATE = "private";
+/** A day in Parliament; only for a Member of Parliament. */
+export const PARLIAMENT = "parliament";
+/** A day in the legislative assembly; only for a Member of Legislative Assembly. */
+export const ASSEMBLY = "assembly";
+/** Sittings of the member's house: the only programmes with an end somebody typed. */
+export const SITTING_KINDS: readonly string[] = [PARLIAMENT, ASSEMBLY];
+export const isSitting = (code: string) => SITTING_KINDS.includes(code);
+/** Without the sittings: they are added with their days and times, not as a type. */
+export const notSittings = (codes: readonly string[]) => codes.filter((c) => !isSitting(c));
 export const KIND_NAME_MAX = 40;
 /** What the form sends when a new type is typed there. */
 export const NEW_KIND = "new";

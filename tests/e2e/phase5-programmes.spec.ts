@@ -148,11 +148,13 @@ test("add, clash, invitation, postpone, mark, promise: every screen shows the sa
   await page.goto("/?tab=answers");
   await expect(page.locator(".list-row").filter({ hasText: promise })).toBeVisible();
   await page.goto("/todo");
-  const row = page.locator(".todo-row").filter({ hasText: promise });
-  await row.click();
-  // Asked first; only OK ticks it.
-  await page.getByRole("alertdialog", { name: "Is this done?" }).getByRole("button", { name: "OK" }).click();
-  await expect(page.locator(".todo-row.is-done").filter({ hasText: promise })).toBeVisible();
+  const row = page.locator(".promise").filter({ hasText: promise });
+  await row.getByRole("button", { name: "Done without a work" }).click();
+  // Asked what was done; it closes only then (DECISIONS 74).
+  const how = page.getByRole("alertdialog", { name: "What was done?" });
+  await how.getByRole("textbox").fill("Sent by post");
+  await how.getByRole("button", { name: "OK" }).click();
+  await expect(page.locator(".promise.is-kept").filter({ hasText: promise })).toContainText("Sent by post");
   await page.goto("/?tab=answers");
   await expect(page.locator(".list-row").filter({ hasText: promise })).toHaveCount(0);
 

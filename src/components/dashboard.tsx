@@ -9,6 +9,8 @@ import type { Dictionary } from "@/i18n/dictionaries/en";
 import { dmy, fmt } from "@/i18n/format";
 import { weekday } from "@/lib/calendar";
 import { rupees } from "@/lib/fund-sums";
+import { AlertAnswers } from "@/components/alert-answers";
+import type { AlertCard } from "@/server/alert-cards";
 import type { DashboardFigures } from "@/server/dashboard";
 import type { ProgrammeCard } from "@/server/programmes";
 import "@/app/fund.css";
@@ -18,7 +20,7 @@ import "@/app/dash.css";
 const STUCK_SHOWN = 3;
 
 /** The dashboard: what is on, the week, the fund and the counts of the term (owner, 25 Dec 2026). */
-export function Dashboard({ t, name, now, list, next, waiting, figures, dayHref, answersHref }: { t: Dictionary; name: string; now: Date; list: ProgrammeCard[]; next: ReactNode; waiting: number; figures: DashboardFigures; dayHref: string; answersHref: string }) {
+export function Dashboard({ t, name, now, list, next, urgent, waiting, figures, dayHref, answersHref }: { t: Dictionary; name: string; now: Date; list: ProgrammeCard[]; next: ReactNode; urgent: AlertCard[]; waiting: number; figures: DashboardFigures; dayHref: string; answersHref: string }) {
   const w = t.dash;
   const f = figures.funds.term;
   // As in the seven days below: a cancelled or postponed one is not a programme of today.
@@ -38,6 +40,7 @@ export function Dashboard({ t, name, now, list, next, waiting, figures, dayHref,
       </DashHero>
 
       <div className="dash-now">
+        {urgent.length ? <AlertAnswers items={urgent} /> : null}
         {next ?? (list.length ? <Empty icon="check">{w.noNext}</Empty> : null)}
         {waiting ? (
           <ListBox small className="dash-waits">
@@ -87,6 +90,8 @@ export function Dashboard({ t, name, now, list, next, waiting, figures, dayHref,
             </span>
           </Link>
         )}
+        <SectionTitle icon="clock">{w.onTime}</SectionTitle>
+        <OnTimeCard t={t} o={figures.onTime} />
         <SectionTitle icon="chart">{w.counts}</SectionTitle>
         <div className="dash-tiles">
           <Tile href="/programmes?f=done" icon="check" status="done" n={figures.attended} label={w.attended} />
@@ -105,6 +110,31 @@ export function Dashboard({ t, name, now, list, next, waiting, figures, dayHref,
         </div>
       ) : null}
     </div>
+  );
+}
+
+/** At how many places on time, of those where the arrival was marked; a tap opens the list. */
+function OnTimeCard({ t, o }: { t: Dictionary; o: DashboardFigures["onTime"] }) {
+  const w = t.dash;
+  const all = o.onTime + o.late;
+  return (
+    <Link href="/reports?r=ontime&p=term" className="dash-ontime press">
+      {all === 0 ? (
+        <span>{w.onTimeNone}</span>
+      ) : (
+        <span>
+          <b>{fmt(w.onTimeShare, { n: o.onTime, all })}</b>
+          <span className="dash-ontime-bar" aria-hidden="true">
+            <i style={{ width: `${Math.round((o.onTime / all) * 100)}%` }} />
+          </span>
+          <small>
+            {fmt(w.onTimeLate, { n: o.late })}
+            {o.unmarked ? ` · ${fmt(w.onTimeUnmarked, { n: o.unmarked })}` : ""}
+          </small>
+        </span>
+      )}
+      <Arrow />
+    </Link>
   );
 }
 

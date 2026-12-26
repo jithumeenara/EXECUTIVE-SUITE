@@ -21,7 +21,8 @@ export default signedIn(async function NewWorkPage({ searchParams }: PageProps<"
   const member = await getMember();
   const today = todayKey();
   const back = (typeof sp.category === "string" && /^[0-9a-f-]{36}$/i.test(sp.category) ? `/fund/category/${sp.category}` : "/fund") as Route;
-  const head = <PageHeader title={w.newTitle} leading={<BackLink href={back} label={t.common.back} close />} />;
+  const header = (to: Route) => <PageHeader title={w.newTitle} leading={<BackLink href={to} label={t.common.back} close />} />;
+  let head = header(back);
   if (!member) {
     return (
       <>
@@ -45,6 +46,9 @@ export default signedIn(async function NewWorkPage({ searchParams }: PageProps<"
     );
   }
   const [d, open] = await Promise.all([workFormData(member, today), todosForWork()]);
+  // Opened from a promise: back to where it was made.
+  const from = open.find((x) => x.id === sp.todo);
+  if (from) head = header((from.programme ? `/programmes/${from.programme.id}` : "/todo") as Route);
   const todos = open.map((x) => ({ id: x.id, text: x.text, at: x.programme ? `${x.programme.kind === "private" ? t.prog.privateBusy : x.programme.title} · ${dmy(x.programme.date)}` : "" }));
   if (d.categories.length === 0) {
     return (
@@ -70,7 +74,7 @@ export default signedIn(async function NewWorkPage({ searchParams }: PageProps<"
             <Link href={"/settings/stages" as Route}>{w.noStages}</Link>
           </Note>
         ) : null}
-        <WorkForm categories={d.categories} stages={d.stages} stageLists={d.stageLists} officers={d.officers} people={d.people} years={d.years} fy={d.fy} categoryId={categoryId} election={d.election} esakshi={d.esakshi} todos={todos} />
+        <WorkForm categories={d.categories} stages={d.stages} stageLists={d.stageLists} officers={d.officers} people={d.people} years={d.years} fy={d.fy} categoryId={categoryId} election={d.election} esakshi={d.esakshi} todos={todos} fromTodo={todos.find((x) => x.id === sp.todo)} />
       </PageBody>
     </>
   );

@@ -3,7 +3,7 @@ import type { SentKind } from "@/lib/alerts";
 import { isAppKind, type AppKind } from "@/lib/programme-rules";
 import type { IconName } from "./icons";
 
-const KIND_ICONS: Record<AppKind, IconName> = { official: "official", wedding: "rings", birthday: "cake", function: "sparkle", private: "lock" };
+const KIND_ICONS: Record<AppKind, IconName> = { official: "official", parliament: "office", assembly: "office", wedding: "rings", birthday: "cake", function: "sparkle", private: "lock" };
 export const kindIcon = (kind: string): IconName => (isAppKind(kind) ? KIND_ICONS[kind] : "sparkle");
 
 export const ALERT_ICONS: Record<SentKind, IconName> = {
@@ -16,8 +16,12 @@ export const ALERT_ICONS: Record<SentKind, IconName> = {
   weekly: "chart",
   onTheWay: "map",
   leftYet: "car",
+  arrivedYet: "map",
+  overYet: "car",
   followUp: "history",
   promise: "todo",
   taskDone: "check",
   daySheet: "calendar",
+  runningLate: "clock",
+  paperEnds: "reports",
 };

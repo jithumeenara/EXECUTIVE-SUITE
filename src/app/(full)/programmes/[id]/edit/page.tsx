@@ -7,7 +7,7 @@ import { prisma } from "@/lib/db";
 import { FIELD, openField } from "@/lib/field-crypto";
 import { isUuid } from "@/lib/ids";
 import { linkValue } from "@/lib/maps-link";
-import { toChoose } from "@/lib/kinds";
+import { notSittings, toChoose } from "@/lib/kinds";
 import { kindRows } from "@/server/kinds";
 import { toInputDateTime } from "@/lib/time";
 import { ProgrammeForm } from "../../programme-form";
@@ -25,7 +25,7 @@ export default signedIn(async function EditProgramme({ params }: PageProps<"/pro
       <PageHeader title={t.prog.edit} leading={<BackLink href={`/programmes/${p.id}`} label={t.prog.letterClose} close />} />
       <PageBody>
         <ProgrammeForm
-          kinds={toChoose(await kindRows(), p.kind)}
+          kinds={notSittings(toChoose(await kindRows(), p.kind))}
           values={{
             id: p.id,
             version: p.version,
@@ -34,6 +34,8 @@ export default signedIn(async function EditProgramme({ params }: PageProps<"/pro
             date: s.slice(0, 10),
             start: s.slice(11, 16),
             reach: p.reachAt ? toInputDateTime(p.reachAt).slice(11, 16) : "",
+            until: toInputDateTime(p.endsAt).slice(11, 16),
+            quiet: p.quiet,
             place: p.place?.name ?? "",
             placeLink: linkValue(p.place),
             contactName: p.contactName ?? "",

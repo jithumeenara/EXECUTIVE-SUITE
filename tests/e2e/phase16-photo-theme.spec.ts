@@ -42,6 +42,9 @@ test("a photo added with the person is shown in their login; the menu at the top
   expect(p.k).toBeNull();
   expect(p.u).toBeTruthy();
 
+  // The development server builds the first page when it is first opened: not part of what is checked below.
+  await ga.goto("/");
+  await expect(ga.locator(".me-btn:visible")).toBeVisible({ timeout: 60_000 });
   // Their own login: the photo at the top right, the menu, sign out.
   const own = await (await browser.newContext()).newPage();
   expect((await own.request.get(`/api/person-photo/${p.id}`)).status()).toBe(401);

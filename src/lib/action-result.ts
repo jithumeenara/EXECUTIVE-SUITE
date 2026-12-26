@@ -4,10 +4,16 @@
 import type { Dictionary } from "@/i18n/dictionaries/en";
 
 export type Say = keyof Dictionary["refusals"];
-export type ActionResult = { ok: true; say?: Say } | { ok: false; say: Say; fields?: string[]; lines?: string[]; confirm?: boolean };
+/** Tapped late: when was it? `onTime`: the time it should have been ("HH:MM"), when that is known and possible. */
+export interface AskWhen {
+  step: "left" | "arrived";
+  onTime: string | null;
+}
+export type ActionResult = { ok: true; say?: Say } | { ok: false; say: Say; fields?: string[]; lines?: string[]; confirm?: boolean; when?: AskWhen };
 export type ActionState = ActionResult | null;
 
 export const done = (say?: Say): ActionResult => ({ ok: true, say });
 export const refuse = (say: Say, fields?: string[]): ActionResult => ({ ok: false, say, fields });
+export const askWhen = (when: AskWhen): ActionResult => ({ ok: false, say: when.step === "left" ? "whenLeft" : "whenArrived", when });
 /** A clash: the lines to show and a second button that saves anyway. */
 export const askAnyway = (lines: string[]): ActionResult => ({ ok: false, say: "clash", lines, confirm: true });

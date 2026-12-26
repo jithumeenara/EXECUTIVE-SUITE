@@ -1,7 +1,7 @@
 // Which alerts are true now (REBUILD.md 7). Pure: the server reads the rows, these functions decide.
 // Each answer has a key ("what and which round"), so the same alert is made once. Days are IST day
 // keys. Under the election code of conduct days are not counted and no delay alert is made.
-import { EVENING, leftYetKey, MORNING, truthOf, type SentKind } from "./alerts";
+import { arrivedYetKey, EVENING, leftYetKey, MORNING, overYetKey, truthOf, type SentKind } from "./alerts";
 import { fyEnd } from "./fund-sums";
 import { parseISTDateTime } from "./time";
 import { addDays, currentMove, daysBetween, inElection, isFinished, limitDay, type Hold, type Move, type Span } from "./work-rules";
@@ -149,6 +149,14 @@ export interface DueTrip {
   /** Nothing to travel (the same place as the one before). */
   noTravel: boolean;
   departed: boolean;
+  departedAt?: Date | null;
+  arrived?: boolean;
+  /** The way there in minutes, as far as it is known. */
+  minutes?: number | null;
+  /** When the last flight or train there arrives. */
+  landing?: Date | null;
+  /** The question that is open now: "arrived?", or "left?" again at a later time. */
+  open?: { arrived?: boolean; leftAgain?: Date | null; left?: boolean };
   /** The first flight, train or other leg there. */
   leg: { mode: string; departsAt: Date } | null;
 }
@@ -157,11 +165,47 @@ const MIN = 60_000;
 /** How long before a flight or train leaves the question goes. */
 const LEG_LEAD: Record<string, number> = { flight: 150, train: 75 };
 
-export function dueForTrip(t: DueTrip, now: Date, leadMinutes: number): Due | null {
-  if (t.departed || (t.noTravel && !t.leg)) return null;
+/** How long "arrived?" and "left there?" are still worth asking for the first time, and answering. */
+const FRESH_MS = 60 * MIN;
+export const ANSWER_FOR_MS = 120 * MIN;
+/** The way there when nothing is known about it. */
+const USUAL_WAY = 15;
+
+/** When "arrived?" is asked: at the time to be there, or later when they cannot be there before. */
+export function arriveAsk(t: DueTrip): Date {
   const due = t.reachAt ?? t.startsAt;
-  const ask = t.leg ? t.leg.departsAt.getTime() - (LEG_LEAD[t.leg.mode] ?? leadMinutes) * MIN : t.leaveBy ? t.leaveBy.getTime() - leadMinutes * MIN : due.getTime() - 30 * MIN;
-  if (now.getTime() < ask || now >= t.endsAt) return null;
+  const way = (t.minutes ?? (t.departedAt ? 0 : USUAL_WAY)) * MIN;
+  const from = t.departedAt ? t.departedAt.getTime() + way : t.open?.leftAgain ? t.open.leftAgain.getTime() + way : 0;
+  return new Date(Math.max(due.getTime(), from, t.landing?.getTime() ?? 0));
+}
+
+/** When "left yet?" is asked. */
+export function leaveAsk(t: DueTrip, leadMinutes: number): number {
+  const due = t.reachAt ?? t.startsAt;
+  return t.leg ? t.leg.departsAt.getTime() - (LEG_LEAD[t.leg.mode] ?? leadMinutes) * MIN : t.leaveBy ? t.leaveBy.getTime() - leadMinutes * MIN : due.getTime() - 30 * MIN;
+}
+
+/** Until the time to be there "left yet?"; from then on, or once they have left, "arrived?". */
+export function dueForTrip(t: DueTrip, now: Date, leadMinutes: number): Due | null {
+  if (t.arrived || (t.noTravel && !t.leg)) return null;
+  const due = t.reachAt ?? t.startsAt;
+  const there = arriveAsk(t);
+  if (t.departed || t.open?.arrived || now >= there) {
+    const expiresAt = new Date(Math.max(there.getTime(), t.endsAt.getTime()) + ANSWER_FOR_MS);
+    if (now >= expiresAt) return null;
+    return {
+      key: arrivedYetKey(t.programmeId, due),
+      kind: "arrivedYet",
+      programmeId: t.programmeId,
+      facts: { title: t.title, private: t.private, place: t.place, startsAt: due.toISOString(), onTime: there <= due },
+      sendFrom: there,
+      expiresAt,
+      fresh: now.getTime() < there.getTime() + FRESH_MS,
+    };
+  }
+  const ask = leaveAsk(t, leadMinutes);
+  // One that is open stays, also when more time was asked for and the time to leave moved.
+  if ((now.getTime() < ask && !t.open?.left) || now >= t.endsAt) return null;
   return {
     key: leftYetKey(t.programmeId, due),
     kind: "leftYet",
@@ -171,6 +215,73 @@ export function dueForTrip(t: DueTrip, now: Date, leadMinutes: number): Due | nu
     expiresAt: t.endsAt,
     // Once they should be there nobody is asked for the first time.
     fresh: now < (t.leg ? t.leg.departsAt : due),
+  };
+}
+
+export interface DueOver {
+  programmeId: string;
+  title: string;
+  private: boolean;
+  place: string | null;
+  startsAt: Date;
+  endsAt: Date;
+  arrivedAt: Date | null;
+  over: boolean;
+  /** "Left there?" is open already (it may wait until later). */
+  open: boolean;
+  /** "Arrived?" was put off: they are not there yet. */
+  onTheWay: boolean;
+  /** When the next programme of the day asks "left yet?"; 0 when they have left for it. */
+  nextAsk: number | null;
+}
+/** At least so long at a programme before it is asked whether it is over. */
+const STAY_MIN = 30;
+
+/** "Left there?" at the end of a programme, unless the question about the next one says the same. */
+export function dueForOver(p: DueOver, now: Date): Due | null {
+  if (p.over || p.onTheWay) return null;
+  if (p.nextAsk !== null && p.nextAsk < p.endsAt.getTime() + 90 * MIN) return null;
+  const ask = Math.max(p.endsAt.getTime(), (p.arrivedAt?.getTime() ?? 0) + STAY_MIN * MIN);
+  if ((now.getTime() < ask && !p.open) || now.getTime() >= ask + ANSWER_FOR_MS) return null;
+  return {
+    key: overYetKey(p.programmeId, p.startsAt),
+    kind: "overYet",
+    programmeId: p.programmeId,
+    facts: { title: p.title, private: p.private, place: p.place, startsAt: p.startsAt.toISOString() },
+    sendFrom: new Date(ask),
+    expiresAt: new Date(ask + ANSWER_FOR_MS),
+    fresh: now.getTime() < ask + FRESH_MS,
+  };
+}
+
+/** A vehicle's paper or a driving licence that ends soon: once 30 days before, once 7 days before. */
+export interface DuePaper {
+  /** The paper's id, or "licence-<person>". */
+  id: string;
+  on: string;
+  /** "insurance" … or "licence"; "other" has its own name. */
+  paper: string;
+  label: string | null;
+  vehicle: string | null;
+  person: string | null;
+  vehicleId: string | null;
+  personId: string | null;
+  /** Who drives it, or whose licence it is: the only driver who is told. */
+  driverId: string | null;
+}
+export const PAPER_DAYS = [30, 7] as const;
+
+export function dueForPaper(p: DuePaper, today: string, now: Date): Due | null {
+  const days = daysBetween(today, p.on);
+  if (p.on < today || days > PAPER_DAYS[0]) return null;
+  const level = days <= PAPER_DAYS[1] ? PAPER_DAYS[1] : PAPER_DAYS[0];
+  return {
+    key: `paperEnds:${p.id}:${p.on}:${level}`,
+    kind: "paperEnds",
+    facts: { paper: p.paper, label: p.label, vehicle: p.vehicle, person: p.person, vehicleId: p.vehicleId, personId: p.personId, driverId: p.driverId, date: p.on, level },
+    sendFrom: morningFor(today, now),
+    expiresAt: at(addDays(p.on, 1), MORNING),
+    fresh: true,
   };
 }
 
@@ -194,9 +305,9 @@ export function dueForPromise(p: { id: string; text: string; dueOn: string; prog
   return { key: `promise:${p.id}:${p.dueOn}`, kind: "promise", todoId: p.id, facts: { text: p.text, due: p.dueOn, ...promisedAt(p.programme) }, sendFrom: evening, expiresAt: at(p.dueOn, "12:00"), fresh: now < at(p.dueOn, "12:00") };
 }
 
-/** Something on To do was ticked done: told at once, for a day at most. Ticked back, it is no longer true. */
-export function dueForDone(p: { id: string; text: string; doneAt: Date; by: string | null; programme?: PromisedAt | null }): Due {
-  return { key: `taskDone:${p.id}:${p.doneAt.toISOString()}`, kind: "taskDone", todoId: p.id, facts: { text: p.text, by: p.by, ...promisedAt(p.programme) }, sendFrom: p.doneAt, expiresAt: new Date(p.doneAt.getTime() + DONE_FOR_MS), fresh: true };
+/** Something on To do ended: told at once, for a day at most. Ticked back, it is no longer true. */
+export function dueForDone(p: { id: string; text: string; doneAt: Date; by: string | null; how?: string | null; note?: string | null; programme?: PromisedAt | null }): Due {
+  return { key: `taskDone:${p.id}:${p.doneAt.toISOString()}`, kind: "taskDone", todoId: p.id, facts: { text: p.text, by: p.by, how: p.how ?? null, note: p.programme && !p.programme.private ? (p.note ?? null) : null, ...promisedAt(p.programme) }, sendFrom: p.doneAt, expiresAt: new Date(p.doneAt.getTime() + DONE_FOR_MS), fresh: true };
 }
 
 /** Mondays: the week in short. `day` is today, `monday` whether it is one. */

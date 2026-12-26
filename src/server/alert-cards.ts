@@ -2,10 +2,13 @@ import "server-only";
 import { alertWords } from "@/i18n/alert-messages";
 import { fmt } from "@/i18n/format";
 import type { Locale } from "@/i18n/locale";
-import { alertText, alertTitle, daysWords, minutesWords, type Reader } from "@/lib/alert-text";
+import { alertText, alertTitle, daysWords, minutesWords, paperPath, timeWords, type Reader } from "@/lib/alert-text";
 import type { Facts } from "@/lib/alert-due";
-import { QUICK, type SentKind } from "@/lib/alerts";
+import { ON_THE_SPOT, QUICK, type SentKind } from "@/lib/alerts";
 import { readWayFacts } from "@/lib/on-the-way";
+import { prisma } from "@/lib/db";
+import { FIELD, openField } from "@/lib/field-crypto";
+import { officersOf } from "@/lib/officers";
 import { plainOf } from "@/lib/tg-html";
 import { istDateKey } from "@/lib/time";
 import { openAlerts } from "@/server/alerts";
@@ -20,7 +23,15 @@ export interface AlertCard {
   /** Where the work, fund or programme is. */
   link: { href: string; label: string } | null;
   /** The answers besides a later time. */
-  answers: { type: "left" | "call" | "pa" | "no"; label: string }[];
+  answers: { type: "left" | "arrived" | "onTime" | "call" | "pa" | "no"; label: string }[];
+  /** A time of one's own can be given for this. */
+  clock: "left" | "arrived" | null;
+  /** Not asked yet: when it will be ("9:50 AM"). */
+  asksAt: string | null;
+  /** About this minute: a card of its own, first. */
+  urgent: boolean;
+  /** Who has the file now, to call at once: only in the app, never in Telegram. */
+  calls: { id: string; name: string; phone: string }[];
   /** Works on the way: a stop at each can be added to the day. */
   visits: { href: string; label: string }[];
   later: { unit: "minutes" | "days"; values: { n: number; label: string }[] } | null;
@@ -35,14 +46,29 @@ const one = (f: Facts) => {
 export async function alertCards(now: Date, reader: Reader): Promise<AlertCard[]> {
   const w = alertWords(reader.locale as Locale);
   const today = istDateKey(now);
-  return (await openAlerts(now)).map((a): AlertCard => {
+  const open = await openAlerts(now);
+  const moves = open.flatMap((a) => (a.kind === "fileStuck" || a.kind === "fileStill") && a.facts.moveId ? [String(a.facts.moveId)] : []);
+  const who = { select: { id: true, name: true, phoneSealed: true } } as const;
+  const holders = new Map(
+    (moves.length ? await prisma.workMove.findMany({ where: { id: { in: moves } }, select: { id: true, officer: who, officers: { orderBy: { position: "asc" }, select: { officer: who } } } }) : []).map((m) => [
+      m.id,
+      officersOf(m).flatMap((o) => {
+        const phone = openField(o.phoneSealed, FIELD.officerPhone);
+        return phone ? [{ id: o.id, name: o.name, phone }] : [];
+      }),
+    ]),
+  );
+  return open.map((a): AlertCard => {
+    const waits = a.sendFrom > now;
     const file = a.kind === "fileStuck" || a.kind === "fileStill";
     const work = `/fund/work/${a.workId}`;
     const link =
-      a.kind === "leftYet"
-        ? { href: `/programmes/${a.programmeId}`, label: "" }
+      ON_THE_SPOT.has(a.kind) || a.kind === "runningLate"
+        ? { href: `/programmes/${a.programmeId}`, label: ON_THE_SPOT.has(a.kind) ? "" : w.buttons.programme }
         : a.kind === "workDone"
           ? { href: `/programmes/new?work=${a.workId}`, label: w.buttons.addProgramme }
+          : a.kind === "paperEnds"
+            ? { href: paperPath(a.facts), label: w.buttons.papers }
           : a.kind === "yearEnd"
             ? { href: `/fund/work/new?fund=${a.fundId}`, label: w.buttons.addWork }
             : a.kind === "onTheWay"
@@ -63,13 +89,19 @@ export async function alertCards(now: Date, reader: Reader): Promise<AlertCard[]
       lines: plainOf(alertText(a.kind, a.facts, reader, today)).split("\n").slice(1),
       link,
       answers: [
-        ...(a.kind === "leftYet" ? [{ type: "left" as const, label: w.buttons.left }] : []),
+        ...(a.kind === "leftYet" || a.kind === "overYet" ? [{ type: "left" as const, label: w.buttons.left }] : []),
+        ...(a.kind === "arrivedYet" && a.facts.onTime && !waits ? [{ type: "onTime" as const, label: w.buttons.onTime }] : []),
+        ...(a.kind === "arrivedYet" ? [{ type: "arrived" as const, label: w.buttons.arrived }] : []),
         ...(a.kind === "fileStill" ? [{ type: "call" as const, label: w.buttons.call }, { type: "pa" as const, label: w.buttons.pa }] : []),
         ...(a.kind === "workDone" ? [{ type: "no" as const, label: w.buttons.no }] : []),
         ...(a.kind === "onTheWay" ? [{ type: "no" as const, label: w.buttons.noVisit }] : []),
       ],
       visits: a.kind === "onTheWay" ? readWayFacts(a.facts).map((x, i, all) => ({ href: `/programmes/new?visit=${x.id}&date=${String(a.facts.day)}`, label: all.length === 1 ? w.buttons.visit : fmt(w.buttons.visitOf, { n: i + 1, work: x.name }) })) : [],
-      later: quick ? { unit: quick.unit, values: quick.values.map((n) => ({ n, label: quick.unit === "minutes" ? minutesWords(n, w) : daysWords(n, w) })) } : null,
+      clock: a.kind === "arrivedYet" ? "arrived" : a.kind === "leftYet" || a.kind === "overYet" ? "left" : null,
+      calls: file ? (holders.get(String(a.facts.moveId)) ?? []) : [],
+      asksAt: waits ? timeWords(a.sendFrom) : null,
+      urgent: ON_THE_SPOT.has(a.kind),
+      later: quick && !waits ? { unit: quick.unit, values: quick.values.map((n) => ({ n, label: quick.unit === "minutes" ? minutesWords(n, w) : daysWords(n, w) })) } : null,
     };
   });
 }

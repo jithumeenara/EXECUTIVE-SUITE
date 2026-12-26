@@ -2,6 +2,7 @@ import { io } from "next/cache";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Arrow, Icon, IconTile } from "@/components/ui/icons";
+import { PromiseRow } from "@/components/promise-row";
 import { TodoWorkLink } from "@/components/todo-work";
 import { PanelLink, Panels } from "@/components/ui/panels";
 import { fromWords, sizeWords } from "@/lib/way-words";
@@ -18,7 +19,7 @@ import { CallLink, WhatsAppLink } from "@/components/ui/contact";
 import { placeHref } from "@/lib/maps-link";
 import { telDigits } from "@/lib/tel";
 import { isUuid } from "@/lib/ids";
-import { formatDate, formatTime, todayKey } from "@/lib/time";
+import { formatDate, formatTime, toInputDateTime, todayKey } from "@/lib/time";
 import type { CurrentUser } from "@/lib/authz";
 import { nameFor } from "@/server/hidden-admin";
 import { getMember } from "@/server/member";
@@ -26,8 +27,12 @@ import { programmeFull } from "@/server/programmes";
 import { orNone, worksNearPlace } from "@/server/on-the-way";
 import { tripView } from "@/server/trips";
 import { PdfThumb } from "@/components/pdf-view";
-import { DeclineSheet, DeleteSheet, InviteAccept, MarkButtons, TodoAdd, TodoTick } from "../programme-parts";
+import { DeclineSheet, DeleteSheet, InviteAccept, MarkButtons, TodoAdd } from "../programme-parts";
 import { TripCard, TripMark } from "../trip-parts";
+import { DayMark, UnmarkedMark } from "@/components/ui/day-mark";
+import { lateNote, oddNote, oddTrip } from "@/lib/day-note";
+import { dayDelays } from "@/server/delays";
+import { whenAsked } from "@/server/trip-marks";
 
 type FileRow = { id: string; fileName: string; contentType: string; sizeBytes: number };
 
@@ -43,7 +48,7 @@ function whatsappDigits(phone: string): string | null {
 /** One programme (cal-05, cal-06): the invitation first, then the details, then what happened. */
 export default signedIn(async function ProgrammePage({ params, searchParams, user }: PageProps<"/programmes/[id]"> & { user: CurrentUser }) {
   await io();
-  const [{ id }, { tab }] = await Promise.all([params, searchParams]);
+  const [{ id }, { tab, times }] = await Promise.all([params, searchParams]);
   if (!isUuid(id)) notFound();
   const now = new Date();
   const p = await programmeFull(id, now);
@@ -91,12 +96,16 @@ export default signedIn(async function ProgrammePage({ params, searchParams, use
     ? (() => {
         const size = sizeWords(t, trip);
         const from = trip.fromTitle || trip.fromPrivate ? fromWords(t, "programme", trip.fromTitle) : trip.startBase ? fromWords(t, trip.startBase.kind, trip.startBase.label || null) : trip.fromPlace ? fromWords(t, "place", trip.fromPlace) : trip.start ? fromWords(t, trip.start.kind, trip.start.name) : null;
-        const head = trip.departedAt && trip.arrivedAt ? fmt(tw.leftArrived, { a: at(trip.departedAt), b: at(trip.arrivedAt) }) : trip.departedAt ? fmt(tw.leftAt, { time: at(trip.departedAt) }) : trip.leaveBy ? fmt(tw.leaveAt, { time: at(trip.leaveBy) }) : null;
+        const head = trip.departedAt && trip.arrivedAt ? fmt(tw.leftArrived, { a: at(trip.departedAt), b: at(trip.arrivedAt) }) : trip.arrivedAt ? fmt(tw.arrivedAt, { time: at(trip.arrivedAt) }) : trip.departedAt ? fmt(tw.leftAt, { time: at(trip.departedAt) }) : trip.leaveBy ? fmt(tw.leaveAt, { time: at(trip.leaveBy) }) : null;
         const card = [trip.driver?.name ?? tw.noDriver, trip.vehicle?.name].filter(Boolean).join(", ");
         const along = trip.people.length ? fmt(tw.along, { names: trip.people.map((x) => x.name).join(", ") }) : tw.nobody;
         return { size, from, head, card, along };
       })()
     : null;
+  const delay = trip ? (await dayDelays(p.date, now)).get(p.id) : undefined;
+  const odd = trip ? oddTrip({ ...trip, legs: trip.legs.length > 0 }) : null;
+  // Nobody marked it and its time is over: said on top. Without a way there is nothing to leave for.
+  const unmarked = trip?.markable && trip.step && !trip.overAt && p.stored === "planned" ? await whenAsked(p.id, trip.minutes === 0 ? "arrived" : trip.step) : null;
   const back = p.onSchedule ? `/calendar/${p.date}` : "/programmes?f=invitations";
 
   const nearHere = near?.works.length ? <NearWorks title={t.nearWorks.here} works={near.works} more={near.more} /> : null;
@@ -106,7 +115,8 @@ export default signedIn(async function ProgrammePage({ params, searchParams, use
             <IconTile name="clock" tone="blue" />
             <div>
             <small>{w.start}</small>
-            <b>{clock(p.start)}</b>
+            <b>{p.until ? `${clock(p.start)} – ${clock(p.until)}` : clock(p.start)}</b>
+            {p.quiet ? <p className="note">{t.where.quiet}</p> : null}
             {p.reach ? <p className="prog-reach">{fmt(w.reachAt, { time: clock(p.reach) })}</p> : null}
             </div>
           </div>
@@ -201,6 +211,7 @@ export default signedIn(async function ProgrammePage({ params, searchParams, use
             <div className="inf trip">
               <small>{tw.title}</small>
               {travel.head ? <b>{travel.head}</b> : null}
+              {trip.overAt ? <p className="trip-sub">{fmt(tw.overAt, { time: at(trip.overAt) })}</p> : null}
               {trip.legs.length ? (
                 <ul className="trip-legs">
                   {trip.legs.map((l) => (
@@ -217,7 +228,7 @@ export default signedIn(async function ProgrammePage({ params, searchParams, use
               {trip.gap === "conflict" || trip.gap === "tight" ? (
                 <p className={`trip-warn ${trip.gap === "conflict" ? "is-red" : ""}`}>{fmt(trip.gap === "conflict" ? tw.clash : tw.tight, { title: trip.fromTitle ?? tw.privateOne })}</p>
               ) : null}
-              {trip.lateMinutes > 0 && !trip.arrivedAt ? <p className="trip-warn">{fmt(tw.late, { time: minutesText(trip.lateMinutes, tw) })}</p> : null}
+              {!delay && trip.lateMinutes > 0 && !trip.arrivedAt ? <p className="trip-warn">{fmt(tw.late, { time: minutesText(trip.lateMinutes, tw) })}</p> : null}
               {trip.driver && trip.driverBusy.length ? <p className="trip-warn is-red">{fmt(tw.busy, { driver: trip.driver.name, title: trip.driverBusy.map((x) => x ?? tw.privateOne).join(", ") })}</p> : null}
               <TripCard
                 programmeId={p.id}
@@ -246,10 +257,14 @@ export default signedIn(async function ProgrammePage({ params, searchParams, use
               </Link>
               {trip.markable ? (
                 <TripMark
+                  key={`${trip.version}${trip.overAt?.getTime() ?? ""}`}
                   programmeId={p.id}
                   version={trip.version}
                   step={trip.step}
                   leftAt={trip.departedAt ? at(trip.departedAt) : null}
+                  begun={trip.begun}
+                  times={{ left: hhmm(trip.departedAt), arrived: hhmm(trip.arrivedAt), over: hhmm(trip.overAt) }}
+                  open={times === "1"}
                   undo={trip.arrivedAt ? "arrived" : trip.departedAt ? "left" : null}
                 />
               ) : null}
@@ -274,7 +289,7 @@ export default signedIn(async function ProgrammePage({ params, searchParams, use
               <ul className="todo-list">
                 {p.todos.map((d) => (
                   <li key={d.id}>
-                    <TodoTick id={d.id} done={d.done} text={d.text} due={d.dueOn ? dmy(d.dueOn).slice(0, 5) : null} late={!d.done && !!d.dueOn && d.dueOn < todayKey()} />
+                    <PromiseRow key={String(d.done)} promise={d} due={d.dueOn ? dmy(d.dueOn).slice(0, 5) : null} late={!!d.dueOn && d.dueOn < todayKey()} hasWork={!!d.work} />
                     {d.work ? <TodoWorkLink t={t} work={d.work} /> : null}
                   </li>
                 ))}
@@ -309,10 +324,15 @@ export default signedIn(async function ProgrammePage({ params, searchParams, use
         ) : null}
         <div className="prog-pad">
           <h1 className="prog-title">{p.title}</h1>
-          <span className={`pill ${pill.cls}`}>
-            {pill.icon ? <StatusIcon status={pill.icon} /> : null}
-            {pill.label}
-          </span>
+          <div className="prog-state">
+            <span className={`pill ${pill.cls}`}>
+              {pill.icon ? <StatusIcon status={pill.icon} /> : null}
+              {pill.label}
+            </span>
+            {unmarked ? <UnmarkedMark key={unmarked.step} when={unmarked} programmeId={p.id} /> : null}
+            {delay ? <DayMark note={lateNote(t, p.id, delay)} title={p.title} /> : null}
+            {odd ? <DayMark note={oddNote(t, p.id, odd)} title={p.title} /> : null}
+          </div>
           {p.kind === "private" ? <p className="note">{w.privateNote}</p> : null}
           {letterPdf ? <div className="prog-letter-pdf">{fileCard(letterPdf, w.letter)}</div> : null}
 
@@ -356,3 +376,5 @@ export default signedIn(async function ProgrammePage({ params, searchParams, use
     </>
   );
 });
+
+const hhmm = (d: Date | null) => (d ? toInputDateTime(d).slice(11, 16) : "");

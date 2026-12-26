@@ -7,7 +7,9 @@ import { STATE_CODES, STATES, type StateCode } from "./state-names";
 /** A point this close to a state (degrees, about 5 km) but in none counts for the nearest one (coast, slivers between shapes). */
 const NEAR_DEG = 0.05;
 /** The Parliament House complex in New Delhi. */
-const PARLIAMENT = { lat: 28.6172, lng: 77.209 };
+/** Niyamasabha Mandiram, Palayam (en.wikipedia.org/wiki/Niyamasabha_Mandiram, 26 Dec 2026). */
+export const ASSEMBLY = { lat: 8.5067, lng: 76.9487 };
+export const PARLIAMENT = { lat: 28.6172, lng: 77.209 };
 const PARLIAMENT_M = 450;
 
 // ---------- shapes ----------

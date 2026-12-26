@@ -1,14 +1,16 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { Arrow, Icon, type IconName } from "./icons";
+import { DayProgress } from "@/components/day-progress";
+import type { Span } from "@/lib/day-progress";
 import { StatusIcon, statusClass, type Status } from "./status";
 
 /**
  * The day as a line of programmes (calendar day, ഇന്ന്): time on the left, a coloured dot on the
  * line, a tinted card. `flat` drops the line and dots (the date-grouped programme list).
  */
-export function Timeline({ children, flat = false, icons = false }: { children: ReactNode; flat?: boolean; icons?: boolean }) {
-  return <div className={flat ? "tl-flat" : icons ? "timeline has-icons" : "timeline"}>{children}</div>;
+export function Timeline({ children, flat = false, icons = false, live = false }: { children: ReactNode; flat?: boolean; icons?: boolean; /** Today: a green mark shows how far the day has come. */ live?: boolean }) {
+  return <div className={flat ? "tl-flat" : icons ? "timeline has-icons" : "timeline"}>{live ? <DayProgress /> : null}{children}</div>;
 }
 
 export function TimelineItem({
@@ -21,6 +23,8 @@ export function TimelineItem({
   statusText,
   flat = false,
   icon,
+  span,
+  mark,
 }: {
   href: string;
   status: Status;
@@ -34,9 +38,14 @@ export function TimelineItem({
   flat?: boolean;
   /** Stands on the line in place of the dot (ഇന്ന്). */
   icon?: IconName;
+  /** From when to when it takes the member up: the green mark stops here meanwhile. */
+  span?: Span;
+  /** A moving picture over the end of the card (late, or a time that looks wrong). */
+  mark?: ReactNode;
 }) {
   return (
-    <Link href={href} className={`tl-item ${statusClass(status)}`} aria-label={`${part} ${time}, ${title}, ${place}, ${statusText}`}>
+    <>
+    <Link href={href} data-span={span?.join("-")} className={`tl-item ${statusClass(status)}`} aria-label={`${part} ${time}, ${title}, ${place}, ${statusText}`}>
       <time>
         {time}
         <small>{part}</small>
@@ -62,6 +71,8 @@ export function TimelineItem({
         <Arrow />
       </span>
     </Link>
+    {mark ? <div className="tl-marks">{mark}</div> : null}
+    </>
   );
 }
 

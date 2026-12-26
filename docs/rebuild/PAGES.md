@@ -7,7 +7,7 @@ Old addresses that are merged redirect to the new home.
 | v1 page | Decision | New home |
 |---|---|---|
 | `/` Today | Keep | ഇന്ന് `/` |
-| `/calendar` | Keep | കലണ്ടർ `/calendar` (month with the chosen date's schedule below it, state pictures and Parliament days, week; day full screen `/calendar/<date>`) |
+| `/calendar` | Keep | കലണ്ടർ `/calendar` (month with the chosen date's schedule below it, state pictures and the sittings of the member's house, week; day full screen `/calendar/<date>`) |
 | `/programmes` | Keep | പരിപാടികൾ `/programmes` |
 | `/programmes/new`, `/programmes/[id]/edit` | Keep | the one programme form |
 | `/programmes/[id]` | Keep | programme page, full screen; tabs Details, Travel, Promises |
@@ -21,7 +21,7 @@ Old addresses that are merged redirect to the new home.
 | `/travel/fleet`, `/travel/fleet/vehicles/new`, `/travel/fleet/vehicles/[id]` | Merge | Settings → ആളുകളും വാഹനങ്ങളും |
 | `/tasks`, `/tasks/new`, `/tasks/[id]/edit` | Merge | ചെയ്യാനുള്ളവ `/todo`; items are added on a programme or a work |
 | `/venues`, `/venues/new`, `/venues/[id]/edit` | Merge | മാപ്പും സ്ഥലങ്ങളും `/map` (map and list; edit in a sheet) |
-| `/reports`, `/reports/day`, `/reports/programmes`, `/reports/travel`, `/reports/answers` | Merge | one റിപ്പോർട്ട് page `/reports` (day sheet, programmes, funds, Telegram answer times; month, year, term; PDF and Excel) |
+| `/reports`, `/reports/day`, `/reports/programmes`, `/reports/travel`, `/reports/answers` | Merge | one റിപ്പോർട്ട് page `/reports` (day sheet, programmes, on time, funds, Telegram answer times; month, year, term; PDF and Excel) |
 | `/reports/expenses` | Remove | finance |
 | `/finance`, `/finance/mine`, `/finance/print`, `/finance/staff`, `/finance/advances/new`, `/finance/advances/[id]/edit`, `/finance/expenses/new`, `/finance/expenses/[id]/edit` | Remove | finance (tables untouched in v1's database) |
 | `/more` | Keep | കൂടുതൽ: the five rows |
@@ -31,7 +31,7 @@ Old addresses that are merged redirect to the new home.
 | `/settings/users`, `/settings/users/[id]`, `/settings/staff`, `/settings/staff/new`, `/settings/staff/[id]` | Merge | Settings → ആളുകളും വാഹനങ്ങളും (one list: people with or without a login and a driver's licence; vehicles with their papers) |
 | `/settings/people/vehicle/<id>` | New | a vehicle with its papers: insurance, pollution, fitness, tax |
 | `/settings/bases` | New | Settings → Home and office (each with its main contact; staff are given an office under People) |
-| `/settings/profile` | Keep | `/profile/me`, second tab of പ്രൊഫൈൽ (own name, photo) |
+| `/settings/profile` | Keep | `/profile/me`, second tab of പ്രൊഫൈൽ (own name, photo; not for the member's own login, which has the one profile) |
 | `/settings/security` | Keep | Settings → സുരക്ഷ (password, two-step sign-in, signed-in devices with sign out) |
 | `/settings/telegram` | Keep | Settings → ടെലിഗ്രാം (link own chat, test) |
 | `/settings/alerts` | Keep | Settings → അലർട്ടുകൾ: own quiet hours and web push; who receives which alert is Global Admin only |
