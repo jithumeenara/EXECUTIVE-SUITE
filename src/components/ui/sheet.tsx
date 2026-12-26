@@ -18,15 +18,18 @@ export function Sheet({ open, onClose, label, children }: { open: boolean; onClo
     }
     if (!open && d.open) d.close();
   }, [open]);
+  // While something is being saved it stays open: closed, a refusal would never be seen.
+  const saving = () => !!ref.current?.querySelector('[aria-busy="true"]');
   return (
     <dialog
       ref={ref}
       className="sheet"
       aria-label={label}
+      onCancel={(e) => e.target === e.currentTarget && saving() && e.preventDefault()}
       onClose={(e) => e.target === e.currentTarget && onClose()}
       onClick={(e) => {
         // Only a tap outside the sheet's box (on the dim area) closes it, not one on its padding.
-        if (e.target !== e.currentTarget) return;
+        if (e.target !== e.currentTarget || saving()) return;
         const r = e.currentTarget.getBoundingClientRect();
         if (e.clientY < r.top || e.clientY > r.bottom || e.clientX < r.left || e.clientX > r.right) onClose();
       }}

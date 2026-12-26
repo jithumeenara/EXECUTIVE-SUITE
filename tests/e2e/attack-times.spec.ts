@@ -105,3 +105,48 @@ test("times, sittings and promises refuse a visitor, bad ids and values the page
   expect((await state()).arrivedAt).toBeNull();
   await row(`UPDATE "programmes" SET "status" = 'cancelled' WHERE "id" = $1::uuid`, [pid]);
 });
+
+test("the System page's actions refuse an office login and a visitor; its sheet stays open while saving", async ({ browser, baseURL }) => {
+  test.setTimeout(240_000);
+  const ga = await signedInPage(browser, "ga");
+  await ga.goto("/settings/system");
+  await expect(ga.getByRole("heading", { name: "System" }).first()).toBeVisible();
+  const ids = actionIds(process.env.NEXT_DIST_DIR ?? ".next-e2e");
+  const saved = async () => row(`SELECT "key", "value", "updatedAt" FROM "system_settings" ORDER BY "key"`);
+  const calls = async () => row(`SELECT count(*)::int AS n FROM "audit_logs" WHERE "action" LIKE 'system.%'`);
+  const before = [await saved(), await calls()];
+  const office = (await signedInPage(browser, "one")).context().request;
+  const visitor = await pwRequest.newContext({ baseURL });
+  for (const ctx of [office, visitor])
+    for (const name of ["checkGoogleKeys", "saveGoogleKey", "saveBot", "setGoogleOn", "setDailyLimit", "checkBot"])
+      for (const url of ["/settings/system", "/settings", "/"]) {
+        expect(ids.has(name), name).toBe(true);
+        const r = await ctx.post(url, { headers: { "next-action": ids.get(name)!, origin: baseURL!, accept: "text/x-component", "content-type": "text/plain;charset=UTF-8" }, data: "[]", maxRedirects: 0 });
+        expect(r.status(), `${name} ${url}`).toBeLessThan(500);
+        expect(await r.text(), `${name} ${url}`).not.toMatch(/"ok":true/);
+      }
+  expect([await saved(), await calls()]).toEqual(before);
+  await visitor.dispose();
+
+  // Escape and a tap outside do not close the sheet while the answer is on its way: the refusal is seen.
+  await ga.getByRole("button", { name: /server key/i }).first().click();
+  const sheet = ga.locator("dialog[open]");
+  await sheet.locator("input[name=key]").fill("short");
+  let go = () => {};
+  const held = new Promise<void>((r) => (go = r));
+  await ga.route("**/settings/system", async (route) => {
+    if (route.request().method() === "POST") await held;
+    await route.continue();
+  });
+  await sheet.locator("button[type=submit]").first().click();
+  await expect(sheet.locator("form[aria-busy=true]")).toBeVisible();
+  await ga.keyboard.press("Escape");
+  await ga.mouse.click(5, 5);
+  await expect(sheet).toBeVisible();
+  go();
+  await expect(sheet.locator("[role=alert]").first()).toBeVisible();
+  expect([await saved(), await calls()]).toEqual(before);
+  await ga.unroute("**/settings/system");
+  await ga.keyboard.press("Escape");
+  await expect(sheet).toHaveCount(0);
+});

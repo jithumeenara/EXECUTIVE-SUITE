@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { done, refuse, type ActionResult, type ActionState } from "@/lib/action-result";
+import { done, refuse, type ActionResult, type ActionState, type Say } from "@/lib/action-result";
 import { actorOf, authorize } from "@/lib/authz";
 import { prisma } from "@/lib/db";
 import { sealSecret } from "@/lib/secret-box";
@@ -10,6 +10,10 @@ import { audit } from "@/server/audit";
 import { guarded } from "@/server/guarded";
 import { telegramCall, TelegramError } from "@/server/telegram/api";
 import { BOT_NAME } from "@/server/telegram/settings";
+import { claimMapsCall, mapsKey, mapsSwitchedOff } from "@/server/google-maps";
+import { allowLookup, GoogleError, googleCall, guardedHttp } from "@/server/maps-link";
+import { routeRequest } from "@/lib/road-route";
+import type { KeyState } from "@/lib/map-problem";
 import { wakeRoads } from "@/server/road-routes";
 import { workerStatus } from "@/server/worker-status";
 import { getSecret } from "@/server/system-settings";
@@ -22,6 +26,7 @@ import { getSecret } from "@/server/system-settings";
 const KEYS = { server: "maps.apiKey", browser: "maps.browserKey" } as const;
 const ON = "maps.enabled";
 const LIMIT = "maps.dailyLimit";
+const CHECK_MS = 8000;
 /** Google API keys: "AIza" and 35 more, but any key of letters, digits, - and _ is taken. */
 const GOOGLE_KEY = /^[A-Za-z0-9_-]{30,80}$/;
 
@@ -76,6 +81,44 @@ export async function saveGoogleKey(_: ActionState, form: FormData): Promise<Act
     revalidatePath("/settings", "layout");
   }
   return result;
+}
+
+export type KeysAnswer = { ok: true; places: KeyState; roads: KeyState } | { ok: false; say: Say };
+
+/** Does the server's key work? One small question each to Places and Routes, counted like any other. The key and Google's own words never leave the server. */
+export async function checkGoogleKeys(): Promise<KeysAnswer> {
+  let found: { places: KeyState; roads: KeyState } | null = null;
+  const result = await guarded(async () => {
+    const user = await authorize("system");
+    if (!allowLookup(`keys:${user.id}`, Date.now(), 5)) return refuse("tooManySends");
+    const key = await mapsKey();
+    if (!key) {
+      const state: KeyState = (await mapsSwitchedOff()) ? "off" : "none";
+      found = { places: state, roads: state };
+      return done();
+    }
+    const ask = async (call: "details" | "route", question: () => Promise<unknown>): Promise<KeyState> => {
+      if (!(await claimMapsCall(call)).ok) return "limit";
+      try {
+        const answer = await question();
+        // No road at all is no proof that the key works; a place that is gone is.
+        return call === "route" && answer === null ? "other" : "ok";
+      } catch (err) {
+        return err instanceof GoogleError ? err.why : "net";
+      }
+    };
+    const [places, roads] = await Promise.all([
+      // Any place answers it (a place Google no longer has counts too): only the ID is asked for.
+      ask("details", () => googleCall(guardedHttp, key, { api: "Places API (New)", method: "GET", path: "/v1/places/ChIJN1t_tDeuEmsRUsoyG83frY4", fields: "id", timeoutMs: CHECK_MS })),
+      ask("route", () => googleCall(guardedHttp, key, { api: "Routes API", method: "POST", path: "/directions/v2:computeRoutes", fields: "routes.distanceMeters", timeoutMs: CHECK_MS, body: routeRequest({ latitude: 8.5241, longitude: 76.9366 }, { latitude: 8.8932, longitude: 76.6141 }) })),
+    ]);
+    // It works again: the pages may ask at once.
+    if (roads === "ok") wakeRoads();
+    found = { places, roads };
+    return done();
+  });
+  if (!result.ok) return { ok: false, say: result.say };
+  return found ? { ok: true, ...(found as { places: KeyState; roads: KeyState }) } : { ok: false, say: "failed" };
 }
 
 const OnInput = z.object({ on: z.enum(["1", "0"]), was: z.enum(["1", "0"]) });

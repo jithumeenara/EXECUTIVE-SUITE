@@ -1,6 +1,6 @@
 import { createECDH, randomInt } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
-import { login, noConsoleErrors, query, signedInPage } from "./helpers";
+import { login, noConsoleErrors, openKey, query, signedInPage } from "./helpers";
 import { buttons, clearSent, pushed, says, sent, shares, taps, work, type Btn } from "./telegram";
 
 // Phase 8: alerts in Telegram and on ഇന്ന്. The bot, linking, the first answer counts (double press,
@@ -44,6 +44,7 @@ test.afterAll(() => row(`DELETE FROM "telegram_links" WHERE "userId" IN (SELECT 
 
 async function saveBot(page: Page, token: string) {
   await page.goto("/settings/system");
+  await openKey(page, "bot");
   await page.getByLabel("Bot token").fill(token);
   await page.getByRole("button", { name: /Save the bot|Change the bot/ }).click();
 }
@@ -57,7 +58,7 @@ test("Global Admin: the bot, labels, limits; others are refused", async ({ brows
   await saveBot(ga, `123456789:${"wrong".repeat(7)}`);
   await expect(ga.getByText("Telegram does not know this token.")).toBeVisible();
   await saveBot(ga, TOKEN);
-  await expect(ga.getByText("Bot saved: @es_test_bot")).toBeVisible();
+  await expect(ga.getByText("Added · @es_test_bot")).toBeVisible();
   expect(await ga.content()).not.toContain(TOKEN);
   const kept = await row(`SELECT "value", "secret" FROM "system_settings" WHERE "key" = 'telegram.botToken'`);
   expect(kept[0].secret).toBe(true);

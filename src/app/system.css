@@ -9,6 +9,69 @@
   .form + .sys-state {
     margin-top: 28px;
   }
+  .sys-after {
+    margin: 10px 0 14px;
+  }
+  .key-row > .ic:first-child {
+    color: var(--done);
+  }
+  .key-add > .ic:first-child {
+    color: var(--ink);
+  }
+  .key-verify {
+    margin-top: 12px;
+  }
+  .key-checks {
+    display: grid;
+    gap: 14px;
+    margin: 14px 0 0;
+    padding: 0;
+    list-style: none;
+    text-align: left;
+  }
+  .key-checks li {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+  }
+  .key-checks .ic {
+    flex: none;
+    width: 22px;
+    height: 22px;
+    color: var(--mute);
+  }
+  .key-ok .ic,
+  .key-ok small {
+    color: var(--doneI) !important;
+  }
+  .key-bad .ic {
+    color: var(--red);
+  }
+  .key-checks span {
+    display: grid;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .key-checks b {
+    font-size: 16px;
+    font-weight: 600;
+  }
+  .key-checks small {
+    font-size: 14px;
+    color: var(--mute);
+  }
+  .key-checks code {
+    display: block;
+    font-size: 12px;
+  }
+  .key-map {
+    width: 100%;
+    height: 130px;
+    margin-top: 14px;
+    border: 0;
+    border-radius: 14px;
+    background: var(--line);
+  }
   .sys-state b {
     font-size: 16px;
     font-weight: 700;

@@ -2,7 +2,7 @@ import { defineConfig, devices } from "@playwright/test";
 import { E2E_BASE, E2E_PORT, e2eEnv } from "./scripts/e2e-env.mjs";
 
 // End-to-end tests (development and CI only; Playwright is not part of the app).
-// They run against their OWN database (executive_suite_mp_e2e) and their own dev server on port
+// They run against their OWN database (executive_suite_mp2_e2e) and their own dev server on port
 // 3200, never the development data. First time: npm run db:e2e:create; after a new migration:
 // npm run db:e2e:migrate. The global set-up makes the test logins (tests/e2e/global-setup.ts).
 const env = e2eEnv();

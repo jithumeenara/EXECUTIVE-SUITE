@@ -1,4 +1,4 @@
-// The end-to-end tests use their OWN database (executive_suite_mp_e2e) and their own dev server
+// The end-to-end tests use their OWN database (executive_suite_mp2_e2e) and their own dev server
 // (port 3200, build folder .next-e2e), so test runs never touch the data people enter by hand
 // in the development database, and manual testing never breaks the tests.
 import { mkdirSync, readFileSync } from "node:fs";
@@ -7,7 +7,7 @@ import { pathToFileURL } from "node:url";
 
 export const E2E_PORT = 3200;
 export const E2E_BASE = `http://localhost:${E2E_PORT}`;
-export const E2E_DB = "executive_suite_mp_e2e";
+export const E2E_DB = "executive_suite_mp2_e2e";
 
 function envFile(name) {
   const line = readFileSync(join(process.cwd(), ".env"), "utf8")

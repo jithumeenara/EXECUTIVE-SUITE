@@ -1,7 +1,7 @@
 import { randomInt } from "node:crypto";
 import { expect, test } from "@playwright/test";
 import sharp from "sharp";
-import { login, noConsoleErrors, query, signedInPage } from "./helpers";
+import { login, noConsoleErrors, query, signedInPage, putBot } from "./helpers";
 import { buttons, clearSent, says, sent, taps, work } from "./telegram";
 
 // The owner's wishes of 26 Dec 2026 (DECISIONS 67-72): "arrived?" and "left from there?" in Telegram and
@@ -58,10 +58,7 @@ test.beforeAll(async ({ browser }) => {
   clearSent();
   const ga = await signedInPage(browser, "ga");
   if (!(await row(`SELECT 1 FROM "system_settings" WHERE "key" = 'telegram.botToken'`)).length) {
-    await ga.goto("/settings/system");
-    await ga.getByLabel("Bot token").fill(TOKEN);
-    await ga.getByRole("button", { name: "Save the bot" }).click();
-    await expect(ga.getByText("Bot saved: @es_test_bot")).toBeVisible();
+    await putBot(ga, TOKEN);
   }
   await ga.close();
   await row(`DELETE FROM "telegram_links" WHERE "userId" IN (SELECT "id" FROM "user" WHERE "username" LIKE 'e2e\\_%')`);

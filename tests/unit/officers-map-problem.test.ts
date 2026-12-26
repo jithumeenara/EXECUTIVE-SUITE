@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { googleName, googleWhy } from "@/lib/map-problem";
+import { googleName, googleWhy, serverWhy } from "@/lib/map-problem";
 import { officerNames, officerPicks, officersOf } from "@/lib/officers";
 
 describe("the officers of a stage", () => {
@@ -19,6 +19,20 @@ describe("the officers of a stage", () => {
       f.append("newOfficerPhone", p);
     }
     expect(officerPicks(f)).toEqual({ ids: ["1", "2"], fresh: [{ name: "Rema", designation: "AE", phone: "9400000000" }, { name: "", designation: "Clerk", phone: "" }] });
+  });
+});
+
+describe("why Google refused the server's key", () => {
+  it("tells the reasons apart, by Google's own reason codes", () => {
+    const body = (reason: string) => JSON.stringify({ error: { status: "PERMISSION_DENIED", details: [{ reason }] } });
+    expect(serverWhy(403, body("SERVICE_DISABLED"))).toBe("api");
+    expect(serverWhy(403, body("API_KEY_SERVICE_BLOCKED"))).toBe("api");
+    expect(serverWhy(403, body("API_KEY_HTTP_REFERRER_BLOCKED"))).toBe("address");
+    expect(serverWhy(403, body("API_KEY_IP_ADDRESS_BLOCKED"))).toBe("address");
+    expect(serverWhy(403, body("BILLING_DISABLED"))).toBe("billing");
+    expect(serverWhy(400, body("API_KEY_INVALID"))).toBe("wrong");
+    expect(serverWhy(429, "")).toBe("over");
+    expect(serverWhy(403, "")).toBe("other");
   });
 });
 

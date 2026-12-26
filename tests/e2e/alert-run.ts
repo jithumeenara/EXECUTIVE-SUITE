@@ -12,7 +12,7 @@ import { handleUpdate } from "@/server/telegram/bot";
 type Step = { do: "refresh" | "jobs"; at?: string } | { do: "answers" } | { do: "poll" } | { do: "updates"; list: unknown[]; together?: boolean };
 
 async function main() {
-  if (!process.env.E2E_TELEGRAM_DIR || !/\/executive_suite_mp_e2e$/.test(process.env.DATABASE_URL ?? "")) throw new Error("only for the e2e test database");
+  if (!process.env.E2E_TELEGRAM_DIR || !/\/executive_suite_mp2_e2e$/.test(process.env.DATABASE_URL ?? "")) throw new Error("only for the e2e test database");
   const token = await botToken();
   const out: unknown[] = [];
   for (const s of JSON.parse(process.env.E2E_STEPS ?? "[]") as Step[]) {

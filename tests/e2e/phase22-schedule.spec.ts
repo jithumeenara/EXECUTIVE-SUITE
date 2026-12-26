@@ -1,6 +1,6 @@
 import { randomInt } from "node:crypto";
 import { expect, test } from "@playwright/test";
-import { login, noConsoleErrors, query, signedInPage } from "./helpers";
+import { login, noConsoleErrors, query, signedInPage, putBot } from "./helpers";
 import { buttons, clearSent, says, sent, taps, work } from "./telegram";
 
 // The owner's wishes of 25 Dec 2026 (DECISIONS 59-62): the day's schedule every morning, "schedule" asked in
@@ -72,10 +72,7 @@ test("settings: the time and the people; then the whole day goes out once, and i
   test.setTimeout(400_000);
   const ga = await signedInPage(browser, "ga");
   const clean = noConsoleErrors(ga);
-  await ga.goto("/settings/system");
-  await ga.getByLabel("Bot token").fill(TOKEN);
-  await ga.getByRole("button", { name: /Save the bot|Change the bot/ }).click();
-  await expect(ga.getByText("Bot saved: @es_test_bot")).toBeVisible();
+  await putBot(ga, TOKEN);
 
   // Before the driver is ticked nothing is told to them.
   work([{ do: "updates", list: [says(DRIVER, "schedule")] }]);

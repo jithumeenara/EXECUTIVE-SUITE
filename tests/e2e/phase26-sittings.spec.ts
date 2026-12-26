@@ -1,6 +1,6 @@
 import { randomInt } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
-import { login, noConsoleErrors, query, signedInPage } from "./helpers";
+import { login, noConsoleErrors, query, signedInPage, putBot } from "./helpers";
 import { clearSent, sent, work } from "./telegram";
 
 // The owner's wishes of 26 Dec 2026 (DECISIONS 74-77): how a promise ends, the sittings of the member's
@@ -221,10 +221,7 @@ test("in a sitting the member's messages wait; the office gets its own; afterwar
   test.setTimeout(300_000);
   if (!(await row(`SELECT 1 FROM "system_settings" WHERE "key" = 'telegram.botToken'`)).length) {
     const ga = await signedInPage(browser, "ga");
-    await ga.goto("/settings/system");
-    await ga.getByLabel("Bot token").fill(TOKEN);
-    await ga.getByRole("button", { name: /Save the bot|Change the bot/ }).click();
-    await expect(ga.getByText("Bot saved: @es_test_bot")).toBeVisible();
+    await putBot(ga, TOKEN);
   }
   const who = [login("one").username, login("two").username];
   await row(`DELETE FROM "telegram_links" WHERE "userId" IN (SELECT "id" FROM "user" WHERE "username" = ANY($1))`, [who]);

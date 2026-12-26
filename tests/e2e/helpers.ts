@@ -38,6 +38,8 @@ export async function signedInPage(browser: Browser, who: Who): Promise<Page> {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
   const page = await ctx.newPage();
   const l = login(who);
+  // The limit of 5 sign-ins a minute has its own test; quick tests one after another must not run into it here.
+  await query(`UPDATE "rateLimit" SET "count" = 0 WHERE "key" LIKE $1`, ["%/sign-in/username"]);
   await page.goto("/login");
   await page.getByLabel("User name").fill(l.username);
   await page.getByLabel("Password").fill(l.password);
@@ -78,3 +80,19 @@ export const noConsoleErrors = (page: Page) => {
   });
   return () => expect(errors).toEqual([]);
 };
+
+/** Opens the row of a key or the bot on the System page: "+ Add …" or the one that is there. */
+export async function openKey(page: Page, what: "bot" | "server" | "map") {
+  const name = { bot: /^(Add the bot|Telegram bot)/, server: /^(Add the server key|Server key)/, map: /^(Add the map key|Map key)/ }[what];
+  await page.locator(".key-row").filter({ visible: true }).and(page.getByRole("button", { name })).click();
+}
+
+/** The Global Admin puts the test bot in, or another token over it. */
+export async function putBot(page: Page, token: string) {
+  await page.goto("/settings/system");
+  await openKey(page, "bot");
+  await page.getByLabel("Bot token").fill(token);
+  await page.getByRole("button", { name: /Save the bot|Change the bot/ }).click();
+  await expect(page.getByLabel("Bot token")).toHaveCount(0);
+  await expect(page.getByText("Added · @es_test_bot")).toBeVisible();
+}

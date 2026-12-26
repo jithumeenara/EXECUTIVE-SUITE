@@ -14,6 +14,18 @@ export const LOGINS = {
   two: { username: "e2e_two", name: "E2E Office Two", role: "office" },
 } as const;
 
+const STAGES: [string, number, string | null][] = [
+  ["Recommended", 6, "recommend"],
+  ["Administrative sanction received", 45, "sanction"],
+  ["Estimate, technical sanction", 15, null],
+  ["Quotation or tender invited", 21, null],
+  ["Quotation sanctioned", 6, null],
+  ["Agreement signed, work started", 6, "started"],
+  ["Work in progress (25%, 50%, 75%)", 60, null],
+  ["Work finished", 6, "finished"],
+  ["Bill passed, work closed", 0, "billPassed"],
+];
+
 export default async function globalSetup() {
   const url = process.env.DATABASE_URL ?? "";
   if (new URL(url).pathname !== `/${E2E_DB}`) throw new Error("The e2e set-up runs only against the e2e database");
@@ -40,6 +52,10 @@ export default async function globalSetup() {
       await db.query(`UPDATE "user" SET "homeView" = 'today' WHERE "id" = $1`, [id]);
       out[key] = { username: l.username, password };
     }
+    // A new, empty test database: the member and the usual stages, as the first setup leaves them (invented).
+    await db.query(`INSERT INTO "member" ("id","name","post","seat","termFrom","termTo","updatedAt") VALUES (1, 'E2E Member', 'MLA', 'Kollam', '2026-04-03', '2031-04-02', now()) ON CONFLICT DO NOTHING`);
+    if (!(await db.query(`SELECT 1 FROM "work_stages" LIMIT 1`)).rowCount)
+      for (const [i, [name, days, mark]] of STAGES.entries()) await db.query(`INSERT INTO "work_stages" ("id","name","position","alertDays","mark","usual","updatedAt") VALUES (uuidv7(), $1, $2, $3, $4, true, now())`, [name, i, days, mark]);
   } finally {
     await db.end();
   }

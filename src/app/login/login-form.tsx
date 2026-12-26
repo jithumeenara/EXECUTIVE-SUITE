@@ -1,6 +1,5 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useState, useSyncExternalStore, type FormEvent } from "react";
 import { authClient } from "@/lib/auth-client";
 import { Icon } from "@/components/ui/icons";
@@ -23,7 +22,6 @@ const noChange = () => () => {};
 /** User name and password. The button locks on the first tap until the server answers. */
 export function LoginForm() {
   const t = useT();
-  const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<Problem | null>(null);
   const [second, setSecond] = useState(false);
@@ -52,8 +50,9 @@ export function LoginForm() {
         setSecond(true);
         return;
       }
-      router.replace("/");
-      router.refresh();
+      // A full page load: moving on and refreshing at the same time could leave the page empty, and nothing
+      // kept in this browser from the login before stays.
+      window.location.replace("/");
     } catch {
       setProblem("failed");
       setBusy(false);

@@ -11,6 +11,7 @@ import { FREE_A_DAY } from "@/lib/google-maps";
 import { mapsUsage } from "@/server/google-maps";
 import { backupState, workerStatus } from "@/server/worker-status";
 import { BotForm, CheckBot, KeyForm, LimitForm, OnSwitch } from "./forms";
+import { VerifyKeys } from "./verify-keys";
 
 // System configuration (PAGES.md /settings/system), the Google part: the server key (Places and
 // Routes), Google on or off, the calls a day, and how many were used. Global Admin only: "not
@@ -36,12 +37,12 @@ export default signedIn(async function SystemPage() {
         <Note>{t.settings.gaNote}</Note>
 
         <SectionTitle icon="telegram">{w.bot}</SectionTitle>
-        <p className="sys-state">
-          <b>{bot?.secret ? fmt(w.botSet, { name: row("telegram.botName")?.value ?? "" }) : w.botNone}</b>
+        <BotForm name={bot?.secret ? (row("telegram.botName")?.value ?? "") : null} was={bot ? bot.updatedAt.toISOString() : "none"} />
+        <p className="sys-state sys-after">
+          {bot?.secret ? null : <small>{w.botNone}</small>}
           <small className={worker.running ? undefined : "sys-stop"}>{(state && w.worker[state]) || (worker.running ? w.worker.starting : w.worker.stopped)}</small>
         </p>
         {bot?.secret ? <CheckBot /> : null}
-        <BotForm set={!!bot?.secret} was={bot ? bot.updatedAt.toISOString() : "none"} />
 
         <SectionTitle icon="shield">{w.backup}</SectionTitle>
         <p className="sys-state">
@@ -52,16 +53,16 @@ export default signedIn(async function SystemPage() {
         <Note>{w.backupNote}</Note>
 
         <SectionTitle icon="map">{w.google}</SectionTitle>
-        <p className="sys-state">
-          <b>{set ? w.keySet : w.keyNone}</b>
+        <div className="list-box">
+          <KeyForm which="server" when={set && key ? formatDateTime(key.updatedAt) : null} was={key ? key.updatedAt.toISOString() : "none"} />
+          <KeyForm which="browser" when={mapKey?.secret ? formatDateTime(mapKey.updatedAt) : null} was={mapKey ? mapKey.updatedAt.toISOString() : "none"} />
+        </div>
+        {mapKey?.secret ? null : <Note>{w.mapKeyNone}</Note>}
+        {set || mapKey?.secret ? <VerifyKeys map={!!mapKey?.secret} /> : null}
+        <p className="sys-state sys-after">
           <small>{on ? w.googleOn : w.googleOff}</small>
         </p>
-        <KeyForm which="server" set={set} was={key ? key.updatedAt.toISOString() : "none"} />
-        <p className="sys-state">
-          <b>{mapKey?.secret ? w.mapKeySet : w.mapKeyNone}</b>
-        </p>
-        <KeyForm which="browser" set={!!mapKey?.secret} was={mapKey ? mapKey.updatedAt.toISOString() : "none"} />
-        <div className="mt-[12px]">
+        <div>
           <OnSwitch on={on} />
         </div>
 

@@ -18,6 +18,7 @@ import {
   type CoordinateSource,
 } from "@/lib/maps-link";
 import { claimMapsCall, mapsKey } from "@/server/google-maps";
+import { serverWhy, type ServerWhy } from "@/lib/map-problem";
 import { regionFrom, type Region } from "@/lib/place-region";
 
 const NO_REGION: Region = { country: null, state: null, district: null };
@@ -375,6 +376,7 @@ export class GoogleError extends Error {
   constructor(
     message: string,
     readonly key = false,
+    readonly why: ServerWhy = "net",
   ) {
     super(message);
   }
@@ -422,9 +424,9 @@ export async function googleCall(
   const reason = reply.status >= 400 ? (reply.body ?? "").slice(0, 4000) : "";
   const keyProblem = reply.status === 403 || /API_KEY|api key|PERMISSION_DENIED|SERVICE_DISABLED|BILLING/i.test(reason);
   if (reply.status === 404) return null;
-  if (keyProblem) throw new GoogleError(`Google refused the Maps API key. Check the key, its restrictions, billing, and that ${api} is enabled for it.`, true);
+  if (keyProblem) throw new GoogleError(`Google refused the Maps API key. Check the key, its restrictions, billing, and that ${api} is enabled for it.`, true, serverWhy(reply.status, reason));
   if (reply.status === 400) return null; // a place ID or name Google could not use: try the next way
-  if (reply.status === 429) throw new GoogleError("Google is busy or the key's quota is used up. Try again later.");
+  if (reply.status === 429) throw new GoogleError("Google is busy or the key's quota is used up. Try again later.", false, "over");
   if (reply.status < 200 || reply.status >= 300) throw new GoogleError("Google could not answer just now. Try again later.");
   try {
     return JSON.parse(reply.body ?? "null");

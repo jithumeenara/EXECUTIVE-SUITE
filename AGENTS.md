@@ -165,7 +165,7 @@ wait for the owner's "yes" after each phase. These notes grow with every phase.
 Development database: its own PostgreSQL cluster in `.dev/pgdata`, port **5434**, database
 `executive_suite_mp` (`scripts/dev-db.mjs`; `.env` written by `npm run db:setup` with fresh secrets).
 App: `npm run dev` on port **3002**. End-to-end tests: port **3200**, database
-`executive_suite_mp_e2e`. Never touch the old app's database (port 5433) or port 3000.
+`executive_suite_mp2_e2e`. Never touch the old app's database (port 5433) or port 3000.
 
 `npm run dev` · `npm run worker` · `npm run typecheck` · `npm run lint` · `npm test` · `npm run db:start` / `db:stop` ·
 `npm run db:migrate` · `npm run db:e2e:create` (once) / `db:e2e:migrate` · `node scripts/e2e-db.mjs npx playwright test`

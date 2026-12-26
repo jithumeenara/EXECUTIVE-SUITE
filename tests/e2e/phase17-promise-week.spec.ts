@@ -1,6 +1,6 @@
 import { randomInt } from "node:crypto";
 import { expect, test } from "@playwright/test";
-import { login, noConsoleErrors, query, signedInPage } from "./helpers";
+import { login, noConsoleErrors, query, signedInPage, putBot } from "./helpers";
 import { buttons, clearSent, sent, work } from "./telegram";
 
 // The owner's wishes of 25 Dec 2026 (DECISIONS 42, 43): a promise on To do says at which programme it
@@ -39,10 +39,7 @@ test.afterAll(async () => {
 test("a promise: where it was made, asked before it is ticked, told on Telegram once", async ({ browser }) => {
   test.setTimeout(300_000);
   const ga = await signedInPage(browser, "ga");
-  await ga.goto("/settings/system");
-  await ga.getByLabel("Bot token").fill(TOKEN);
-  await ga.getByRole("button", { name: /Save the bot|Change the bot/ }).click();
-  await expect(ga.getByText("Bot saved: @es_test_bot")).toBeVisible();
+  await putBot(ga, TOKEN);
   await row(`DELETE FROM "telegram_links" WHERE "userId" = (SELECT "id" FROM "user" WHERE "username" = $1)`, [login("one").username]);
   await row(`UPDATE "user" SET "alertLabel" = 'pa', "locale" = 'en', "quietFrom" = NULL, "quietUntil" = NULL WHERE "username" = $1`, [login("one").username]);
   await row(`DELETE FROM "alert_recipients"`);
@@ -293,6 +290,8 @@ test("a work made from a promise: chosen once, linked both ways, its stage on To
   test.skip(!member || String(member.to) < ist(0), "needs a member whose term runs");
   const a = await promise("library");
   const s = await promise("hush", "private");
+  // The list has a search box only when it is long.
+  for (let i = 0; i < 7; i++) await promise(`more ${i}`);
   const fund = String((await row(`INSERT INTO "funds" ("id","name","updatedAt") VALUES (gen_random_uuid(), $1, now()) RETURNING "id"`, [say("fund")]))[0].id);
   const cat = String((await row(`INSERT INTO "fund_categories" ("id","fundId","name","updatedAt") VALUES (gen_random_uuid(), $1::uuid, $2, now()) RETURNING "id"`, [fund, say("cat")]))[0].id);
   const page = await signedInPage(browser, "one");

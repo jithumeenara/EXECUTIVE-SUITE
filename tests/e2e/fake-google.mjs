@@ -7,7 +7,7 @@ import { EventEmitter } from "node:events";
 import { appendFileSync, existsSync, readFileSync, rmSync } from "node:fs";
 
 // Only ever inside the test server: refuse to load beside any other database.
-if (!/\/executive_suite_mp_e2e$/.test(process.env.DATABASE_URL ?? "")) throw new Error("fake-google.mjs is for the e2e test server only");
+if (!/\/executive_suite_mp2_e2e$/.test(process.env.DATABASE_URL ?? "")) throw new Error("fake-google.mjs is for the e2e test server only");
 
 const HOSTS = ["places.googleapis.com", "routes.googleapis.com"];
 const PLACES = {

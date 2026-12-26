@@ -1,6 +1,6 @@
 import { randomInt } from "node:crypto";
 import { expect, test } from "@playwright/test";
-import { login, noConsoleErrors, query, signedInPage } from "./helpers";
+import { login, noConsoleErrors, query, signedInPage, putBot } from "./helpers";
 import { buttons, clearSent, sent, work } from "./telegram";
 
 // Phase 10 (REBUILD.md 8, works on the way): one message in the morning of a day of travel with our
@@ -96,10 +96,7 @@ test.afterAll(async () => {
 test("one message in the morning, nearest first; nothing private, removed, finished or far; once a day", async ({ browser }) => {
   test.setTimeout(400_000);
   const ga = await signedInPage(browser, "ga");
-  await ga.goto("/settings/system");
-  await ga.getByLabel("Bot token").fill(TOKEN);
-  await ga.getByRole("button", { name: /Save the bot|Change the bot/ }).click();
-  await expect(ga.getByText("Bot saved: @es_test_bot")).toBeVisible();
+  await putBot(ga, TOKEN);
   await row(`INSERT INTO "telegram_links" ("id","userId","chatId","telegramUserId") SELECT gen_random_uuid(), "id", $2, $2 FROM "user" WHERE "username" = $1`, [login("one").username, String(CHAT)]);
 
   await round("07:30");

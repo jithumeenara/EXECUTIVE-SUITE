@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { noConsoleErrors, query, signedInPage } from "./helpers";
+import { noConsoleErrors, openKey, query, signedInPage } from "./helpers";
 
 // Road km from Google Routes API (the test server's fake Google answers 54.3 km, 85 min): the
 // Global Admin saves the key in System; a page reads only what is kept and asks Google after it
@@ -20,7 +20,9 @@ test("System: Google key saved and never shown; Google road km used for the trav
   const page = await signedInPage(browser, "ga");
   const clean = noConsoleErrors(page);
   await page.goto("/settings/system");
-  await expect(page.getByText("No server key yet")).toBeVisible();
+  // No key: only "+ Add"; the field opens on a tap.
+  await expect(page.getByLabel("Server key (Places and Routes API)")).toHaveCount(0);
+  await openKey(page, "server");
   const field = page.getByLabel("Server key (Places and Routes API)");
   await field.fill("short key");
   await page.getByRole("button", { name: "Save the key" }).click();
@@ -28,9 +30,19 @@ test("System: Google key saved and never shown; Google road km used for the trav
   const key = `fakeOk${tag}${"x".repeat(30)}`;
   await field.fill(key);
   await page.getByRole("button", { name: "Save the key" }).dblclick();
-  await expect(page.locator(".form-answer").filter({ hasText: "Key saved." })).toBeVisible();
+  const added = page.getByRole("button", { name: /^Server key ?Added/ });
+  await expect(added).toBeVisible();
   await page.reload();
-  await expect(page.getByText("Server key saved")).toBeVisible();
+  await expect(added).toBeVisible();
+  // Verified: one call each, and never the key in the answer.
+  const verify = async () => {
+    await page.getByRole("button", { name: "Verify Google keys" }).click();
+    return page.getByRole("alertdialog", { name: "Verify Google keys" });
+  };
+  let popup = await verify();
+  await expect(popup.locator("li.key-ok")).toHaveCount(2);
+  await expect(popup.locator("li.key-bad")).toContainText("Not added yet.");
+  await popup.getByRole("button", { name: "OK" }).click();
   expect(await page.content()).not.toContain(key);
   const stored = await row<{ value: string; secret: boolean }>(`SELECT "value", "secret" FROM "system_settings" WHERE "key" = 'maps.apiKey'`);
   expect(stored[0].secret).toBe(true);
@@ -98,9 +110,10 @@ test("System: Google key saved and never shown; Google road km used for the trav
   await expect(page.getByText("Google is on", { exact: true })).toBeVisible();
 
   // A refused key: one try, kept as "no road", and no more calls for a while.
+  await openKey(page, "server");
   await page.getByLabel("Server key (Places and Routes API)").fill(`fake-refused-${tag}${"y".repeat(30)}`);
   await page.getByRole("button", { name: "Replace the key" }).click();
-  await expect(page.locator(".form-answer").filter({ hasText: "Key saved." })).toBeVisible();
+  await expect(page.getByLabel("Server key (Places and Routes API)")).toHaveCount(0);
   await page.goto(`/programmes/${third}?tab=travel`);
   await expect.poll(claims, { timeout: 20_000 }).toBe(before + 1);
   await page.reload();
@@ -111,8 +124,13 @@ test("System: Google key saved and never shown; Google road km used for the trav
 
   // Clean up: the key is removed (emptied), so later tests run without one.
   await page.goto("/settings/system");
+  popup = await verify();
+  await expect(popup.locator("li.key-bad")).toHaveCount(3);
+  await expect(popup).toContainText("Google refuses this key");
+  await popup.getByRole("button", { name: "OK" }).click();
+  await openKey(page, "server");
   await page.getByRole("button", { name: "Remove the key" }).click();
   await page.getByRole("alertdialog", { name: "Remove this?" }).getByRole("button", { name: "OK" }).click();
-  await expect(page.getByText("No server key yet")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Add the server key" })).toBeVisible();
   clean();
 });

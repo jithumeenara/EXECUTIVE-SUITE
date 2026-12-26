@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // The end-to-end test database (see scripts/e2e-env.mjs). Nothing here drops or empties a database.
 //
-//   node scripts/e2e-db.mjs create    make an empty executive_suite_mp_e2e (only if it is not there)
+//   node scripts/e2e-db.mjs create    make an empty executive_suite_mp2_e2e (only if it is not there)
 //                                     with the same rights as the development database, then migrate it
 //   node scripts/e2e-db.mjs migrate   apply new migrations to it
 //   node scripts/e2e-db.mjs <cmd...>  run a command with the test database's environment

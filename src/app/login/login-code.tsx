@@ -1,6 +1,5 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { authClient } from "@/lib/auth-client";
 import { useT } from "@/i18n/client";
@@ -9,7 +8,6 @@ import { useT } from "@/i18n/client";
 export function LoginCode({ onRestart }: { onRestart: () => void }) {
   const t = useT();
   const w = t.login;
-  const router = useRouter();
   const [spare, setSpare] = useState(false);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -23,8 +21,9 @@ export function LoginCode({ onRestart }: { onRestart: () => void }) {
     try {
       const { error } = await authClient.$fetch<unknown>(spare ? "/two-factor/verify-backup-code" : "/two-factor/verify-totp", { method: "POST", body: { code } });
       if (!error) {
-        router.replace("/");
-        router.refresh();
+        // A full page load: moving on and refreshing at the same time could leave the page empty, and nothing
+        // kept in this browser from the login before stays.
+        window.location.replace("/");
         return;
       }
       const c = (error as { code?: string }).code ?? "";

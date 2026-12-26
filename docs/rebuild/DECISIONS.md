@@ -505,3 +505,6 @@ These add to `REBUILD.md`. Where they differ, this file wins.
 86. **Arrived answers "attended?" (owner, 26 Dec 2026).** "Left from there", or "arrived" once the programme is over,
     marks it attended by itself (in the history as the app). Only a programme with neither mark is asked about. What a
     person has said is never changed; a mark taken back takes this back too (`attendIn` in `src/server/trip-marks.ts`).
+87. **Keys and the bot as rows (owner, 26 Dec 2026).** On the System page a missing key or bot is "+ Add"; one that is
+    there has a tick and is tapped to change it. A saved key is never shown again. "Verify Google keys" asks Google
+    once for each use and shows a tick or the reason in a popup; it counts in the free daily amount.

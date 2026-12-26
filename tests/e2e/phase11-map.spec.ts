@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { noConsoleErrors, query, signedInPage } from "./helpers";
+import { noConsoleErrors, openKey, query, signedInPage } from "./helpers";
 
 // Phase 11 (REBUILD.md 12): attended programmes appear by themselves, filters, the card, the list
 // with missing positions, and no map past Google's free amount. Google is played (fake-map.js).
@@ -69,12 +69,13 @@ test("without a key: the list and why; the Global Admin saves the key; the frame
 
   const ga = await signedInPage(browser, "ga");
   await ga.goto("/settings/system");
-  await ga.getByLabel("Map key").fill("too short");
+  await openKey(ga, "map");
+  await ga.getByLabel("Map key (Maps").fill("too short");
   await ga.getByRole("button", { name: "Save the map key" }).click();
   await expect(ga.getByText("That does not look like a Google API key.")).toBeVisible();
-  await ga.getByLabel("Map key").fill(KEY);
+  await ga.getByLabel("Map key (Maps").fill(KEY);
   await ga.getByRole("button", { name: "Save the map key" }).dblclick();
-  await expect(ga.getByText("Map key saved")).toBeVisible();
+  await expect(ga.getByRole("button", { name: /^Map key ?Added/ })).toBeVisible();
   const [kept] = await row(`SELECT "value", "secret" FROM "system_settings" WHERE "key" = 'maps.browserKey'`);
   expect(kept.secret).toBe(true);
   expect(String(kept.value)).not.toContain(KEY);
@@ -82,9 +83,27 @@ test("without a key: the list and why; the Global Admin saves the key; the frame
   expect(await ga.content()).not.toContain(KEY);
 
   // The key that goes to browsers is never the server's key.
+  await openKey(ga, "server");
   await ga.locator("#key-server").fill(KEY);
   await ga.locator("form:has(#key-server) button.btn-pri").click();
   await expect(ga.getByText("The server key and the map key must be two different keys.")).toBeVisible();
+
+  // "Verify Google keys": the map is really tried, and Google's reason is shown when it refuses.
+  await google(ga);
+  await ga.goto("/settings/system");
+  await ga.getByRole("button", { name: "Verify Google keys" }).click();
+  const popup = ga.getByRole("alertdialog", { name: "Verify Google keys" });
+  await expect(popup.locator("li").filter({ hasText: "Map key: the map" })).toHaveClass("key-ok");
+  await expect(popup.locator("li").filter({ hasText: "Server key: places" })).toContainText("Not added yet.");
+  await popup.getByRole("button", { name: "OK" }).click();
+  await ga.context().unroute("https://maps.googleapis.com/**");
+  await ga.context().route("https://maps.googleapis.com/**", (r) => r.fulfill({ contentType: "text/javascript", body: `console.error("Google Maps JavaScript API error: RefererNotAllowedMapError\\nhttps://developers.google.com/maps"); window.gm_authFailure();` }));
+  await ga.getByRole("button", { name: "Verify Google keys" }).click();
+  await expect(popup.locator("li").filter({ hasText: "Map key: the map" })).toHaveClass("key-bad");
+  await expect(popup).toContainText("RefererNotAllowedMapError");
+  await expect(popup).toContainText(`${new URL(ga.url()).origin}/*`);
+  await popup.getByRole("button", { name: "OK" }).click();
+  await row(`DELETE FROM "reminder_log" WHERE "key" LIKE 'maps:map:%'`);
 
   const asked = await google(page);
   const clean = noConsoleErrors(page);

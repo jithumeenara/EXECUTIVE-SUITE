@@ -1,7 +1,7 @@
 import { randomInt } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
-import { login, noConsoleErrors, query, signedInPage } from "./helpers";
+import { login, noConsoleErrors, query, signedInPage, putBot } from "./helpers";
 import { says, sent, webhookLeft, work } from "./telegram";
 
 // Personal data, the change history of one programme and work, the backup line, and Telegram that
@@ -29,10 +29,7 @@ const beat = (name: string, detail: string, ago = "0 seconds") =>
 test("Telegram: another program's address on the bot is taken off, the page turns to Connected by itself, then the test", async ({ browser }) => {
   test.setTimeout(240_000);
   const ga = await signedInPage(browser, "ga");
-  await ga.goto("/settings/system");
-  await ga.getByLabel("Bot token").fill(TOKEN);
-  await ga.getByRole("button", { name: /Save the bot|Change the bot/ }).click();
-  await expect(ga.getByText("Bot saved: @es_test_bot")).toBeVisible();
+  await putBot(ga, TOKEN);
 
   webhookLeft(true);
   expect(work([{ do: "poll" }])).toHaveLength(1);
