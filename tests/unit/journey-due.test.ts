@@ -7,7 +7,7 @@ const old = at("2027-01-10", "09:00");
 const leg = (x: Partial<DueLeg> = {}): DueLeg => ({
   id: "l1", mode: "flight", carrier: "6E 2131", from: "Kochi", to: "Delhi", departsAt: at("2027-02-01", "06:40"), arrivesAt: at("2027-02-01", "09:50"),
   newTime: false, driver: "Ramesh", wait: null, boarded: false, landed: false, cancelledAt: null, createdAt: old, updatedAt: old, ride: "ready", sentIn: null, rideByOffice: false, goesOn: false, change: false,
-  asked: false, gone: false, arrived: false, leaveBy: at("2027-02-01", "03:50"), beBy: at("2027-02-01", "04:40"), moved: null, comesTo: null, leavesFrom: null, ...x,
+  asked: false, gone: false, arrived: false, leaveBy: at("2027-02-01", "03:50"), beBy: at("2027-02-01", "04:40"), moved: null, comesTo: null, leavesFrom: null, told: new Map(), ...x,
 });
 const whats = (l: DueLeg, day: string, time: string) => dueForLeg(l, at(day, time), 15).filter((d) => d.fresh).map((d) => (d.kind === "landedYet" ? "landed" : String(d.facts.what)));
 

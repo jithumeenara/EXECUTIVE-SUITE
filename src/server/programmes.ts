@@ -26,6 +26,9 @@ export interface ProgrammeCard {
   until: string | null;
   /** From when to when it takes the member up, for the day's line. */
   span: Span;
+  /** "Left" and "arrived" as marked, for the row of the way. Null for a private one, and with a ticket: its own row says it. */
+  left: Date | null;
+  arrived: Date | null;
   place: string | null;
   status: Status;
   stored: string;
@@ -44,7 +47,7 @@ const cardSelect = {
   reachAt: true,
   endsAt: true,
   overAt: true,
-  trip: { select: { arrivedAt: true } },
+  trip: { select: { departedAt: true, arrivedAt: true, legs: { select: { departsAt: true } } } },
   status: true,
   invitation: true,
   invitedBy: true,
@@ -61,7 +64,7 @@ type CardRow = {
   reachAt: Date | null;
   endsAt: Date;
   overAt: Date | null;
-  trip: { arrivedAt: Date | null } | null;
+  trip: { departedAt: Date | null; arrivedAt: Date | null; legs: { departsAt: Date }[] } | null;
   status: string;
   invitation: string | null;
   invitedBy: string | null;
@@ -71,6 +74,8 @@ type CardRow = {
 };
 
 export function toCard(r: CardRow, now: Date): ProgrammeCard {
+  // A ticket home after it says nothing about the way there.
+  const byRoad = r.kind !== "private" && !r.trip?.legs.some((l) => l.departsAt < dueAt(r));
   return {
     id: r.id,
     kind: r.kind,
@@ -80,6 +85,8 @@ export function toCard(r: CardRow, now: Date): ProgrammeCard {
     reach: r.reachAt ? hm(r.reachAt) : null,
     until: isSitting(r.kind) ? hm(r.endsAt) : null,
     span: spanOf(r),
+    left: byRoad ? (r.trip?.departedAt ?? null) : null,
+    arrived: byRoad ? (r.trip?.arrivedAt ?? null) : null,
     place: r.place?.name ?? null,
     status: shownStatus(r, now),
     stored: r.status,
@@ -172,6 +179,8 @@ export async function openInvitations(now: Date): Promise<InvitationCard[]> {
 }
 
 export interface ProgrammeFull extends ProgrammeCard {
+  /** The office said so many minutes are enough here, until then; it can be taken back while it is ahead. */
+  said: { minutes: number; until: Date } | null;
   description: string | null;
   contactName: string | null;
   /** The member's own messages wait until it is over. */
@@ -196,6 +205,7 @@ export async function programmeFull(id: string, now: Date): Promise<ProgrammeFul
     select: {
       ...cardSelect,
       placeId: true,
+      endSaid: true,
       description: true,
       contactName: true,
       quiet: true,
@@ -212,6 +222,7 @@ export async function programmeFull(id: string, now: Date): Promise<ProgrammeFul
   const last = await prisma.auditLog.findFirst({ where: { entityType: "programme", entityId: id }, orderBy: { createdAt: "desc" }, select: { actorId: true, actorName: true, createdAt: true } });
   return {
     ...toCard(p, now),
+    said: p.endSaid && !p.overAt && p.status === "planned" && onSchedule(p) && p.endsAt > now ? { until: p.endsAt, minutes: Math.round((p.endsAt.getTime() - Math.max(p.startsAt.getTime(), p.reachAt?.getTime() ?? 0)) / 60_000) } : null,
     description: p.description,
     contactName: p.contactName,
     quiet: p.quiet,

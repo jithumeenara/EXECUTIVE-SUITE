@@ -182,7 +182,7 @@ export interface DueTrip {
 
 const MIN = 60_000;
 /** How long before a flight or train leaves the question goes. */
-const LEG_LEAD: Record<string, number> = { flight: 150, train: 75 };
+export const LEG_LEAD: Record<string, number> = { flight: 150, train: 75 };
 
 /** How long "arrived?" and "left there?" are still worth asking for the first time, and answering. */
 const FRESH_MS = 60 * MIN;

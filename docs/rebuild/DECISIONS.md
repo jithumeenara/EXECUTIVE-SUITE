@@ -525,7 +525,7 @@ These add to `REBUILD.md`. Where they differ, this file wins.
     not at all. The member is never asked twice. The older message leaves the chat (`src/lib/ask-again.ts`).
 93. **Live location (owner, 26 Dec 2026).** Shared by the person going along or the driver with Telegram's own button;
     they switch it on and off. Only on a day they travel, only the last place, sealed, for logins only; gone when they
-    stop or the day ends. The history says on and off, never where (`src/server/live-places.ts`).
+    stop or the journey is over, also past midnight (owner, 27 Dec 2026): at most three hours after the last programme. The history says on and off, never where (`src/server/live-places.ts`).
 94. **Clearing the Telegram chat (owner, 26 Dec 2026).** For each person: never (as it starts), after 1 day, 3 or 5
     programmes. Only what is answered or over; 48 hours are Telegram's limit, so 46 at the latest. The app keeps its own.
 95. **Numbers in sentences.** A phone number somebody types into a title, reason or note is masked in the history and in
@@ -550,3 +550,22 @@ These add to `REBUILD.md`. Where they differ, this file wins.
     day, usual hours, a day's own hours, days without a sitting. A day that has begun stays as it is. A day left out is
     called off, not deleted, and comes back when ticked again. A day with a ticket, or a clash, is told before anything is
     saved; if somebody changed a day meanwhile, nothing is (`src/lib/session-edit.ts`, `src/server/sessions.ts`).
+102. **After the deep review of updates 5 to 8 (27 Dec 2026).** "10 minutes more" on "left yet?" makes only the programme
+    they are still at longer (going on, or over for less than 30 minutes; `stillAt`), also past
+    midnight, there by an hour at most for one answer. Such a one belongs to the evening, never to the next day's way. "Left from there"
+    counts as leaving for a flight or train back only when it was about time to (`leftForStation`). A ticket that was just
+    changed makes no new message for 5 minutes, but keeps those that wait. An end somebody said is not made longer by coming
+    late (`endKnown`). One mark, one "running late" (`lateMarks`), also over midnight, by the road from the one just before. A flight or train since the day before
+    answers "too far by car" for the first programme, whatever it hangs on. "So many minutes are enough" can be taken back
+    on the programme's own page. Moved to another day, "left" and "arrived" go (kept in the history). No red "!" for one
+    they are at already.
+103. **"Left" on the day's line (27 Dec 2026).** Once "left" is marked, in the app or on Telegram, the row of the way says
+    "left at" in place of "leave at" (and "arrived at" once they are there), on Today and on the day's page. The green mark
+    then goes from that row to the programme, also from home to the first one, by the time the road takes. It is an
+    estimate, not a live place: it stops just before the programme until "arrived" is marked or the programme's time comes
+    (`progressAt`, `src/lib/day-progress.ts`). Not for a private programme, nor with a ticket, whose own row says it.
+104. **"Left from there" is leaving for the next one (27 Dec 2026).** Given on a programme, in the app or on Telegram, it also
+    marks "left" for the programme they go on to that day (the first one not over by then; none when they go back to a sitting that still goes on), unless it is more than 60 minutes before the time to leave (then they
+    go home or to the office first, and the line only says when they left from there), the two are at one place, or the way
+    is too far by car. Nobody is then asked "ready to leave?". Corrected or taken back, the mark goes along; a "left"
+    given for the next one itself is never changed (`leftForNext`, `src/server/trip-marks.ts`).

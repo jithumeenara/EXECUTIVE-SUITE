@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { expect, type Browser, type Page } from "@playwright/test";
+import { expect, test, type Browser, type BrowserContext, type BrowserContextOptions, type Page } from "@playwright/test";
 import pg from "pg";
 
 type Who = "ga" | "one" | "two";
@@ -20,11 +20,22 @@ const kept = {
   delete: (who: Who) => rmSync(keptFile(who), { force: true }),
 };
 
+/** Pages of files that are done are closed: dozens of open ones make the test server slower with every file. */
+const opened: { file: string; ctx: BrowserContext }[] = [];
+async function open(browser: Browser, options: BrowserContextOptions): Promise<BrowserContext> {
+  const file = test.info().file;
+  for (const x of opened.filter((o) => o.file !== file)) await x.ctx.close().catch(() => undefined);
+  opened.splice(0, opened.length, ...opened.filter((o) => o.file === file));
+  const ctx = await browser.newContext(options);
+  opened.push({ file, ctx });
+  return ctx;
+}
+
 /** A new browser context signed in as `who`, through the sign-in page like a person (once per run). */
 export async function signedInPage(browser: Browser, who: Who): Promise<Page> {
   const state = kept.get(who);
   if (state) {
-    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, storageState: state });
+    const ctx = await open(browser, { viewport: { width: 390, height: 844 }, storageState: state });
     // Asked directly: a page streams in first and is sent to the sign-in page a moment later.
     const alive = await (await ctx.request.get("/api/auth/get-session")).json().catch(() => null);
     if (alive?.user) {
@@ -35,7 +46,7 @@ export async function signedInPage(browser: Browser, who: Who): Promise<Page> {
     await ctx.close();
     kept.delete(who);
   }
-  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const ctx = await open(browser, { viewport: { width: 390, height: 844 } });
   const page = await ctx.newPage();
   const l = login(who);
   // The limit of 5 sign-ins a minute has its own test; quick tests one after another must not run into it here.

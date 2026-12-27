@@ -8,20 +8,43 @@ import type { Doer } from "@/server/alert-settle";
 
 // Where somebody going along is now, while they share it in Telegram (owner, 26 Dec 2026). They
 // switch it on and off themselves. Only the last place is kept, sealed; it goes when they stop, when
-// they are taken off the trips, or with the day. Logins only. The history says on and off, never where.
+// they are taken off the trips, or when the journey is over, also past midnight. Logins only. The history says on and off, never where.
 
 type Link = { id: string; userId: string | null; personId: string | null };
 const LIVE = { status: { notIn: ["cancelled", "postponed"] }, OR: [{ invitation: null }, { invitation: "accepted" }] };
 
-/** The people list's ids of everybody travelling today or just now: driver or going along. */
-async function onTrips(now: Date): Promise<Set<string>> {
+const HOURS = (now: Date, n: number) => new Date(now.getTime() + n * 3_600_000);
+
+/**
+ * Everybody still on a journey that began the day before: shared yesterday, it goes on until that journey is
+ * over (owner, 27 Dec 2026), and not because they travel again in the morning. At a programme or up to three
+ * hours after it (the way home), on the way to one, or on a flight or train.
+ */
+const stillOut = (now: Date) => {
+  const lately = HOURS(now, -3);
+  const soon = HOURS(now, 2);
+  return [
+    { programme: { startsAt: { lt: soon }, OR: [{ overAt: { gt: lately } }, { overAt: null, endsAt: { gt: lately } }] } },
+    { departedAt: { gt: HOURS(now, -24) }, arrivedAt: null, programme: { overAt: null, endsAt: { gt: lately } } },
+    { legs: { some: { cancelledAt: null, departsAt: { lt: soon }, arrivesAt: { gt: lately } } } },
+  ];
+};
+
+/** The people list's ids of everybody travelling today or just now: driver or going along. `out`: still on yesterday's journey only. */
+async function onTrips(now: Date, out = false): Promise<Set<string>> {
   const { start, end } = istDayRange(istDateKey(now));
   // A journey over midnight belongs to the day it is made on too: on the way there late in the evening, on the way
   // home after twelve, a night train.
   const [soon, lately] = [new Date(now.getTime() + 6 * 3_600_000), new Date(now.getTime() - 3 * 3_600_000)];
   const trips = await prisma.trip.findMany({
-    where: { programme: LIVE, OR: [{ programme: { startsAt: { gte: start, lt: end } } }, { programme: { startsAt: { lt: soon }, endsAt: { gt: lately } } }, { legs: { some: { cancelledAt: null, departsAt: { lt: soon }, arrivesAt: { gt: lately } } } }] }, select: { driverId: true, people: { select: { personId: true } } } });
+    where: { programme: LIVE, OR: out ? stillOut(now) : [{ programme: { startsAt: { gte: start, lt: end } } }, { programme: { startsAt: { lt: soon }, endsAt: { gt: lately } } }, { legs: { some: { cancelledAt: null, departsAt: { lt: soon }, arrivesAt: { gt: lately } } } }] }, select: { driverId: true, people: { select: { personId: true } } } });
   return new Set(trips.flatMap((t) => [...(t.driverId ? [t.driverId] : []), ...t.people.map((p) => p.personId)]));
+}
+
+/** Whether somebody who began to share then may still be seen. */
+async function travelling(now: Date): Promise<(person: string, startedAt: Date) => boolean> {
+  const [today, night] = await Promise.all([onTrips(now), onTrips(now, true)]);
+  return (person, startedAt) => (istDateKey(startedAt) === istDateKey(now) ? today : night).has(person);
 }
 
 /** The row in the people list behind a chat. */
@@ -35,7 +58,7 @@ export async function keepPlace(link: Link, d: Doer, m: { messageId: number; pla
     return "over";
   }
   const person = await personOf(link);
-  if (!person || !(await onTrips(now)).has(person)) {
+  if (!person || !(await travelling(now))(person, m.startedAt)) {
     await prisma.livePlace.deleteMany({ where: { linkId: link.id } });
     return "notFor";
   }
@@ -65,13 +88,13 @@ export async function endPlace(link: Link, d: Doer, messageId: number): Promise<
 
 /** Worker: whatever is over, or belongs to somebody who no longer travels today. */
 export async function dropPlaces(now: Date): Promise<number> {
-  const rows = await prisma.livePlace.findMany({ select: { linkId: true, endsAt: true, link: { select: { userId: true, personId: true } } } });
+  const rows = await prisma.livePlace.findMany({ select: { linkId: true, startedAt: true, endsAt: true, link: { select: { userId: true, personId: true } } } });
   if (!rows.length) return 0;
-  const on = await onTrips(now);
+  const on = await travelling(now);
   const gone: string[] = [];
   for (const r of rows) {
     const person = r.endsAt > now ? await personOf(r.link) : null;
-    if (!person || !on.has(person)) gone.push(r.linkId);
+    if (!person || !on(person, r.startedAt)) gone.push(r.linkId);
   }
   return gone.length ? (await prisma.livePlace.deleteMany({ where: { linkId: { in: gone } } })).count : 0;
 }
@@ -80,14 +103,14 @@ const WHO = { user: { select: { name: true, active: true } }, person: { select: 
 
 /** Who shares now: names and when last seen, for the pages of a login. The place itself is not in it. */
 export async function placesNow(now: Date): Promise<{ id: string; name: string; seenAt: Date }[]> {
-  const rows = await prisma.livePlace.findMany({ where: { endsAt: { gt: now } }, orderBy: { startedAt: "asc" }, select: { linkId: true, seenAt: true, link: { select: { userId: true, personId: true, ...WHO } } } });
+  const rows = await prisma.livePlace.findMany({ where: { endsAt: { gt: now } }, orderBy: { startedAt: "asc" }, select: { linkId: true, startedAt: true, seenAt: true, link: { select: { userId: true, personId: true, ...WHO } } } });
   if (!rows.length) return [];
-  const on = await onTrips(now);
+  const on = await travelling(now);
   const out: { id: string; name: string; seenAt: Date }[] = [];
   for (const r of rows) {
     const who = r.link.user ?? r.link.person;
     const person = who?.active ? await personOf(r.link) : null;
-    if (person && on.has(person)) out.push({ id: r.linkId, name: who!.name, seenAt: r.seenAt });
+    if (person && on(person, r.startedAt)) out.push({ id: r.linkId, name: who!.name, seenAt: r.seenAt });
   }
   return out;
 }

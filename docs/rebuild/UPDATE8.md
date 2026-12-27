@@ -52,7 +52,7 @@ real days with many programmes, late and early, one put in between; a week in Pa
 there and the way back; journeys over midnight (also live location); marks and corrections that agree in the app, Telegram
 and the reports. Every fault is first shown by a test.
 
-Known already (found 26 Dec 2026, 23:30): "running late" stops at midnight, so a programme after twelve is not counted
-from a mark made before it (`todays` in `src/server/delays.ts`). Live location over midnight was put right in update 8.
-The assumed end of a programme never goes past midnight either: "10 minutes more" does nothing for one that began before twelve
-and is still going on after it (`lockForLonger`, `assumedEnd`).
+Done on 27 Dec 2026: nine faults and the three midnight points put right, each first shown by a test
+(`tests/unit/deep-review.test.ts`, `tests/e2e/phase31-deep-review.spec.ts`; DECISIONS 102). The owner chose that a live
+location goes on past midnight until the journey is over (DECISIONS 93).
+The counted end (one hour) still stops at midnight; "10 minutes more" goes past it.

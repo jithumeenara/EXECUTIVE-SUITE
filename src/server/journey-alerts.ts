@@ -1,7 +1,7 @@
 import "server-only";
 import type { Prisma } from "@/generated/prisma/client";
 import type { Due } from "@/lib/alert-due";
-import { dueForLeg, dueForVisit, type DueLeg, type DueVisit, type EndBase } from "@/lib/journey-due";
+import { dueForLeg, dueForVisit, leftForStation, type DueLeg, type DueVisit, type EndBase } from "@/lib/journey-due";
 import { beAtStation, legFrom, legTo, rideState } from "@/lib/journey-rules";
 import { stateOfStop } from "@/lib/where-now";
 import { stateAt } from "@/lib/where-region";
@@ -62,6 +62,8 @@ export async function dueJourneys(now: Date, lead: number): Promise<Due[]> {
   const soon = rows.filter((l) => !l.cancelledAt && l.departsAt > now && l.departsAt.getTime() < now.getTime() + 2 * DAY);
   const before = new Map((await Promise.all([...new Set(soon.map((l) => istDateKey(l.departsAt)))].map((d) => legsOfDay(d, now)))).flat().map((l) => [l.id, l.before]));
   const visits = visitsFrom(sittings);
+  // What the offices at both ends were told, for "once more the evening before".
+  const told = new Map(soon.length ? (await prisma.alert.findMany({ where: { kind: "journey", OR: soon.flatMap((l) => [{ key: { startsWith: `journey:coming:${l.id}:` } }, { key: { startsWith: `journey:leaving:${l.id}:` } }]) }, select: { key: true, createdAt: true } })).map((a) => [a.key, a.createdAt]) : []);
   const on = rows.filter((l) => !l.cancelledAt);
   const out: Due[] = [];
 
@@ -105,13 +107,14 @@ export async function dueJourneys(now: Date, lead: number): Promise<Due[]> {
       change,
       // "Left yet?" of its programme asks about the first one there.
       asked: outward && first && p?.status === "planned",
-      gone: outward ? !!(l.trip?.departedAt ?? l.trip?.arrivedAt) : !!p?.overAt,
+      gone: outward ? !!(l.trip?.departedAt ?? l.trip?.arrivedAt) : leftForStation(p?.overAt ?? null, before.get(l.id)?.leaveBy ?? beAtStation(l, times), lead),
       arrived: outward && !!l.trip?.arrivedAt,
       leaveBy: before.get(l.id)?.leaveBy ?? null,
       beBy: beAtStation(l, times),
       moved: moved !== null && notes.has(`moved:${l.id}:${moved}`) ? null : moved,
       comesTo: goesOn ? null : baseNear(legTo(l)),
       leavesFrom: change ? null : baseNear(legFrom(l)),
+      told,
     };
     out.push(...dueForLeg(leg, now, lead));
   }

@@ -18,6 +18,8 @@ const crew = async (programmeId: string) =>
     `SELECT d."name" AS "driver", v."name" AS "car", coalesce((SELECT array_agg(p."name" ORDER BY p."name") FROM "trip_people" x JOIN "people" p ON p."id" = x."personId" WHERE x."tripId" = t."id"), '{}') AS "people" FROM "trips" t LEFT JOIN "people" d ON d."id" = t."driverId" LEFT JOIN "vehicles" v ON v."id" = t."vehicleId" WHERE t."programmeId" = $1::uuid`,
     [programmeId],
   );
+// Left there, they would clash with the days other tests use.
+test.afterAll(() => query(`DELETE FROM "programmes" WHERE "title" LIKE 'Plain trip %'`));
 const freeDay = async () => {
   for (let i = 0; i < 80; i++) {
     const n = 60 + Math.floor(Math.random() * 300);

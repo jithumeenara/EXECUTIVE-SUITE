@@ -96,7 +96,7 @@ export default signedIn(async function DayPage({ params }: PageProps<"/calendar/
               const c = x.card;
               return (
               <Fragment key={c.id}>
-              {c.stored === "planned" && (c.status === "next" || c.status === "now") ? <WayLine t={t} way={ways.get(c.id)} to={c.id} day={date} clash={clashWords(t, locale, clashes.get(c.id), cards)} /> : null}
+              {c.stored === "planned" && (c.status === "next" || c.status === "now") ? <WayLine t={t} way={ways.get(c.id)} to={c.id} day={date} card={c} clash={clashWords(t, locale, clashes.get(c.id), cards)} /> : null}
               <TimelineItem
                 href={`/programmes/${c.id}`}
                 status={c.status}

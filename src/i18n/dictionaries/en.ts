@@ -921,6 +921,7 @@ export const en = {
     change: "Change the time of the next one",
     call: "Organisers' number",
     said: "{a}: {time} are enough",
+    saidHere: "{time} are enough",
     saidTitle: "Said by the office",
     saidSay: "{there} are enough at {a}. They leave there at {time}.",
     countAgain: "Count an hour again",
@@ -1615,6 +1616,9 @@ export const en = {
       "todo.fulfilled": "Promise kept, the work is finished",
     },
     fields: {
+      left: "Left",
+      arrived: "Arrived",
+      over: "Left from there",
       title: "Name",
       name: "Name",
       kind: "Type",

@@ -71,6 +71,27 @@ export function assumedEnd(startsAt: Date, reachAt: Date | null): Date {
   return new Date(Math.min(from.getTime() + ASSUMED_MINUTES * 60_000, istDayRange(toInputDateTime(startsAt).slice(0, 10)).end.getTime()));
 }
 
+/** Somebody said its end (a sitting, "40 minutes are enough", "10 minutes more", which is later than the counted one): coming late does not make it longer. */
+export const endKnown = (p: { kind: string; startsAt: Date; reachAt: Date | null; endsAt: Date; endSaid: boolean }): boolean => isSitting(p.kind) || p.endSaid || p.endsAt.getTime() > assumedEnd(p.startsAt, p.reachAt).getTime();
+
+/** "So much longer" until then; past the midnight of its day one answer adds an hour at most ("ask me in 8 hours" is no programme until the morning). */
+export function longerUntil(startsAt: Date, until: Date, now: Date): Date {
+  const night = istDayRange(toInputDateTime(startsAt).slice(0, 10)).end.getTime() - 60_000;
+  return new Date(Math.min(until.getTime(), Math.max(night, now.getTime() + ASSUMED_MINUTES * 60_000)));
+}
+
+/** One that ended longer ago is not where they still are. */
+const JUST_OVER_MS = 30 * 60_000;
+
+/**
+ * The programme they are still at when somebody asks for more time: going on or just over, the one that ends
+ * last. Null: none, also when they have left from a later one.
+ */
+export function stillAt<T extends { startsAt: Date; endsAt: Date; overAt: Date | null }>(list: readonly T[], now: Date): T | null {
+  const gone = (p: T) => p.overAt !== null || list.some((x) => x !== p && x.overAt && x.startsAt >= p.startsAt && x.overAt >= p.endsAt);
+  return list.filter((p) => p.startsAt <= now && p.endsAt.getTime() > now.getTime() - JUST_OVER_MS && !gone(p)).reduce<T | null>((m, p) => (!m || p.endsAt > m.endsAt ? p : m), null);
+}
+
 /** The asked time may be this many hours before or after the official start; more is a typing slip. */
 export const REACH_MAX_HOURS = 6;
 

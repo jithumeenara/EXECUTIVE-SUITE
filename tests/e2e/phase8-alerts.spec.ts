@@ -248,6 +248,8 @@ test("a stuck file: another time in words, then answered on the Today page", asy
   test.setTimeout(400_000);
   test.skip((await row(`SELECT 1 FROM "work_stages" WHERE "active" AND "mark" IS NULL`)).length === 0, "the nine stages come from phase6-settings");
   const w = await stuckWork(`E2E Bridge ${tag}`);
+  // A trip of today left there by another test would send its own question.
+  await row(`UPDATE "programmes" SET "status" = 'cancelled' WHERE "title" LIKE 'E2E %' AND "status" = 'planned' AND "startsAt" BETWEEN now() - interval '1 day' AND now() + interval '1 day'`);
   // Morning quiet hours hold it for one login only.
   await row(`UPDATE "user" SET "quietFrom" = 480, "quietUntil" = 660 WHERE "id" = $1`, [await user("two")]);
   clearSent();

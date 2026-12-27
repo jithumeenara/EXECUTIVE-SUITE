@@ -921,6 +921,7 @@ export const ml: Dictionary = {
     change: "അടുത്തതിന്റെ സമയം മാറ്റുക",
     call: "സംഘാടകരുടെ നമ്പർ",
     said: "{a}: {time} മതി",
+    saidHere: "{time} മതി",
     saidTitle: "ഓഫീസ് പറഞ്ഞത്",
     saidSay: "{a}: {there} മതി. {time}-ന് അവിടെ നിന്ന് ഇറങ്ങും.",
     countAgain: "വീണ്ടും ഒരു മണിക്കൂർ കണക്കാക്കുക",
@@ -1615,6 +1616,9 @@ export const ml: Dictionary = {
       "todo.fulfilled": "ഉറപ്പ് പാലിച്ചു, വർക്ക് പൂർത്തിയായി",
     },
     fields: {
+      left: "പുറപ്പെട്ടു",
+      arrived: "എത്തി",
+      over: "അവിടെ നിന്ന് ഇറങ്ങി",
       title: "പേര്",
       name: "പേര്",
       kind: "തരം",

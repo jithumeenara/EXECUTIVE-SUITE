@@ -1,5 +1,3 @@
-import { istDateKey, istDayRange } from "./time";
-
 // The live location somebody going along shares in Telegram. Pure. Telegram sends the first place as
 // a message with `live_period`, each later one as a change of it; without `live_period` it has ended.
 
@@ -8,11 +6,9 @@ export interface LivePlace {
   lng: number;
 }
 
-/** Until when a place is kept: the sharing itself, and never past the day it began. */
+/** Until when a place is kept at the most: the sharing itself, a day long at most. It goes before, with the journey (src/server/live-places.ts). */
 export function liveEnds(startedAt: Date, periodSeconds: number): Date {
-  const dayEnds = istDayRange(istDateKey(startedAt)).end;
-  const ends = new Date(startedAt.getTime() + Math.min(periodSeconds, 86_400) * 1000);
-  return ends < dayEnds ? ends : dayEnds;
+  return new Date(startedAt.getTime() + Math.min(periodSeconds, 86_400) * 1000);
 }
 
 export const packPlace = (p: LivePlace) => `${p.lat.toFixed(6)},${p.lng.toFixed(6)}`;

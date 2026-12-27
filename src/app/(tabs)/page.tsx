@@ -295,7 +295,7 @@ async function Day({ t, locale, list, tomorrow, today, now }: { t: Dictionary; l
             const p = x.card;
             return (
             <Fragment key={p.id}>
-            {p.stored === "planned" && (p.status === "next" || p.status === "now") ? <WayLine t={t} way={ways.get(p.id)} to={p.id} day={today} clash={clashWords(t, locale, clashes.get(p.id), list)} /> : null}
+            {p.stored === "planned" && (p.status === "next" || p.status === "now") ? <WayLine t={t} way={ways.get(p.id)} to={p.id} day={today} card={p} clash={clashWords(t, locale, clashes.get(p.id), list)} /> : null}
             <TimelineItem
               href={`/programmes/${p.id}`}
               status={p.status}

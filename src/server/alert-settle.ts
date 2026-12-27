@@ -49,6 +49,8 @@ export async function settleAlerts(tx: Tx, about: { programmeId: string } | { wo
  * (long enough to mark it right). The caller holds the lock on the programme.
  */
 export async function askAgain(tx: Tx, p: { id: string; startsAt: Date; reachAt: Date | null }, kind: "leftYet" | "arrivedYet" | "overYet" = "leftYet", now = new Date()) {
+  // "Arrived?" that waits for later and that nobody has seen would stand in its way; it is made again when they leave.
+  if (kind === "leftYet") await tx.alert.deleteMany({ where: { programmeId: p.id, kind: "arrivedYet", state: "open", NOT: { key: { contains: "#" } }, sendFrom: { gt: now }, deliveries: { none: {} } } });
   const key = kind === "leftYet" ? leftYetKey(p.id, dueAt(p)) : kind === "arrivedYet" ? arrivedYetKey(p.id, dueAt(p)) : overYetKey(p.id, p.startsAt);
   const last = await tx.alert.findFirst({ where: { programmeId: p.id, kind, key: { startsWith: key } }, orderBy: [{ createdAt: "desc" }, { id: "desc" }] });
   await again(tx, last, now);

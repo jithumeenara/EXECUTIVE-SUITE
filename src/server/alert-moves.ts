@@ -6,8 +6,8 @@ import { audit } from "@/server/audit";
 import { ON_THE_SPOT, arrivedYetKey, isLaterRound, leftYetKey, overYetKey, truthOf } from "@/lib/alerts";
 import { dueForOver, dueForPaper, dueForTrip, leaveAsk, type Due, type DueTrip } from "@/lib/alert-due";
 import { prisma } from "@/lib/db";
-import { dueAt } from "@/lib/programme-rules";
-import { formatTime, istDateKey, istDayRange } from "@/lib/time";
+import { dueAt, longerUntil, stillAt } from "@/lib/programme-rules";
+import { formatTime, istDateKey } from "@/lib/time";
 import { attendIn } from "@/server/trip-marks";
 import { tripView } from "@/server/trips";
 
@@ -67,7 +67,8 @@ export async function dueMoves(now: Date, lead: number): Promise<Due[]> {
   }
   for (const [i, { p, putOff }] of seen.entries()) {
     if (p.startsAt > now) continue;
-    const next = seen.slice(i + 1).find((x) => istDateKey(x.p.startsAt) === istDateKey(p.startsAt));
+    // The next one of the day; late in the evening also one soon after twelve.
+    const next = seen.slice(i + 1).find((x) => istDateKey(x.p.startsAt) === istDateKey(p.startsAt) || x.p.startsAt.getTime() < p.endsAt.getTime() + 3 * HOUR);
     const moved = next && (next.p.trip?.departedAt || next.p.trip?.arrivedAt || !next.trip || (next.trip.noTravel && !next.trip.leg));
     const d = dueForOver(
       {
@@ -106,21 +107,23 @@ export async function duePapers(today: string, now: Date): Promise<Due[]> {
 }
 
 /**
- * "So much longer": the programme they are at is counted until then. Only the assumed end moves,
- * never the official time, and never past midnight. Its row is locked here, before the alert, as
- * everywhere; what comes back makes it longer.
+ * "So much longer": the programme they are still at (`stillAt`) is counted until then, also past
+ * midnight (`longerUntil`). Only the assumed end moves, never the official time. At none: only the question comes
+ * later. Its row is locked here, before the alert, as everywhere; what comes back makes it longer.
  */
 export async function lockForLonger(tx: Tx, a: { kind: string; programmeId: string | null }, d: Doer, now: Date): Promise<((until: Date) => Promise<void>) | null> {
   if (!a.programmeId || a.kind === "arrivedYet") return null;
   const me = await tx.programme.findUnique({ where: { id: a.programmeId }, select: { id: true, startsAt: true, kind: true } });
   if (!me) return null;
-  const { start, end } = istDayRange(istDateKey(me.startsAt));
-  const at = a.kind === "overYet" ? me : await tx.programme.findFirst({ where: { ...ON, status: { in: ["planned", "attended"] }, id: { not: me.id }, startsAt: { gte: start, lt: me.startsAt, lte: now } }, orderBy: { startsAt: "desc" }, select: { id: true, kind: true } });
+  const there = async () => stillAt(await tx.programme.findMany({ where: { ...ON, status: { in: ["planned", "attended"] }, id: { not: me.id }, startsAt: { gte: new Date(now.getTime() - 24 * HOUR), lt: me.startsAt, lte: now } }, select: { id: true, kind: true, startsAt: true, endsAt: true, overAt: true } }), now);
+  const at = a.kind === "overYet" ? me : await there();
   // The end of a sitting was typed by the office: it is only asked again later.
   if (!at || isSitting(at.kind)) return null;
   await tx.$queryRaw`SELECT "id" FROM "programmes" WHERE "id" = ${at.id}::uuid FOR UPDATE`;
+  // Somebody may have marked "left from there" while this waited.
+  if (at !== me && (await there())?.id !== at.id) return null;
   return async (until) => {
-    const to = new Date(Math.min(until.getTime(), end.getTime() - 60_000));
+    const to = longerUntil(at.startsAt, until, now);
     const p = await tx.programme.findUnique({ where: { id: at.id }, select: { title: true, endsAt: true, overAt: true, status: true } });
     // They have left from the last one: they are at none now, and an older one is not meant.
     if (!p || p.overAt || !["planned", "attended"].includes(p.status) || p.endsAt >= to) return;

@@ -36,6 +36,7 @@ import { ticketLines, troubleText } from "@/lib/trip-troubles";
 import { DeclineSheet, DeleteSheet, InviteAccept, MarkButtons, TodoAdd } from "../programme-parts";
 import { TripCard, TripMark } from "../trip-parts";
 import { DayMark, UnmarkedMark } from "@/components/ui/day-mark";
+import { SaidMark } from "@/components/ui/clash-mark";
 import { lateNote, oddNote, oddTrip } from "@/lib/day-note";
 import { dayDelays } from "@/server/delays";
 import { whenAsked } from "@/server/trip-marks";
@@ -127,6 +128,7 @@ export default signedIn(async function ProgrammePage({ params, searchParams, use
             <small>{w.start}</small>
             <b>{p.until ? `${clock(p.start)} – ${clock(p.until)}` : clock(p.start)}</b>
             {p.quiet ? <p className="note">{t.where.quiet}</p> : null}
+            {p.said ? <SaidMark id={p.id} label={fmt(t.gapMark.saidHere, { time: minutesText(p.said.minutes, tw) })} say={fmt(t.gapMark.saidSay, { a: p.title, there: minutesText(p.said.minutes, tw), time: at(p.said.until) })} /> : null}
             {p.reach && !wentBy ? <p className="prog-reach">{fmt(w.reachAt, { time: clock(p.reach) })}</p> : null}
             {happened.length ? (
               <dl className="prog-times">
@@ -248,7 +250,7 @@ export default signedIn(async function ProgrammePage({ params, searchParams, use
                 <p className="trip-sub">{[travel.size ?? (trip.fromPrivate ? null : tw.unknown), travel.from].filter(Boolean).join(" · ")}</p>
               )}
               {trip.legsLate ? <p className="trip-warn is-red">{fmt(tw.arrivesLate, { time: at(trip.legsLate) })}</p> : null}
-              {trip.gap === "conflict" || trip.gap === "tight" ? (
+              {!trip.arrivedAt && (trip.gap === "conflict" || trip.gap === "tight") ? (
                 <p className={`trip-warn ${trip.gap === "conflict" ? "is-red" : ""}`}>{fmt(trip.gap === "conflict" ? tw.clash : tw.tight, { title: trip.fromTitle ?? tw.privateOne })}</p>
               ) : null}
               {!delay && trip.lateMinutes > 0 && !trip.arrivedAt ? <p className="trip-warn">{fmt(tw.late, { time: minutesText(trip.lateMinutes, tw) })}</p> : null}

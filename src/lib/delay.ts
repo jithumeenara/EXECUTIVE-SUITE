@@ -9,7 +9,7 @@ export interface DelayStop {
   due: Date;
   startsAt: Date;
   endsAt: Date;
-  /** Its end was typed (a sitting): starting late does not make it longer. */
+  /** Somebody said its end (`endKnown`): starting late does not make it longer. */
   fixedEnd: boolean;
   departedAt: Date | null;
   arrivedAt: Date | null;
@@ -67,4 +67,20 @@ export function delaysOf(stops: readonly DelayStop[]): Map<string, Delay> {
     if (old && old.at > (free?.at ?? s.endsAt.getTime())) free = old;
   }
   return out;
+}
+
+/**
+ * One message for each mark that makes the day late: its programmes still ahead, in order. The key names the
+ * first programme the mark touched, also when that one is over by now: a programme that ends makes no new
+ * message, one that is called off or moved does.
+ */
+export function lateMarks<T extends DelayStop>(stops: readonly T[], delays: ReadonlyMap<string, Delay>, now: Date): { key: string; ahead: T[] }[] {
+  const byMark = new Map<string, T[]>();
+  for (const s of [...stops].sort((a, b) => a.due.getTime() - b.due.getTime())) {
+    const d = delays.get(s.id);
+    if (!d) continue;
+    const mark = `${d.cause.mark}:${d.cause.stopId}:${d.cause.at.toISOString().slice(0, 16)}`;
+    byMark.set(mark, [...(byMark.get(mark) ?? []), s]);
+  }
+  return [...byMark].map(([mark, list]) => ({ key: `runningLate:${mark}:${list[0].id}`, ahead: list.filter((s) => s.endsAt > now) })).filter((m) => m.ahead.length > 0);
 }

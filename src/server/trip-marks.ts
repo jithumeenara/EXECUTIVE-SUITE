@@ -4,11 +4,14 @@ import { refuse, type ActionResult, type AskWhen } from "@/lib/action-result";
 import type { Clock, MarkAt, SentKind } from "@/lib/alerts";
 import { momentOf } from "@/lib/mark-time";
 import { dueAt, fromAt, onSchedule } from "@/lib/programme-rules";
-import { toInputDateTime } from "@/lib/time";
-import { lateMark, markFrom, MARK_UNTIL_HOURS, mayMark, wasThere, type TripStep } from "@/lib/trip-rules";
+import { LEG_LEAD } from "@/lib/alert-due";
+import { istDateKey, istDayRange, toInputDateTime } from "@/lib/time";
+import { FOR_NEXT_MIN, goesOnTo, lateMark, leftForNext, markFrom, MARK_UNTIL_HOURS, mayMark, wasThere, type TripStep } from "@/lib/trip-rules";
 import { prisma } from "@/lib/db";
 import { askAgain, loginId, personId, settleAlerts, type Doer } from "@/server/alert-settle";
 import { audit } from "@/server/audit";
+import { dayAnalysis } from "@/server/programme-plan";
+import { getSetting } from "@/server/system-settings";
 import { tripView } from "@/server/trips";
 
 // "Left" and "Arrived": the one place that records them, for the app and Telegram alike.
@@ -77,9 +80,77 @@ function wrongTimes(t: { left: Date | null; arrived: Date | null; over: Date | n
   return null;
 }
 
+/** The programme they go to when they leave `id` at `over`, and when to leave for it. Null: none that day, the same place, or by another way. */
+async function nextOf(tx: Tx, id: string, over: Date): Promise<{ id: string; leave: Date } | null> {
+  const p = await tx.programme.findUnique({ where: { id }, select: { startsAt: true } });
+  if (!p) return null;
+  const day = await dayAnalysis(tx, istDateKey(p.startsAt));
+  const to = goesOnTo(day.programmes, id, over);
+  if (!to) return null;
+  const gap = day.gaps.find((g) => g.toId === to.id);
+  if (gap?.fromId === id && gap.travelMinutes === 0) return null;
+  const n = await tx.programme.findUniqueOrThrow({ where: { id: to.id }, select: { startsAt: true, reachAt: true, trip: { select: { legs: { select: { mode: true, departsAt: true }, orderBy: { departsAt: "asc" } } } } } });
+  const due = dueAt(n);
+  const leg = n.trip?.legs.find((l) => l.departsAt < due);
+  if (!leg && (gap?.far || gap?.journeyId)) return null;
+  // With the road to the station when it is known.
+  const leave = gap?.leaveBy ?? gap?.latestDeparture ?? null;
+  const station = leg ? leg.departsAt.getTime() - (LEG_LEAD[leg.mode] ?? 30) * 60_000 : null;
+  return { id: to.id, leave: new Date(leave || station ? Math.min(leave?.getTime() ?? Infinity, station ?? Infinity) : due.getTime() - 30 * 60_000) };
+}
+
+interface Onward {
+  next: { id: string; leave: Date } | null;
+  /** Those whose "left" was made by the time that stands on this programme now. */
+  made: string[];
+}
+
+/** This programme and those its "left from there" touches, locked in the day's order as everywhere. */
+async function lockWithNext(tx: Tx, id: string, is: Date | null): Promise<{ p: Awaited<ReturnType<typeof lockedProgramme>>; on: Onward }> {
+  const cur = await tx.programme.findUnique({ where: { id }, select: { startsAt: true, overAt: true } });
+  const { start, end } = istDayRange(istDateKey(cur?.startsAt ?? new Date()));
+  const made = cur?.overAt ? await tx.trip.findMany({ where: { departedAt: cur.overAt, programmeId: { not: id }, programme: { startsAt: { gte: start, lt: end } } }, select: { programmeId: true } }) : [];
+  const on: Onward = { next: is && (await nextOf(tx, id, is)), made: made.map((x) => x.programmeId) };
+  await tx.$queryRaw`SELECT "id" FROM "programmes" WHERE "id" = ANY(${[id, ...on.made, ...(on.next ? [on.next.id] : [])]}::uuid[]) ORDER BY "startsAt", "id" FOR UPDATE`;
+  return { p: await lockedProgramme(tx, id), on };
+}
+
+/** So many minutes before the time to leave it counts: at least an hour, and never less than "ready to leave?" is asked before. */
+const windowNow = async () => Math.min(180, Math.max(FOR_NEXT_MIN, Number(await getSetting("alerts.leadMinutes")) || 0));
+
+/**
+ * "Left from there" is leaving for the next one too, when it is about time to (owner, 27 Dec 2026): the
+ * day's line says so and nobody is asked "ready to leave?" again. A mark made here goes along when that
+ * time is corrected or taken back; one that somebody gave for the next one itself stays.
+ */
+async function leftForNextIn(tx: Tx, d: Doer, { next, made }: Onward, was: Date | null, is: Date | null, now: Date): Promise<void> {
+  const window = await windowNow();
+  for (const id of new Set([...made, ...(next ? [next.id] : [])])) {
+    const n = await lockedProgramme(tx, id);
+    if (!n || !liveProgramme(n)) continue;
+    const trip = await tx.trip.findUnique({ where: { programmeId: id }, select: { id: true, departedAt: true, arrivedAt: true } });
+    const mine = !!was && trip?.departedAt?.getTime() === was.getTime();
+    if (!mine && (trip?.departedAt || trip?.arrivedAt || n.status !== "planned")) continue;
+    // Corrected later on, the clock does not count any more: only the times do.
+    const to = is && next?.id === id && leftForNext(is, { leave: next.leave, endsAt: n.endsAt }, mine ? is : now, window) ? is : null;
+    if (!to && !mine) continue;
+    if (to && trip?.arrivedAt && to > trip.arrivedAt) continue;
+    const by = loginId(d);
+    const mark = { departedAt: to, departedById: to && by, departedByPersonId: to && personId(d), departedVia: to && d.via, updatedById: by };
+    if (trip) await tx.trip.update({ where: { id: trip.id }, data: { ...mark, version: { increment: 1 } } });
+    else await tx.trip.create({ data: { ...mark, programmeId: id, createdById: by } });
+    if (to) await settleAlerts(tx, { programmeId: id }, ["leftYet"], d, { type: "left", facts: { markedAt: to.toISOString() } });
+    else if (!trip?.arrivedAt) await askAgain(tx, n, "leftYet", now);
+    await audit(tx, d.actor, d.via, to
+      ? { action: "trip.left", entityType: "programme", entityId: id, summary: `${n.title}: left`, before: mine ? { at: was!.toISOString() } : undefined, after: { at: to.toISOString() } }
+      : { action: "trip.undo", entityType: "programme", entityId: id, summary: `${n.title}: "left" taken back`, before: { left: was!.toISOString() } });
+  }
+}
+
 /** They have left the place of this programme (asked at its end, when no other programme follows soon). */
 export async function markOverIn(tx: Tx, d: Doer, id: string, now = new Date(), at?: Clock): Promise<ActionResult & { already?: boolean }> {
-  const p = await lockedProgramme(tx, id);
+  const ends = (await tx.programme.findUnique({ where: { id }, select: { endsAt: true } }))?.endsAt;
+  const { p, on } = await lockWithNext(tx, id, ends && at ? momentOf(at, ends, now) : now);
   if (!p) return refuse("gone");
   if (!liveProgramme(p)) return refuse("tripNotLive");
   if (p.overAt) return { ok: true, already: true };
@@ -91,6 +162,7 @@ export async function markOverIn(tx: Tx, d: Doer, id: string, now = new Date(), 
   await tx.programme.update({ where: { id }, data: { overAt: when, overVia: d.via } });
   await settleAlerts(tx, { programmeId: id }, ["overYet"], d, { type: "left", facts: { markedAt: when.toISOString() } });
   await audit(tx, d.actor, d.via, { action: "programme.over", entityType: "programme", entityId: id, summary: `${p.title}: left from there`, after: { at: when.toISOString() } });
+  await leftForNextIn(tx, d, on, null, when, now);
   await newerThanTakenAway(tx, id);
   await attendIn(tx, id, now);
   return { ok: true, say: "overSaved" };
@@ -108,7 +180,9 @@ export interface GivenTimes {
 
 /** The three times given or corrected together in the app. An empty one is taken back. */
 export async function setTimesIn(tx: Tx, d: Doer, id: string, version: string, given: GivenTimes, now = new Date()): Promise<ActionResult> {
-  const p = await lockedProgramme(tx, id);
+  const cur = await tx.programme.findUnique({ where: { id }, select: { endsAt: true, overAt: true } });
+  const over = given.over.trim();
+  const { p, on } = await lockWithNext(tx, id, cur && over === shownTime(cur.overAt) ? cur.overAt : cur && isClock(over) ? momentOf({ clock: over }, cur.endsAt, now) : null);
   if (!p) return refuse("gone");
   if (!liveProgramme(p)) return refuse("tripNotLive");
   const trip = await tx.trip.findUnique({ where: { programmeId: id }, select: { id: true, version: true, departedAt: true, arrivedAt: true, legs: { select: { departsAt: true } } } });
@@ -151,6 +225,7 @@ export async function setTimesIn(tx: Tx, d: Doer, id: string, version: string, g
   if (was.left && !is.left && !is.arrived) await askAgain(tx, p, "leftYet", now);
   const iso = (t: typeof was) => Object.fromEntries(changed.map((k) => [k, t[k]?.toISOString() ?? null]));
   await audit(tx, d.actor, d.via, { action: "trip.times", entityType: "programme", entityId: id, summary: `${p.title}: times corrected`, before: iso(was), after: iso(is) });
+  if (changed.includes("over")) await leftForNextIn(tx, d, on, was.over, is.over, now);
   if (changed.some((k) => k !== "left" && is[k])) await newerThanTakenAway(tx, id);
   await attendIn(tx, id, now);
   return { ok: true, say: "timesSaved" };

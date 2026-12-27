@@ -37,7 +37,7 @@ export function clashesOf(day: Pick<DayAnalysis, "programmes" | "gaps" | "issues
   const byId = new Map<string, PlanProgramme>([...(day.entry ? [day.entry.from] : []), ...day.programmes].map((p) => [p.id, p]));
   const keep = (c: DayClash) => {
     const old = out.get(c.toId);
-    if (c.late > 0 && (!old || c.late > old.late)) out.set(c.toId, c);
+    if (c.late > 0 && !byId.get(c.toId)?.there && (!old || c.late > old.late)) out.set(c.toId, c);
   };
   for (const g of [...day.gaps, ...(day.entry ? [day.entry.gap] : [])]) {
     const a = byId.get(g.fromId);

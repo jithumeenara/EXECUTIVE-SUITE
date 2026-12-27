@@ -6,6 +6,7 @@
 import { GRACE_MIN } from "@/lib/on-time";
 import { dueAt, fromAt } from "@/lib/programme-rules";
 import { isUuid } from "./ids";
+import { istDateKey } from "./time";
 
 /** Who may be chosen as people going along, at most. */
 export const MAX_ALONG = 20;
@@ -85,6 +86,13 @@ export interface MarkState {
 /** Marks count from here: 12 hours before the programme, or before the first flight or train of the trip. */
 export const markFrom = (startsAt: Date, legs: readonly { departsAt: Date }[] = []) => new Date(Math.min(startsAt.getTime(), ...legs.map((l) => l.departsAt.getTime())) - MARK_FROM_HOURS * 3_600_000);
 
+/** May "left" and "arrived" stay when a programme gets another time? Not on another day, and not from long before it. */
+export function marksFit(marks: { departedAt: Date | null; arrivedAt: Date | null }, was: { startsAt: Date; reachAt: Date | null }, is: { startsAt: Date; reachAt: Date | null }, legs?: readonly { departsAt: Date }[]): boolean {
+  if (istDateKey(was.startsAt) !== istDateKey(is.startsAt)) return false;
+  const from = markFrom(fromAt(is), legs);
+  return [marks.departedAt, marks.arrivedAt].every((x) => !x || x >= from || x < markFrom(fromAt(was), legs));
+}
+
 /**
  * Do the marks say that they attended it? They left from there, or arrived and it is over. Never before it
  * starts, and never from a mark of the day it was moved from.
@@ -93,6 +101,24 @@ export function wasThere(p: { startsAt: Date; reachAt: Date | null; endsAt: Date
   const from = p.reachAt && p.reachAt < p.startsAt ? p.reachAt : p.startsAt;
   if (now < from) return false;
   return !!p.overAt || (!!p.arrivedAt && p.arrivedAt >= markFrom(from, p.legs) && p.endsAt <= now);
+}
+
+/** Somebody who leaves longer than this before the time to leave goes home or to the office first. */
+export const FOR_NEXT_MIN = 60;
+
+/** Is "left from there" at `over` also leaving for the next programme? `leave`: when to leave for that one; `window`: minutes before it. */
+export function leftForNext(over: Date, next: { leave: Date; endsAt: Date }, now: Date, window = FOR_NEXT_MIN): boolean {
+  return over.getTime() >= next.leave.getTime() - window * 60_000 && over <= next.endsAt && now < next.endsAt;
+}
+
+/**
+ * Where they go on to when they leave `id` at `over`: the first one that began after it and is not over by
+ * then. Null inside a sitting that still goes on: they go back to it. The list is in time order.
+ */
+export function goesOnTo<T extends { id: string; start: Date; officialEnd: Date; fixedEnd?: boolean }>(day: readonly T[], id: string, over: Date): T | null {
+  const at = day.findIndex((x) => x.id === id);
+  if (at < 0 || day.slice(0, at).some((x) => x.fixedEnd && x.officialEnd > over)) return null;
+  return day.slice(at + 1).find((x) => x.officialEnd > over) ?? null;
 }
 
 /** What the one button does now: "left", then "arrived", then nothing. */

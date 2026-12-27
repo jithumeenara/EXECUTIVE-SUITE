@@ -2,21 +2,25 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { progressAt, type Span } from "@/lib/day-progress";
+import { progressAt, standingAt, type Going, type Span } from "@/lib/day-progress";
 
 const EVERY_MS = 20_000;
+/** On the way the mark stays between the two icons, in px from their middles. */
+const WAY_ICON = 22;
+const ITEM_ICON = 28;
 
 /**
  * The green mark on today's line (owner, 26 Dec 2026): the way behind is green with a light that
  * runs along it, and a mark with two rings going out stands at the programme that is on now, or on
- * the way between two. By the clock of this device; it rests while the page is hidden. The words
+ * the way between two. Once "left" is marked it goes from the way's own row to the programme, also
+ * from home to the first one (27 Dec 2026), by the time the road takes: not a live place. By the clock of this device; it rests while the page is hidden. The words
  * ("On now") are on the card above, so this is a picture only.
  */
 export function DayProgress() {
   const ref = useRef<HTMLDivElement>(null);
   const router = useRouter();
   const stood = useRef<string | null>(null);
-  const [s, setS] = useState<{ top: number; height: number; at: "on" | "between" | "after" } | null>(null);
+  const [s, setS] = useState<{ top: number; height: number; at: "on" | "between" | "way" | "after" } | null>(null);
   useEffect(() => {
     const line = ref.current?.parentElement;
     if (!line) return;
@@ -27,15 +31,31 @@ export function DayProgress() {
         const [from, to] = x.dataset.span!.split("-").map(Number);
         return [from, to];
       });
-      const p = progressAt(spans, Date.now());
+      // The row of the way stands right before its programme.
+      const ways = items.map((x) => {
+        const row = x.previousElementSibling;
+        return row instanceof HTMLElement && row.dataset.left ? row : null;
+      });
+      const going = ways.map((x): Going | null => {
+        if (!x || x.dataset.arrived) return null;
+        return [Number(x.dataset.left), x.dataset.there ? Number(x.dataset.there) : null];
+      });
+      const now = Date.now();
+      const p = progressAt(spans, now, going);
       // One began or ended meanwhile: its words and colour come from the server.
-      const stands = "index" in p ? `${p.at}${p.index}` : p.at;
+      const stands = standingAt(spans, now, going);
       if (stood.current !== null && stood.current !== stands) router.refresh();
       stood.current = stands;
       if (p.at === "before") return setS(null);
-      const middle = (i: number) => items[i].offsetTop + items[i].offsetHeight / 2;
-      const top = middle(0);
-      const y = p.at === "after" ? middle(items.length - 1) : p.at === "on" ? middle(p.index) : middle(p.index) + (middle(p.index + 1) - middle(p.index)) * p.part;
+      const centre = (x: HTMLElement) => x.offsetTop + x.offsetHeight / 2;
+      const middle = (i: number) => centre(items[i]);
+      // The day began when they left home.
+      const top = ways[0] ? centre(ways[0]) : middle(0);
+      const onWay = (i: number, part: number) => {
+        const from = centre(ways[i]!) + WAY_ICON;
+        return from + Math.max(0, middle(i) - ITEM_ICON - from) * part;
+      };
+      const y = p.at === "way" ? onWay(p.index, p.part) : p.at === "after" ? middle(items.length - 1) : p.at === "on" ? middle(p.index) : middle(p.index) + (middle(p.index + 1) - middle(p.index)) * p.part;
       const next = { top: Math.round(top), height: Math.max(0, Math.round(y - top)), at: p.at };
       setS((old) => (old && old.top === next.top && old.height === next.height && old.at === next.at ? old : next));
     };

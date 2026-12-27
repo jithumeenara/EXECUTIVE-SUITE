@@ -3,66 +3,73 @@ import type { Due, Facts } from "@/lib/alert-due";
 import { prisma } from "@/lib/db";
 import type { Dictionary } from "@/i18n/dictionaries/en";
 import { lateNote, oddNote, oddTrip, type DayNote } from "@/lib/day-note";
-import { delaysOf, type Delay } from "@/lib/delay";
-import { isSitting } from "@/lib/kinds";
-import { dueAt } from "@/lib/programme-rules";
+import { delaysOf, lateMarks, type Delay } from "@/lib/delay";
+import { dueAt, endKnown } from "@/lib/programme-rules";
 import { istDateKey, istDayRange } from "@/lib/time";
-import { dayLine } from "@/server/day-ways";
+import { dayLine, firstWay } from "@/server/day-ways";
 import { tripView } from "@/server/trips";
 
 // Running late today: the rows for src/lib/delay.ts, for the schedule and for the alert.
 
 const LIVE = { status: { in: ["planned", "attended"] }, OR: [{ invitation: null }, { invitation: "accepted" }] };
 
+/** Twelve o'clock ends no journey: so long before and after now belongs to it too. */
+const NIGHT = 6 * 3_600_000;
+/** One that ends so shortly before the next: they go straight there. */
+const CLOSE = 3 * 3_600_000;
+const around = (now: Date) => [new Date(now.getTime() - NIGHT), new Date(now.getTime() + NIGHT)] as const;
+
 async function todays(now: Date) {
-  const { start, end } = istDayRange(istDateKey(now));
+  const day = istDayRange(istDateKey(now));
+  const [since, until] = around(now);
+  const [start, end] = [since < day.start ? since : day.start, until > day.end ? until : day.end];
   const rows = await prisma.programme.findMany({
-    where: { ...LIVE, startsAt: { gte: start, lt: end } },
-    select: { id: true, title: true, kind: true, startsAt: true, reachAt: true, endsAt: true, overAt: true, place: { select: { name: true } }, trip: { select: { departedAt: true, arrivedAt: true } } },
+    where: { AND: [LIVE, { startsAt: { lt: end }, OR: [{ startsAt: { gte: start } }, { endsAt: { gte: start } }, { overAt: { gte: start } }] }] },
+    select: { id: true, title: true, kind: true, startsAt: true, reachAt: true, endsAt: true, endSaid: true, overAt: true, place: { select: { name: true, latitude: true, longitude: true } }, trip: { select: { departedAt: true, arrivedAt: true } } },
     orderBy: { startsAt: "asc" },
   });
   // Nothing marked: nothing to work out.
-  if (!rows.some((r) => r.trip?.departedAt || r.trip?.arrivedAt || r.overAt)) return { rows, delays: new Map<string, Delay>() };
+  if (!rows.some((r) => r.trip?.departedAt || r.trip?.arrivedAt || r.overAt)) return { rows, stops: [], delays: new Map<string, Delay>() };
   const views = new Map(await Promise.all(rows.map(async (r) => [r.id, r.trip?.arrivedAt ? null : await tripView(r.id, now)] as const)));
-  const delays = delaysOf(
-    rows.map((r) => {
-      const due = dueAt(r);
-      return { id: r.id, due, startsAt: r.startsAt, endsAt: r.endsAt, fixedEnd: isSitting(r.kind), departedAt: r.trip?.departedAt ?? null, arrivedAt: r.trip?.arrivedAt ?? null, overAt: r.overAt, minutes: views.get(r.id)?.minutes ?? null, landing: views.get(r.id)?.legsReach ?? null };
-    }),
-  );
+  // The first one after twelve: from the programme just before it, not from where that day starts.
+  const minutesTo = async (r: (typeof rows)[number]) => {
+    const v = views.get(r.id);
+    if (!v || v.own || !v.first) return v?.minutes ?? null;
+    const near = dueAt(r).getTime() - CLOSE;
+    const before = rows.filter((x) => x.startsAt < r.startsAt && istDateKey(x.startsAt) !== istDateKey(r.startsAt) && (x.overAt ?? x.endsAt).getTime() > near).at(-1);
+    return before ? (await firstWay(before.place, r.place, dueAt(r), null)).minutes : v.minutes;
+  };
+  const minutes = new Map(await Promise.all(rows.map(async (r) => [r.id, await minutesTo(r)] as const)));
+  const stops = rows.map((r) => ({ id: r.id, due: dueAt(r), startsAt: r.startsAt, endsAt: r.endsAt, fixedEnd: endKnown(r), departedAt: r.trip?.departedAt ?? null, arrivedAt: r.trip?.arrivedAt ?? null, overAt: r.overAt, minutes: minutes.get(r.id) ?? null, landing: views.get(r.id)?.legsReach ?? null }));
+  return { rows, stops, delays: delaysOf(stops) };
+}
+
+/** By programme id: the programmes of today (and of the night around it) still ahead that will be reached late. Empty for another day. */
+export async function dayDelays(day: string, now: Date): Promise<Map<string, Delay>> {
+  if (![now, ...around(now)].some((d) => istDateKey(d) === day)) return new Map();
+  const { rows, delays } = await todays(now);
   // One that is over by the clock is not ahead any more.
   for (const r of rows) if (r.endsAt <= now) delays.delete(r.id);
-  return { rows, delays };
+  return delays;
 }
 
-/** By programme id: today's programmes still ahead that will be reached late. Empty for another day. */
-export async function dayDelays(day: string, now: Date): Promise<Map<string, Delay>> {
-  return day === istDateKey(now) ? (await todays(now)).delays : new Map();
-}
-
-/** One message for each mark that makes the day late (a new one when its first programme changes): the first programme it touches, and the next two. */
+/** One message for each mark that makes the day late (`lateMarks`): the first programme still ahead, and the next two. */
 export async function dueDelays(now: Date): Promise<Due[]> {
-  const { rows, delays } = await todays(now);
-  const byMark = new Map<string, typeof rows>();
-  for (const r of rows) {
-    const d = delays.get(r.id);
-    if (!d) continue;
-    const mark = `${d.cause.mark}:${d.cause.stopId}:${d.cause.at.toISOString().slice(0, 16)}`;
-    byMark.set(mark, [...(byMark.get(mark) ?? []), r]);
-  }
-  return [...byMark].map(([mark, list]): Due => {
-    const [first, ...then] = list;
+  const { rows, stops, delays } = await todays(now);
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  return lateMarks(stops, delays, now).map(({ key, ahead }): Due => {
+    const [first, ...then] = ahead.map((s) => byId.get(s.id)!);
     const d = delays.get(first.id)!;
-    const facts: Facts = { programmeId: first.id, title: first.title, private: first.kind === "private", place: first.place?.name ?? null, startsAt: dueAt(first).toISOString(), expected: d.expected.toISOString(), late: d.late, causePrivate: rows.some((r) => r.id === d.cause.stopId && r.kind === "private"), mark: d.cause.mark, markAt: d.cause.at.toISOString() };
+    const facts: Facts = { programmeId: first.id, title: first.title, private: first.kind === "private", place: first.place?.name ?? null, startsAt: dueAt(first).toISOString(), expected: d.expected.toISOString(), late: d.late, causePrivate: rows.some((r) => r.kind === "private" && (r.id === d.cause.stopId || r.overAt?.getTime() === d.cause.at.getTime())), mark: d.cause.mark, markAt: d.cause.at.toISOString() };
     for (const i of [0, 1]) {
       const n = then[i];
       facts[`then${i}`] = n ? n.title : null;
       facts[`thenPrivate${i}`] = n ? n.kind === "private" : null;
       facts[`thenLate${i}`] = n ? delays.get(n.id)!.late : null;
     }
-    // The first programme is part of the key: called off or moved, the message closes and the people of
-    // the next one get theirs, never the changed text.
-    return { key: `runningLate:${mark}:${first.id}`, kind: "runningLate", programmeId: first.id, facts, sendFrom: now, expiresAt: first.endsAt, fresh: now < d.expected };
+    // The first programme it touched is part of the key: called off or moved, the message closes and the
+    // people of the next one get theirs, never the changed text.
+    return { key, kind: "runningLate", programmeId: first.id, facts, sendFrom: now, expiresAt: first.endsAt, fresh: now < d.expected };
   });
 }
 

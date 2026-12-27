@@ -51,11 +51,11 @@ interface Row {
   placeId: string | null;
   place: { name: string; latitude: number | null; longitude: number | null } | null;
   /** The office's own km and minutes for the trip to it (they win over the estimate). */
-  trip?: { ownKm: number | null; ownMinutes: number | null; ownRoad: string | null; legs?: TimedLeg[] } | null;
+  trip?: { ownKm: number | null; ownMinutes: number | null; ownRoad: string | null; arrivedAt: Date | null; legs?: TimedLeg[] } | null;
 }
 
 const SPOT = { select: { name: true, latitude: true, longitude: true } } as const;
-const TRIP = { select: { ownKm: true, ownMinutes: true, ownRoad: true, legs: { select: LEG_ENDS } } } as const;
+const TRIP = { select: { ownKm: true, ownMinutes: true, ownRoad: true, arrivedAt: true, legs: { select: LEG_ENDS } } } as const;
 const DAY = 86_400_000;
 /** The last programme before a day, and the first one after it, are looked for within so many days: no road is longer. */
 const LOOK = 4 * DAY;
@@ -109,7 +109,8 @@ interface Part {
   legs: LooseLeg[];
 }
 function partOf(all: Row[], legs: LooseLeg[], start: Date, end: Date): Part {
-  const rows = all.filter((r) => r.startsAt < end && r.endsAt > start);
+  // One that began the evening before and went on past midnight is the last one of that day, not of this.
+  const rows = all.filter((r) => r.startsAt < end && r.startsAt >= start);
   const first = chain(rows)[0]?.r;
   const mine = legs.filter((l) => l.departsAt >= start && l.departsAt < end);
   if (!first) return { rows, last: null, between: [], legs: mine };
@@ -166,6 +167,7 @@ const planOf = (r: Row): PlanProgramme => ({
   expectedEnd: null,
   fixedEnd: r.overAt !== null || isSitting(r.kind),
   endSaid: r.endSaid && r.overAt === null,
+  there: !!r.trip?.arrivedAt,
   venueId: r.placeId,
   venueName: r.place?.name ?? null,
   status: planStatus(r.status),
@@ -208,6 +210,17 @@ async function partFor(db: Db, dateKey: string): Promise<Part> {
   return partOf(all, legs, start, end);
 }
 
+/**
+ * The first programme of a day is too far by car: is there a flight or train to it, on another programme or on
+ * none, since the day before? "secret": of a private one, so how they come is not said.
+ */
+export async function cameByTicket(db: Db, due: Date, to: Point): Promise<"open" | "secret" | null> {
+  const legs = (await legsBetween(db, new Date(istDayRange(istDateKey(due)).start.getTime() - DAY), due)).filter((l) => l.arrivesAt <= due);
+  const last = legs.reduce<LooseLeg | null>((m, l) => (!m || l.arrivesAt > m.arrivesAt ? l : m), null);
+  if (!last || !leadsThere(withRoads([last], null, to, await stationTimes(db), new Map()))) return null;
+  return last.secret ? "secret" : "open";
+}
+
 /** The day as it stands. */
 export async function dayAnalysis(db: Db, dateKey: string): Promise<DayAnalysis> {
   const part = await partFor(db, dateKey);
@@ -217,7 +230,7 @@ export async function dayAnalysis(db: Db, dateKey: string): Promise<DayAnalysis>
 /** The programme they come from on its own day (null: it is the first), for the road the typed km belong to. */
 export async function programmeBefore(db: Db, id: string, dateKey: string): Promise<{ id: string; placeId: string | null } | null> {
   const { start, end } = istDayRange(dateKey);
-  const before = chain(await rowsBetween(db, start, end)).find((x) => x.r.id === id)?.before;
+  const before = chain((await rowsBetween(db, start, end)).filter((r) => r.startsAt >= start)).find((x) => x.r.id === id)?.before;
   return before ? { id: before.id, placeId: before.placeId } : null;
 }
 
@@ -255,7 +268,7 @@ async function daysWith(db: Db, c: Candidate, others: readonly Candidate[] = [],
   ]);
   const placed = new Map(places.map((p) => [p.id, p]));
   const all = rows.filter((r) => !without.includes(r.id));
-  for (const [i, x] of mine.entries()) all.push({ id: i ? `${NEW}${i}` : x.id, title: x.title, kind: x.kind ?? "official", startsAt: x.startsAt, reachAt: x.reachAt, endsAt: x.endsAt, endSaid: x.endSaid ?? false, overAt: x.overAt ?? null, status: "planned", placeId: x.placeId, place: x.placeId ? (placed.get(x.placeId) ?? null) : null, trip: i ? null : trip });
+  for (const [i, x] of mine.entries()) all.push({ id: i ? `${NEW}${i}` : x.id, title: x.title, kind: x.kind ?? "official", startsAt: x.startsAt, reachAt: x.reachAt, endsAt: x.endsAt, endSaid: x.endSaid ?? false, overAt: x.overAt ?? null, status: "planned", placeId: x.placeId, place: x.placeId ? (placed.get(x.placeId) ?? null) : null, trip: i || !trip ? null : { ...trip, arrivedAt: null } });
   const shorter = said && all.find((r) => r.id === said.id);
   if (shorter) Object.assign(shorter, { endsAt: said.until, endSaid: true });
   const parts = [partOf(all, legs, start, end)];

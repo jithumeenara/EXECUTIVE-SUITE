@@ -335,6 +335,7 @@
     line-height: 1.45;
   }
   .tl-way.is-ride {
+    min-height: 44px;
     color: inherit;
     text-decoration: none;
   }

@@ -12,6 +12,14 @@ const ist = (offsetDays: number) =>
   new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(Date.now() + offsetDays * 86_400_000));
 const row = <T extends Record<string, unknown>>(sql: string, p: unknown[] = []) => query<T>(sql, p);
 
+// Left there, it would say "Delhi" in a month that phase9-where looks at.
+const clean = async () => {
+  await row(`DELETE FROM "trip_legs" WHERE "tripId" IN (SELECT t."id" FROM "trips" t JOIN "programmes" p ON p."id" = t."programmeId" WHERE p."title" LIKE 'E2E Delhi meeting %')`);
+  await row(`DELETE FROM "programmes" WHERE "title" LIKE 'E2E Delhi meeting %'`);
+};
+test.beforeAll(clean);
+test.afterAll(clean);
+
 test("a flight: added once, on the day, new time, vehicle there, marks, called off, removed", async ({ browser }) => {
   test.setTimeout(420_000);
   const page = await signedInPage(browser, "one");

@@ -195,6 +195,39 @@ test("live location: only of somebody travelling today, seen after sign-in only,
   clean();
 });
 
+test("live location over midnight: until the journey is over, not because they travel again next day", async () => {
+  test.setTimeout(240_000);
+  const places = async () => (await row(`SELECT 1 FROM "live_places"`)).length;
+  await row(`DELETE FROM "live_places"`);
+  // Days no other test uses. The evening one is over at 23:30; the next one is at 10 in the morning.
+  const add = async (n: string, from: string, to: string) => {
+    const p = String((await row(`INSERT INTO "programmes" ("id","title","startsAt","endsAt","updatedAt") VALUES (gen_random_uuid(), $1, $2::timestamp - interval '330 minutes', $3::timestamp - interval '330 minutes', now()) RETURNING "id"`, [`E2E T28 ${n} ${tag}`, from, to]))[0].id);
+    await row(`INSERT INTO "trips" ("id","programmeId","driverId","updatedAt") VALUES (gen_random_uuid(), $1::uuid, $2::uuid, now())`, [p, along]);
+    return p;
+  };
+  const evening = await add("evening", "2027-08-03 22:30", "2027-08-03 23:30");
+  const morning = await add("morning", "2027-08-04 10:00", "2027-08-04 11:00");
+  const share = () => row(`INSERT INTO "live_places" ("linkId","messageId","placeSealed","startedAt","seenAt","endsAt") SELECT "id", 77, 'x', '2027-08-03 17:00'::timestamp, '2027-08-03 17:00'::timestamp, '2027-08-04 17:00'::timestamp FROM "telegram_links" WHERE "personId" = $1::uuid`, [along]);
+  await share();
+  const at = async (utc: string) => {
+    work([{ do: "jobs", at: `${utc}Z` }]);
+    return places();
+  };
+  expect(await at("2027-08-03T18:29:00")).toBe(1); // 23:59
+  expect(await at("2027-08-03T18:45:00")).toBe(1); // 00:15, on the way home
+  expect(await at("2027-08-03T20:00:00")).toBe(1); // 01:30
+  expect(await at("2027-08-03T21:05:00")).toBe(0); // 02:35: over, although they travel again in the morning
+  // Left at 23:50 for the one in the morning: still on the way there.
+  await share();
+  await row(`UPDATE "trips" SET "departedAt" = '2027-08-03 18:20'::timestamp WHERE "programmeId" = $1::uuid`, [morning]);
+  expect(await at("2027-08-03T21:05:00")).toBe(1);
+  // Taken off it: gone.
+  await row(`UPDATE "trips" SET "driverId" = NULL WHERE "programmeId" = $1::uuid`, [morning]);
+  expect(await at("2027-08-03T21:06:00")).toBe(0);
+  await row(`DELETE FROM "programmes" WHERE "id" = ANY($1::uuid[])`, [[evening, morning]]);
+  await row(`UPDATE "alerts" SET "state" = 'closed', "answeredAt" = now() WHERE "state" = 'open' AND "sendFrom" > now() + interval '30 days'`);
+});
+
 test("clearing a chat: chosen on the person's page, only what is over, and only that chat", async ({ browser }) => {
   test.setTimeout(400_000);
   const page = await signedInPage(browser, "two");

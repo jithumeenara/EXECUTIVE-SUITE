@@ -43,6 +43,8 @@ export interface PlanProgramme {
   fixedEnd?: boolean;
   /** The office said until when they stay ("40 minutes are enough"). */
   endSaid?: boolean;
+  /** "Arrived" is marked: the way there is behind them. */
+  there?: boolean;
 }
 
 export interface PlanJourney {

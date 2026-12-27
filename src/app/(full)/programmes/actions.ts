@@ -14,6 +14,7 @@ import { ATTACHMENTS_PER_PROGRAMME } from "@/lib/attachment-rules";
 import { getDictionary, getLocale } from "@/i18n/server";
 import { isParliament } from "@/lib/where-region";
 import { assemblyPlace, parliamentPlace } from "@/server/parliament";
+import { marksFit } from "@/lib/trip-rules";
 import { attendIn } from "@/server/trip-marks";
 import { audit } from "@/server/audit";
 import { prepareUpload, removeStoredFile, storeFile, UploadRejected, type PreparedFile } from "@/server/files";
@@ -195,6 +196,10 @@ export async function saveProgramme(_: ActionState, form: FormData): Promise<Act
         // "Left from there" was said about the old time.
         const again = !!cur.overAt && cur.startsAt.getTime() !== v.startsAt.getTime();
         await tx.programme.update({ where: { id: cur.id }, data: { ...data, ...(again ? { overAt: null, overVia: null } : {}), version: { increment: 1 } } });
+        // So were "left" and "arrived", when it goes to another day.
+        const marked = await tx.trip.findUnique({ where: { programmeId: cur.id }, select: { id: true, departedAt: true, arrivedAt: true, legs: { select: { departsAt: true } } } });
+        const unmark = marked && (marked.departedAt || marked.arrivedAt) && !marksFit(marked, cur, v, marked.legs) ? marked : null;
+        if (unmark) await tx.trip.update({ where: { id: unmark.id }, data: { departedAt: null, departedById: null, departedByPersonId: null, departedVia: null, arrivedAt: null, arrivedById: null, arrivedByPersonId: null, arrivedVia: null, timesReason: null, timesReasonFor: null, updatedById: user.id, version: { increment: 1 } } });
         // On another day its flights and trains go to the programme that suits them, or stand on their own.
         if (istDateKey(cur.startsAt) !== v.date) await loosenLegs(tx, cur.id, { gone: false, now: new Date() });
         rowId = cur.id;
@@ -204,9 +209,9 @@ export async function saveProgramme(_: ActionState, form: FormData): Promise<Act
           entityType: "programme",
           entityId: cur.id,
           summary: `Programme changed: ${v.title} (${what.join(", ")})${anyway ? ", saved despite a clash" : ""}`,
-          before: { ...diff.before, ...(again ? { over: cur.overAt!.toISOString() } : {}) } as never,
+          before: { ...diff.before, ...(again ? { over: cur.overAt!.toISOString() } : {}), ...(unmark ? { left: unmark.departedAt?.toISOString() ?? null, arrived: unmark.arrivedAt?.toISOString() ?? null } : {}) } as never,
           // Never the number itself, only that it changed.
-          after: { ...diff.after, ...(placeMoved ? { position: "changed" } : {}), ...(phoneChanged ? { phone: "changed" } : {}), ...(descChanged ? { description: v.description ? "…" : null } : {}), ...(file.file ? { file: "added" } : {}) } as never,
+          after: { ...diff.after, ...(again ? { over: null } : {}), ...(unmark ? { left: null, arrived: null } : {}), ...(placeMoved ? { position: "changed" } : {}), ...(phoneChanged ? { phone: "changed" } : {}), ...(descChanged ? { description: v.description ? "…" : null } : {}), ...(file.file ? { file: "added" } : {}) } as never,
         });
         // Marked attended by its marks, and now at another time: that may no longer be so.
         await attendIn(tx, cur.id, new Date());

@@ -59,7 +59,14 @@ export interface DueLeg {
   moved: string | null;
   comesTo: EndBase | null;
   leavesFrom: EndBase | null;
+  /** When the offices were told about this very time (`officeKey`). */
+  told: ReadonlyMap<string, Date>;
 }
+/** The message for the person in charge of a home or office, once for each time of the ticket. */
+export const officeKey = (what: "coming" | "leaving", legId: string, baseId: string, when: Date) => `journey:${what}:${legId}:${baseId}:${minute(when)}`;
+
+/** For a way back: "left from there" is leaving for the station only when it was about time to. Leaving a sitting the evening before is not. */
+export const leftForStation = (overAt: Date | null, leave: Date, lead: number): boolean => overAt !== null && overAt.getTime() >= leave.getTime() - lead * MIN;
 
 /** Days before the arrival day that "nobody picks up yet" is said, and at what time. */
 const RIDE_ROUNDS = [
@@ -73,13 +80,15 @@ export function dueForLeg(l: DueLeg, now: Date, lead: number): Due[] {
   const say = (kind: "journey" | "journeyNow", what: string, key: string, sendFrom: Date, expiresAt: Date, more: Facts = {}, fresh = true) => {
     if (now >= sendFrom && now < expiresAt) out.push({ key: `${kind}:${what}:${l.id}:${key}`, kind, facts: { what, ...facts, ...more }, sendFrom, expiresAt, fresh });
   };
+  // Just changed: no new message yet, but one that waits stays. Closed, it would never come back.
+  const once = (kind: "journey" | "journeyNow", what: string, key: string, from: Date, expiresAt: Date, more: Facts = {}) => say(kind, what, key, from > now ? now : from, expiresAt, more, now >= from);
   const settled = new Date(l.updatedAt.getTime() + SETTLED);
   const near = (what: string, b: EndBase) => ({ baseId: b.id, base: b.name || null, what });
   if (l.cancelledAt) {
     // Called off while it was still being typed: nobody has heard of it.
     if (l.cancelledAt.getTime() - l.createdAt.getTime() < SETTLED) return out;
     const until = new Date(Math.min(l.departsAt.getTime(), l.cancelledAt.getTime() + 24 * 60 * MIN));
-    for (const b of new Map([l.comesTo, l.leavesFrom].flatMap((x) => (x ? [[x.id, x] as const] : []))).values()) say("journey", "off", b.id, settled, until, near("off", b));
+    for (const b of new Map([l.comesTo, l.leavesFrom].flatMap((x) => (x ? [[x.id, x] as const] : []))).values()) once("journey", "off", b.id, settled, until, near("off", b));
     return out;
   }
   if (l.landed) return out;
@@ -87,12 +96,13 @@ export function dueForLeg(l: DueLeg, now: Date, lead: number): Due[] {
   // The people of the offices at both ends, once for each time of the ticket.
   for (const [what, b, when] of [["coming", l.comesTo, l.arrivesAt], ["leaving", l.leavesFrom, l.departsAt]] as const) {
     if (!b) continue;
-    say("journey", what, `${b.id}:${minute(when)}`, settled, l.departsAt, near(what, b));
+    once("journey", what, `${b.id}:${minute(when)}`, settled, l.departsAt, near(what, b));
     // Once more the evening before, when it was told long ago.
     const eve = at(addDays(istDateKey(when), -1), EVENING);
-    if (settled.getTime() < eve.getTime() - 12 * 60 * MIN) say("journey", what, `${b.id}:${minute(when)}:eve`, eve, l.departsAt, near(what, b));
+    const told = l.told.get(officeKey(what, l.id, b.id, when));
+    say("journey", what, `${b.id}:${minute(when)}:eve`, eve, l.departsAt, near(what, b), !!told && told.getTime() < eve.getTime() - 12 * 60 * MIN && now >= settled);
   }
-  if (l.moved !== null) say("journey", "moved", `${minute(l.departsAt)}:${l.moved}`, settled, l.departsAt, { now: l.moved || null });
+  if (l.moved !== null) once("journey", "moved", `${minute(l.departsAt)}:${l.moved}`, settled, l.departsAt, { now: l.moved || null });
 
   const leaves = istDateKey(l.departsAt);
   if (l.mode === "flight") say("journey", "checkin", minute(l.departsAt), at(addDays(leaves, -1), "10:00"), new Date(l.departsAt.getTime() - 120 * MIN));
@@ -103,7 +113,7 @@ export function dueForLeg(l: DueLeg, now: Date, lead: number): Due[] {
     if (round) say("journey", "noRide", `${day}:${round.days}`, at(addDays(day, -round.days), round.time), l.arrivesAt, { asked: l.ride === "asked", ...(l.rideByOffice && l.comesTo ? near("noRide", l.comesTo) : {}) });
   }
 
-  if (l.newTime && l.departsAt.getTime() - now.getTime() < 48 * 60 * MIN) say("journeyNow", "newTime", `${minute(l.departsAt)}:${minute(l.arrivesAt)}`, new Date(l.updatedAt.getTime() + 2 * MIN), l.arrivesAt, { leaveBy: l.leaveBy?.toISOString() ?? null });
+  if (l.newTime && l.departsAt.getTime() - now.getTime() < 48 * 60 * MIN) once("journeyNow", "newTime", `${minute(l.departsAt)}:${minute(l.arrivesAt)}`, new Date(l.updatedAt.getTime() + 2 * MIN), l.arrivesAt, { leaveBy: l.leaveBy?.toISOString() ?? null });
   if (!l.boarded && !l.gone && !l.change) {
     const leave = l.leaveBy ?? l.beBy;
     if (!l.asked) say("journeyNow", "leave", minute(l.departsAt), new Date(leave.getTime() - lead * MIN), l.departsAt, { leaveBy: l.leaveBy?.toISOString() ?? null, beBy: l.beBy.toISOString() });
