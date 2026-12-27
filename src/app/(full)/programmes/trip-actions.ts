@@ -11,12 +11,12 @@ import { istDateKey } from "@/lib/time";
 import { checkTrip, roadKey, type TripStep } from "@/lib/trip-rules";
 import { askAgain, inApp } from "@/server/alert-settle";
 import { audit } from "@/server/audit";
-import { carryCrew } from "@/server/day-crew";
+import { carryCrew, writePeople } from "@/server/day-crew";
 import { guarded } from "@/server/guarded";
 import { placeRow, readPlace } from "@/server/places";
 import { programmeBefore } from "@/server/programme-plan";
 import { startOf } from "@/server/stays";
-import { attendIn, liveProgramme, lockedProgramme, markTripIn, setTimesIn, whenAsked } from "@/server/trip-marks";
+import { attendIn, liveProgramme, lockedProgramme, markTripIn, NO_BREAK, setTimesIn, whenAsked } from "@/server/trip-marks";
 
 // The travel of a programme (app-18, app-19): who drives, which vehicle, who goes along, the
 // office's own km and minutes, and "Left" / "Arrived". Every action: authorize, check, one
@@ -28,13 +28,13 @@ const str = (form: FormData, k: string) => {
   return typeof v === "string" ? v : "";
 };
 
-/** ശരി in the travel sheet. */
+/** The travel sheet: where the day starts, the office's own km and minutes. */
 export async function saveTrip(_: ActionState, form: FormData): Promise<ActionResult> {
   const result = await guarded(async () => {
     const user = await authorize();
     const id = str(form, "programmeId");
     if (!isUuid(id)) return refuse("invalid");
-    const c = checkTrip({ driver: str(form, "driver"), vehicle: str(form, "vehicle"), people: form.getAll("people").map(String), km: str(form, "km"), minutes: str(form, "minutes"), from: str(form, "from") });
+    const c = checkTrip({ km: str(form, "km"), minutes: str(form, "minutes"), from: str(form, "from") });
     if (!c.ok) return refuse(c.say, c.fields);
     const v = c.value;
     // Where the day starts, asked on its first programme (DECISIONS 35): where the night was spent,
@@ -55,26 +55,9 @@ export async function saveTrip(_: ActionState, form: FormData): Promise<ActionRe
       const p = await lockedProgramme(tx, id);
       if (!p) return refuse("gone");
       if (!liveProgramme(p)) return refuse("tripNotLive");
-      const trip = await tx.trip.findUnique({ where: { programmeId: id }, include: { people: { select: { personId: true } } } });
+      const trip = await tx.trip.findUnique({ where: { programmeId: id }, select: { id: true, version: true, ownKm: true, ownMinutes: true, fromPlaceId: true } });
       if (String(trip?.version ?? 0) !== str(form, "version")) return refuse("stale");
 
-      // Only people and vehicles that are in use, or already on this trip, may be chosen.
-      // Held until this is saved, so that nobody is deleted or switched off in between.
-      const chosen = [...v.people, ...(v.driverId ? [v.driverId] : [])].sort();
-      if (chosen.length) await tx.$queryRaw`SELECT 1 FROM "people" WHERE "id" = ANY(${chosen}::uuid[]) ORDER BY "id" FOR SHARE`;
-      const was = new Set(trip?.people.map((x) => x.personId) ?? []);
-      if (v.driverId) {
-        const d = await tx.person.findUnique({ where: { id: v.driverId }, select: { active: true, role: true, deletedAt: true } });
-        if (!d || d.deletedAt || (v.driverId !== trip?.driverId && (!d.active || d.role !== "driver"))) return refuse("tripChoiceGone");
-      }
-      if (v.vehicleId) {
-        const car = await tx.vehicle.findUnique({ where: { id: v.vehicleId }, select: { active: true } });
-        if (!car || (v.vehicleId !== trip?.vehicleId && !car.active)) return refuse("tripChoiceGone");
-      }
-      if (v.people.length) {
-        const found = await tx.person.findMany({ where: { id: { in: v.people } }, select: { id: true, active: true, deletedAt: true } });
-        if (found.length !== v.people.length || found.some((x) => x.deletedAt || (!x.active && !was.has(x.id)))) return refuse("tripChoiceGone");
-      }
       let fromPlaceId = trip?.fromPlaceId ?? null;
       if (start === "stay") fromPlaceId = null;
       else if (isUuid(start)) {
@@ -91,28 +74,55 @@ export async function saveTrip(_: ActionState, form: FormData): Promise<ActionRe
         const before = await programmeBefore(tx, id, day);
         ownRoad = roadKey(before?.id ?? null, before ? before.placeId : (fromPlaceId ?? (dayStart?.place.id || null)), p.placeId);
       }
-      const data = { driverId: v.driverId, vehicleId: v.vehicleId, ownKm: v.ownKm, ownMinutes: v.ownMinutes, ownRoad, fromPlaceId, updatedById: user.id };
-      const saved = trip
-        ? await tx.trip.update({ where: { id: trip.id }, data: { ...data, version: { increment: 1 } }, select: { id: true } })
-        : await tx.trip.create({ data: { ...data, programmeId: id, createdById: user.id }, select: { id: true } });
-      const gone = [...was].filter((x) => !v.people.includes(x));
-      if (gone.length) await tx.tripPerson.deleteMany({ where: { tripId: saved.id, personId: { in: gone } } });
-      const added = v.people.filter((x) => !was.has(x));
-      if (added.length) await tx.tripPerson.createMany({ data: added.map((personId) => ({ tripId: saved.id, personId })), skipDuplicates: true });
+      const data = { ownKm: v.ownKm, ownMinutes: v.ownMinutes, ownRoad, fromPlaceId, updatedById: user.id };
+      if (trip) await tx.trip.update({ where: { id: trip.id }, data: { ...data, version: { increment: 1 } } });
+      else await tx.trip.create({ data: { ...data, programmeId: id, createdById: user.id } });
 
       await audit(tx, actorOf(user), "app", {
         action: "trip.save",
         entityType: "programme",
         entityId: id,
         summary: `Travel of ${p.title} changed`,
-        before: trip ? { driverId: trip.driverId, vehicleId: trip.vehicleId, people: [...was], ownKm: trip.ownKm, ownMinutes: trip.ownMinutes, fromPlaceId: trip.fromPlaceId } : {},
-        after: { driverId: v.driverId, vehicleId: v.vehicleId, people: v.people, ownKm: v.ownKm, ownMinutes: v.ownMinutes, fromPlaceId },
+        before: trip ? { ownKm: trip.ownKm, ownMinutes: trip.ownMinutes, fromPlaceId: trip.fromPlaceId } : {},
+        after: { ownKm: v.ownKm, ownMinutes: v.ownMinutes, fromPlaceId },
       });
-      // The rest of the day follows, unless this is for one programme only.
-      const now = { driverId: v.driverId, vehicleId: v.vehicleId, people: v.people };
-      const before = { driverId: trip?.driverId ?? null, vehicleId: trip?.vehicleId ?? null, people: [...was] };
-      const rest = str(form, "only") === "1" ? 0 : await carryCrew(tx, user, p, before, now);
-      return { ok: true as const, say: rest ? ("tripSavedDay" as const) : ("tripSaved" as const) };
+      return { ok: true as const, say: "tripSaved" as const };
+    });
+  });
+  if (result.ok) revalidatePath("/", "layout");
+  return result;
+}
+
+/** Who goes along: here, and on the later programmes of the day unless it is for this one only. */
+export async function saveAlong(_: ActionState, form: FormData): Promise<ActionResult> {
+  const result = await guarded(async () => {
+    const user = await authorize();
+    const id = str(form, "programmeId");
+    if (!isUuid(id)) return refuse("invalid");
+    const c = checkTrip({ people: form.getAll("people").map(String) });
+    if (!c.ok) return refuse(c.say, c.fields);
+    const { people } = c.value;
+    // Who was ticked when the sheet was opened: somebody added meanwhile is never taken off unseen.
+    const shown = str(form, "was").split(",").filter(Boolean).sort().join();
+    return prisma.$transaction(async (tx) => {
+      const p = await lockedProgramme(tx, id);
+      if (!p) return refuse("gone");
+      if (!liveProgramme(p)) return refuse("tripNotLive");
+      const trip = await tx.trip.findUnique({ where: { programmeId: id }, select: { people: { select: { personId: true } } } });
+      const was = trip?.people.map((x) => x.personId) ?? [];
+      const same = (a: string[]) => [...a].sort().join();
+      if (same(was) === same(people)) return { ok: true as const, say: "alongSaved" as const };
+      if (same(was) !== shown) return refuse("stale");
+      // Only those in use, or already on this trip. Held until this is saved, so that nobody is deleted or switched off in between.
+      if (people.length) {
+        await tx.$queryRaw`SELECT 1 FROM "people" WHERE "id" = ANY(${[...people].sort()}::uuid[]) ORDER BY "id" FOR SHARE`;
+        const found = await tx.person.findMany({ where: { id: { in: people } }, select: { id: true, active: true, deletedAt: true } });
+        if (found.length !== people.length || found.some((x) => x.deletedAt || (!x.active && !was.includes(x.id)))) return refuse("tripChoiceGone");
+      }
+      await writePeople(tx, user.id, id, people);
+      await audit(tx, actorOf(user), "app", { action: "trip.along", entityType: "programme", entityId: id, summary: `Going along to ${p.title} changed`, before: { people: was }, after: { people } });
+      const rest = str(form, "only") === "1" ? 0 : await carryCrew(tx, user, p, was, people);
+      return { ok: true as const, say: rest ? ("tripSavedDay" as const) : ("alongSaved" as const) };
     });
   });
   if (result.ok) revalidatePath("/", "layout");
@@ -196,7 +206,7 @@ export async function undoTripMark(_: ActionState, form: FormData): Promise<Acti
       const data =
         what === "arrived"
           ? { arrivedAt: null, arrivedById: null, arrivedByPersonId: null, arrivedVia: null }
-          : { departedAt: null, departedById: null, departedByPersonId: null, departedVia: null };
+          : { departedAt: null, departedById: null, departedByPersonId: null, departedVia: null, ...NO_BREAK };
       await tx.trip.update({ where: { id: trip.id }, data: { ...data, updatedById: user.id, version: { increment: 1 } } });
       await askAgain(tx, p, what === "left" ? "leftYet" : "arrivedYet");
       await audit(tx, actorOf(user), "app", {

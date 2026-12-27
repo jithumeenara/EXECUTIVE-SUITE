@@ -569,3 +569,20 @@ These add to `REBUILD.md`. Where they differ, this file wins.
     go home or to the office first, and the line only says when they left from there), the two are at one place, or the way
     is too far by car. Nobody is then asked "ready to leave?". Corrected or taken back, the mark goes along; a "left"
     given for the next one itself is never changed (`leftForNext`, `src/server/trip-marks.ts`).
+105. **The usual car is there by itself (owner, 27 Dec 2026; UPDATE9, A).** One vehicle is "the usual car" (Settings, the
+    vehicle's page; the only one in use counts without the tick). It and its driver are on every way that is still ahead;
+    the people going along never are by themselves. Two small icons beside "the day starts from" change it for the day,
+    or until a date for the car; the same two on every programme, "from here on" or "only here". Another car in words and
+    "no car from us" are choices too. The choice is kept, the car is worked out from it again after every change
+    (`car_choices`, `src/lib/day-cars.ts`, `settleCars`). What has begun keeps its car. The day's line says
+    "from here: …" only where the driver or car is another one.
+106. **The car there (owner, 27 Dec 2026).** After any flight or train, also inside Kerala, the car arranged with the ticket
+    is in the plan until the way back; "only to the place" ends it at the first programme. The usual driver takes them to
+    the station and fetches them on the way home, so a way home asks for no car. While no home is marked as the usual
+    start, the first home or office on the map counts as home; with none on the map, "away" ends with the day they arrive.
+    A flight home with no programme after it is seen on the ticket only; no driver is told by the app.
+107. **Breaks (owner, 27 Dec 2026; UPDATE9, B).** A small cup on the way: meal, tea or rest, 15 to 60 minutes or another
+    number, a place if wanted. A planned one only makes the time to leave earlier and says how many minutes are missing;
+    it never makes a clash or anybody late. One really taken, said with the same cup after "left" or on Telegram
+    ("Break" under "left", then the minutes), moves "arrived?" and counts for "running late". "Take back" takes only
+    the last one; those taken before it stay counted. Less than 30 free minutes between 12:30 and 2:30 is one quiet line on the day's page.

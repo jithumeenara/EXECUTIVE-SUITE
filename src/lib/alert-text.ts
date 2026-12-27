@@ -13,6 +13,7 @@ import { readWayFacts } from "./on-the-way";
 import { rupees } from "./fund-sums";
 import type { Honorific } from "./term";
 import { b, esc } from "./tg-html";
+import { BREAK_LENGTHS } from "./trip-break";
 import { istDateKey, istHour, toInputDateTime } from "./time";
 import { timeOn } from "./when-words";
 
@@ -226,7 +227,7 @@ export type Button = { text: string; callback_data: string } | { text: string; u
 /** "a:<delivery id without dashes>:<code>"; 36 bytes and the code. */
 export const buttonData = (deliveryId: string, code: string) => `a:${deliveryId.replaceAll("-", "")}:${code}`;
 
-export type Pressed = { type: "answer"; answer: AlertAnswer } | { type: "other" } | { type: "clock" } | { type: "stages" } | { type: "stage"; id8: string } | { type: "visit"; id8: string; at: string | null } | { type: "back" } | { type: "view" };
+export type Pressed = { type: "answer"; answer: AlertAnswer } | { type: "other" } | { type: "clock" } | { type: "stages" } | { type: "stage"; id8: string } | { type: "visit"; id8: string; at: string | null } | { type: "back" } | { type: "view" } | { type: "break"; /** null: which one? 0: taken back. */ minutes: number | null } | { type: "onWay" };
 
 /** Reads a button; null for anything that is not one of ours. */
 export function readButton(data: unknown): { deliveryId: string; pressed: Pressed } | null {
@@ -242,7 +243,10 @@ export function readButton(data: unknown): { deliveryId: string; pressed: Presse
   if (code === "Y" && value && /^[0-9a-f]{8}([01]\d|2[0-3])[0-5]\d$/.test(value)) return { deliveryId, pressed: { type: "visit", id8: value.slice(0, 8), at: `${value.slice(8, 10)}:${value.slice(10)}` } };
   // Tapped late and asked when it was: on time (that time), or now.
   if ((code === "E" || code === "G") && value && /^([01]\d|2[0-3])[0-5]\d$/.test(value)) return answer({ type: code === "E" ? "left" : "arrived", at: { clock: `${value.slice(0, 2)}:${value.slice(2)}` } });
+  // A break on the way, on the message that says they have left.
+  if (code === "Q" && (!value || /^(0|\d{2,3})$/.test(value))) return { deliveryId, pressed: { type: "break", minutes: value ? Number(value) : null } };
   if (value) return null;
+  if (code === "Z") return { deliveryId, pressed: { type: "onWay" } };
   if (code === "W") return answer({ type: "left", at: "now" });
   if (code === "X") return answer({ type: "arrived", at: "now" });
   if (code === "L") return answer({ type: "left" });
@@ -274,8 +278,22 @@ export const journeyPath = (f: Facts) => (f.legId ? `/tickets/${String(f.legId)}
 export const journeyLink = (f: Facts) => (!f.legId ? "add" : f.what === "noRide" ? "ride" : f.what === "rideSent" ? "look" : "ticket") as "add" | "ride" | "look" | "ticket";
 export const noLabel = (f: Facts, w: AlertWords) => (f.what === "weekend" ? w.journey.stay : f.what === "moved" ? w.journey.right : w.journey.notNeeded);
 
-/** After "left": the same message lets them say when they are there, also before the time. */
-export const arrivedButton = (deliveryId: string, locale: Locale): Button[][] => [[{ text: alertWords(locale).buttons.arrived, callback_data: buttonData(deliveryId, "R") }]];
+/** After "left": the same message lets them say when they are there, also before the time, and that they stop for a
+ * break. `pause`: one was said (its minutes, or 0 for none yet); null where none can be taken. */
+export function onWayButtons(deliveryId: string, pause: number | null, locale: Locale): Button[][] {
+  const w = alertWords(locale).buttons;
+  const n = (v: number) => minutesWords(v, alertWords(locale));
+  return [
+    [{ text: w.arrived, callback_data: buttonData(deliveryId, "R") }],
+    ...(pause === null ? [] : [[pause ? { text: fmt(w.pauseBack, { n: n(pause) }), callback_data: buttonData(deliveryId, "Q0") } : { text: w.pause, callback_data: buttonData(deliveryId, "Q") }]]),
+  ];
+}
+/** For how long do they stop? */
+export function breakButtons(deliveryId: string, locale: Locale): Button[][] {
+  const w = alertWords(locale);
+  const b = BREAK_LENGTHS.map((v): Button => ({ text: minutesWords(v, w), callback_data: buttonData(deliveryId, `Q${v}`) }));
+  return [b.slice(0, 2), b.slice(2), [{ text: `← ${w.buttons.back}`, callback_data: buttonData(deliveryId, "Z") }]];
+}
 
 /** Tapped late: on time, now, or a time of one's own. `typeAt`: the message whose question about the time may be answered. */
 export function whenButtons(deliveryId: string, step: "left" | "arrived", onTime: string | null, typeAt: string | null, locale: Locale): Button[][] {

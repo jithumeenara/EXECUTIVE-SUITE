@@ -39,7 +39,11 @@ import { markProgramme } from "@/app/(full)/programmes/actions";
 import { alertCards } from "@/server/alert-cards";
 import { dashboardFigures } from "@/server/dashboard";
 import { homeViewOf } from "@/server/home-view";
+import { AlongTool, CarTool } from "@/components/car-tools";
+import { carChanges } from "@/lib/car-words";
+import { carSheet } from "@/server/car-choices";
 import { crewOfDay } from "@/server/day-crew";
+import { alongSheet } from "@/server/trips";
 import { placesNow } from "@/server/live-places";
 import { legsOfDay, rideNow } from "@/server/journeys";
 import { getMember } from "@/server/member";
@@ -196,7 +200,7 @@ async function nextCard({ t, locale, list, today, now }: { t: Dictionary; locale
   const [full, day, trip] = await Promise.all([programmeFull(next.id, now), dayAnalysis(prisma, today), tripView(next.id, now)]);
   const leave = trip?.leaveBy ?? null;
   // When to leave (or when they left) and who drives, on the day itself.
-  const travel = trip && next.date === today ? [trip.departedAt ? fmt(t.trip.leftAt, { time: clock(formatTime(trip.departedAt)) }) : leave ? fmt(t.trip.leaveAt, { time: timeOn(leave, today) }) : trip.far ? t.trip.far : null, !trip.departedAt && trip.km ? fmt(t.trip.kmOnly, { km: trip.km }) : null, trip.driver?.name].filter(Boolean).join(" · ") : "";
+  const travel = trip && next.date === today ? [trip.departedAt ? fmt(t.trip.leftAt, { time: clock(formatTime(trip.departedAt)) }) : leave ? fmt(t.trip.leaveAt, { time: timeOn(leave, today) }) : trip.far ? t.trip.far : null, !trip.departedAt && trip.km ? fmt(t.trip.kmOnly, { km: trip.km }) : null, trip.car.driver].filter(Boolean).join(" · ") : "";
   const startsAt = day.programmes.find((p) => p.id === next.id)?.start ?? now;
   const left = Math.max(1, Math.round((startsAt.getTime() - now.getTime()) / 60000));
   const directions = full ? placeHref(full) : null;
@@ -261,14 +265,22 @@ async function Day({ t, locale, list, tomorrow, today, now }: { t: Dictionary; l
   const clock = (hhmm: string) => clockWords(hhmm);
   const [card, { ways, clashes, notes }, crew, legs, places] = await Promise.all([nextCard({ t, locale, list, today, now }), dayLineNow(today, now, t), crewOfDay(today, now), legsOfDay(today, now), placesNow(now)]);
   const along = crew ? [crew.people.join(", "), crew.drivers.length ? fmt(t.today.alongDriver, { names: crew.drivers.join(", ") }) : "", crew.vehicles.join(", ")].filter(Boolean).join(" · ") : "";
+  const changes = carChanges(t, crew?.cars ?? []);
+  const [car, people] = crew && !crew.over ? await Promise.all([carSheet({ day: today }, now), alongSheet(crew.programmeId, today)]) : [null, null];
+  const tools = car && people ? <><CarTool data={car} /><AlongTool data={people} /></> : null;
   const first = tomorrow.find((p) => p.stored === "planned") ?? tomorrow[0];
   return (
     <>
       {card}
       {crew && (along || !crew.over) ? (
-        <ListBox spaced className="mt-[14px]">
-          <ListRow href={`/programmes/${crew.programmeId}?tab=travel`} icon="people" tone="blue" title={t.today.along} note={along || t.today.alongNone} />
-        </ListBox>
+        <div className="stay-row is-crew">
+          <IconTile name="people" tone="blue" />
+          <span>
+            <small>{t.today.along}</small>
+            <b>{along || t.today.alongNone}</b>
+          </span>
+          {tools}
+        </div>
       ) : null}
       {places.length ? (
         <ListBox spaced>
@@ -295,7 +307,7 @@ async function Day({ t, locale, list, tomorrow, today, now }: { t: Dictionary; l
             const p = x.card;
             return (
             <Fragment key={p.id}>
-            {p.stored === "planned" && (p.status === "next" || p.status === "now") ? <WayLine t={t} way={ways.get(p.id)} to={p.id} day={today} card={p} clash={clashWords(t, locale, clashes.get(p.id), list)} /> : null}
+            {p.stored === "planned" && (p.status === "next" || p.status === "now") ? <WayLine t={t} way={ways.get(p.id)} to={p.id} day={today} card={p} car={changes.get(p.id)} tool clash={clashWords(t, locale, clashes.get(p.id), list)} /> : null}
             <TimelineItem
               href={`/programmes/${p.id}`}
               status={p.status}

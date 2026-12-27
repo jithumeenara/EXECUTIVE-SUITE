@@ -172,6 +172,8 @@ export interface DueTrip {
   arrived?: boolean;
   /** The way there in minutes, as far as it is known. */
   minutes?: number | null;
+  /** Minutes of a break really taken on the way. */
+  taken?: number | null;
   /** When the last flight or train there arrives. */
   landing?: Date | null;
   /** The question that is open now: "arrived?", or "left?" again at a later time. */
@@ -193,7 +195,7 @@ const USUAL_WAY = 15;
 /** When "arrived?" is asked: at the time to be there, or later when they cannot be there before. */
 export function arriveAsk(t: DueTrip): Date {
   const due = t.reachAt ?? t.startsAt;
-  const way = (t.minutes ?? (t.departedAt ? 0 : USUAL_WAY)) * MIN;
+  const way = ((t.minutes ?? (t.departedAt ? 0 : USUAL_WAY)) + (t.taken ?? 0)) * MIN;
   const from = t.departedAt ? t.departedAt.getTime() + way : t.open?.leftAgain ? t.open.leftAgain.getTime() + way : 0;
   return new Date(Math.max(due.getTime(), from, t.landing?.getTime() ?? 0));
 }

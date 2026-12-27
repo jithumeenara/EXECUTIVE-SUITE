@@ -166,7 +166,7 @@ export function DeletePerson({ id, name, version, login }: { id: string; name: s
   );
 }
 
-export function VehicleForm({ vehicle, drivers }: { vehicle?: { id: string; name: string; number: string; driver: string; version: number }; drivers: { id: string; name: string }[] }) {
+export function VehicleForm({ vehicle, usual, drivers }: { vehicle?: { id: string; name: string; number: string; driver: string; version: number }; /** It is there by itself every day. */ usual: boolean; drivers: { id: string; name: string }[] }) {
   const t = useT();
   const w = t.people;
   return (
@@ -193,6 +193,13 @@ export function VehicleForm({ vehicle, drivers }: { vehicle?: { id: string; name
           ))}
         </select>
       </Field>
+      <label className="fs-check">
+        <input type="checkbox" name="usual" value="1" defaultChecked={usual} />
+        <span>
+          {t.car.usualOne}
+          <small>{t.car.usualHint}</small>
+        </span>
+      </label>
       {vehicle ? null : <p className="note">{w.papersNext}</p>}
     </ActionForm>
   );

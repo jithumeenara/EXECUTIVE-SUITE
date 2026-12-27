@@ -7,7 +7,7 @@ import { z } from "zod";
 import { done, refuse, type ActionResult, type ActionState } from "@/lib/action-result";
 import { actorOf, authorize } from "@/lib/authz";
 import { prisma } from "@/lib/db";
-import { guarded } from "@/server/guarded";
+import { guarded, guardedCars } from "@/server/guarded";
 import { addPersonLogin, deletePerson, savePerson, saveVehicle, switchPerson, switchVehicle } from "@/server/people";
 import { dropLink } from "@/server/telegram/links";
 import { removePaper, savePaper } from "@/server/vehicle-papers";
@@ -23,7 +23,7 @@ const str = (f: FormData, k: string) => {
 const loginOf = (f: FormData) => ({ username: str(f, "username"), password: f.get("password"), label: str(f, "label"), until: str(f, "loginUntil") });
 
 export async function submitPerson(_: ActionState, form: FormData): Promise<ActionResult> {
-  const r = await guarded(async () => {
+  const r = await guardedCars(async () => {
     const user = await authorize();
     const id = str(form, "id");
     const base = str(form, "base");
@@ -72,7 +72,7 @@ export async function addLoginTo(_: ActionState, form: FormData): Promise<Action
 
 /** Deletes a person (somebody with a login: only the Global Admin, checked in deletePerson). */
 export async function removePerson(_: ActionState, form: FormData): Promise<ActionResult> {
-  const r = await guarded(async () => {
+  const r = await guardedCars(async () => {
     const user = await authorize();
     const id = Uuid.safeParse(form.get("id"));
     if (!id.success) return refuse("invalid");
@@ -86,12 +86,12 @@ export async function removePerson(_: ActionState, form: FormData): Promise<Acti
 
 export async function submitVehicle(_: ActionState, form: FormData): Promise<ActionResult> {
   let added: string | undefined;
-  const r = await guarded(async () => {
+  const r = await guardedCars(async () => {
     const user = await authorize();
     const id = str(form, "id");
     const driver = str(form, "driver");
     if ((id && !Uuid.safeParse(id).success) || (driver && !Uuid.safeParse(driver).success)) return refuse("invalid");
-    const { id: made, ...r } = await saveVehicle(user, { id: id || undefined, name: str(form, "name"), number: str(form, "number"), driver, version: str(form, "version") });
+    const { id: made, ...r } = await saveVehicle(user, { id: id || undefined, name: str(form, "name"), number: str(form, "number"), driver, usual: str(form, "usual"), version: str(form, "version") });
     added = made;
     if (r.ok) revalidatePath("/", "layout");
     return r;
@@ -124,7 +124,7 @@ export async function dropPaper(_: ActionState, form: FormData): Promise<ActionR
 }
 
 export async function togglePerson(_: ActionState, form: FormData): Promise<ActionResult> {
-  return guarded(async () => {
+  return guardedCars(async () => {
     const user = await authorize();
     const id = Uuid.safeParse(form.get("id"));
     const on = form.get("on");
@@ -136,7 +136,7 @@ export async function togglePerson(_: ActionState, form: FormData): Promise<Acti
 }
 
 export async function toggleVehicle(_: ActionState, form: FormData): Promise<ActionResult> {
-  return guarded(async () => {
+  return guardedCars(async () => {
     const user = await authorize();
     const id = Uuid.safeParse(form.get("id"));
     const on = form.get("on");

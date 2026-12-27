@@ -25,6 +25,12 @@ import { legsOfDay } from "@/server/journeys";
 import { cardsOfDay } from "@/server/programmes";
 import { WhereSlot } from "@/components/where-slot";
 import { getMember } from "@/server/member";
+import { AlongTool, CarTool } from "@/components/car-tools";
+import { carChanges } from "@/lib/car-words";
+import { carSheet } from "@/server/car-choices";
+import { crewOfDay } from "@/server/day-crew";
+import { noLunch } from "@/server/lunch";
+import { alongSheet } from "@/server/trips";
 import { StayRow } from "@/components/stay-row";
 import { nightBefore } from "@/lib/stay-rules";
 import { stayOf, stayProps } from "@/server/stays";
@@ -46,6 +52,11 @@ export default signedIn(async function DayPage({ params }: PageProps<"/calendar/
   const w = t.calendar;
   const today = todayKey();
   const [{ ways, clashes, notes }, startStay, stay, cards, states, member, way, legs] = await Promise.all([getDictionary().then((d) => dayLineNow(date, new Date(), d)), stayOf(nightBefore(date)), stayOf(date), cardsOfDay(date, new Date()), dayStates(date, date), getMember(), date >= today ? orNone(visitedOn(prisma, date).then((v) => worksOfDay(date, undefined, v))) : null, legsOfDay(date, new Date())]);
+  const now = new Date();
+  const ahead = date >= today;
+  const [car, crew, hungry] = await Promise.all([ahead ? carSheet({ day: date }, now) : null, crewOfDay(date, now), noLunch(date, ways, now)]);
+  const along = ahead && crew && !crew.over ? await alongSheet(crew.programmeId, date) : null;
+  const changes = carChanges(t, crew?.cars ?? []);
   const state = states.get(date);
   const house = member ? houseOf(member.post) : null;
   const session = date >= today ? (await sessionViews(prisma, house)).find((s) => s.days.some((d) => d.date === date)) : undefined;
@@ -86,7 +97,8 @@ export default signedIn(async function DayPage({ params }: PageProps<"/calendar/
         {state?.parliament ? <ParliamentMark date={date} /> : house && !state?.spots.includes(house === "assembly" ? "ASM" : "PARL") ? <SittingAdd house={house} date={date} /> : null}
         {session && house ? <SessionEdit key={session.digest} house={house} days={session.days} digest={session.digest} /> : null}
         {inDelhi(state) ? <DelhiContact /> : null}
-        {startStay ? <StayRow key={`s${startStay.night}${startStay.version}`} stay={stayProps(startStay)} as="start" /> : null}
+        {startStay ? <StayRow key={`s${startStay.night}${startStay.version}`} stay={stayProps(startStay)} as="start" tools={car ? <><CarTool data={car} />{along ? <AlongTool data={along} /> : null}</> : null} /> : null}
+        {hungry ? <p className="note day-lunch"><Icon name="cup" />{t.pause.noLunch}</p> : null}
         {cards.length === 0 && legs.length === 0 ? (
           <div className="empty">{w.noDay}</div>
         ) : (
@@ -96,7 +108,7 @@ export default signedIn(async function DayPage({ params }: PageProps<"/calendar/
               const c = x.card;
               return (
               <Fragment key={c.id}>
-              {c.stored === "planned" && (c.status === "next" || c.status === "now") ? <WayLine t={t} way={ways.get(c.id)} to={c.id} day={date} card={c} clash={clashWords(t, locale, clashes.get(c.id), cards)} /> : null}
+              {c.stored === "planned" && (c.status === "next" || c.status === "now") ? <WayLine t={t} way={ways.get(c.id)} to={c.id} day={date} card={c} car={changes.get(c.id)} tool={ahead} clash={clashWords(t, locale, clashes.get(c.id), cards)} /> : null}
               <TimelineItem
                 href={`/programmes/${c.id}`}
                 status={c.status}

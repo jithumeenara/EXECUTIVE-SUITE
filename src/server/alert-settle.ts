@@ -1,6 +1,7 @@
 import "server-only";
 import type { Prisma } from "@/generated/prisma/client";
 import type { CurrentUser } from "@/lib/current-user";
+import { ANSWER_FOR_MS } from "@/lib/alert-due";
 import { arrivedYetKey, leftYetKey, nextRound, overYetKey, type SentKind } from "@/lib/alerts";
 import { landedYetKey } from "@/lib/journey-due";
 import { dueAt } from "@/lib/programme-rules";
@@ -54,6 +55,27 @@ export async function askAgain(tx: Tx, p: { id: string; startsAt: Date; reachAt:
   const key = kind === "leftYet" ? leftYetKey(p.id, dueAt(p)) : kind === "arrivedYet" ? arrivedYetKey(p.id, dueAt(p)) : overYetKey(p.id, p.startsAt);
   const last = await tx.alert.findFirst({ where: { programmeId: p.id, kind, key: { startsWith: key } }, orderBy: [{ createdAt: "desc" }, { id: "desc" }] });
   await again(tx, last, now);
+}
+
+/**
+ * A break on the way, said or taken back: "arrived?" is asked at `at` now. Nobody has seen it yet: its time
+ * moves. Somebody has: it is settled ("so much longer") and asked again then. The caller holds the lock on the programme.
+ */
+export async function putOffArrived(tx: Tx, p: { id: string; startsAt: Date; reachAt: Date | null; endsAt: Date }, at: Date, d: Doer, minutes: number, now: Date) {
+  const a = await tx.alert.findFirst({ where: { programmeId: p.id, kind: "arrivedYet", state: "open", key: { startsWith: arrivedYetKey(p.id, dueAt(p)) } }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], include: { deliveries: { select: { sentAt: true, pushedAt: true, claimedAt: true } } } });
+  if (!a) return;
+  const facts = a.facts as Prisma.JsonObject;
+  // "Fifteen minutes more" said before keeps its later time.
+  const sendFrom = facts.waited && a.sendFrom > at ? a.sendFrom : at;
+  const expiresAt = new Date(Math.max(sendFrom.getTime(), p.endsAt.getTime()) + ANSWER_FOR_MS);
+  // The worker may take one to send just now: that one stays, and counts as seen.
+  if (!a.deliveries.some((x) => x.sentAt || x.pushedAt || x.claimedAt) && (await tx.alertDelivery.deleteMany({ where: { alertId: a.id, sentAt: null, pushedAt: null, claimedAt: null } })).count === a.deliveries.length) {
+    await tx.alert.update({ where: { id: a.id }, data: { sendFrom, expiresAt } });
+    return;
+  }
+  if (sendFrom <= now) return;
+  await settleAlerts(tx, { programmeId: p.id }, ["arrivedYet"], d, { type: "later", value: minutes });
+  await tx.alert.createMany({ data: [{ key: nextRound(a.key), kind: a.kind, programmeId: p.id, facts: { ...facts, onTime: sendFrom <= dueAt(p) && facts.onTime } as Prisma.InputJsonObject, sendFrom, expiresAt }], skipDuplicates: true });
 }
 
 /** The same for "landed?" of one flight or train. */

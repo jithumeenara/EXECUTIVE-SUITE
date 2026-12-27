@@ -5,7 +5,7 @@ import { clockWords, fmt } from "@/i18n/format";
 import type { Locale } from "@/i18n/locale";
 import { QUICK, isSentKind, leftYetKey, mayAnswer, truthOf, type AlertAnswer } from "@/lib/alerts";
 import { dueAt } from "@/lib/programme-rules";
-import { alertButtons, alertText, answeredLine, calledAs, readButton, stageButtons, thanksLine, timeWords, visitAsk, whenButtons, type Reader } from "@/lib/alert-text";
+import { alertButtons, alertText, answeredLine, breakButtons, calledAs, minutesWords, onWayButtons, readButton, stageButtons, thanksLine, timeWords, visitAsk, whenButtons, type Reader } from "@/lib/alert-text";
 import { dayText, monthText, readAsked } from "@/lib/day-sheet";
 import { readWayFacts } from "@/lib/on-the-way";
 import { isRole } from "@/lib/roles";
@@ -17,6 +17,8 @@ import { readSnooze } from "@/lib/snooze-text";
 import { stagesAhead } from "@/lib/stage-list";
 import { esc } from "@/lib/tg-html";
 import { istDateKey } from "@/lib/time";
+import { BREAK_LENGTHS } from "@/lib/trip-break";
+import { onTheRoad, roadTo, sayBreakIn } from "@/server/breaks";
 import type { Doer } from "@/server/alert-settle";
 import { endPlace, keepPlace } from "@/server/live-places";
 import { appUrl, showAnswers } from "@/server/alert-send";
@@ -311,6 +313,29 @@ async function tapped(q: Tap, owner: Owner, chatId: string, locale: Locale, toke
     if (r.ok) await telegramCall("editMessageReplyMarkup", { chat_id: chatId, message_id: q.message.message_id, reply_markup: { inline_keyboard: [] } }, { token }).catch(() => undefined);
     return r.ok ? (r.already ? w.settled : esc(fmt(w.thanks.arrived, { time: typeof given === "object" ? clockWords(given.clock) : timeWords(now) }))) : w.tooLate;
   }
+  // A break on the way, on the same message.
+  if (kind === "leftYet" && d.alert.state === "answered" && (b.pressed.type === "break" || b.pressed.type === "onWay")) {
+    const p = await prisma.programme.findUnique({ where: { id: d.alert.programmeId! }, select: { id: true, startsAt: true, reachAt: true } });
+    if (!p || truthOf(d.alert.key) !== leftYetKey(p.id, dueAt(p))) return w.settled;
+    const show = (rows: unknown) => telegramCall("editMessageReplyMarkup", { chat_id: chatId, message_id: q.message.message_id, reply_markup: { inline_keyboard: rows } }, { token }).catch(() => undefined);
+    const minutes = b.pressed.type === "break" ? b.pressed.minutes : 0;
+    const now = new Date();
+    if (minutes === null && (await onTheRoad(p.id, now))?.pause === 0) {
+      await show(breakButtons(d.id, locale));
+      return w.breakAsk;
+    }
+    let said: string | null = null;
+    if (b.pressed.type === "break" && minutes !== null) {
+      if (minutes && !BREAK_LENGTHS.some((n) => n === minutes)) return w.notYours;
+      const { road } = await roadTo(p.id);
+      const r = await prisma.$transaction((tx) => sayBreakIn(tx, doerOf(owner), p.id, minutes || null, road, now));
+      said = !r.ok ? w.tooLate : r.already ? w.settled : minutes ? fmt(w.breakOn, { n: minutesWords(minutes, w) }) : w.breakBack;
+    }
+    // What is true now, also when somebody else said it.
+    const on = await onTheRoad(p.id, now);
+    await show(on ? onWayButtons(d.id, on.pause, locale) : []);
+    return said ?? (on ? null : w.settled);
+  }
   if (d.alert.state !== "open") {
     await showAnswers(token, d.alertId);
     return d.alert.state === "answered" ? answeredLine(await answeredOf(d.alert), locale) : w.settled;
@@ -372,6 +397,9 @@ async function tapped(q: Tap, owner: Owner, chatId: string, locale: Locale, toke
       answer = { type: "moved", stageId: found[0].id };
       break;
     }
+    case "break":
+    case "onWay":
+      return w.settled;
     case "answer":
       answer = b.pressed.answer;
   }

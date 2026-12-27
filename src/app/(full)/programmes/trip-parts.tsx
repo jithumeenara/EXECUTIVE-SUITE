@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { startTransition, useActionState, useState, type FormEvent } from "react";
 import type { ActionState } from "@/lib/action-result";
 import { Icon } from "@/components/ui/icons";
@@ -11,14 +10,7 @@ import { MarkButton } from "@/components/when-ask";
 import { useT } from "@/i18n/client";
 import { fmt } from "@/i18n/format";
 import type { BaseKind } from "@/lib/stay-rules";
-import type { PersonRole } from "@/lib/trip-rules";
 import { markTrip, saveTrip, saveTripTimes, undoTripMark } from "./trip-actions";
-
-interface Person {
-  id: string;
-  name: string;
-  role: PersonRole;
-}
 
 /** "stay", "other", or the id of a home or office. */
 type Start = string;
@@ -27,9 +19,6 @@ export interface TripCardProps {
   programmeId: string;
   version: number;
   first: boolean;
-  driverId: string | null;
-  vehicleId: string | null;
-  people: string[];
   ownKm: number | null;
   ownMinutes: number | null;
   fromPlace: string | null;
@@ -40,15 +29,12 @@ export interface TripCardProps {
   /** The answer saved now to "where does the day start". */
   start: Start;
   bases: { id: string; kind: BaseKind; label: string }[];
-  /** How many programmes later that day follow a change here. */
-  later: number;
   /** The card's two lines, worded on the server. */
   head: string;
   sub: string;
-  choices: { drivers: Person[]; vehicles: { id: string; name: string; driverId: string | null }[]; people: Person[] };
 }
 
-/** The driver + vehicle card with "മാറ്റുക", and the one sheet for all of it (app-19). */
+/** How far it is and from where, and the sheet to change it. */
 export function TripCard(props: TripCardProps) {
   const t = useT();
   const w = t.trip;
@@ -59,17 +45,10 @@ export function TripCard(props: TripCardProps) {
     if (r.ok) setOpen(false);
     return r;
   }, null);
-  const [driver, setDriver] = useState(props.driverId ?? "");
-  const [vehicle, setVehicle] = useState(props.vehicleId ?? "");
-  const [along, setAlong] = useState<string[]>(props.people);
   const [start, setStart] = useState<Start>(props.start);
-  const empty = props.choices.drivers.length === 0 && props.choices.vehicles.length === 0 && props.choices.people.length === 0;
 
   // Open again with what is saved now, not with what was ticked last time.
   const show = () => {
-    setDriver(props.driverId ?? "");
-    setVehicle(props.vehicleId ?? "");
-    setAlong(props.people);
     setStart(props.start);
     setOpen(true);
   };
@@ -79,12 +58,6 @@ export function TripCard(props: TripCardProps) {
     const data = new FormData(e.currentTarget);
     startTransition(() => run(data));
   };
-  const pickVehicle = (id: string) => {
-    setVehicle(id);
-    // The vehicle's usual driver is offered when no driver is chosen yet.
-    const usual = props.choices.vehicles.find((v) => v.id === id)?.driverId;
-    if (!driver && usual && props.choices.drivers.some((d) => d.id === usual)) setDriver(usual);
-  };
   // The night's place first; then the homes and offices, but not that one again.
   const starts: [Start, string][] = [
     ["stay", props.stay ? fmt(w.startStay, { place: props.stay }) : w.startStayUnknown],
@@ -93,7 +66,6 @@ export function TripCard(props: TripCardProps) {
   ];
   // Home was chosen here and the night was at home too: the same answer.
   const startNow: Start = starts.some(([k]) => k === start) ? start : "stay";
-  const alongChoices = props.choices.people.filter((p) => p.id !== driver);
 
   return (
     <>
@@ -113,14 +85,6 @@ export function TripCard(props: TripCardProps) {
       ) : null}
       <Sheet open={open} onClose={() => setOpen(false)} label={w.sheetTitle}>
         <h2 className="sheet-title">{w.sheetTitle}</h2>
-        {empty ? (
-          <p className="note">
-            {w.noPeople}{" "}
-            <Link href="/settings/people" className="inline-link">
-              {w.addPeople}
-            </Link>
-          </p>
-        ) : null}
         <form className="form trip-form" onSubmit={onSubmit} aria-busy={pending || undefined} noValidate>
           <input type="hidden" name="programmeId" value={props.programmeId} />
           <input type="hidden" name="version" value={props.version} />
@@ -147,53 +111,7 @@ export function TripCard(props: TripCardProps) {
             </fieldset>
           ) : null}
 
-          <fieldset className="kind-chips trip-chips">
-            <legend>{w.driver}</legend>
-            {props.choices.drivers.map((d) => (
-              <label key={d.id} className="kind-chip">
-                <input type="radio" name="driver" value={d.id} checked={driver === d.id} onChange={() => setDriver(d.id)} />
-                {d.name}
-              </label>
-            ))}
-            <label className="kind-chip">
-              <input type="radio" name="driver" value="" checked={driver === ""} onChange={() => setDriver("")} />
-              {w.none}
-            </label>
-          </fieldset>
-
-          <fieldset className="kind-chips trip-chips">
-            <legend>{w.vehicle}</legend>
-            {props.choices.vehicles.map((v) => (
-              <label key={v.id} className="kind-chip">
-                <input type="radio" name="vehicle" value={v.id} checked={vehicle === v.id} onChange={() => pickVehicle(v.id)} />
-                {v.name}
-              </label>
-            ))}
-            <label className="kind-chip">
-              <input type="radio" name="vehicle" value="" checked={vehicle === ""} onChange={() => setVehicle("")} />
-              {w.none}
-            </label>
-          </fieldset>
-
-          {alongChoices.length ? (
-            <fieldset className="kind-chips trip-chips">
-              <legend>{w.peopleAlong}</legend>
-              {alongChoices.map((p) => (
-                <label key={p.id} className="kind-chip">
-                  <input
-                    type="checkbox"
-                    name="people"
-                    value={p.id}
-                    checked={along.includes(p.id)}
-                    onChange={(e) => setAlong((was) => (e.target.checked ? [...was, p.id] : was.filter((x) => x !== p.id)))}
-                  />
-                  {p.name}
-                </label>
-              ))}
-            </fieldset>
-          ) : null}
-
-          <details className="trip-fold" open={props.ownKm !== null || props.ownMinutes !== null || undefined}>
+          <details className="trip-fold" open={!props.first || props.ownKm !== null || props.ownMinutes !== null || undefined}>
             <summary>{w.ownFold}</summary>
             <p className="note">{w.ownHint}</p>
             <div className="two">
@@ -207,16 +125,6 @@ export function TripCard(props: TripCardProps) {
               </div>
             </div>
           </details>
-
-          {props.later > 0 ? (
-            <label className="fs-check">
-              <input type="checkbox" name="only" value="1" />
-              <span>
-                {w.onlyThis}
-                <small>{fmt(w.onlyThisHint, { n: props.later })}</small>
-              </span>
-            </label>
-          ) : null}
 
           {state && !state.ok ? (
             <p className="form-answer is-error" role="alert">

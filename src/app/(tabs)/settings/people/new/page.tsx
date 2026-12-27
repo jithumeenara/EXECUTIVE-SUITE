@@ -7,6 +7,7 @@ import { prisma } from "@/lib/db";
 import { may } from "@/lib/roles";
 import { todayKey } from "@/lib/time";
 import { titleOf } from "@/lib/member-title";
+import { usualCar } from "@/server/day-cars";
 import { getMember } from "@/server/member";
 import { getBases } from "@/server/stays";
 import { PersonForm, VehicleForm } from "../forms";
@@ -29,7 +30,7 @@ export default signedIn(async function NewPage({ searchParams, user }: PageProps
       <PageHeader title={vehicle ? w.addVehicle : member ? fmt(t.logins.member, { title: titleOf(t, member) }) : w.addPerson} leading={<BackLink href={member ? "/settings?tab=office" : "/settings/people"} label={t.common.back} />} />
       <PageBody>
         {member ? <Note>{t.logins.memberLead}</Note> : null}
-        {vehicle ? <VehicleForm drivers={drivers} /> : <PersonForm forMember={member?.name} bases={bases} mayLogin={ga} executiveTaken={taken} today={todayKey()} />}
+        {vehicle ? <VehicleForm usual={!(await usualCar()).vehicleId} drivers={drivers} /> : <PersonForm forMember={member?.name} bases={bases} mayLogin={ga} executiveTaken={taken} today={todayKey()} />}
       </PageBody>
     </>
   );

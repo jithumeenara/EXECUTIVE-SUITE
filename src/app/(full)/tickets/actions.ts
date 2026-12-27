@@ -14,7 +14,7 @@ import { checkLeg, freePosition, MAX_LEGS } from "@/lib/trip-rules";
 import { inApp } from "@/server/alert-settle";
 import { audit } from "@/server/audit";
 import { removeStoredFile, storeFile, type PreparedFile } from "@/server/files";
-import { guarded } from "@/server/guarded";
+import { guardedCars } from "@/server/guarded";
 import { cancelLegIn, endLinks, legEntity, legName, lockedLeg, markLegIn, retimeLegIn, uncancelLegIn, unmarkLegIn } from "@/server/journeys";
 import { placeRow, readNamedPlace, type Found } from "@/server/places";
 import { liveProgramme, lockedProgramme } from "@/server/trip-marks";
@@ -41,7 +41,7 @@ export async function saveTicket(_: ActionState, form: FormData): Promise<Action
   let stored: string | null = null;
   let old: string | null = null;
   try {
-    const result = await guarded(async () => {
+    const result = await guardedCars(async () => {
       const user = await authorize();
       const programmeId = str(form, "programmeId");
       const legId = str(form, "legId");
@@ -145,7 +145,7 @@ export async function saveTicket(_: ActionState, form: FormData): Promise<Action
 
 /** Reads the id, then one locked change in a transaction. */
 const change = (form: FormData, fn: (tx: Tx, id: string, version: string, d: ReturnType<typeof inApp>, now: Date) => Promise<ActionResult>) =>
-  guarded(async () => {
+  guardedCars(async () => {
     const user = await authorize();
     const id = str(form, "id");
     if (!isUuid(id)) return refuse("invalid");
@@ -248,7 +248,7 @@ export async function saveRide(_: ActionState, form: FormData): Promise<ActionRe
         pickupPhoneSealed: sealField(phones.driverPhone, FIELD.pickupPhone),
         rideVehicle: none ? null : line(str(form, "vehicle"), 80),
         rideWait: none ? null : line(str(form, "wait"), 160),
-        rideWhole: !none && str(form, "whole") === "1",
+        rideWhole: none || str(form, "only") !== "1",
       };
       await tx.tripLeg.update({ where: { id }, data: { ...data, version: { increment: 1 } } });
       if (l.trip) await tx.trip.update({ where: { id: l.trip.id }, data: { version: { increment: 1 } } });

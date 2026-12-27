@@ -231,7 +231,8 @@ export interface RideValues {
   driverPhone: string;
   vehicle: string;
   wait: string;
-  whole: boolean;
+  /** The vehicle brings them to the place only; else it stays the whole time there. */
+  only: boolean;
 }
 
 /** The vehicle at the other end: who arranges it, who drives, where it waits. */
@@ -320,8 +321,11 @@ export function RideSheet({ id, version, ride, people, filled }: { id: string; v
                   <TextInput name="wait" maxLength={160} autoComplete="off" defaultValue={ride.wait} hint />
                 </Field>
                 <label className="fs-check">
-                  <input type="checkbox" name="whole" value="1" defaultChecked={ride.whole} />
-                  <span>{w.rideWhole}</span>
+                  <input type="checkbox" name="only" value="1" defaultChecked={ride.only} />
+                  <span>
+                    {w.rideOnly}
+                    <small>{w.rideOnlyHint}</small>
+                  </span>
                 </label>
               </>
             )}

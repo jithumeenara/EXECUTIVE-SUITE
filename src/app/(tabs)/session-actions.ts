@@ -14,7 +14,7 @@ import { houseOf } from "@/lib/term";
 import { addDaysKey, istDateKey, istDayRange, parseDateKey, parseISTDateTime } from "@/lib/time";
 import { DELHI_REACH_DAYS, MAX_DELHI_DAYS } from "@/lib/where-now";
 import { audit } from "@/server/audit";
-import { guarded } from "@/server/guarded";
+import { guardedCars } from "@/server/guarded";
 import { loosenLegs } from "@/server/journeys";
 import { getMember } from "@/server/member";
 import { housePlace, SITTING } from "@/server/parliament";
@@ -33,7 +33,7 @@ const text = (f: FormData, k: string) => {
  * would clash, is asked about first. A day left out is called off, not deleted.
  */
 export async function editSession(_: ActionState, form: FormData): Promise<ActionResult> {
-  const r = await guarded(async () => {
+  const r = await guardedCars(async () => {
     const user = await authorize();
     const member = await getMember();
     const kind = member ? houseOf(member.post) : null;

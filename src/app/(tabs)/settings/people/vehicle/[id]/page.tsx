@@ -5,6 +5,7 @@ import { BackLink, Note, PageBody, PageHeader, SectionTitle } from "@/components
 import { getDictionary } from "@/i18n/server";
 import { prisma } from "@/lib/db";
 import { todayKey } from "@/lib/time";
+import { usualCar } from "@/server/day-cars";
 import { SwitchButton, VehicleForm } from "../../forms";
 import { VehiclePapers } from "../../papers";
 import "@/app/people.css";
@@ -22,7 +23,7 @@ export default signedIn(async function VehiclePage({ params }: PageProps<"/setti
       <PageHeader title={v.name} leading={<BackLink href="/settings/people" label={t.common.back} />} />
       <PageBody>
         {v.active ? null : <p className="tag tag-off" style={{ marginLeft: 0 }}>{w.off}</p>}
-        <VehicleForm vehicle={{ id: v.id, name: v.name, number: v.number ?? "", driver: v.defaultDriverId ?? "", version: v.version }} drivers={drivers} />
+        <VehicleForm vehicle={{ id: v.id, name: v.name, number: v.number ?? "", driver: v.defaultDriverId ?? "", version: v.version }} usual={(await usualCar()).vehicleId === v.id} drivers={drivers} />
         <SectionTitle>{w.papers}</SectionTitle>
         <VehiclePapers vehicle={v.id} today={todayKey()} papers={v.papers.map(({ storageKey, validUntil, ...p }) => ({ ...p, until: validUntil?.toISOString().slice(0, 10) ?? "", file: storageKey !== null }))} />
         <SectionTitle>{v.active ? w.switchOff : w.switchOn}</SectionTitle>

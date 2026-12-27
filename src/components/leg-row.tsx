@@ -72,7 +72,7 @@ export function LegRow({ t, leg, day }: { t: Dictionary; leg: DayLeg; day: strin
             <Icon name="car" />
           </i>
           <span>
-            <b className={`ride-${after.ride}`}>{after.driver ? fmt(w.driverIs, { name: after.driver }) : `${w.ride}: ${w.rideStates[after.ride]}`}</b>
+            <b className={`ride-${after.home ? "ready" : after.ride}`}>{after.home ? fmt(w.homeCar, { who: after.home }) : after.driver ? fmt(w.driverIs, { name: after.driver }) : `${w.ride}: ${w.rideStates[after.ride]}`}</b>
             <small>{[after.wait, road(after.minutes)].filter(Boolean).join(" · ")}</small>
             {after.reachAt ? <small className={after.late ? "is-late" : undefined}>{fmt(after.late ? w.reachLate : w.reach, { time: at(after.reachAt) })}</small> : null}
           </span>

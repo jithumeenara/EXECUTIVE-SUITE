@@ -1,6 +1,6 @@
 import { randomInt } from "node:crypto";
 import { expect, test } from "@playwright/test";
-import { login, noConsoleErrors, query, signedInPage, putBot } from "./helpers";
+import { drivesTo, login, noConsoleErrors, query, signedInPage, putBot } from "./helpers";
 import { buttons, clearSent, sent, work } from "./telegram";
 
 // Phase 10 (REBUILD.md 8, works on the way): one message in the morning of a day of travel with our
@@ -165,7 +165,7 @@ test("a day at one place sends nothing; a flight is not a way to stop on; the se
   const last = await id(`SELECT "id" FROM "programmes" WHERE "title" = $1`, [name("last")]);
   await again();
   expect(Object.values(await facts())).toContain(name("under"));
-  const trip = await id(`INSERT INTO "trips" ("id","programmeId","updatedAt") VALUES (gen_random_uuid(), $1::uuid, now()) RETURNING "id"`, [last]);
+  const trip = await id(`INSERT INTO "trips" ("id","programmeId","updatedAt") VALUES (gen_random_uuid(), $1::uuid, now()) ON CONFLICT ("programmeId") DO UPDATE SET "updatedAt" = now() RETURNING "id"`, [last]);
   await row(`INSERT INTO "trip_legs" ("id","tripId","position","mode","fromText","toText","departsAt","arrivesAt","updatedAt") VALUES (gen_random_uuid(), $1::uuid, 1, 'flight', 'A', 'B', $2::timestamptz AT TIME ZONE 'UTC', $3::timestamptz AT TIME ZONE 'UTC', now())`, [trip, at("12:00"), at("13:00")]);
   await again();
   expect(await alerts()).toHaveLength(0);
@@ -173,7 +173,7 @@ test("a day at one place sends nothing; a flight is not a way to stop on; the se
 
   // The same when the flight is the way back of the first programme, or belongs to a private one between.
   const flight = async (p: string, from: string, to: string) => {
-    const t = await id(`INSERT INTO "trips" ("id","programmeId","updatedAt") VALUES (gen_random_uuid(), $1::uuid, now()) RETURNING "id"`, [p]);
+    const t = await id(`INSERT INTO "trips" ("id","programmeId","updatedAt") VALUES (gen_random_uuid(), $1::uuid, now()) ON CONFLICT ("programmeId") DO UPDATE SET "updatedAt" = now() RETURNING "id"`, [p]);
     await row(`INSERT INTO "trip_legs" ("id","tripId","position","mode","fromText","toText","departsAt","arrivesAt","updatedAt") VALUES (gen_random_uuid(), $1::uuid, 1, 'flight', 'A', 'B', $2::timestamptz AT TIME ZONE 'UTC', $3::timestamptz AT TIME ZONE 'UTC', now())`, [t, at(from), at(to)]);
     return t;
   };
@@ -195,7 +195,7 @@ test("drivers hear of the way only when they drive that day; before eight nothin
   const person = (x: string) => id(`INSERT INTO "people" ("id","name","role","updatedAt") VALUES (gen_random_uuid(), $1, 'driver', now()) RETURNING "id"`, [name(x)]);
   const [drives, idle] = [await person("drives"), await person("idle")];
   const last = await id(`SELECT "id" FROM "programmes" WHERE "title" = $1`, [name("last")]);
-  await row(`INSERT INTO "trips" ("id","programmeId","driverId","updatedAt") VALUES (gen_random_uuid(), $1::uuid, $2::uuid, now())`, [last, drives]);
+  await drivesTo(last, drives);
   await row(`INSERT INTO "alert_recipients" ("alert","executive","pa","along","driver","updatedAt") VALUES ('onTheWay', true, true, false, true, now()) ON CONFLICT ("alert") DO UPDATE SET "driver" = true`);
   try {
     // Made at eight, not at midnight: a day changed early in the morning still gets its message.

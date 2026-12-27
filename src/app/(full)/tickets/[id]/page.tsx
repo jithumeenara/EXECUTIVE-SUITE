@@ -1,3 +1,4 @@
+import { carsAtHome } from "@/server/day-cars";
 import { io } from "next/cache";
 import Image from "next/image";
 import Link from "next/link";
@@ -47,6 +48,7 @@ export default signedIn(async function TicketPage({ params }: PageProps<"/ticket
       ])
     : [null, [], null];
   const r = l.ride;
+  const homeCar = l.arrivesAt > now && r.state === "none" ? (await carsAtHome([l.id], now)).get(l.id) : undefined;
   const filled = r.state !== "none" || !!r.vehicle || !!r.wait;
   const end = (place: string, when: Date, planned: Date | null) => (
     <div className="tk-end">
@@ -140,7 +142,8 @@ export default signedIn(async function TicketPage({ params }: PageProps<"/ticket
                   <small>{w.rideWait}</small> {r.wait}
                 </p>
               ) : null}
-              {r.whole ? <p className="tk-said">{w.rideWhole}</p> : null}
+              {r.driver || r.vehicle ? <p className="tk-said">{r.whole ? w.rideWhole : w.rideOnly}</p> : null}
+              {homeCar ? <p className="tk-said">{fmt(w.homeCar, { who: homeCar })}</p> : null}
               {contact(w.rideArranger, r.arranger, r.arrangerPhone, ask)}
               {links?.sent ? <RideSent key={links.sent.id} id={links.sent.id} version={l.version} {...links.sent.answer} /> : null}
               {filled ? null : <RideSheet key={l.version} {...rideProps(l, people)} filled={false} />}
@@ -200,6 +203,6 @@ function rideProps(l: NonNullable<Awaited<ReturnType<typeof legPage>>>, people: 
     version: l.version,
     people: people.map((p) => ({ ...p, role: p.role as PersonRole })),
     // Somebody from the list: only their name goes to the form, never their phone.
-    ride: { by: r.by, none: r.stored === "no", arranger: r.arranger ?? "", arrangerPhone: r.arrangerPhone ?? "", driverId: r.driverId ?? "", driver: r.driverId ? "" : (r.driver ?? ""), driverPhone: r.driverId ? "" : (r.driverPhone ?? ""), vehicle: r.vehicle ?? "", wait: r.wait ?? "", whole: r.whole },
+    ride: { by: r.by, none: r.stored === "no", arranger: r.arranger ?? "", arrangerPhone: r.arrangerPhone ?? "", driverId: r.driverId ?? "", driver: r.driverId ? "" : (r.driver ?? ""), driverPhone: r.driverId ? "" : (r.driverPhone ?? ""), vehicle: r.vehicle ?? "", wait: r.wait ?? "", only: !r.whole && !!(r.driver || r.vehicle) },
   };
 }

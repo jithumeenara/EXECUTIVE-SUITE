@@ -16,6 +16,10 @@ describe("running late (DECISIONS 82)", () => {
     expect(late([a, stop("b", "13:00", "14:00")])).toEqual([["a", 25, "left"]]);
     expect(late([a, stop("b", "12:40", "13:40"), stop("c", "16:00", "17:00")])).toEqual([["a", 25, "left"], ["b", 15, "left"]]);
   });
+  it("a break that was really taken on the way counts", () => {
+    expect(late([stop("a", "11:00", "12:00", { departedAt: at("10:30") })])).toEqual([]);
+    expect(late([stop("a", "11:00", "12:00", { departedAt: at("10:30"), taken: 30 })])).toEqual([["a", 30, "left"]]);
+  });
   it("there already: only what comes after it; an end that was typed stays", () => {
     const a = { arrivedAt: at("11:40") };
     expect(late([stop("a", "11:00", "12:00", a), stop("b", "12:45", "13:40")])).toEqual([["b", 25, "arrived"]]);

@@ -12,6 +12,7 @@ import { deleteLoginIn, insertLogin, readLogin, switchLoginIn, type LoginInput, 
 import { audit, type Actor } from "@/server/audit";
 import { removeStoredFile } from "@/server/files";
 import { storePhoto } from "@/server/uploads";
+import { lockCars } from "@/server/day-cars";
 import { putInCharge } from "@/server/bases";
 import { dropLink } from "@/server/telegram/links";
 
@@ -322,6 +323,8 @@ export interface VehicleInput {
   name: unknown;
   number: unknown;
   driver: unknown;
+  /** The car that is there by itself every day; one at most. */
+  usual?: unknown;
   version?: unknown;
 }
 
@@ -333,29 +336,38 @@ export async function saveVehicle(by: CurrentUser, input: VehicleInput): Promise
   const number = cleanVehicleNumber(input.number);
   if (number.length > 30) return refuse("invalid", ["number"]);
   const driverId = typeof input.driver === "string" && input.driver ? input.driver : null;
+  const ticked = input.usual === "1";
   try {
     return await prisma.$transaction(async (tx) => {
+      // One usual car: whoever may change which one does it alone.
+      await lockCars(tx);
       if (driverId) {
         const [d] = await tx.$queryRaw<{ id: string }[]>`SELECT "id" FROM "people" WHERE "id" = ${driverId}::uuid AND "role" = 'driver' AND "active" FOR SHARE`;
         if (!d) return refuse("badDriver", ["driver"]);
       }
       if (typeof input.id !== "string" || !input.id) {
-        const v = await tx.vehicle.create({ data: { name, number: number || null, defaultDriverId: driverId, createdById: by.id, updatedById: by.id }, select: { id: true } });
-        await audit(tx, actorOf(by), "app", { action: "vehicle.create", entityType: "vehicle", entityId: v.id, summary: `Vehicle added: ${name}${number ? ` (${number})` : ""}`, after: { name, number: number || null, defaultDriverId: driverId } });
+        const usual = ticked;
+        if (usual) await notUsual(tx, by);
+        else await keepUsual(tx, by);
+        const v = await tx.vehicle.create({ data: { name, number: number || null, defaultDriverId: driverId, usual, createdById: by.id, updatedById: by.id }, select: { id: true } });
+        await audit(tx, actorOf(by), "app", { action: "vehicle.create", entityType: "vehicle", entityId: v.id, summary: `Vehicle added: ${name}${number ? ` (${number})` : ""}`, after: { name, number: number || null, defaultDriverId: driverId, usual } });
         return { ...done("vehicleAdded"), id: v.id };
       }
-      const [cur] = await tx.$queryRaw<{ name: string; number: string | null; defaultDriverId: string | null; version: number }[]>`SELECT "name", "number", "defaultDriverId", "version" FROM "vehicles" WHERE "id" = ${input.id}::uuid FOR UPDATE`;
+      const [cur] = await tx.$queryRaw<{ name: string; number: string | null; defaultDriverId: string | null; active: boolean; usual: boolean; version: number }[]>`SELECT "name", "number", "defaultDriverId", "active", "usual", "version" FROM "vehicles" WHERE "id" = ${input.id}::uuid FOR UPDATE`;
       if (!cur) return refuse("gone");
       if (String(cur.version) !== String(input.version)) return refuse("stale");
-      if (cur.name === name && (cur.number ?? "") === number && cur.defaultDriverId === driverId) return done("saved");
-      await tx.vehicle.update({ where: { id: input.id }, data: { name, number: number || null, defaultDriverId: driverId, version: { increment: 1 }, updatedById: by.id } });
+      // One that is switched off takes no place.
+      const usual = ticked && cur.active;
+      if (cur.name === name && (cur.number ?? "") === number && cur.defaultDriverId === driverId && cur.usual === usual) return done("saved");
+      if (usual && !cur.usual) await notUsual(tx, by);
+      await tx.vehicle.update({ where: { id: input.id }, data: { name, number: number || null, defaultDriverId: driverId, usual, version: { increment: 1 }, updatedById: by.id } });
       await audit(tx, actorOf(by), "app", {
         action: "vehicle.update",
         entityType: "vehicle",
         entityId: input.id,
         summary: `Vehicle changed: ${name}`,
-        before: { name: cur.name, number: cur.number, defaultDriverId: cur.defaultDriverId },
-        after: { name, number: number || null, defaultDriverId: driverId },
+        before: { name: cur.name, number: cur.number, defaultDriverId: cur.defaultDriverId, usual: cur.usual },
+        after: { name, number: number || null, defaultDriverId: driverId, usual },
       });
       return done("saved");
     });
@@ -365,12 +377,30 @@ export async function saveVehicle(by: CurrentUser, input: VehicleInput): Promise
   }
 }
 
+/** The car that was the usual one is not any more. */
+async function notUsual(tx: Tx, by: CurrentUser) {
+  for (const v of await tx.vehicle.findMany({ where: { usual: true }, select: { id: true, name: true } })) {
+    await tx.vehicle.update({ where: { id: v.id }, data: { usual: false, version: { increment: 1 }, updatedById: by.id } });
+    await audit(tx, actorOf(by), "app", { action: "vehicle.update", entityType: "vehicle", entityId: v.id, summary: `Vehicle changed: ${v.name}`, before: { usual: true }, after: { usual: false } });
+  }
+}
+
+/** The only car in use is the usual one without being marked: before a second one comes, it is marked. */
+async function keepUsual(tx: Tx, by: CurrentUser) {
+  const cars = await tx.vehicle.findMany({ where: { active: true }, select: { id: true, name: true, usual: true } });
+  if (cars.length !== 1 || cars[0].usual) return;
+  await tx.vehicle.update({ where: { id: cars[0].id }, data: { usual: true, version: { increment: 1 }, updatedById: by.id } });
+  await audit(tx, actorOf(by), "app", { action: "vehicle.update", entityType: "vehicle", entityId: cars[0].id, summary: `Vehicle changed: ${cars[0].name}`, before: { usual: false }, after: { usual: true } });
+}
+
 export async function switchVehicle(by: CurrentUser, id: string, active: boolean): Promise<ActionResult> {
   return prisma.$transaction(async (tx) => {
+    await lockCars(tx);
     const [cur] = await tx.$queryRaw<{ name: string; active: boolean }[]>`SELECT "name", "active" FROM "vehicles" WHERE "id" = ${id}::uuid FOR UPDATE`;
     if (!cur) return refuse("gone");
     if (cur.active === active) return done(active ? "switchedOn" : "switchedOff");
-    await tx.vehicle.update({ where: { id }, data: { active, version: { increment: 1 }, updatedById: by.id } });
+    if (active) await keepUsual(tx, by);
+    await tx.vehicle.update({ where: { id }, data: { active, ...(active ? {} : { usual: false }), version: { increment: 1 }, updatedById: by.id } });
     await audit(tx, actorOf(by), "app", { action: active ? "vehicle.on" : "vehicle.off", entityType: "vehicle", entityId: id, summary: `${cur.name}: ${active ? "switched on" : "switched off"}`, before: { active: cur.active }, after: { active } });
     return done(active ? "switchedOn" : "switchedOff");
   });

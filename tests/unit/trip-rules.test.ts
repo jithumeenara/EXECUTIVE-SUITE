@@ -8,14 +8,13 @@ const C = "0193f6a0-0000-7000-8000-000000000003";
 describe("checkTrip", () => {
   it("takes empty choices", () => {
     const r = checkTrip({});
-    expect(r).toEqual({ ok: true, value: { driverId: null, vehicleId: null, people: [], ownKm: null, ownMinutes: null, from: null } });
+    expect(r).toEqual({ ok: true, value: { people: [], ownKm: null, ownMinutes: null, from: null } });
   });
-  it("drops the driver from the people going along, and repeats", () => {
-    const r = checkTrip({ driver: A, people: [A, B, B, C] });
-    expect(r.ok && r.value.people).toEqual([B, C]);
+  it("counts everybody going along once", () => {
+    const r = checkTrip({ people: [A, B, B, C] });
+    expect(r.ok && r.value.people).toEqual([A, B, C]);
   });
   it("refuses ids that are not ids", () => {
-    expect(checkTrip({ driver: "1; drop" }).ok).toBe(false);
     expect(checkTrip({ people: [A, "x"] }).ok).toBe(false);
   });
   it("checks km and minutes", () => {

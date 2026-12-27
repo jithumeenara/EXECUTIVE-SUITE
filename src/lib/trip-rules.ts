@@ -1,5 +1,5 @@
 // Travel of one programme (REBUILD.md 13, pictures app-18 and app-19). Pure, so it is easy to test.
-// The office chooses the driver, the vehicle and who goes along, and may type its own km and
+// The office chooses the car (src/lib/day-cars.ts) and who goes along, and may type its own km and
 // minutes (they win over the map estimate). "Left" and "Arrived" are marked by a person; the app
 // never marks them by itself and never changes the programme's official times.
 
@@ -21,8 +21,6 @@ export const PERSON_ROLES = ["driver", "gunman", "pa", "photographer", "staff", 
 export type PersonRole = (typeof PERSON_ROLES)[number];
 
 export interface TripForm {
-  driverId: string | null;
-  vehicleId: string | null;
   people: string[];
   ownKm: number | null;
   ownMinutes: number | null;
@@ -41,11 +39,7 @@ const whole = (v: string, min: number, max: number): number | null | "bad" => {
 };
 
 /** Reads the travel sheet. Ids are only shaped here; the server checks that they exist. */
-export function checkTrip(input: { driver?: string; vehicle?: string; people?: string[]; km?: string; minutes?: string; from?: string }): Check {
-  const driver = (input.driver ?? "").trim();
-  const vehicle = (input.vehicle ?? "").trim();
-  if (driver && !isUuid(driver)) return { ok: false, say: "invalid" };
-  if (vehicle && !isUuid(vehicle)) return { ok: false, say: "invalid" };
+export function checkTrip(input: { people?: string[]; km?: string; minutes?: string; from?: string }): Check {
   const people = [...new Set((input.people ?? []).map((p) => p.trim()).filter(Boolean))];
   if (people.some((p) => !isUuid(p))) return { ok: false, say: "invalid" };
   if (people.length > MAX_ALONG) return { ok: false, say: "tooManyAlong" };
@@ -56,8 +50,7 @@ export function checkTrip(input: { driver?: string; vehicle?: string; people?: s
   const from = (input.from ?? "").trim().replace(/\s+/g, " ").slice(0, 300) || null;
   return {
     ok: true,
-    // The driver is not also "going along".
-    value: { driverId: driver || null, vehicleId: vehicle || null, people: people.filter((p) => p !== driver), ownKm: km, ownMinutes: minutes, from },
+    value: { people, ownKm: km, ownMinutes: minutes, from },
   };
 }
 

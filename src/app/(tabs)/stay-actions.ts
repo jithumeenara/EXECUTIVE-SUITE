@@ -12,7 +12,7 @@ import { addDaysKey, todayKey } from "@/lib/time";
 import { audit } from "@/server/audit";
 import { sittingDays } from "@/server/parliament";
 import { endBase, saveBase } from "@/server/bases";
-import { guarded } from "@/server/guarded";
+import { guardedCars } from "@/server/guarded";
 import { placeRow, readPlace } from "@/server/places";
 
 // Homes, offices and where the member sleeps: every office login may, like the member's other details.
@@ -25,7 +25,7 @@ const text = (f: FormData, k: string, max = 2000) => {
 
 /** Add or change a home or an office. */
 export async function submitBase(_: ActionState, form: FormData): Promise<ActionResult> {
-  const r = await guarded(async () => {
+  const r = await guardedCars(async () => {
     const user = await authorize();
     const id = text(form, "id", 40);
     const kind = text(form, "kind", 10);
@@ -48,7 +48,7 @@ export async function submitBase(_: ActionState, form: FormData): Promise<Action
 
 /** Takes a home or an office off the list, after the question. */
 export async function removeBase(_: ActionState, form: FormData): Promise<ActionResult> {
-  const r = await guarded(async () => {
+  const r = await guardedCars(async () => {
     const user = await authorize();
     const id = text(form, "id", 40);
     if (!isUuid(id)) return refuse("invalid");
@@ -61,7 +61,7 @@ export async function removeBase(_: ActionState, form: FormData): Promise<Action
 
 /** Where the member sleeps, for one night or several; the days after start there. */
 export async function saveStay(_: ActionState, form: FormData): Promise<ActionResult> {
-  const r = await guarded(async () => {
+  const r = await guardedCars(async () => {
     const user = await authorize();
     const night = text(form, "night", 10);
     // The id of a home or office, or the kind alone ("away", or a home or office not filled in yet).

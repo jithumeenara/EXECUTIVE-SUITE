@@ -4,6 +4,7 @@ import { sendAlerts, showAnswers } from "@/server/alert-send";
 import { addDeliveries, refreshAlerts } from "@/server/alerts";
 import { dropOldTickets } from "@/server/journeys";
 import { endTemporary } from "@/server/people";
+import { settleCars } from "@/server/day-cars";
 import { dropPlaces } from "@/server/live-places";
 import { attendArrived } from "@/server/trip-marks";
 import { forgetPhones } from "@/server/privacy";
@@ -26,6 +27,8 @@ export async function runAlertJobs(token: string | null, now = new Date()): Prom
   await part("tickets", async () => ({ ticketFiles: await dropOldTickets(now) }));
   await part("places", async () => ({ placesGone: await dropPlaces(now) }));
   await part("attended", async () => ({ attended: await attendArrived(now) }));
+  // Before the alerts: they go to whoever drives now.
+  await part("cars", async () => ({ cars: await settleCars(now) }));
   await part("alerts", () => refreshAlerts(now));
   // Before the people: whoever is told now gets it in this same minute.
   await part("again", async () => ({ ...(await askUnanswered(token, now)) }));

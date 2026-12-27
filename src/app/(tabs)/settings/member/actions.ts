@@ -9,7 +9,7 @@ import { prisma } from "@/lib/db";
 import { checkMember } from "@/lib/member-input";
 import { en } from "@/i18n/dictionaries/en";
 import { audit } from "@/server/audit";
-import { guarded } from "@/server/guarded";
+import { guardedCars } from "@/server/guarded";
 
 const NEXT = new Set(["/settings?tab=office", "/"]);
 
@@ -19,7 +19,7 @@ const NEXT = new Set(["/settings?tab=office", "/"]);
  */
 export async function saveMember(_: ActionState, form: FormData): Promise<ActionResult> {
   let next = "/settings?tab=office";
-  const result = await guarded(async () => {
+  const result = await guardedCars(async () => {
     const user = await authorize();
     const c = checkMember(Object.fromEntries(form));
     if (!c.ok) return refuse(c.say, c.fields);

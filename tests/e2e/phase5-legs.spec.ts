@@ -158,6 +158,8 @@ test("a flight: added once, on the day, new time, vehicle there, marks, called o
 test("a postponed programme gives its flight to the next one, and a day without any keeps it", async ({ browser }) => {
   test.setTimeout(240_000);
   const page = await signedInPage(browser, "one");
+  // What an earlier run of this test left on those days would be "the next one".
+  await row(`DELETE FROM "programmes" WHERE ("title" LIKE 'E2E First %' OR "title" LIKE 'E2E Second %') AND "startsAt" > now() + interval '4 years'`);
   const day = ist(off + 1500);
   const next = ist(off + 1501);
   const add = async (title: string, on: string) => (await row<{ id: string }>(`INSERT INTO "programmes" ("id", "title", "startsAt", "endsAt", "updatedAt") VALUES (uuidv7(), $1, $2::timestamptz, $3::timestamptz, now()) RETURNING "id"`, [title, `${on}T15:00:00+05:30`, `${on}T16:00:00+05:30`]))[0].id;

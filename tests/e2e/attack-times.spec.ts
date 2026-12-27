@@ -1,7 +1,5 @@
 import { expect, request as pwRequest, test, type Request } from "@playwright/test";
-import { readdirSync, readFileSync, statSync } from "node:fs";
-import { join } from "node:path";
-import { query, signedInPage } from "./helpers";
+import { actionIds, query, signedInPage } from "./helpers";
 
 // Attack tests for the actions of "arrived, left from there, times, sittings and promises", against
 // the local test server only: one real tap is captured, and the same request is sent again to each
@@ -11,26 +9,6 @@ const tag = Math.random().toString(36).slice(2, 8);
 const row = <T extends Record<string, unknown>>(sql: string, p: unknown[] = []) => query<T>(sql, p);
 const NAMES = ["markTrip", "saveTripTimes", "keepOddTimes", "closeTodo", "addSittingDays", "editSession", "sayEnough", "countAgain"] as const;
 type Name = (typeof NAMES)[number];
-
-/** The ids of the server's actions, as the development build lists them (the newest list wins: old ones stay on disk). */
-function actionIds(dir: string) {
-  const ids = new Map<string, string>();
-  const lists: { at: number; p: string }[] = [];
-  const walk = (d: string) => {
-    for (const f of readdirSync(d)) {
-      const p = join(d, f);
-      const at = statSync(p);
-      if (at.isDirectory()) walk(p);
-      else if (f === "server-reference-manifest.json") lists.push({ at: at.mtimeMs, p });
-    }
-  };
-  walk(dir);
-  for (const { p } of lists.sort((a, b) => a.at - b.at)) {
-    const { node = {} } = JSON.parse(readFileSync(p, "utf8")) as { node?: Record<string, { exportedName?: string }> };
-    for (const [id, a] of Object.entries(node)) if (a.exportedName) ids.set(a.exportedName, id);
-  }
-  return ids;
-}
 
 test("times, sittings and promises refuse a visitor, bad ids and values the page never offers", async ({ browser, baseURL }) => {
   test.setTimeout(300_000);

@@ -40,7 +40,7 @@ async function todays(now: Date) {
     return before ? (await firstWay(before.place, r.place, dueAt(r), null)).minutes : v.minutes;
   };
   const minutes = new Map(await Promise.all(rows.map(async (r) => [r.id, await minutesTo(r)] as const)));
-  const stops = rows.map((r) => ({ id: r.id, due: dueAt(r), startsAt: r.startsAt, endsAt: r.endsAt, fixedEnd: endKnown(r), departedAt: r.trip?.departedAt ?? null, arrivedAt: r.trip?.arrivedAt ?? null, overAt: r.overAt, minutes: minutes.get(r.id) ?? null, landing: views.get(r.id)?.legsReach ?? null }));
+  const stops = rows.map((r) => ({ id: r.id, due: dueAt(r), startsAt: r.startsAt, endsAt: r.endsAt, fixedEnd: endKnown(r), departedAt: r.trip?.departedAt ?? null, arrivedAt: r.trip?.arrivedAt ?? null, overAt: r.overAt, minutes: minutes.get(r.id) ?? null, taken: views.get(r.id)?.pause?.taken ?? null, landing: views.get(r.id)?.legsReach ?? null }));
   return { rows, stops, delays: delaysOf(stops) };
 }
 

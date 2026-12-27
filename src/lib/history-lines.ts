@@ -26,6 +26,8 @@ export function historyLines(e: HistoryEntry, t: Dictionary): { title: string; l
     if (key === "status") return pick(w.statuses, v);
     if (key === "area") return pick(t.work.areas, v);
     if (key === "mode") return pick(t.trip.modes, v);
+    if (key === "pauseFor") return pick(t.pause.kinds, v);
+    if (key === "pauseWhen") return pick({ onWay: t.pause.onWay, before: t.pause.before }, v);
     if (typeof v !== "string") return String(v);
     if (/^\d{4}-\d\d-\d\d$/.test(v)) return dmy(v);
     if (/^\d\d:\d\d$/.test(v)) return clockWords(v);

@@ -12,6 +12,7 @@ import { estimateTravel, haversineKm, type Point } from "@/lib/travel-estimate";
 import { freePosition } from "@/lib/trip-rules";
 import { askLandedAgain, settleAlerts, type Doer } from "@/server/alert-settle";
 import { audit } from "@/server/audit";
+import { carsAtHome } from "@/server/day-cars";
 import { pointOf } from "@/server/day-ways";
 import { removeStoredFile } from "@/server/files";
 import { askRoadsLater, keptRoads } from "@/server/road-routes";
@@ -80,7 +81,7 @@ export interface DayLeg {
   /** Before it: the road to the station; `beBy` when the road is not known. */
   before: { minutes: number | null; km: number | null; leaveBy: Date | null; beBy: Date } | null;
   /** After it: the vehicle there, and when they can be at the next programme. */
-  after: { ride: RideState; driver: string | null; wait: string | null; minutes: number | null; reachAt: Date | null; late: boolean } | null;
+  after: { ride: RideState; driver: string | null; /** Back home and nothing arranged: the car from home fetches them. */ home: string | null; wait: string | null; minutes: number | null; reachAt: Date | null; late: boolean } | null;
 }
 
 /** The flights and trains (and other legs) that leave or arrive on this IST day, in time order. */
@@ -96,6 +97,7 @@ export async function legsOfDay(date: string, now: Date): Promise<DayLeg[]> {
     startOf(date),
   ]);
   const on = rows.filter((r) => !r.cancelledAt);
+  const homeCars = await carsAtHome(on.filter((l) => byRailOrAir(l.mode) && l.arrivesAt > now && rideState({ state: l.rideState, driver: l.pickupPerson?.name ?? l.pickupName, by: l.rideBy }) === "none").map((l) => l.id), now);
   return Promise.all(
     rows.map(async (l): Promise<DayLeg> => {
       const long = byRailOrAir(l.mode);
@@ -126,7 +128,7 @@ export async function legsOfDay(date: string, now: Date): Promise<DayLeg[]> {
         const road = await roadOf(to, there);
         const reachAt = road && p ? reachAfter(l, road.minutes) : null;
         const driver = l.pickupPerson?.name ?? l.pickupName;
-        after = { ride: rideState({ state: l.rideState, driver, by: l.rideBy }), driver, wait: l.rideWait, minutes: road?.minutes ?? null, reachAt, late: !!reachAt && !!p && reachAt > dueAt(p) };
+        after = { ride: rideState({ state: l.rideState, driver, by: l.rideBy }), driver, home: homeCars.get(l.id) ?? null, wait: l.rideWait, minutes: road?.minutes ?? null, reachAt, late: !!reachAt && !!p && reachAt > dueAt(p) };
       }
       return { ...base, before, after };
     }),

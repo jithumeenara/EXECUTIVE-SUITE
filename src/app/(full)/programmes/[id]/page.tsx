@@ -31,6 +31,10 @@ import { houseOf } from "@/lib/term";
 import { prisma } from "@/lib/db";
 import { orNone, worksNearPlace } from "@/server/on-the-way";
 import { tripView } from "@/server/trips";
+import { carSheet } from "@/server/car-choices";
+import { AlongTool, CarTool } from "@/components/car-tools";
+import { carNames, carText } from "@/lib/car-words";
+import { pauseWords } from "@/lib/way-words";
 import { PdfThumb } from "@/components/pdf-view";
 import { ticketLines, troubleText } from "@/lib/trip-troubles";
 import { DeclineSheet, DeleteSheet, InviteAccept, MarkButtons, TodoAdd } from "../programme-parts";
@@ -101,11 +105,13 @@ export default signedIn(async function ProgrammePage({ params, searchParams, use
         const size = sizeWords(t, trip);
         const from = trip.fromTitle || trip.fromPrivate ? fromWords(t, "programme", trip.fromTitle) : trip.startBase ? fromWords(t, trip.startBase.kind, trip.startBase.label || null) : trip.fromPlace ? fromWords(t, "place", trip.fromPlace) : trip.start ? fromWords(t, trip.start.kind, trip.start.name) : null;
         const head = trip.departedAt && trip.arrivedAt ? fmt(tw.leftArrived, { a: at(trip.departedAt), b: at(trip.arrivedAt) }) : trip.arrivedAt ? fmt(tw.arrivedAt, { time: at(trip.arrivedAt) }) : trip.departedAt ? fmt(tw.leftAt, { time: at(trip.departedAt) }) : trip.leaveBy ? fmt(tw.leaveAt, { time: at(trip.leaveBy) }) : trip.far ? tw.far : null;
-        const card = [trip.driver?.name ?? tw.noDriver, trip.vehicle?.name].filter(Boolean).join(", ");
-        const along = trip.people.length ? fmt(tw.along, { names: trip.people.map((x) => x.name).join(", ") }) : tw.nobody;
-        return { size, from, head, card, along };
+        const card = carText(t, trip.car);
+        const there = trip.car.there && carNames(trip.car.there);
+        const along = trip.people.length ? trip.people.map((x) => x.name).join(", ") : tw.nobody;
+        return { size, from, head, card: there ? `${card}. ${fmt(t.car.there, { who: there })}` : card, along, pause: pauseWords(t, trip.pause), short: trip.short > 0 ? fmt(t.pause.short, { time: minutesText(trip.short, tw) }) : null };
       })()
     : null;
+  const car = trip ? await carSheet({ programmeId: p.id }, now) : null;
   const delay = trip ? (await dayDelays(p.date, now)).get(p.id) : undefined;
   const odd = trip ? oddTrip({ ...trip, legs: trip.legs.length > 0 }) : null;
   // Nobody marked it and its time is over: said on top. Without a way there is nothing to leave for.
@@ -149,7 +155,7 @@ export default signedIn(async function ProgrammePage({ params, searchParams, use
               <span>
                 <small>{tw.title}</small>
                 <b>{travel.head ?? travel.size ?? tw.wayUnknown}</b>
-                <small>{[travel.from, travel.head ? travel.size : null, trip.driver?.name].filter(Boolean).join(" · ")}</small>
+                <small>{[travel.from, travel.head ? travel.size : null, trip.car.driver].filter(Boolean).join(" · ")}</small>
               </span>
               <Arrow />
             </PanelLink>
@@ -246,9 +252,9 @@ export default signedIn(async function ProgrammePage({ params, searchParams, use
                     </li>
                   ))}
                 </ul>
-              ) : (
-                <p className="trip-sub">{[travel.size ?? (trip.fromPrivate ? null : tw.unknown), travel.from].filter(Boolean).join(" · ")}</p>
-              )}
+              ) : null}
+              {travel.pause ? <p className="trip-sub">{travel.pause}</p> : null}
+              {travel.short ? <p className="trip-warn is-red">{travel.short}</p> : null}
               {trip.legsLate ? <p className="trip-warn is-red">{fmt(tw.arrivesLate, { time: at(trip.legsLate) })}</p> : null}
               {!trip.arrivedAt && (trip.gap === "conflict" || trip.gap === "tight") ? (
                 <p className={`trip-warn ${trip.gap === "conflict" ? "is-red" : ""}`}>{fmt(trip.gap === "conflict" ? tw.clash : tw.tight, { title: trip.fromTitle ?? tw.privateOne })}</p>
@@ -264,9 +270,6 @@ export default signedIn(async function ProgrammePage({ params, searchParams, use
                 programmeId={p.id}
                 version={trip.version}
                 first={trip.first}
-                driverId={trip.driver?.id ?? null}
-                vehicleId={trip.vehicle?.id ?? null}
-                people={trip.people.map((x) => x.id)}
                 ownKm={trip.ownKm}
                 ownMinutes={trip.ownMinutes}
                 fromPlace={trip.fromPlace}
@@ -274,10 +277,8 @@ export default signedIn(async function ProgrammePage({ params, searchParams, use
                 stayBase={trip.start?.baseId ?? null}
                 start={trip.startChoice}
                 bases={trip.bases}
-                later={trip.laterToday}
-                head={travel.card}
-                sub={travel.along}
-                choices={trip.choices}
+                head={travel.size ?? (trip.fromPrivate || trip.legs.length ? tw.ownFold : tw.unknown)}
+                sub={travel.from ?? ""}
               />
               {!trip.legs.length && trip.minutes !== null && trip.minutes >= LONG_ROAD ? <p className="trip-sub">{fmt(t.ticket.longRoad, { time: minutesText(trip.minutes, tw) })}</p> : null}
               {trip.legs.length ? (
@@ -378,6 +379,12 @@ export default signedIn(async function ProgrammePage({ params, searchParams, use
             {odd ? <DayMark note={oddNote(t, p.id, odd)} title={p.title} /> : null}
           </div>
           {p.kind === "private" ? <p className="note">{w.privateNote}</p> : null}
+          {trip && travel && car ? (
+            <div className="car-chips">
+              <CarTool data={car} text={travel.card} />
+              <AlongTool data={{ programmeId: p.id, people: trip.people.map((x) => x.id), choices: trip.choices, later: trip.laterToday }} text={travel.along} />
+            </div>
+          ) : null}
           {letterPdf ? <div className="prog-letter-pdf">{fileCard(letterPdf, w.letter)}</div> : null}
 
           {p.invitation === "open" ? (

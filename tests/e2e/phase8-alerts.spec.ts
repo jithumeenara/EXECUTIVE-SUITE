@@ -1,6 +1,6 @@
 import { createECDH, randomInt } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
-import { login, noConsoleErrors, openKey, query, signedInPage } from "./helpers";
+import { drivesTo, login, noConsoleErrors, openKey, query, signedInPage } from "./helpers";
 import { buttons, clearSent, pushed, says, sent, shares, taps, work, type Btn } from "./telegram";
 
 // Phase 8: alerts in Telegram and on ഇന്ന്. The bot, linking, the first answer counts (double press,
@@ -146,7 +146,7 @@ test("linking: password and a one-time code for a login, the shared phone for a 
 
 async function programme(title: string, minutes: number, driver?: string) {
   const p = await id(`INSERT INTO "programmes" ("id","title","startsAt","endsAt","updatedAt") VALUES (gen_random_uuid(), $1, now() + $2 * interval '1 minute', now() + ($2 + 90) * interval '1 minute', now()) RETURNING "id"`, [title, minutes]);
-  if (driver) await row(`INSERT INTO "trips" ("id","programmeId","driverId","updatedAt") VALUES (gen_random_uuid(), $1::uuid, $2::uuid, now())`, [p, driver]);
+  if (driver) await drivesTo(p, driver);
   return p;
 }
 const driverId = () => id(`SELECT "id" FROM "people" WHERE "name" = $1`, [`E2E Alert driver ${tag}`]);

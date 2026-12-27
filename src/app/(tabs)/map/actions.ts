@@ -7,7 +7,7 @@ import { actorOf, authorize } from "@/lib/authz";
 import { prisma } from "@/lib/db";
 import { coordsFromPlainText, parseMapsLink } from "@/lib/maps-link";
 import { audit } from "@/server/audit";
-import { guarded } from "@/server/guarded";
+import { guardedCars } from "@/server/guarded";
 import { readPlace } from "@/server/places";
 
 const Rows = z.array(z.object({ id: z.uuid(), updatedAt: z.iso.datetime() })).min(1).max(50);
@@ -18,7 +18,7 @@ const Input = z.object({ rows: z.string().max(5000), name: z.string().trim().min
  * follows at once. When the link does not say the place for certain, nothing is saved.
  */
 export async function savePlace(_: ActionState, form: FormData): Promise<ActionResult> {
-  const result = await guarded(async () => {
+  const result = await guardedCars(async () => {
     const user = await authorize();
     const p = Input.safeParse(Object.fromEntries(form));
     if (!p.success) return refuse("invalid", ["name"]);

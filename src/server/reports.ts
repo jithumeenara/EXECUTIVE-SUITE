@@ -1,4 +1,5 @@
 import "server-only";
+import { CAR, carNames, carView } from "@/lib/car-words";
 import { prisma } from "@/lib/db";
 import { shownStatus, onSchedule } from "@/lib/programme-rules";
 import { allFundsTotals, activeFunds, fundOverview } from "@/server/funds";
@@ -68,6 +69,8 @@ export async function daySheet(day: string, now: Date): Promise<DaySheetData> {
           departedAt: true,
           arrivedAt: true,
           driver: { select: { id: true, name: true, role: true } },
+          carChoice: CAR.carChoice,
+          rideLeg: CAR.rideLeg,
           vehicle: { select: { name: true, number: true } },
           people: { select: { person: { select: { id: true, name: true, role: true } } } },
           legs: {
@@ -98,7 +101,8 @@ export async function daySheet(day: string, now: Date): Promise<DaySheetData> {
         trip: t
           ? {
               driver: t.driver ? person(t.driver) : null,
-              vehicle: t.vehicle ? (t.vehicle.number ? `${t.vehicle.name} (${t.vehicle.number})` : t.vehicle.name) : null,
+              // The car there after a flight or train, or one that is not ours: with its driver, who is not of the office.
+              vehicle: t.vehicle ? (t.vehicle.number ? `${t.vehicle.name} (${t.vehicle.number})` : t.vehicle.name) : (carNames({ ...carView(t, r.id), ...(t.driver ? { driver: null } : {}) }) ?? null),
               along: t.people.map((x) => person(x.person)),
               leaveAt: t.leaveAt ? hm(t.leaveAt) : null,
               km: t.ownKm,

@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Browser, type BrowserContext, type BrowserContextOptions, type Page } from "@playwright/test";
 import pg from "pg";
@@ -82,6 +82,36 @@ export async function query<T extends pg.QueryResultRow>(sql: string, params: un
   } finally {
     await db.end();
   }
+}
+
+/** This person (and car) drives to that programme only, as the office would choose it: written alone on the trip it would be put back to the usual one. */
+export async function drivesTo(programmeId: string, driverId: string | null, vehicleId: string | null = null) {
+  await query(
+    `WITH c AS (INSERT INTO "car_choices" ("programmeId","fromAt","untilAt","onlyHere","kind","driverId","vehicleId") SELECT "id", "startsAt", "startsAt" + interval '1 day', true, 'list', $2::uuid, $3::uuid FROM "programmes" WHERE "id" = $1::uuid RETURNING "id")
+     INSERT INTO "trips" ("id","programmeId","driverId","vehicleId","carChoiceId","updatedAt") SELECT uuidv7(), $1::uuid, $2::uuid, $3::uuid, c."id", now() FROM c
+     ON CONFLICT ("programmeId") DO UPDATE SET "driverId" = EXCLUDED."driverId", "vehicleId" = EXCLUDED."vehicleId", "carChoiceId" = EXCLUDED."carChoiceId"`,
+    [programmeId, driverId, vehicleId],
+  );
+}
+
+/** The ids of the server's actions, as the development build lists them (the newest list wins: old ones stay on disk). */
+export function actionIds(dir: string) {
+  const ids = new Map<string, string>();
+  const lists: { at: number; p: string }[] = [];
+  const walk = (d: string) => {
+    for (const f of readdirSync(d)) {
+      const p = join(d, f);
+      const at = statSync(p);
+      if (at.isDirectory()) walk(p);
+      else if (f === "server-reference-manifest.json") lists.push({ at: at.mtimeMs, p });
+    }
+  };
+  walk(dir);
+  for (const { p } of lists.sort((a, b) => a.at - b.at)) {
+    const { node = {} } = JSON.parse(readFileSync(p, "utf8")) as { node?: Record<string, { exportedName?: string }> };
+    for (const [id, a] of Object.entries(node)) if (a.exportedName) ids.set(a.exportedName, id);
+  }
+  return ids;
 }
 
 export const noConsoleErrors = (page: Page) => {

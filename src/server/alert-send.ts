@@ -1,6 +1,7 @@
 import "server-only";
 import { ASKS, AT_ONCE, isSentKind, NOW_OR_NEVER, ON_THE_SPOT, type SentKind } from "@/lib/alerts";
-import { alertButtons, alertText, answeredLine, arrivedButton, lateLine, morningMessage, noAnswerLine, thanksLine } from "@/lib/alert-text";
+import { onTheRoad } from "@/server/breaks";
+import { alertButtons, alertText, answeredLine, lateLine, morningMessage, noAnswerLine, onWayButtons, thanksLine } from "@/lib/alert-text";
 import { waitsForMorning } from "@/lib/alert-due";
 import { asksOffice } from "@/lib/journey-due";
 import { prisma } from "@/lib/db";
@@ -165,8 +166,8 @@ export async function showAnswers(token: string, alertId?: string): Promise<numb
     const text = `${alertText(kind, a.facts, reader, istDateKey(r.sentAt ?? new Date()))}\n\n${own ? thanksLine(a, reader.locale) : answeredLine(a, reader.locale)}`;
     try {
       // They have left: "arrived" can be said on the same message.
-      const there = kind === "leftYet" && a.answer === "left" && a.state === "answered" && !(await prisma.trip.findUnique({ where: { programmeId: r.alert.programmeId! }, select: { arrivedAt: true } }))?.arrivedAt;
-      await telegramCall("editMessageText", { chat_id: r.chatId, message_id: r.messageId, text, ...(there ? { reply_markup: { inline_keyboard: arrivedButton(r.id, reader.locale) } } : {}) }, { token });
+      const there = kind === "leftYet" && a.answer === "left" && a.state === "answered" ? await onTheRoad(r.alert.programmeId!) : null;
+      await telegramCall("editMessageText", { chat_id: r.chatId, message_id: r.messageId, text, ...(there ? { reply_markup: { inline_keyboard: onWayButtons(r.id, there.pause, reader.locale) } } : {}) }, { token });
       shown++;
     } catch (err) {
       const same = err instanceof TelegramError && err.code === 400 && /not modified|message to edit not found|can't be edited/i.test(err.description);

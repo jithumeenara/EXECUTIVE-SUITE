@@ -16,6 +16,8 @@ export interface DelayStop {
   overAt: Date | null;
   /** The way there in minutes; null: not known. */
   minutes: number | null;
+  /** Minutes of a break really taken on the way. */
+  taken?: number | null;
   /** When its last flight or train arrives. */
   landing: Date | null;
 }
@@ -50,7 +52,7 @@ export function delaysOf(stops: readonly DelayStop[]): Map<string, Delay> {
       cause = { mark: "arrived", stopId: s.id, at: s.arrivedAt };
     } else if (s.departedAt) {
       cause = { mark: "left", stopId: s.id, at: s.departedAt };
-      there = s.landing ? s.landing.getTime() : s.minutes === null ? null : s.departedAt.getTime() + s.minutes * MIN;
+      there = s.landing ? s.landing.getTime() : s.minutes === null ? null : s.departedAt.getTime() + (s.minutes + (s.taken ?? 0)) * MIN;
     } else if (free && s.endsAt.getTime() > free.end && !s.landing && s.minutes !== null) {
       cause = free.cause;
       there = free.at + s.minutes * MIN;

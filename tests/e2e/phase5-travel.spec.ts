@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { noConsoleErrors, query, signedInPage } from "./helpers";
+import { drivesTo, noConsoleErrors, query, signedInPage } from "./helpers";
 
 // Travel on the programme page (app-18, app-19): when to leave and how far, the one sheet for the
 // driver, vehicle and people going along, the office's own minutes winning over the estimate, a
@@ -55,33 +55,39 @@ test("travel: leave time, the sheet, own minutes, clash, busy driver, left and a
   const travel = page.locator(".inf.trip");
   await expect(travel.locator("small").first()).toHaveText("Travel");
   await expect(travel.locator("b").first()).toContainText("Leave at");
-  await expect(travel.locator(".trip-sub")).toContainText(/\d+ km · about \d+ min/);
-  await expect(travel.locator(".trip-sub")).toContainText(`From ${first}`);
-  await expect(page.locator(".trip-card")).toContainText("No driver chosen");
-  await expect(page.locator(".trip-card")).toContainText("Nobody going along");
+  await expect(travel.locator(".trip-card")).toContainText(/\d+ km · about \d+ min/);
+  await expect(travel.locator(".trip-card")).toContainText(`From ${first}`);
   // Marks only near the day itself.
   await expect(page.getByRole("button", { name: "Left", exact: true })).toHaveCount(0);
 
-  // 2. The sheet: choosing the vehicle offers its usual driver; a double tap on OK makes one trip.
-  await page.getByRole("button", { name: "Change the driver, vehicle and people going along" }).click();
-  const sheet = page.getByRole("dialog", { name: "Travel and people" });
-  await expect(sheet).toBeVisible();
-  await sheet.getByRole("radio", { name: car }).check();
-  await expect(sheet.getByRole("radio", { name: driver })).toBeChecked();
-  await sheet.getByRole("checkbox", { name: gunman }).check();
-  await sheet.getByRole("button", { name: "OK" }).dblclick();
-  await expect(sheet).toBeHidden();
-  await expect(page.locator(".trip-card")).toContainText(`${driver}, ${car}`);
-  await expect(page.locator(".trip-card")).toContainText(`With: ${gunman}`);
+  // 2. The two small pictures on top (update 9): choosing the vehicle offers its usual driver; a double tap saves once.
+  const chips = page.locator(".car-chips").filter({ visible: true });
+  await page.getByRole("tab", { name: "Details" }).click();
+  await expect(chips).toContainText("Nobody going along");
+  await chips.getByRole("button", { name: /^Change the car/ }).click();
+  const cars = page.getByRole("dialog", { name: "Car" });
+  await cars.getByRole("radio", { name: car, exact: true }).check();
+  await expect(cars.getByRole("radio", { name: driver })).toBeChecked();
+  await cars.getByRole("button", { name: "Save" }).dblclick();
+  await expect(cars).toBeHidden();
+  await expect(chips).toContainText(`${driver} · ${car}`);
+  await chips.getByRole("button", { name: /^Change who goes along/ }).click();
+  const along = page.getByRole("dialog", { name: "Going along" });
+  await along.getByRole("checkbox", { name: gunman }).check();
+  await along.getByRole("button", { name: "OK" }).dblclick();
+  await expect(along).toBeHidden();
+  await expect(chips).toContainText(gunman);
   const trips = await row<{ id: string; version: number; driverId: string; vehicleId: string }>(`SELECT "id", "version", "driverId", "vehicleId" FROM "trips" WHERE "programmeId" = $1::uuid`, [secondId]);
   expect(trips).toHaveLength(1);
-  expect(trips[0]).toMatchObject({ version: 1, driverId, vehicleId: carRow[0].id });
+  expect(trips[0]).toMatchObject({ driverId, vehicleId: carRow[0].id });
+  expect(await row(`SELECT 1 FROM "car_choices" WHERE "programmeId" = $1::uuid`, [secondId])).toHaveLength(1);
   expect(await row(`SELECT 1 FROM "trip_people" WHERE "tripId" = $1::uuid`, [trips[0].id])).toHaveLength(1);
-  expect(await row(`SELECT 1 FROM "audit_logs" WHERE "entityId" = $1 AND "action" = 'trip.save'`, [secondId])).toHaveLength(1);
+  expect(await row(`SELECT 1 FROM "audit_logs" WHERE "entityId" = $1 AND "action" IN ('trip.car', 'trip.along')`, [secondId])).toHaveLength(2);
 
   // 3. The office's own minutes win: 150 minutes cannot be made in the 2 hours between them.
-  await page.getByRole("button", { name: "Change the driver, vehicle and people going along" }).click();
-  await sheet.getByText("Distance and time").click();
+  await page.getByRole("tab", { name: "Travel" }).click();
+  await page.getByRole("button", { name: "Change the distance or where they start" }).click();
+  const sheet = page.getByRole("dialog", { name: "The way there" });
   await sheet.getByLabel("Minutes").fill("150");
   await sheet.getByRole("textbox", { name: "Km" }).fill("abc");
   await sheet.getByRole("button", { name: "OK" }).click();
@@ -89,18 +95,18 @@ test("travel: leave time, the sheet, own minutes, clash, busy driver, left and a
   await sheet.getByRole("textbox", { name: "Km" }).fill("23");
   await sheet.getByRole("button", { name: "OK" }).click();
   await expect(sheet).toBeHidden();
-  await expect(travel.locator(".trip-sub")).toContainText("23 km · 2 hr 30 min");
+  await expect(travel.locator(".trip-card")).toContainText("23 km · 2 hr 30 min");
   await expect(travel.locator(".trip-warn.is-red")).toHaveText(`Cannot reach in time after ${first}.`);
   // The delay is passed on: it may start late.
   await expect(travel.locator(".trip-warn").filter({ hasText: "May start about 30 min late." })).toHaveCount(1);
 
   // Every save raises the version, so a sheet opened before another save is refused as stale.
-  expect(await row(`SELECT 1 FROM "trips" WHERE "programmeId" = $1::uuid AND "version" = 2`, [secondId])).toHaveLength(1);
+  expect((await row<{ version: number }>(`SELECT "version" FROM "trips" WHERE "programmeId" = $1::uuid`, [secondId]))[0].version).toBeGreaterThan(trips[0].version);
 
   // 4. The same driver on another programme at the same time is said quietly.
   const third = `E2E Wedding ${tag}`;
   const thirdId = await programme(third, `${day}T12:15:00+05:30`, `${day}T13:00:00+05:30`, sasthamcotta);
-  await row(`INSERT INTO "trips" ("id", "programmeId", "driverId", "updatedAt") VALUES (uuidv7(), $1::uuid, $2::uuid, now())`, [thirdId, driverId]);
+  await drivesTo(thirdId, driverId);
   await page.reload();
   await expect(travel.locator(".trip-warn.is-red").filter({ hasText: "is also driving for" })).toContainText(third);
 
@@ -131,7 +137,7 @@ test("travel: leave time, the sheet, own minutes, clash, busy driver, left and a
   expect(marks[0]).toMatchObject({ departedVia: "app", arrivedVia: "app" });
   expect(marks[0].departedById).not.toBeNull();
 
-  // 6. Postponing takes the driver and people along to the new day (Next keeps the page left
+  // 6. Postponing takes the people along to the new day; the car is that day's own (Next keeps the page left
   // behind, hidden, so only the visible card counts).
   await page.goto(`/programmes/${secondId}?tab=travel`);
   await page.getByRole("tab", { name: "Details" }).click();
@@ -141,9 +147,8 @@ test("travel: leave time, the sheet, own minutes, clash, busy driver, left and a
   const anyway = page.getByRole("button", { name: "Save anyway" });
   await Promise.race([page.waitForURL((u) => !u.pathname.endsWith(secondId), { timeout: 45_000 }), anyway.waitFor({ timeout: 45_000 }).then(() => anyway.click())]).catch(() => undefined);
   await page.waitForURL((u) => /\/programmes\/[0-9a-f-]{36}$/.test(u.pathname) && !u.pathname.endsWith(secondId), { timeout: 45_000 });
-  await page.getByRole("tab", { name: "Travel" }).filter({ visible: true }).click();
-  await expect(page.locator(".trip-card:visible")).toContainText(`${driver}, ${car}`);
-  await expect(page.locator(".trip-card:visible")).toContainText(`With: ${gunman}`);
+  await expect(chips).toContainText(gunman);
+  await expect(chips).not.toContainText(car);
 
   clean();
 });

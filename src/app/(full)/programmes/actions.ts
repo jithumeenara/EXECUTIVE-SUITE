@@ -15,7 +15,7 @@ import { getDictionary, getLocale } from "@/i18n/server";
 import { isParliament } from "@/lib/where-region";
 import { assemblyPlace, parliamentPlace } from "@/server/parliament";
 import { marksFit } from "@/lib/trip-rules";
-import { attendIn } from "@/server/trip-marks";
+import { NO_BREAK, attendIn } from "@/server/trip-marks";
 import { audit } from "@/server/audit";
 import { prepareUpload, removeStoredFile, storeFile, UploadRejected, type PreparedFile } from "@/server/files";
 import { inheritCrew } from "@/server/day-crew";
@@ -23,7 +23,7 @@ import { loosenLegs } from "@/server/journeys";
 import { kindByName, kindRows } from "@/server/kinds";
 import { cleanText } from "@/lib/fund-input";
 import { ASSEMBLY, isSitting, KIND_NAME_MAX, NEW_KIND, PARLIAMENT, toChoose } from "@/lib/kinds";
-import { guarded } from "@/server/guarded";
+import { guardedCars } from "@/server/guarded";
 import { closePromise, PROMISE_NOTE_MAX, tickPromise } from "@/server/promises";
 import { readNamedPlace, placeRow } from "@/server/places";
 import { enoughWords } from "@/lib/clash-words";
@@ -57,7 +57,7 @@ async function fileFrom(form: FormData): Promise<{ ok: true; file: PreparedFile 
 export async function saveProgramme(_: ActionState, form: FormData): Promise<ActionResult> {
   let goTo = "";
   let stored: string | null = null;
-  const result = await guarded(async () => {
+  const result = await guardedCars(async () => {
     const user = await authorize();
     const newKind = str(form, "kind") === NEW_KIND ? cleanText(form.get("newKind"), KIND_NAME_MAX) : null;
     if (newKind === "") return refuse("kindName", ["newKind"]);
@@ -199,9 +199,12 @@ export async function saveProgramme(_: ActionState, form: FormData): Promise<Act
         // So were "left" and "arrived", when it goes to another day.
         const marked = await tx.trip.findUnique({ where: { programmeId: cur.id }, select: { id: true, departedAt: true, arrivedAt: true, legs: { select: { departsAt: true } } } });
         const unmark = marked && (marked.departedAt || marked.arrivedAt) && !marksFit(marked, cur, v, marked.legs) ? marked : null;
-        if (unmark) await tx.trip.update({ where: { id: unmark.id }, data: { departedAt: null, departedById: null, departedByPersonId: null, departedVia: null, arrivedAt: null, arrivedById: null, arrivedByPersonId: null, arrivedVia: null, timesReason: null, timesReasonFor: null, updatedById: user.id, version: { increment: 1 } } });
-        // On another day its flights and trains go to the programme that suits them, or stand on their own.
-        if (istDateKey(cur.startsAt) !== v.date) await loosenLegs(tx, cur.id, { gone: false, now: new Date() });
+        if (unmark) await tx.trip.update({ where: { id: unmark.id }, data: { departedAt: null, departedById: null, departedByPersonId: null, departedVia: null, ...NO_BREAK, arrivedAt: null, arrivedById: null, arrivedByPersonId: null, arrivedVia: null, timesReason: null, timesReasonFor: null, updatedById: user.id, version: { increment: 1 } } });
+        // On another day its flights and trains go to the programme that suits them, or stand on their own; a break was for that day.
+        if (istDateKey(cur.startsAt) !== v.date) {
+          await loosenLegs(tx, cur.id, { gone: false, now: new Date() });
+          await tx.trip.updateMany({ where: { programmeId: cur.id, breakMinutes: { not: null } }, data: { breakMinutes: null, breakKind: null, breakPlace: null, breakOnWay: true, version: { increment: 1 } } });
+        }
         rowId = cur.id;
         const what = [...diff.changed.map(String), ...(placeMoved ? ["position of the place"] : []), ...(phoneChanged ? ["phone"] : []), ...(descChanged && !diff.changed.includes("description") ? ["description"] : []), ...(file.file ? ["file added"] : [])];
         await audit(tx, actorOf(user), "app", {
@@ -255,7 +258,7 @@ const MARKS: Record<string, MarkChoice> = { attended: "attended", missed: "misse
 
 /** പങ്കെടുത്തു / പങ്കെടുത്തില്ല, or back to not marked. The form posts the version it showed. */
 export async function markProgramme(_: ActionState, form: FormData): Promise<ActionResult> {
-  const result = await guarded(async () => {
+  const result = await guardedCars(async () => {
     const user = await authorize();
     const id = str(form, "id");
     const choice = MARKS[str(form, "mark")];
@@ -290,7 +293,7 @@ export async function markProgramme(_: ActionState, form: FormData): Promise<Act
 /** മാറ്റിവെച്ചു: the old one keeps its day (violet), a new programme is made on the new day. */
 export async function postponeProgramme(_: ActionState, form: FormData): Promise<ActionResult> {
   let goTo = "";
-  const result = await guarded(async () => {
+  const result = await guardedCars(async () => {
     const user = await authorize();
     const id = str(form, "id");
     const day = str(form, "day");
@@ -343,7 +346,7 @@ export async function postponeProgramme(_: ActionState, form: FormData): Promise
       if (p.files.length > 0) await tx.programmeFile.updateMany({ where: { programmeId: p.id }, data: { programmeId: fresh.id } });
       // So do the promises that are still open.
       await tx.todo.updateMany({ where: { programmeId: p.id, doneAt: null }, data: { programmeId: fresh.id } });
-      // The driver, vehicle and people going along move too; the old trip's marks stay on the old day.
+      // The people going along move too; the old trip's marks stay on the old day. The car is the new day's own.
       if (trip) {
         await tx.trip.create({
           data: {
@@ -352,8 +355,6 @@ export async function postponeProgramme(_: ActionState, form: FormData): Promise
             ownKm: trip.ownKm,
             ownMinutes: trip.ownMinutes,
             ownRoad: trip.ownRoad,
-            driverId: trip.driverId,
-            vehicleId: trip.vehicleId,
             note: trip.note,
             createdById: user.id,
             updatedById: user.id,
@@ -382,7 +383,7 @@ export async function postponeProgramme(_: ActionState, form: FormData): Promise
 
 /** സ്വീകരിക്കുക: the invitation goes on the schedule, after the same clash check. */
 export async function acceptInvitation(_: ActionState, form: FormData): Promise<ActionResult> {
-  const result = await guarded(async () => {
+  const result = await guardedCars(async () => {
     const user = await authorize();
     const id = str(form, "id");
     if (!isUuid(id)) return refuse("invalid");
@@ -419,7 +420,7 @@ export async function acceptInvitation(_: ActionState, form: FormData): Promise<
 
 /** പറ്റില്ല: kept as declined with the polite reply the office wrote. The app never sends it. */
 export async function declineInvitation(_: ActionState, form: FormData): Promise<ActionResult> {
-  const result = await guarded(async () => {
+  const result = await guardedCars(async () => {
     const user = await authorize();
     const id = str(form, "id");
     if (!isUuid(id)) return refuse("invalid");
@@ -449,7 +450,7 @@ export async function declineInvitation(_: ActionState, form: FormData): Promise
 
 /** ഉറപ്പ് / ചെയ്യാനുള്ളത് on a programme. The same text on the same programme twice counts once. */
 export async function addTodo(_: ActionState, form: FormData): Promise<ActionResult> {
-  const result = await guarded(async () => {
+  const result = await guardedCars(async () => {
     const user = await authorize();
     const programmeId = str(form, "programmeId");
     if (!isUuid(programmeId)) return refuse("invalid");
@@ -474,7 +475,7 @@ export async function addTodo(_: ActionState, form: FormData): Promise<ActionRes
 
 /** Ticks something on To do done, or opens a promise again. The form says which it showed, so a double tap does nothing. */
 export async function setTodoDone(_: ActionState, form: FormData): Promise<ActionResult> {
-  const result = await guarded(async () => {
+  const result = await guardedCars(async () => {
     const user = await authorize();
     const id = str(form, "id");
     const done = str(form, "done");
@@ -487,7 +488,7 @@ export async function setTodoDone(_: ActionState, form: FormData): Promise<Actio
 
 /** A promise ends without a work: done (what was done) or not possible (why). The words are required. */
 export async function closeTodo(_: ActionState, form: FormData): Promise<ActionResult> {
-  const result = await guarded(async () => {
+  const result = await guardedCars(async () => {
     const user = await authorize();
     const id = str(form, "id");
     const how = str(form, "how");
@@ -502,7 +503,7 @@ export async function closeTodo(_: ActionState, form: FormData): Promise<ActionR
 
 /** Deletes something on To do after it was asked about. A second tap finds nothing and says so without harm. */
 export async function deleteTodo(_: ActionState, form: FormData): Promise<ActionResult> {
-  const result = await guarded(async () => {
+  const result = await guardedCars(async () => {
     const user = await authorize();
     const id = str(form, "id");
     if (!isUuid(id)) return refuse("gone");
@@ -536,7 +537,7 @@ export async function deleteTodo(_: ActionState, form: FormData): Promise<Action
 export async function deleteProgramme(_: ActionState, form: FormData): Promise<ActionResult> {
   let goTo = "";
   let keys: string[] = [];
-  const result = await guarded(async () => {
+  const result = await guardedCars(async () => {
     const user = await authorize();
     const id = str(form, "id");
     if (!isUuid(id)) return refuse("gone");

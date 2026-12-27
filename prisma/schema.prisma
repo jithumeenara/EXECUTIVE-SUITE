@@ -417,6 +417,7 @@ model Programme {
   files              ProgrammeFile[]
   todos              Todo[]
   trip               Trip?
+  carChoices         CarChoice[]
   cancelledLegs      TripLeg[]
   organiserLink      OrganiserLink?
 
@@ -549,6 +550,7 @@ model Person {
   pickups         TripLeg[]
   rideLinks       RideLink[]
   vehicles        Vehicle[]
+  carChoices      CarChoice[]
   works           Work[]
 
   @@index([active, role])
@@ -564,6 +566,8 @@ model Vehicle {
   defaultDriverId String?        @db.Uuid
   defaultDriver   Person?        @relation(fields: [defaultDriverId], references: [id], onDelete: SetNull)
   active          Boolean        @default(true)
+  /// There by itself every day (one at most: vehicles_one_usual). None marked and one in use: that one.
+  usual           Boolean        @default(false)
   version         Int            @default(1)
   createdById     String?
   updatedById     String?
@@ -571,6 +575,7 @@ model Vehicle {
   updatedAt       DateTime       @updatedAt
   trips           Trip[]
   papers          VehiclePaper[]
+  carChoices      CarChoice[]
 
   @@map("vehicles")
 }
@@ -597,6 +602,34 @@ model VehiclePaper {
   @@map("vehicle_papers")
 }
 
+/// Another car or driver than the usual one, kept apart from the programmes (UPDATE9, A): for a day, from a
+/// programme on, until a date (a stand-in), or for one programme alone. The rule: src/lib/day-cars.ts.
+model CarChoice {
+  id          String     @id @default(uuid(7)) @db.Uuid
+  /// Where it was chosen; null: for the day.
+  programmeId String?    @db.Uuid
+  programme   Programme? @relation(fields: [programmeId], references: [id], onDelete: SetNull)
+  fromAt      DateTime
+  untilAt     DateTime
+  /// For the time away after a flight or train, else at home.
+  away        Boolean    @default(false)
+  onlyHere    Boolean    @default(false)
+  /// "list" (driver, vehicle), "other" (in words), "none" (no car from us) or "usual".
+  kind        String     @db.VarChar(10)
+  driverId    String?    @db.Uuid
+  driver      Person?    @relation(fields: [driverId], references: [id], onDelete: Restrict)
+  vehicleId   String?    @db.Uuid
+  vehicle     Vehicle?   @relation(fields: [vehicleId], references: [id], onDelete: Restrict)
+  words       String?    @db.VarChar(160)
+  createdById String?
+  createdAt   DateTime   @default(now())
+  trips       Trip[]
+
+  @@index([untilAt])
+  @@index([programmeId])
+  @@map("car_choices")
+}
+
 /// The way to one programme. "road" is the car; "long" has legs (flight, train, car…).
 model Trip {
   id                 String       @id @default(uuid(7)) @db.Uuid
@@ -617,6 +650,21 @@ model Trip {
   driver             Person?      @relation("TripDriver", fields: [driverId], references: [id], onDelete: SetNull)
   vehicleId          String?      @db.Uuid
   vehicle            Vehicle?     @relation(fields: [vehicleId], references: [id], onDelete: SetNull)
+  /// Written by settleCars only, with driverId and vehicleId: the choice they come from, or the ticket whose car it is.
+  carChoiceId        String?      @db.Uuid
+  carChoice          CarChoice?   @relation(fields: [carChoiceId], references: [id], onDelete: SetNull)
+  rideLegId          String?      @db.Uuid
+  rideLeg            TripLeg?     @relation("TripRide", fields: [rideLegId], references: [id], onDelete: SetNull)
+  /// A break planned on the way there (or before they leave), and the minutes really taken after "left".
+  breakMinutes       Int?
+  /// "meal", "tea" or "rest".
+  breakKind          String?      @db.VarChar(10)
+  breakPlace         String?      @db.VarChar(120)
+  breakOnWay         Boolean      @default(true)
+  breakTaken         Int?
+  /// Minutes of the break they are in, or were in last.
+  breakLast        Int?
+  breakUntil         DateTime?
   note               String?
   departedAt         DateTime?
   departedById       String?
@@ -638,7 +686,7 @@ model Trip {
   createdAt          DateTime     @default(now())
   updatedAt          DateTime     @updatedAt
   people             TripPerson[]
-  legs               TripLeg[]
+  legs               TripLeg[]    @relation("TripLegs")
 
   @@index([driverId])
   @@index([vehicleId])
@@ -663,7 +711,8 @@ model TripLeg {
   id                      String     @id @default(uuid(7)) @db.Uuid
   /// The programme's trip it belongs to; null: it stands on its own (its programme was deleted, or it was called off).
   tripId                  String?    @db.Uuid
-  trip                    Trip?      @relation(fields: [tripId], references: [id], onDelete: SetNull)
+  trip                    Trip?      @relation("TripLegs", fields: [tripId], references: [id], onDelete: SetNull)
+  carries                 Trip[]     @relation("TripRide")
   version                 Int        @default(1)
   position                Int
   mode                    String
@@ -699,7 +748,7 @@ model TripLeg {
   /// Where it waits, such as "Exit 2".
   rideWait                String?    @db.VarChar(160)
   /// It stays with them the whole time, not only to the place.
-  rideWhole               Boolean    @default(false)
+  rideWhole               Boolean    @default(true)
   /// Flight or train number and name, such as "6E 2131" or "12625 Kerala Express".
   carrier                 String?
   /// PNR / ticket number, sealed with FIELD.ticket. Never sent to Telegram.

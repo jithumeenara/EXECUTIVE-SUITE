@@ -88,6 +88,9 @@
     font-weight: 600;
     font-size: 15px;
   }
+  .trip-chips .kind-chip {
+    padding-block: 8px;
+  }
   .trip-fold summary {
     font-weight: 600;
     min-height: 44px;
@@ -101,6 +104,10 @@
   .trip-fold .field + .field,
   .trip-fold .two + .field {
     margin-top: 10px;
+  }
+  /* Side by side: level. */
+  .trip-fold .two > .field {
+    margin-top: 0;
   }
   /* The long-trip page: one card per leg, oldest first. */
   .leg-for {

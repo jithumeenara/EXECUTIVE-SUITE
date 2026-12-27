@@ -12,6 +12,7 @@ import { dueAt } from "@/lib/programme-rules";
 import { daysBetween } from "@/lib/work-rules";
 import { prisma } from "@/lib/db";
 import { legsOfDay, visitsFrom } from "@/server/journeys";
+import { carsAtHome } from "@/server/day-cars";
 import { stationTimes } from "@/server/station-times";
 
 // What the tickets have to say now (update 7): read here, decided in src/lib/journey-due.ts. Those of a
@@ -65,6 +66,7 @@ export async function dueJourneys(now: Date, lead: number): Promise<Due[]> {
   // What the offices at both ends were told, for "once more the evening before".
   const told = new Map(soon.length ? (await prisma.alert.findMany({ where: { kind: "journey", OR: soon.flatMap((l) => [{ key: { startsWith: `journey:coming:${l.id}:` } }, { key: { startsWith: `journey:leaving:${l.id}:` } }]) }, select: { key: true, createdAt: true } })).map((a) => [a.key, a.createdAt]) : []);
   const on = rows.filter((l) => !l.cancelledAt);
+  const homeCars = await carsAtHome(on.filter((l) => l.arrivesAt > now && rideState({ state: l.rideState, driver: l.pickupPerson?.name ?? l.pickupName, by: l.rideBy }) === "none").map((l) => l.id), now);
   const out: Due[] = [];
 
   const baseNear = (p: Point | null): EndBase | null => {
@@ -100,7 +102,8 @@ export async function dueJourneys(now: Date, lead: number): Promise<Due[]> {
       cancelledAt: l.cancelledAt,
       createdAt: l.createdAt,
       updatedAt: l.updatedAt,
-      ride: rideState({ state: l.rideState, driver: l.pickupPerson?.name ?? l.pickupName, by: l.rideBy }),
+      // The car from home fetches them: nothing is missing.
+      ride: homeCars.has(l.id) ? "no" : rideState({ state: l.rideState, driver: l.pickupPerson?.name ?? l.pickupName, by: l.rideBy }),
       sentIn: l.links[0] ? { id: l.links[0].id, at: l.links[0].usedAt! } : null,
       rideByOffice: l.rideBy === "office",
       goesOn,

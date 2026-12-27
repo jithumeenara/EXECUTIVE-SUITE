@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { saveStay } from "@/app/(tabs)/stay-actions";
 import { ActionForm, Field, TextInput, useInvalid } from "@/components/form";
 import { HereButton } from "@/components/here-button";
@@ -48,7 +48,7 @@ function KindChoice({ value, choices, onChange }: { value: string; choices: Stay
  * One line: where the member sleeps (`as="stay"`), or where the day starts, which is the night
  * before (`as="start"`). The pencil opens the same sheet for that night.
  */
-export function StayRow({ stay, as }: { stay: StayProps; as: "stay" | "start" }) {
+export function StayRow({ stay, as, tools }: { stay: StayProps; as: "stay" | "start"; /** The car and the people of that day. */ tools?: ReactNode }) {
   const t = useT();
   const w = t.stay;
   const [open, setOpen] = useState(false);
@@ -78,6 +78,7 @@ export function StayRow({ stay, as }: { stay: StayProps; as: "stay" | "start" })
         >
           <Icon name="edit" />
         </button>
+        {tools}
       </div>
       <Sheet open={open} onClose={() => setOpen(false)} label={w.sheetTitle}>
         <h2 className="sheet-title">{w.sheetTitle}</h2>

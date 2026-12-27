@@ -1,5 +1,5 @@
-import { expect, test, type Page } from "@playwright/test";
-import { login, noConsoleErrors, query, signedInPage } from "./helpers";
+import { expect, test, type Locator, type Page } from "@playwright/test";
+import { drivesTo, login, noConsoleErrors, query, signedInPage } from "./helpers";
 import { work } from "./telegram";
 
 // The owner's wishes of 25 Dec 2026 (DECISIONS 34-37): the crew goes on through the day, the day's
@@ -29,10 +29,19 @@ const freeDay = async () => {
 };
 const sheetOf = async (page: Page, id: string) => {
   await page.goto(`/programmes/${id}?tab=travel`);
-  await page.getByRole("button", { name: "Change the driver, vehicle and people going along" }).click();
-  const sheet = page.getByRole("dialog", { name: "Travel and people" });
+  await page.getByRole("button", { name: "Change the distance or where they start" }).click();
+  const sheet = page.getByRole("dialog", { name: "The way there" });
   await expect(sheet).toBeVisible();
   return sheet;
+};
+/** The two small pictures on the programme's page (update 9): its car, and who goes along. */
+const pick = async (page: Page, id: string, what: "car" | "people", choose: (sheet: Locator) => Promise<void>) => {
+  await page.goto(`/programmes/${id}`);
+  await page.locator(".car-chips").filter({ visible: true }).getByRole("button", { name: what === "car" ? /^Change the car/ : /^Change who goes along/ }).click();
+  const sheet = page.getByRole("dialog", { name: what === "car" ? "Car" : "Going along" });
+  await choose(sheet);
+  await sheet.getByRole("button", { name: what === "car" ? "Save" : "OK" }).dblclick();
+  await expect(sheet).toBeHidden();
 };
 
 test("driver, vehicle and people go on until the evening; the first trip asks where the day starts", async ({ browser }) => {
@@ -41,6 +50,9 @@ test("driver, vehicle and people go on until the evening; the first trip asks wh
   const clean = noConsoleErrors(page);
   const n = await freeDay();
   const day = ist(n);
+  // No usual car while this runs: only what is chosen here.
+  await query(`UPDATE "vehicles" SET "usual" = false WHERE "usual"`);
+  await query(`INSERT INTO "vehicles" ("id","name","updatedAt") VALUES (uuidv7(), $1, now())`, [`Another ${tag}`]);
   const [d1, d2, along, joins, car] = [`Drv1 ${tag}`, `Drv2 ${tag}`, `Along ${tag}`, `Joins ${tag}`, `Car ${tag}`];
   await person(d1, "driver");
   await person(d2, "driver");
@@ -58,20 +70,21 @@ test("driver, vehicle and people go on until the evening; the first trip asks wh
   const ask = sheet.getByRole("group", { name: "Where does the day start?" });
   await expect(ask.getByRole("radio", { name: /Last night's place/ })).toBeChecked();
   await ask.getByRole("radio", { name: "Another place" }).check();
-  await sheet.getByRole("radio", { name: d1 }).check();
-  await sheet.getByRole("radio", { name: car }).check();
-  await sheet.getByRole("checkbox", { name: along }).check();
   await sheet.getByRole("button", { name: "OK" }).click();
   await expect(sheet.locator(".form-answer.is-error")).toHaveText("Fill in the place.");
   await sheet.getByLabel("Leaving from").fill(`Rest house ${tag} @ 8.8932, 76.6141`);
   await sheet.getByRole("button", { name: "OK" }).dblclick();
   await expect(sheet).toBeHidden();
-  await expect(page.locator(".form-answer.is-ok:visible")).toHaveText("Saved. The later programmes of the day follow.");
   await expect(page.getByText(`From Rest house ${tag}`).filter({ visible: true }).first()).toBeVisible();
+  await pick(page, a, "car", async (s) => {
+    await s.getByRole("radio", { name: car }).check();
+    await s.getByRole("radio", { name: d1 }).check();
+  });
+  await pick(page, a, "people", (s) => s.getByRole("checkbox", { name: along }).check());
   for (const x of [a, b, c]) expect(await crew(x), x).toEqual({ driver: d1, car, people: [along] });
   expect(await crew(secret)).toBeUndefined();
   // Never past the day.
-  expect(await crew(next)).toBeUndefined();
+  expect((await crew(next)) ?? { driver: null, car: null, people: [] }).toEqual({ driver: null, car: null, people: [] });
   expect(await query(`SELECT 1 FROM "audit_logs" WHERE "action" = 'trip.carry' AND "entityId" = ANY($1)`, [[b, c]])).toHaveLength(2);
 
   // Back to last night's place.
@@ -85,18 +98,15 @@ test("driver, vehicle and people go on until the evening; the first trip asks wh
   // Somebody joins half-way: from there on, not before. A later one does not ask where the day starts.
   sheet = await sheetOf(page, b);
   await expect(sheet.getByText("Where does the day start?")).toHaveCount(0);
-  await sheet.getByRole("checkbox", { name: joins }).check();
-  await sheet.getByRole("button", { name: "OK" }).click();
-  await expect(sheet).toBeHidden();
+  await pick(page, b, "people", (s) => s.getByRole("checkbox", { name: joins }).check());
   expect((await crew(a))!.people).toEqual([along]);
   expect((await crew(c))!.people).toEqual([along, joins]);
 
   // Only for this one.
-  sheet = await sheetOf(page, b);
-  await sheet.getByRole("radio", { name: d2 }).check();
-  await sheet.getByLabel("Only for this programme").check();
-  await sheet.getByRole("button", { name: "OK" }).click();
-  await expect(sheet).toBeHidden();
+  await pick(page, b, "car", async (s) => {
+    await s.getByRole("radio", { name: d2 }).check();
+    await s.getByRole("radio", { name: "Only this programme" }).check();
+  });
   expect((await crew(b))!.driver).toBe(d2);
   expect((await crew(c))!.driver).toBe(d1);
 
@@ -110,10 +120,8 @@ test("driver, vehicle and people go on until the evening; the first trip asks wh
   const d = page.url().split("/").pop()!;
   expect(await crew(d)).toEqual({ driver: d1, car, people: [along, joins] });
   await query(`UPDATE "trips" SET "departedAt" = now() WHERE "programmeId" = $1::uuid`, [d]);
-  sheet = await sheetOf(page, c);
-  await sheet.getByRole("radio", { name: d2 }).check();
-  await sheet.getByRole("button", { name: "OK" }).click();
-  await expect(sheet).toBeHidden();
+  await pick(page, c, "car", (s) => s.getByRole("radio", { name: d2 }).check());
+  expect((await crew(c))!.driver).toBe(d2);
   expect((await crew(d))!.driver).toBe(d1);
   clean();
 });
@@ -166,7 +174,7 @@ test("one form: staff, a guest until a day, a temporary login; it ends by itself
   // Deleting: their own request for a person without a login, with this one's id put in.
   const plain = await person(`Plain ${tag}`, "driver");
   const trip = await programme(`Plain trip ${tag}`, ist(await freeDay()), 10);
-  await query(`INSERT INTO "trips" ("id","programmeId","driverId","updatedAt") VALUES (uuidv7(), $1::uuid, $2::uuid, now())`, [trip, plain]);
+  await drivesTo(trip, plain);
   await office.goto(`/settings/people/${plain}`);
   await office.route(`**/settings/people/${plain}`, async (route) => {
     const body = route.request().postDataBuffer()?.toString("latin1");

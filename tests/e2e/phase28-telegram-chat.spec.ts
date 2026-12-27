@@ -1,6 +1,6 @@
 import { randomInt } from "node:crypto";
 import { expect, request as pwRequest, test } from "@playwright/test";
-import { login, noConsoleErrors, putBot, query, signedInPage } from "./helpers";
+import { drivesTo, login, noConsoleErrors, putBot, query, signedInPage } from "./helpers";
 import { buttons, clearSent, says, sent, taps, telegramDown, work } from "./telegram";
 
 // Update 7: a question nobody answered comes again and then goes to the PA; the live location of
@@ -189,7 +189,7 @@ test("live location: only of somebody travelling today, seen after sign-in only,
   await row(`DELETE FROM "trip_people" WHERE "personId" = $1::uuid`, [along]);
   work([{ do: "jobs" }]);
   expect(await places()).toHaveLength(0);
-  const history = await row(`SELECT "action", a::text AS "line" FROM "audit_logs" a WHERE "action" LIKE 'live.%' AND "entityId" = $1`, [along]);
+  const history = await row(`SELECT "action", concat_ws(' ', "summary", "before"::text, "after"::text) AS "line" FROM "audit_logs" WHERE "action" LIKE 'live.%' AND "entityId" = $1`, [along]);
   expect(history.map((h) => h.action).sort()).toEqual(["live.off", "live.on", "live.on"]);
   for (const h of history) expect(String(h.line)).not.toMatch(/8\.[567]|76\.9/);
   clean();
@@ -202,7 +202,7 @@ test("live location over midnight: until the journey is over, not because they t
   // Days no other test uses. The evening one is over at 23:30; the next one is at 10 in the morning.
   const add = async (n: string, from: string, to: string) => {
     const p = String((await row(`INSERT INTO "programmes" ("id","title","startsAt","endsAt","updatedAt") VALUES (gen_random_uuid(), $1, $2::timestamp - interval '330 minutes', $3::timestamp - interval '330 minutes', now()) RETURNING "id"`, [`E2E T28 ${n} ${tag}`, from, to]))[0].id);
-    await row(`INSERT INTO "trips" ("id","programmeId","driverId","updatedAt") VALUES (gen_random_uuid(), $1::uuid, $2::uuid, now())`, [p, along]);
+    await drivesTo(p, along);
     return p;
   };
   const evening = await add("evening", "2027-08-03 22:30", "2027-08-03 23:30");
@@ -222,7 +222,8 @@ test("live location over midnight: until the journey is over, not because they t
   await row(`UPDATE "trips" SET "departedAt" = '2027-08-03 18:20'::timestamp WHERE "programmeId" = $1::uuid`, [morning]);
   expect(await at("2027-08-03T21:05:00")).toBe(1);
   // Taken off it: gone.
-  await row(`UPDATE "trips" SET "driverId" = NULL WHERE "programmeId" = $1::uuid`, [morning]);
+  await row(`UPDATE "trips" SET "driverId" = NULL, "carChoiceId" = NULL WHERE "programmeId" = $1::uuid`, [morning]);
+  await row(`DELETE FROM "car_choices" WHERE "programmeId" = $1::uuid`, [morning]);
   expect(await at("2027-08-03T21:06:00")).toBe(0);
   await row(`DELETE FROM "programmes" WHERE "id" = ANY($1::uuid[])`, [[evening, morning]]);
   await row(`UPDATE "alerts" SET "state" = 'closed', "answeredAt" = now() WHERE "state" = 'open' AND "sendFrom" > now() + interval '30 days'`);

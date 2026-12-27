@@ -1,7 +1,7 @@
 import { randomInt } from "node:crypto";
 import { expect, test } from "@playwright/test";
 import sharp from "sharp";
-import { login, noConsoleErrors, query, signedInPage, putBot } from "./helpers";
+import { drivesTo, login, noConsoleErrors, query, signedInPage, putBot } from "./helpers";
 import { buttons, clearSent, says, sent, taps, work } from "./telegram";
 
 // The owner's wishes of 26 Dec 2026 (DECISIONS 67-72): "arrived?" and "left from there?" in Telegram and
@@ -36,6 +36,7 @@ async function programme(x: string, from: number, to: number, trip = "") {
     [name(x), from, to, place],
   );
   await row(`INSERT INTO "trips" ("id","programmeId","driverId","ownMinutes","updatedAt"${trip ? `,"departedAt","arrivedAt"` : ""}) VALUES (gen_random_uuid(), $1::uuid, $2::uuid, 5, now()${trip ? `,${trip}` : ""})`, [p, driver]);
+  await drivesTo(p, driver);
   return p;
 }
 const open = async (p: string) => (await row(`SELECT "id", "kind", "sendFrom" AT TIME ZONE 'UTC' AS "sendFrom" FROM "alerts" WHERE "programmeId" = $1::uuid AND "state" = 'open'`, [p])) as { id: string; kind: string; sendFrom: Date }[];

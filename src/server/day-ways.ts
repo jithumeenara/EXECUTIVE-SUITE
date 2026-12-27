@@ -7,6 +7,7 @@ import { pairKey, routePair } from "@/lib/road-route";
 import type { StayKind } from "@/lib/stay-rules";
 import { FAR_ROAD_MIN } from "@/lib/conflicts";
 import { roadKey, sameRoad } from "@/lib/trip-rules";
+import { BREAK, breakOf, breakShort, leaveWithBreak, type Break } from "@/lib/trip-break";
 import { estimateTravel, type Point } from "@/lib/travel-estimate";
 import { BUFFER_MIN, cameByTicket, dayAnalysis } from "@/server/programme-plan";
 import { askRoadsLater, keptRoads } from "@/server/road-routes";
@@ -29,6 +30,11 @@ export interface Way {
   far: boolean;
   /** The office said so many minutes are enough at the programme before it: until when, and which one. */
   said: { id: string; title: string; minutes: number; until: Date } | null;
+  /** A break on the way there, and so many minutes too few for it. */
+  pause: Break | null;
+  short: number;
+  /** Of the trip, for the break's form. */
+  version: number;
 }
 
 type Spot = { latitude: number | null; longitude: number | null } | null | undefined;
@@ -71,7 +77,7 @@ export const dayWays = async (date: string) => (await dayLine(date)).ways;
 async function waysOf(date: string, day: DayAnalysis): Promise<Map<string, Way>> {
   const rows = await prisma.programme.findMany({
     where: { id: { in: day.programmes.map((p) => p.id) } },
-    select: { id: true, title: true, kind: true, startsAt: true, reachAt: true, overAt: true, place: spot, trip: { select: { ownKm: true, ownMinutes: true, ownRoad: true, fromPlace: spot, legs: { select: { departsAt: true } } } } },
+    select: { id: true, title: true, kind: true, startsAt: true, reachAt: true, overAt: true, place: spot, trip: { select: { version: true, ownKm: true, ownMinutes: true, ownRoad: true, ...BREAK, fromPlace: spot, legs: { select: { departsAt: true } } } } },
   });
   const byId = new Map(rows.map((r) => [r.id, r]));
   const [start, bases] = await Promise.all([startOf(date), getBases()]);
@@ -87,7 +93,8 @@ async function waysOf(date: string, day: DayAnalysis): Promise<Map<string, Way>>
       const secret = !before || before.kind === "private";
       const a = day.programmes.find((x) => x.id === gap.fromId);
       const said = a?.endSaid && !secret && gap.status !== "conflict" ? { id: a.id, title: a.title, until: a.officialEnd, minutes: Math.round((a.officialEnd.getTime() - (a.begins ?? a.start).getTime()) / 60_000) } : null;
-      out.set(p.id, { from: "programme", name: secret ? null : before.title, gone: secret ? null : before.overAt, leaveBy: gap.leaveBy, minutes: secret ? null : gap.travelMinutes, km: secret ? null : (gap.estimate?.roadKm ?? null), own: gap.estimate?.source === "own", far: !secret && gap.far, said });
+      const pause = breakOf(r.trip);
+      out.set(p.id, { version: r.trip?.version ?? 0, pause, short: secret ? 0 : breakShort(pause, gap.availableMinutes, gap.travelMinutes), from: "programme", name: secret ? null : before.title, gone: secret ? null : before.overAt, leaveBy: leaveWithBreak(gap.leaveBy, pause, a?.officialEnd ?? null), minutes: secret ? null : gap.travelMinutes, km: secret ? null : (gap.estimate?.roadKm ?? null), own: gap.estimate?.source === "own", far: !secret && gap.far, said });
       continue;
     }
     const at = r.trip?.fromPlace ?? start?.place;
@@ -99,7 +106,8 @@ async function waysOf(date: string, day: DayAnalysis): Promise<Map<string, Way>>
     const base = chosen ? bases?.all.find((b) => b.place.id === chosen.id) : null;
     const from = !chosen ? (start?.kind ?? "place") : (base?.kind ?? "place");
     const name = !chosen ? (start?.name ?? null) : base ? base.label || null : chosen.name;
-    out.set(p.id, { from, name, own: !!own, said: null, gone: null, ...w });
+    const pause = breakOf(r.trip);
+    out.set(p.id, { from, name, own: !!own, said: null, gone: null, ...w, leaveBy: leaveWithBreak(w.leaveBy, pause, null), pause, short: 0, version: r.trip?.version ?? 0 });
   }
   return out;
 }

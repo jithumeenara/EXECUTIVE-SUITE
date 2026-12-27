@@ -7,6 +7,7 @@ import { dueAt, fromAt, onSchedule } from "@/lib/programme-rules";
 import { LEG_LEAD } from "@/lib/alert-due";
 import { istDateKey, istDayRange, toInputDateTime } from "@/lib/time";
 import { FOR_NEXT_MIN, goesOnTo, lateMark, leftForNext, markFrom, MARK_UNTIL_HOURS, mayMark, wasThere, type TripStep } from "@/lib/trip-rules";
+import { BREAK, breakOf, leaveWithBreak } from "@/lib/trip-break";
 import { prisma } from "@/lib/db";
 import { askAgain, loginId, personId, settleAlerts, type Doer } from "@/server/alert-settle";
 import { audit } from "@/server/audit";
@@ -89,12 +90,12 @@ async function nextOf(tx: Tx, id: string, over: Date): Promise<{ id: string; lea
   if (!to) return null;
   const gap = day.gaps.find((g) => g.toId === to.id);
   if (gap?.fromId === id && gap.travelMinutes === 0) return null;
-  const n = await tx.programme.findUniqueOrThrow({ where: { id: to.id }, select: { startsAt: true, reachAt: true, trip: { select: { legs: { select: { mode: true, departsAt: true }, orderBy: { departsAt: "asc" } } } } } });
+  const n = await tx.programme.findUniqueOrThrow({ where: { id: to.id }, select: { startsAt: true, reachAt: true, trip: { select: { ...BREAK, legs: { select: { mode: true, departsAt: true }, orderBy: { departsAt: "asc" } } } } } });
   const due = dueAt(n);
   const leg = n.trip?.legs.find((l) => l.departsAt < due);
   if (!leg && (gap?.far || gap?.journeyId)) return null;
   // With the road to the station when it is known.
-  const leave = gap?.leaveBy ?? gap?.latestDeparture ?? null;
+  const leave = leaveWithBreak(gap?.leaveBy ?? gap?.latestDeparture ?? null, breakOf(n.trip, !!leg), over);
   const station = leg ? leg.departsAt.getTime() - (LEG_LEAD[leg.mode] ?? 30) * 60_000 : null;
   return { id: to.id, leave: new Date(leave || station ? Math.min(leave?.getTime() ?? Infinity, station ?? Infinity) : due.getTime() - 30 * 60_000) };
 }
@@ -136,7 +137,7 @@ async function leftForNextIn(tx: Tx, d: Doer, { next, made }: Onward, was: Date 
     if (!to && !mine) continue;
     if (to && trip?.arrivedAt && to > trip.arrivedAt) continue;
     const by = loginId(d);
-    const mark = { departedAt: to, departedById: to && by, departedByPersonId: to && personId(d), departedVia: to && d.via, updatedById: by };
+    const mark = { departedAt: to, departedById: to && by, departedByPersonId: to && personId(d), departedVia: to && d.via, ...(to ? {} : NO_BREAK), updatedById: by };
     if (trip) await tx.trip.update({ where: { id: trip.id }, data: { ...mark, version: { increment: 1 } } });
     else await tx.trip.create({ data: { ...mark, programmeId: id, createdById: by } });
     if (to) await settleAlerts(tx, { programmeId: id }, ["leftYet"], d, { type: "left", facts: { markedAt: to.toISOString() } });
@@ -168,6 +169,8 @@ export async function markOverIn(tx: Tx, d: Doer, id: string, now = new Date(), 
   return { ok: true, say: "overSaved" };
 }
 
+/** A break said on the way goes with "left". */
+export const NO_BREAK = { breakTaken: null, breakLast: null, breakUntil: null } as const;
 const isClock = (v: string) => /^([01]\d|2[0-3]):[0-5]\d$/.test(v);
 const shownTime = (x: Date | null) => (x ? toInputDateTime(x).slice(11, 16) : "");
 export interface GivenTimes {
@@ -204,7 +207,7 @@ export async function setTimesIn(tx: Tx, d: Doer, id: string, version: string, g
   const by = loginId(d);
   if (changed.includes("left") || changed.includes("arrived")) {
     const data = {
-      ...(changed.includes("left") ? { departedAt: is.left, departedById: is.left && by, departedByPersonId: is.left && personId(d), departedVia: is.left && d.via } : {}),
+      ...(changed.includes("left") ? { departedAt: is.left, departedById: is.left && by, departedByPersonId: is.left && personId(d), departedVia: is.left && d.via, ...(is.left ? {} : NO_BREAK) } : {}),
       ...(changed.includes("arrived") ? { arrivedAt: is.arrived, arrivedById: is.arrived && by, arrivedByPersonId: is.arrived && personId(d), arrivedVia: is.arrived && d.via } : {}),
       // A reason was given for the times before: it goes with them.
       timesReason: null,

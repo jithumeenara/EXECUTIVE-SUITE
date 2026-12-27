@@ -93,7 +93,7 @@ test("home and office, a stay on a programme: the next days start there with the
   await expect(page.locator(".inf-go")).toContainText(/Leave at .*From home · \d+ km/);
   await page.locator(".inf-go").click();
   await expect(page.getByRole("tab", { name: "Travel" })).toHaveAttribute("aria-selected", "true");
-  await expect(page.locator(".trip-sub").first()).toContainText("From home");
+  await expect(page.locator(".trip-card")).toContainText("From home");
   const url = `${page.url()}?tab=travel`;
 
   // A room booked there, for two nights.
@@ -240,7 +240,7 @@ test("several homes and offices: a night, a day's start, and taking one off", as
   await page.locator(".trip-card:visible").click();
   await sheet.getByText(delhi, { exact: true }).click();
   await sheet.getByRole("button", { name: "OK", exact: true }).click();
-  await expect(page.locator(".trip-sub").first()).toContainText(`From ${delhi}`);
+  await expect(page.locator(".trip-card")).toContainText(`From ${delhi}`);
   expect(await page.content()).not.toContain("Rafi Marg");
   await page.goto(`/calendar/${ist(off + 1)}`);
   await expect(page.locator(".tl-way:visible").first()).toContainText(`From ${delhi}`);

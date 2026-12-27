@@ -184,7 +184,12 @@ test("Parliament: one picture on the add page, with days, times and messages off
   await page.locator("#until").fill("6:00 pm");
   await page.getByLabel(/No alerts to the member/).uncheck();
   await page.getByRole("button", { name: "Save", exact: false }).last().click();
-  await page.waitForURL(new RegExp(`/programmes/${made[0].id}$`));
+  // Something another test left on a day beside it is told first.
+  const told = page.getByRole("button", { name: "Save anyway" });
+  const its = new RegExp(`/programmes/${made[0].id}$`);
+  await expect(async () => expect(its.test(page.url()) || (await told.isVisible())).toBe(true)).toPass({ timeout: 20_000 });
+  if (await told.isVisible()) await told.click();
+  await page.waitForURL(its);
   expect((await sittings())[0]).toMatchObject({ from: `${day(8)} 11:00`, until: "18:00", quiet: false });
 
   // Another programme inside the sitting is a clash that is told first.

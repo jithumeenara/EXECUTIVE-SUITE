@@ -5,9 +5,11 @@ import { useRouter } from "next/navigation";
 import { progressAt, standingAt, type Going, type Span } from "@/lib/day-progress";
 
 const EVERY_MS = 20_000;
-/** On the way the mark stays between the two icons, in px from their middles. */
-const WAY_ICON = 22;
+/** Between two icons the mark stands beside them, never over one: in px from their middles. */
+const WAY_ICON = 27;
 const ITEM_ICON = 28;
+/** Half of the mark with its white rim. */
+const MARK = 12;
 
 /**
  * The green mark on today's line (owner, 26 Dec 2026): the way behind is green with a light that
@@ -55,8 +57,26 @@ export function DayProgress() {
         const from = centre(ways[i]!) + WAY_ICON;
         return from + Math.max(0, middle(i) - ITEM_ICON - from) * part;
       };
-      const y = p.at === "way" ? onWay(p.index, p.part) : p.at === "after" ? middle(items.length - 1) : p.at === "on" ? middle(p.index) : middle(p.index) + (middle(p.index + 1) - middle(p.index)) * p.part;
-      const next = { top: Math.round(top), height: Math.max(0, Math.round(y - top)), at: p.at };
+      // Not left yet: between the programme that is over and the picture of the way to the next one.
+      const wait = (i: number, part: number) => {
+        const next = items[i + 1].previousElementSibling;
+        const way = next instanceof HTMLElement && next.classList.contains("tl-way") ? next : null;
+        const from = middle(i) + ITEM_ICON;
+        return from + Math.max(0, (way ? centre(way) - WAY_ICON : middle(i + 1) - ITEM_ICON) - from) * part;
+      };
+      const y = p.at === "way" ? onWay(p.index, p.part) : p.at === "after" ? middle(items.length - 1) : p.at === "on" ? middle(p.index) : wait(p.index, p.part);
+      // Nor over the picture of something else on the line: one that was called off, a flight, a private one.
+      const free = (v: number) => {
+        for (const icon of line.querySelectorAll<HTMLElement>(".tl-dot, .tl-way > i, .tl-leg > i")) {
+          const at = icon.getBoundingClientRect();
+          if (!at.height) continue;
+          const c = at.top - line.getBoundingClientRect().top + at.height / 2;
+          const off = at.height / 2 + MARK;
+          if (Math.abs(v - c) < off) return v < c ? c - off : c + off;
+        }
+        return v;
+      };
+      const next = { top: Math.round(top), height: Math.max(0, Math.round((p.at === "on" || p.at === "after" ? y : free(y)) - top)), at: p.at };
       setS((old) => (old && old.top === next.top && old.height === next.height && old.at === next.at ? old : next));
     };
     const size = new ResizeObserver(look);
