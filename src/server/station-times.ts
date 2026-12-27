@@ -3,14 +3,15 @@ import { AT_STATION, legFrom, legTo, outOf, byRailOrAir, atStation, type LegEnds
 import { pairKey, routePair } from "@/lib/road-route";
 import { estimateTravel, type Point } from "@/lib/travel-estimate";
 import type { RoadAnswers } from "@/server/road-routes";
-import { getSetting } from "@/server/system-settings";
+import { prisma } from "@/lib/db";
 
 // The road to a station or airport and from the other one, added to a flight or train wherever its times
 // are compared with a programme's: the clash check, running late, when to leave and "arrived?".
 
 /** Minutes at the station or airport before it leaves (Settings). */
-export async function stationTimes(): Promise<StationTimes> {
-  const [flight, train] = await Promise.all([getSetting("alerts.flightMinutes"), getSetting("alerts.trainMinutes")]);
+export async function stationTimes(db: Pick<typeof prisma, "systemSetting"> = prisma): Promise<StationTimes> {
+  const rows = await db.systemSetting.findMany({ where: { key: { in: ["alerts.flightMinutes", "alerts.trainMinutes"] }, secret: false }, select: { key: true, value: true } });
+  const [flight, train] = ["alerts.flightMinutes", "alerts.trainMinutes"].map((k) => rows.find((r) => r.key === k)?.value ?? null);
   const n = (v: string | null, usual: number) => (v && /^\d{1,3}$/.test(v) && Number(v) >= 5 && Number(v) <= 300 ? Number(v) : usual);
   return { flight: n(flight, AT_STATION.flight), train: n(train, AT_STATION.train) };
 }

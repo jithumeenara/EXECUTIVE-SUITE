@@ -2,7 +2,7 @@ import "server-only";
 import { prisma } from "@/lib/db";
 import type { GapStatus } from "@/lib/conflicts";
 import { istDateKey, istDayRange } from "@/lib/time";
-import { firstWay, pointOf } from "@/server/day-ways";
+import { firstWay, ownHere, pointOf } from "@/server/day-ways";
 import { askRoadsLater, keptRoads } from "@/server/road-routes";
 import { LEG_ENDS, legPairs, stationTimes, withRoads, type TimedLeg } from "@/server/station-times";
 import { tripTroubles, type TripTrouble } from "@/lib/trip-troubles";
@@ -65,6 +65,8 @@ export interface TripView {
   ownKm: number | null;
   ownMinutes: number | null;
   leaveBy: Date | null;
+  /** Too far by car and no flight or train yet: no time to leave is said. */
+  far: boolean;
   /** From the programme before it: "tight" or "conflict" are said quietly under the travel. */
   gap: GapStatus | null;
   /** Expected to start this many minutes late because of earlier delays (0 = on time). */
@@ -112,7 +114,7 @@ export async function tripView(programmeId: string, now: Date): Promise<TripView
       overAt: true,
       status: true,
       invitation: true,
-      place: { select: { latitude: true, longitude: true } },
+      place: { select: { id: true, latitude: true, longitude: true } },
       trip: {
         include: {
           driver: { select: { id: true, name: true, role: true, active: true, licenceUntil: true } },
@@ -131,14 +133,18 @@ export async function tripView(programmeId: string, now: Date): Promise<TripView
   const dateKey = istDateKey(p.startsAt);
   const day = await dayAnalysis(prisma, dateKey);
   const gap = day.gaps.find((g) => g.toId === p.id) ?? null;
-  const own = !!t && (t.ownKm !== null || t.ownMinutes !== null);
 
   let minutes: number | null = null;
   let km: number | null = null;
   let leaveBy: Date | null = null;
+  let far = false;
   let fromTitle: string | null = null;
   let fromPrivate = false;
   const [start, bases] = gap ? [null, null] : await Promise.all([startOf(dateKey), getBases()]);
+  const before = gap ? await prisma.programme.findUnique({ where: { id: gap.fromId }, select: { kind: true, placeId: true } }) : null;
+  // Typed for another road (a programme was put before it since): they do not count.
+  const typed = ownHere(t, gap?.fromId ?? null, gap ? before?.placeId : (t?.fromPlace?.id ?? start?.place.id), p.place?.id ?? null);
+  const own = typed !== null;
   const fromId = t?.fromPlace?.id;
   // Homes and offices are said by that word or by the name given to them, never by their address.
   const startBase = fromId ? (bases?.all.find((b) => b.place.id === fromId) ?? null) : null;
@@ -148,12 +154,14 @@ export async function tripView(programmeId: string, now: Date): Promise<TripView
     minutes = gap.travelMinutes;
     km = gap.estimate?.roadKm ?? null;
     leaveBy = gap.leaveBy;
-    fromPrivate = (await prisma.programme.findUnique({ where: { id: gap.fromId }, select: { kind: true } }))?.kind === "private";
+    far = gap.far;
+    fromPrivate = before?.kind === "private";
+    if (fromPrivate) far = false;
     fromTitle = fromPrivate ? null : (day.programmes.find((x) => x.id === gap.fromId)?.title ?? null);
     // The office's own figures for this trip may stand; an estimate would say where the private one is.
     if (fromPrivate && !own) minutes = km = null;
   } else {
-    ({ minutes, km, leaveBy } = await firstWay(t?.fromPlace ?? start?.place, p.place, due, t));
+    ({ minutes, km, leaveBy, far } = await firstWay(t?.fromPlace ?? start?.place, p.place, due, typed));
   }
 
   const legTimes = await legsThere((t?.legs ?? []).filter((l) => l.departsAt < due), gap ? (fromPrivate ? null : { programmeId: gap.fromId }) : { place: t?.fromPlace ?? start?.place }, p.place, due);
@@ -205,9 +213,10 @@ export async function tripView(programmeId: string, now: Date): Promise<TripView
     minutes,
     km,
     own,
-    ownKm: t?.ownKm ?? null,
-    ownMinutes: t?.ownMinutes ?? null,
+    ownKm: typed?.ownKm ?? null,
+    ownMinutes: typed?.ownMinutes ?? null,
     leaveBy,
+    far: far && !(t?.legs ?? []).some((l) => l.departsAt < due),
     gap: gap?.status ?? null,
     lateMinutes: day.forecast[p.id]?.lateMinutes ?? 0,
     driver: t?.driver ? { id: t.driver.id, name: t.driver.name, role: t.driver.role as PersonRole } : null,

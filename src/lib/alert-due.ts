@@ -1,9 +1,9 @@
 // Which alerts are true now (REBUILD.md 7). Pure: the server reads the rows, these functions decide.
 // Each answer has a key ("what and which round"), so the same alert is made once. Days are IST day
 // keys. Under the election code of conduct days are not counted and no delay alert is made.
-import { arrivedYetKey, EVENING, leftYetKey, MORNING, overYetKey, truthOf, type SentKind } from "./alerts";
+import { arrivedYetKey, AT_ONCE, EVENING, leftYetKey, MORNING, overYetKey, truthOf, type SentKind } from "./alerts";
 import { fyEnd } from "./fund-sums";
-import { parseISTDateTime } from "./time";
+import { istDateKey, parseISTDateTime } from "./time";
 import { addDays, currentMove, daysBetween, inElection, isFinished, limitDay, type Hold, type Move, type Span } from "./work-rules";
 
 export type Facts = Record<string, string | number | boolean | null>;
@@ -23,6 +23,25 @@ export interface Due {
 }
 
 export const at = (day: string, hhmm: string): Date => parseISTDateTime(`${day}T${hhmm}`)!;
+/** Messages counted in days go between eight in the morning and this. */
+const NIGHT = "20:00";
+/** Messages of their own, but counted in days all the same. */
+const IN_DAYS: ReadonlySet<SentKind> = new Set(["fileStuck", "lastDate", "fundUsed"]);
+/** So long after eight it would be too late to have waited. */
+const TOO_LATE_MS = 4 * 3_600_000;
+
+/**
+ * Counted in days and its hour is past (added in the evening, or the server was off): it waits until
+ * eight (owner, 26 Dec 2026). Not when it is about today or tomorrow, nor when it ends soon after eight.
+ */
+export function waitsForMorning(kind: SentKind, f: Facts, expiresAt: Date, now: Date): boolean {
+  const today = istDateKey(now);
+  if ((AT_ONCE.has(kind) && !IN_DAYS.has(kind)) || (now >= at(today, MORNING) && now < at(today, NIGHT))) return false;
+  const next = now < at(today, MORNING) ? at(today, MORNING) : at(addDays(today, 1), MORNING);
+  if (expiresAt.getTime() <= next.getTime() + TOO_LATE_MS) return false;
+  const day = typeof f.day === "string" ? f.day : typeof f.departs === "string" ? istDateKey(new Date(f.departs)) : null;
+  return day === null || day > addDays(today, 1);
+}
 const NEVER_LATER = 60;
 
 export interface Limits {

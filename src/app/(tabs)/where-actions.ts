@@ -15,12 +15,12 @@ import { houseOf, showsDelhi } from "@/lib/term";
 import { addDaysKey, istDateKey, istDayRange, parseDateKey, parseISTDateTime, todayKey } from "@/lib/time";
 import { DELHI_REACH_DAYS, MAX_DELHI_DAYS } from "@/lib/where-now";
 import { audit } from "@/server/audit";
-import { inheritCrew } from "@/server/day-crew";
 import { guarded } from "@/server/guarded";
 import { getMember } from "@/server/member";
 import { housePlace, SITTING } from "@/server/parliament";
 import { placeRow } from "@/server/places";
 import { clashLines } from "@/server/programme-plan";
+import { putSitting } from "@/server/sessions";
 import { isPlanned } from "@/server/where";
 
 // The Kerala / Delhi icon: one tap corrects it, and Parliament is put on the schedule from the calendar. Every
@@ -105,14 +105,15 @@ export async function addSittingDays(_: ActionState, form: FormData): Promise<Ac
         });
         if (text(form, "anyway") !== "1") {
           const lines: string[] = [];
-          for (const x of rows) for (const l of await clashLines(tx, { id: "00000000-0000-0000-0000-000000000000", title, startsAt: x.startsAt, reachAt: null, endsAt: x.endsAt, placeId }, locale)) lines.push(`${dmy(x.d)}: ${l}`);
+          // By flight or train, or not said yet: that the road is too long is no news then.
+          const far = text(form, "go") === "car";
+          const all = rows.map((x) => ({ id: "00000000-0000-0000-0000-000000000000", title, kind, startsAt: x.startsAt, reachAt: null, endsAt: x.endsAt, placeId }));
+          for (const [i, x] of rows.entries()) for (const l of await clashLines(tx, all[i], locale, { others: all.filter((o) => o !== all[i]), far })) lines.push(`${dmy(x.d)}: ${l}`);
           if (lines.length) return askAnyway(lines.length > 8 ? [...lines.slice(0, 8), "…"] : lines);
         }
         for (const x of rows) {
-          const p = await tx.programme.create({ data: { kind, quiet, title, startsAt: x.startsAt, endsAt: x.endsAt, placeId, createdById: user.id, updatedById: user.id }, select: { id: true } });
-          firstNew ||= p.id;
-          await inheritCrew(tx, user, { id: p.id, title, kind, startsAt: x.startsAt });
-          await audit(tx, actorOf(user), "app", { action: "programme.create", entityType: "programme", entityId: p.id, summary: `Programme added: ${title}, ${x.d} ${x.start} to ${x.end}${quiet ? ", no messages to the member meanwhile" : ""}`, after: { kind, title, date: x.d, start: x.start, until: x.end, ...(quiet ? { quiet: "on" } : {}) } });
+          const id = await putSitting(tx, user, { kind, title, quiet, placeId, date: x.d, start: x.start, end: x.end });
+          firstNew ||= id;
         }
         // By car: the way there and back is not asked about.
         if (kind === "parliament" && text(form, "go") === "car")

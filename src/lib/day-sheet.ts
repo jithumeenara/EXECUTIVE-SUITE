@@ -11,7 +11,7 @@ export interface SheetRow {
   /** "HH:MM", IST. */
   start: string;
   reach: string | null;
-  /** When to leave for it; null when that is not known. */
+  /** When to leave for it, "HH:MM", on another day "YYYY-MM-DDTHH:MM"; null when that is not known. */
   leave: string | null;
   /** null: a private programme. */
   title: string | null;
@@ -44,6 +44,8 @@ export function unpackRows(v: unknown): SheetRow[] {
 const weekday = (day: string, locale: Locale) => new Intl.DateTimeFormat(locale === "ml" ? "ml-IN" : "en-IN", { weekday: "long", timeZone: "UTC" }).format(new Date(`${day}T00:00:00Z`));
 export const dayTitle = (day: string, locale: Locale) => `${dmy(day)}, ${weekday(day, locale)}`;
 
+const leaveWords = (v: string) => (v.length > 5 ? `${dmy(v.slice(0, 10)).slice(0, 5)}, ${clockWords(v.slice(11, 16))}` : clockWords(v));
+
 /** More on one day than a message holds: the rest is in the app. */
 const DAY_MOST = 12;
 
@@ -56,7 +58,7 @@ export function sheetLines(rows: readonly SheetRow[], locale: Locale, outside: b
   return [
     ...most.flatMap((r, i) => {
     const what = r.leg && r.title ? `${w.legs[r.leg.mode] ?? ""}${r.leg.carrier ? ` ${one(r.leg.carrier, 40)}` : ""}: ${one(r.title)}` : r.title === null ? w.private : [one(r.title), r.place ? one(r.place, 100) : null].filter(Boolean).join(" · ");
-    const times = [r.reach && r.reach !== r.start ? fmt(w.reach, { time: clockWords(r.reach) }) : null, r.leave ? fmt(w.leave, { time: clockWords(r.leave) }) : null, r.leg?.arrives ? fmt(w.arrives, { time: clockWords(r.leg.arrives) }) : null].filter(Boolean).join(" · ");
+    const times = [r.reach && r.reach !== r.start ? fmt(w.reach, { time: clockWords(r.reach) }) : null, r.leave ? fmt(w.leave, { time: leaveWords(r.leave) }) : null, r.leg?.arrives ? fmt(w.arrives, { time: clockWords(r.leg.arrives) }) : null].filter(Boolean).join(" · ");
     return [`${i ? "\n" : ""}${clockWords(r.start)}  ${esc(what)}`, ...(times ? [esc(times)] : [])];
     }),
     ...(shown.length > most.length ? ["", esc(w.rest)] : []),

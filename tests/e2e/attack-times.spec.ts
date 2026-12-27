@@ -9,7 +9,7 @@ import { query, signedInPage } from "./helpers";
 
 const tag = Math.random().toString(36).slice(2, 8);
 const row = <T extends Record<string, unknown>>(sql: string, p: unknown[] = []) => query<T>(sql, p);
-const NAMES = ["markTrip", "saveTripTimes", "keepOddTimes", "closeTodo", "addSittingDays"] as const;
+const NAMES = ["markTrip", "saveTripTimes", "keepOddTimes", "closeTodo", "addSittingDays", "editSession", "sayEnough", "countAgain"] as const;
 type Name = (typeof NAMES)[number];
 
 /** The ids of the server's actions, as the development build lists them (the newest list wins: old ones stay on disk). */
@@ -34,6 +34,8 @@ function actionIds(dir: string) {
 
 test("times, sittings and promises refuse a visitor, bad ids and values the page never offers", async ({ browser, baseURL }) => {
   test.setTimeout(300_000);
+  const house = String((await row(`SELECT "post" FROM "member" WHERE "id" = 1`))[0].post) === "MLA" ? "assembly" : "parliament";
+  const sid = (await row<{ id: string }>(`INSERT INTO "programmes" ("id", "kind", "title", "startsAt", "endsAt", "updatedAt") VALUES (uuidv7(), $1, $2, '2027-02-10 05:30', '2027-02-10 12:30', now()) RETURNING "id"`, [house, `E2E Atk sitting ${tag}`]))[0].id;
   const pid = (await row<{ id: string }>(`INSERT INTO "programmes" ("id", "title", "startsAt", "endsAt", "updatedAt") VALUES (uuidv7(), $1, (now() AT TIME ZONE 'UTC') + interval '2 minutes', (now() AT TIME ZONE 'UTC') + interval '60 minutes', now()) RETURNING "id"`, [`E2E Atk times ${tag}`]))[0].id;
   const page = await signedInPage(browser, "one");
   await page.goto(`/programmes/${pid}?tab=travel`);
@@ -56,7 +58,7 @@ test("times, sittings and promises refuse a visitor, bad ids and values the page
     const form = new FormData();
     for (const [k, v] of Object.entries(fields)) form.append(prefix + k, v);
     form.append("0", root);
-    const r = await ctx.post(name === "addSittingDays" ? "/calendar/2027-02-01" : name === "closeTodo" ? "/todo" : `/programmes/${pid}`, { headers: { "next-action": ids.get(name)!, origin: baseURL!, accept: "text/x-component" }, multipart: form, maxRedirects: 0 });
+    const r = await ctx.post(["addSittingDays", "editSession", "sayEnough", "countAgain"].includes(name) ? "/calendar/2027-02-01" : name === "closeTodo" ? "/todo" : `/programmes/${pid}`, { headers: { "next-action": ids.get(name)!, origin: baseURL!, accept: "text/x-component" }, multipart: form, maxRedirects: 0 });
     expect(r.status(), name).toBeLessThan(500);
     const text = await r.text();
     // The action itself must have answered: an unknown id would prove nothing.
@@ -73,7 +75,12 @@ test("times, sittings and promises refuse a visitor, bad ids and values the page
     keepOddTimes: { programmeId: pid, reason: "because", shown: "" },
     closeTodo: { id: pid, how: "done", note: "x" },
     addSittingDays: { from: "2027-02-01", until: "2027-02-05", house: "assembly" },
+    editSession: { house, id: sid, digest: "x", from: "2027-02-10", until: "2027-02-10", sits: "2027-02-10", time: "09:00", end: "10:00" },
+    sayEnough: { from: pid, to: sid, until: "2027-02-10T05:40:00.000Z" },
+    countAgain: { id: pid },
   };
+  const session = async () => (await row(`SELECT "startsAt"::text AS "s", "endsAt"::text AS "e", "status", "version", "endSaid" FROM "programmes" WHERE "id" = ANY($1::uuid[]) ORDER BY "id"`, [[sid, pid]]));
+  const satAt = await session();
 
   // 1. No login: every one of them, with values that would count.
   for (const n of NAMES) expect(await send(visitor, n, good[n]), n).not.toMatch(/"ok":true/);
@@ -98,12 +105,26 @@ test("times, sittings and promises refuse a visitor, bad ids and values the page
   expect(await send(signedIn, "addSittingDays", { from: "2027-02-01", until: "2027-02-05", house: "nothing" })).not.toMatch(/"ok":true/);
   expect(await state()).toEqual(before);
   expect(await sittings()).toBe(sat);
+
+  // The session: what was read must still be so; days gone by, another house and another programme's id do not work.
+  said(await send(signedIn, "editSession", good.editSession), "stale");
+  said(await send(signedIn, "editSession", { ...good.editSession, id: evil }), "invalid");
+  said(await send(signedIn, "editSession", { ...good.editSession, id: pid }), "stale");
+  said(await send(signedIn, "editSession", { ...good.editSession, house: house === "assembly" ? "parliament" : "assembly" }), "invalid");
+  for (const more of [{ from: "2020-01-01" }, { until: "2099-01-01" }, { from: evil }] as Record<string, string>[]) said(await send(signedIn, "editSession", { ...good.editSession, ...more }), "delhiDaysWrong");
+  said(await send(signedIn, "editSession", { ...good.editSession, end: "08:00" }), "endFirst");
+  // "Enough" only for the very time the app worked out itself.
+  for (const more of [{}, { until: evil }, { from: evil }, { from: sid, to: pid }] as Record<string, string>[]) expect(await send(signedIn, "sayEnough", { ...good.sayEnough, ...more })).not.toMatch(/"ok":true/);
+  await send(signedIn, "countAgain", { id: evil });
+  await send(signedIn, "countAgain", good.countAgain);
+  expect(await session()).toEqual(satAt);
   await visitor.dispose();
 
   // The same way of sending does work with a login: taking the arrival back is saved.
   expect(await send(signedIn, "saveTripTimes", good.saveTripTimes)).toMatch(/"ok":true/);
   expect((await state()).arrivedAt).toBeNull();
   await row(`UPDATE "programmes" SET "status" = 'cancelled' WHERE "id" = $1::uuid`, [pid]);
+  await row(`DELETE FROM "programmes" WHERE "id" = $1::uuid`, [sid]);
 });
 
 test("the System page's actions refuse an office login and a visitor; its sheet stays open while saving", async ({ browser, baseURL }) => {

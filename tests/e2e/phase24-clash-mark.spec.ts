@@ -38,7 +38,10 @@ test("a red mark only between two that do not fit; a tap says how late and when 
   await mark(page).click();
   const pop = page.getByRole("alertdialog", { name: "These two do not fit" });
   await expect(pop).toContainText(new RegExp(`You may be .+ late for ${name("second")}`));
-  await expect(pop).toContainText(new RegExp(`Leave ${name("first")} by 10:\\d\\d AM at the latest`));
+  // Turned round (DECISIONS 99): so many minutes there would be enough; saying no shows what else to do.
+  await expect(pop).toContainText(new RegExp(`leave ${name("first")} at 10:\\d\\d AM`));
+  await expect(pop).toContainText("I counted 1 h");
+  await pop.getByRole("button", { name: "No, more is needed" }).click();
   await expect(pop).toContainText(`${name("first")} is counted until 11:00 AM`);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await pop.getByRole("button", { name: "OK", exact: true }).click();

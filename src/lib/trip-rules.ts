@@ -60,6 +60,21 @@ export function checkTrip(input: { driver?: string; vehicle?: string; people?: s
   };
 }
 
+/**
+ * Which road the office's own km and minutes were typed for: the programme before it ("start": the first
+ * of the day), the place they come from and the place they go to.
+ */
+export const roadKey = (beforeId: string | null, fromPlaceId: string | null, toPlaceId: string | null) => `${beforeId ?? "start"}/${fromPlaceId ?? "-"}/${toPlaceId ?? "-"}`;
+
+/** Do the typed figures still belong to this road? Typed before 26 Dec 2026 (nothing kept): yes. */
+export function sameRoad(typedFor: string | null | undefined, now: string): boolean {
+  if (!typedFor) return true;
+  const [before, from, to] = typedFor.split("/");
+  const [before2, from2, to2] = now.split("/");
+  if (to !== "-" && to !== to2) return false;
+  return from === "-" ? before === before2 : from === from2;
+}
+
 export type TripStep = "left" | "arrived";
 
 export interface MarkState {

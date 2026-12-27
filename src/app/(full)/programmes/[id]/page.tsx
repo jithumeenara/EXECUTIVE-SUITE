@@ -20,10 +20,15 @@ import { placeHref } from "@/lib/maps-link";
 import { whatsappDigits } from "@/lib/tel";
 import { isUuid } from "@/lib/ids";
 import { formatDate, formatTime, toInputDateTime, todayKey } from "@/lib/time";
+import { timeOn } from "@/lib/when-words";
 import type { CurrentUser } from "@/lib/authz";
 import { nameFor } from "@/server/hidden-admin";
 import { getMember } from "@/server/member";
 import { programmeFull } from "@/server/programmes";
+import { sessionViews } from "@/server/sessions";
+import { SessionEdit } from "@/components/sitting";
+import { houseOf } from "@/lib/term";
+import { prisma } from "@/lib/db";
 import { orNone, worksNearPlace } from "@/server/on-the-way";
 import { tripView } from "@/server/trips";
 import { PdfThumb } from "@/components/pdf-view";
@@ -50,6 +55,9 @@ export default signedIn(async function ProgrammePage({ params, searchParams, use
   if (!p) notFound();
   const shown = await nameFor(user);
   const [stay, t, member, trip, near] = await Promise.all([p.onSchedule ? stayOf(p.date) : null, getDictionary(), getMember(), p.onSchedule ? tripView(p.id, now) : null, p.stored === "planned" && p.date >= todayKey() ? orNone(worksNearPlace(p)) : null]);
+  // A day of the house: its whole session can be changed from here.
+  const house = member ? houseOf(member.post) : null;
+  const session = house && p.kind === house && p.onSchedule ? (await sessionViews(prisma, house, now)).find((s) => s.days.some((d) => d.date === p.date)) : undefined;
   const w = t.prog;
   const clock = (hhmm: string) => clockWords(hhmm);
   const picture = p.files.find((f) => f.contentType.startsWith("image/"));
@@ -86,12 +94,12 @@ export default signedIn(async function ProgrammePage({ params, searchParams, use
         ? { cls: "st-no", label: w.declined, icon: "no" as const }
         : { cls: statusClass(p.status), label: p.stored === "missed" ? t.statusShort.notAttended : p.stored === "cancelled" ? w.cancelled : t.status[p.status], icon: p.status };
   const tw = t.trip;
-  const at = (d: Date) => clock(formatTime(d));
+  const at = (d: Date) => timeOn(d, p.date);
   const travel = trip
     ? (() => {
         const size = sizeWords(t, trip);
         const from = trip.fromTitle || trip.fromPrivate ? fromWords(t, "programme", trip.fromTitle) : trip.startBase ? fromWords(t, trip.startBase.kind, trip.startBase.label || null) : trip.fromPlace ? fromWords(t, "place", trip.fromPlace) : trip.start ? fromWords(t, trip.start.kind, trip.start.name) : null;
-        const head = trip.departedAt && trip.arrivedAt ? fmt(tw.leftArrived, { a: at(trip.departedAt), b: at(trip.arrivedAt) }) : trip.arrivedAt ? fmt(tw.arrivedAt, { time: at(trip.arrivedAt) }) : trip.departedAt ? fmt(tw.leftAt, { time: at(trip.departedAt) }) : trip.leaveBy ? fmt(tw.leaveAt, { time: at(trip.leaveBy) }) : null;
+        const head = trip.departedAt && trip.arrivedAt ? fmt(tw.leftArrived, { a: at(trip.departedAt), b: at(trip.arrivedAt) }) : trip.arrivedAt ? fmt(tw.arrivedAt, { time: at(trip.arrivedAt) }) : trip.departedAt ? fmt(tw.leftAt, { time: at(trip.departedAt) }) : trip.leaveBy ? fmt(tw.leaveAt, { time: at(trip.leaveBy) }) : trip.far ? tw.far : null;
         const card = [trip.driver?.name ?? tw.noDriver, trip.vehicle?.name].filter(Boolean).join(", ");
         const along = trip.people.length ? fmt(tw.along, { names: trip.people.map((x) => x.name).join(", ") }) : tw.nobody;
         return { size, from, head, card, along };
@@ -132,6 +140,7 @@ export default signedIn(async function ProgrammePage({ params, searchParams, use
             ) : null}
             </div>
           </div>
+          {session && house ? <SessionEdit key={session.digest} house={house} days={session.days} digest={session.digest} /> : null}
           {trip && travel ? (
             <PanelLink to="travel" className="inf inf-ic inf-go">
               <IconTile name="car" tone="violet" />

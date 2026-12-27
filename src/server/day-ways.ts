@@ -5,6 +5,8 @@ import { prisma } from "@/lib/db";
 import { dueAt } from "@/lib/programme-rules";
 import { pairKey, routePair } from "@/lib/road-route";
 import type { StayKind } from "@/lib/stay-rules";
+import { FAR_ROAD_MIN } from "@/lib/conflicts";
+import { roadKey, sameRoad } from "@/lib/trip-rules";
 import { estimateTravel, type Point } from "@/lib/travel-estimate";
 import { BUFFER_MIN, dayAnalysis } from "@/server/programme-plan";
 import { askRoadsLater, keptRoads } from "@/server/road-routes";
@@ -21,13 +23,22 @@ export interface Way {
   minutes: number | null;
   km: number | null;
   own: boolean;
+  /** Too far by car and no flight or train yet. */
+  far: boolean;
+  /** The office said so many minutes are enough at the programme before it: until when, and which one. */
+  said: { id: string; title: string; minutes: number; until: Date } | null;
 }
 
 type Spot = { latitude: number | null; longitude: number | null } | null | undefined;
 export const pointOf = (p: Spot): Point | null => (p && p.latitude !== null && p.longitude !== null ? { latitude: p.latitude, longitude: p.longitude } : null);
 
-/** The way to the first programme of a day, from a place. */
-export async function firstWay(from: Spot, to: Spot, due: Date, trip: { ownKm: number | null; ownMinutes: number | null } | null): Promise<{ minutes: number | null; km: number | null; leaveBy: Date | null }> {
+type Own = { ownKm: number | null; ownMinutes: number | null };
+/** The office's own km and minutes of a trip, while they are for this road (UPDATE8, A6). */
+export const ownHere = (trip: (Own & { ownRoad: string | null }) | null | undefined, beforeId: string | null, fromPlaceId: string | null | undefined, toPlaceId: string | null): Own | null =>
+  trip && (trip.ownKm !== null || trip.ownMinutes !== null) && sameRoad(trip.ownRoad, roadKey(beforeId, fromPlaceId || null, toPlaceId)) ? trip : null;
+
+/** The way to the first programme of a day, from a place. `trip`: only figures that are for this road. */
+export async function firstWay(from: Spot, to: Spot, due: Date, trip: Own | null): Promise<{ minutes: number | null; km: number | null; leaveBy: Date | null; far: boolean }> {
   const a = pointOf(from);
   const b = pointOf(to);
   const own = trip && (trip.ownKm !== null || trip.ownMinutes !== null) ? { distanceKm: trip.ownKm, minutes: trip.ownMinutes } : null;
@@ -36,7 +47,8 @@ export async function firstWay(from: Spot, to: Spot, due: Date, trip: { ownKm: n
   if (kept) askRoadsLater(kept.missing);
   const e = estimateTravel({ from: a, to: b, own, road: pair ? kept?.roads.get(pairKey(pair)) : null });
   const minutes = e?.minutes ?? null;
-  return { minutes, km: e?.roadKm ?? null, leaveBy: minutes !== null ? new Date(due.getTime() - (minutes + BUFFER_MIN) * 60_000) : null };
+  const far = !own && minutes !== null && minutes >= FAR_ROAD_MIN;
+  return { minutes, km: e?.roadKm ?? null, far, leaveBy: minutes !== null && !far ? new Date(due.getTime() - (minutes + BUFFER_MIN) * 60_000) : null };
 }
 
 const spot = { select: { id: true, name: true, latitude: true, longitude: true } } as const;
@@ -54,7 +66,7 @@ export const dayWays = async (date: string) => (await dayLine(date)).ways;
 async function waysOf(date: string, day: DayAnalysis): Promise<Map<string, Way>> {
   const rows = await prisma.programme.findMany({
     where: { id: { in: day.programmes.map((p) => p.id) } },
-    select: { id: true, title: true, kind: true, startsAt: true, reachAt: true, place: spot, trip: { select: { ownKm: true, ownMinutes: true, fromPlace: spot, legs: { select: { departsAt: true } } } } },
+    select: { id: true, title: true, kind: true, startsAt: true, reachAt: true, place: spot, trip: { select: { ownKm: true, ownMinutes: true, ownRoad: true, fromPlace: spot, legs: { select: { departsAt: true } } } } },
   });
   const byId = new Map(rows.map((r) => [r.id, r]));
   const [start, bases] = await Promise.all([startOf(date), getBases()]);
@@ -62,22 +74,26 @@ async function waysOf(date: string, day: DayAnalysis): Promise<Map<string, Way>>
   for (const p of day.programmes) {
     const r = byId.get(p.id);
     if (!r || r.kind === "private" || r.trip?.legs.some((l) => l.departsAt < dueAt(r))) continue;
-    const own = !!r.trip && (r.trip.ownKm !== null || r.trip.ownMinutes !== null);
     const gap = day.gaps.find((g) => g.toId === p.id);
+    // By a ticket that hangs on another programme or on none: its own line says it.
+    if (gap?.journeyId) continue;
     if (gap) {
       const before = byId.get(gap.fromId);
       const secret = !before || before.kind === "private";
-      out.set(p.id, { from: "programme", name: secret ? null : before.title, leaveBy: gap.leaveBy, minutes: secret ? null : gap.travelMinutes, km: secret ? null : (gap.estimate?.roadKm ?? null), own });
+      const a = day.programmes.find((x) => x.id === gap.fromId);
+      const said = a?.endSaid && !secret && gap.status !== "conflict" ? { id: a.id, title: a.title, until: a.officialEnd, minutes: Math.round((a.officialEnd.getTime() - (a.begins ?? a.start).getTime()) / 60_000) } : null;
+      out.set(p.id, { from: "programme", name: secret ? null : before.title, leaveBy: gap.leaveBy, minutes: secret ? null : gap.travelMinutes, km: secret ? null : (gap.estimate?.roadKm ?? null), own: gap.estimate?.source === "own", far: !secret && gap.far, said });
       continue;
     }
     const at = r.trip?.fromPlace ?? start?.place;
+    const own = ownHere(r.trip, null, at?.id, r.place?.id ?? null);
     if (!at && !own) continue;
-    const w = await firstWay(at, r.place, dueAt(r), r.trip);
+    const w = await firstWay(at, r.place, dueAt(r), own);
     const chosen = r.trip?.fromPlace;
     const base = chosen ? bases?.all.find((b) => b.place.id === chosen.id) : null;
     const from = !chosen ? (start?.kind ?? "place") : (base?.kind ?? "place");
     const name = !chosen ? (start?.name ?? null) : base ? base.label || null : chosen.name;
-    out.set(p.id, { from, name, own, ...w });
+    out.set(p.id, { from, name, own: !!own, said: null, ...w });
   }
   return out;
 }

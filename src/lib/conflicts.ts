@@ -1,7 +1,8 @@
 // Conflict engine (master plan §8). Pure functions, no database access, so it is easy to test.
 //
 // For one executive and one day it looks at programmes in time order and, for each pair of
-// consecutive programmes, compares the time available with the travel time plus a buffer:
+// consecutive programmes (into each one from the one before it that ends last), compares the time
+// available with the travel time plus a buffer:
 //
 //   previous end (expected end if running over) + tea break + travel + buffer  must be ≤  next start
 //
@@ -34,6 +35,14 @@ export interface PlanProgramme {
   status: PlanStatus;
   /** A tea break after it, before the next one (minutes). */
   breakAfterMinutes?: number | null;
+  /** Its type; a private one is never asked about. */
+  kind?: string;
+  /** From when its length counts: the later of the official start and the asked time. */
+  begins?: Date;
+  /** Its end is known: a sitting, or they have left from there. */
+  fixedEnd?: boolean;
+  /** The office said until when they stay ("40 minutes are enough"). */
+  endSaid?: boolean;
 }
 
 export interface PlanJourney {
@@ -50,6 +59,8 @@ export interface PlanJourney {
 
 /** A road trip of at least this many minutes that cannot be made gets "a train or flight may be quicker". */
 export const LONG_ROAD_MIN = 180;
+/** From so many minutes by road nobody goes by car: no time to leave is said, a flight or train is offered. */
+export const FAR_ROAD_MIN = 15 * 60;
 
 export type IssueKind =
   | "OVERLAP"
@@ -94,6 +105,8 @@ export interface IssueFacts {
   moveOnly?: boolean;
   /** The trip is a long one by road: a train or flight may be quicker (only advice). */
   longRoad?: boolean;
+  /** Too far by car: only a flight or train helps. */
+  far?: boolean;
   /** The same programme more than once on the day: when each copy starts. */
   starts?: Date[];
 }
@@ -113,8 +126,8 @@ export interface Issue {
  * travel estimate's latest departure. On a clash the estimate is no help (it falls before the
  * previous programme ends), so only the planned departure counts. Null when neither is known.
  */
-export function leaveBy(plannedDeparture: Date | null | undefined, gap: Pick<Gap, "status" | "travelMinutes" | "latestDeparture"> | undefined): Date | null {
-  const estimate = gap && gap.status !== "conflict" && gap.travelMinutes ? gap.latestDeparture : null;
+export function leaveBy(plannedDeparture: Date | null | undefined, gap: (Pick<Gap, "status" | "travelMinutes" | "latestDeparture"> & { far?: boolean }) | undefined): Date | null {
+  const estimate = gap && gap.status !== "conflict" && !gap.far && gap.travelMinutes ? gap.latestDeparture : null;
   if (plannedDeparture && estimate) return estimate < plannedDeparture ? estimate : plannedDeparture;
   return plannedDeparture ?? estimate ?? null;
 }
@@ -142,6 +155,8 @@ export interface Gap {
   arrivesAt: Date | null;
   /** Where travelMinutes comes from when no journey is planned yet: the PA's own figure or an estimate. */
   estimate: TravelEstimate | null;
+  /** Too far by car, and no flight or train is there. */
+  far: boolean;
 }
 
 /** Expected times once earlier delays are carried forward. Official times are never changed. */
@@ -160,6 +175,8 @@ export interface DayAnalysis {
   /** By programme id, for active programmes. */
   forecast: Record<string, Forecast>;
   issues: Issue[];
+  /** Into the first programme from the last one before that day; only a warning, never the way shown. */
+  entry?: { from: PlanProgramme; gap: Gap };
   criticalCount: number;
   warningCount: number;
 }
@@ -178,6 +195,16 @@ export function effectiveEnd(p: Pick<PlanProgramme, "officialEnd" | "expectedEnd
 
 function hhmm(d: Date) {
   return new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit", hour12: false }).format(d);
+}
+
+/**
+ * The programme they come from into the one at `i`: the one before it that ends last, not simply the
+ * one that starts just before (a stop inside a long sitting). The list is in time order.
+ */
+export function beforeIndex(ends: readonly Date[], i: number): number {
+  let at = -1;
+  for (let k = 0; k < i; k++) if (at < 0 || ends[k] >= ends[at]) at = k;
+  return at;
 }
 
 /** Key for `estimates` in analyseDay: previous programme id > next programme id. */
@@ -248,8 +275,9 @@ export function analyseDay(all: PlanProgramme[], journeys: PlanJourney[], buffer
     }
   }
 
+  const ends = programmes.map(effectiveEnd);
   for (let i = 0; i < programmes.length - 1; i++) {
-    const a = programmes[i];
+    const a = programmes[beforeIndex(ends, i + 1)];
     const b = programmes[i + 1];
     const aEnd = effectiveEnd(a);
     const available = minutes(aEnd, b.start);
@@ -259,6 +287,7 @@ export function analyseDay(all: PlanProgramme[], journeys: PlanJourney[], buffer
     const travel = journey ? journey.travelMinutes : sameVenue ? 0 : estimate ? estimate.minutes : null;
     // The PA's own figure is not a guess: no "about", and nothing to confirm.
     const guess = estimate !== null && estimate.source !== "own";
+    const far = guess && travel !== null && travel >= FAR_ROAD_MIN;
     const about = guess ? "about " : "";
     const est = guess ? ` (estimate: ${estimate.detail})` : "";
     const confirm = guess ? " Plan the travel to confirm." : "";
@@ -282,7 +311,8 @@ export function analyseDay(all: PlanProgramme[], journeys: PlanJourney[], buffer
     }
 
     // A long programme can still be going on when later ones than the next start.
-    for (const x of programmes.slice(0, i)) {
+    for (const x of programmes.slice(0, i + 1)) {
+      if (x === a) continue;
       const xEnd = effectiveEnd(x);
       const over = minutes(b.start, xEnd);
       if (over <= 0) continue;
@@ -326,6 +356,7 @@ export function analyseDay(all: PlanProgramme[], journeys: PlanJourney[], buffer
           facts: {
             a: a.title, b: b.title, travel, brk, available, late: needed - available, leaveBy: latestDeparture, estimate: guess, moveOnly,
             ...(travel >= LONG_ROAD_MIN && (journey ? journey.byRoad === true : !sameVenue) ? { longRoad: true } : {}),
+            ...(far ? { far: true } : {}),
           },
         });
       } else if (available >= 0 && slack < 0) {
@@ -374,10 +405,12 @@ export function analyseDay(all: PlanProgramme[], journeys: PlanJourney[], buffer
       slackMinutes: slack,
       status,
       latestDeparture,
-      leaveBy: leaveBy(journey?.departAt, { status, travelMinutes: travel, latestDeparture }),
+      // Said by the office until when they stay: they leave then, though less than the usual time is spare.
+      leaveBy: leaveBy(journey?.departAt, { status, travelMinutes: travel, latestDeparture: a.endSaid && latestDeparture && latestDeparture < aEnd ? aEnd : latestDeparture, far }),
       journeyId: journey?.id ?? null,
       arrivesAt: journey?.arriveAt ?? null,
       estimate,
+      far,
     });
   }
 
@@ -400,14 +433,15 @@ export function analyseDay(all: PlanProgramme[], journeys: PlanJourney[], buffer
 
   // Delay propagation. Unknown travel counts as 0 minutes, so only known delays are carried.
   const forecast: Record<string, Forecast> = {};
-  let prev: { id: string; end: Date; causeId: string | null } | null = null;
+  const after = new Map<string, { id: string; end: Date; causeId: string | null }>();
   programmes.forEach((p, i) => {
     let start = p.start;
     let causeId: string | null = null;
     // Under way or done: its real timing is known, so earlier delays are not carried into it.
     const settled = p.status === "ONGOING" || p.status === "COMPLETED";
-    if (prev && !settled) {
-      const gap = gaps[i - 1];
+    const gap = i > 0 ? gaps[i - 1] : null;
+    const prev = gap ? after.get(gap.fromId) : null;
+    if (gap && prev && !settled) {
       const arrival = new Date(prev.end.getTime() + ((gap.travelMinutes ?? 0) + gap.breakMinutes) * MS_MIN);
       if (arrival > p.start) {
         start = arrival;
@@ -431,7 +465,7 @@ export function analyseDay(all: PlanProgramme[], journeys: PlanJourney[], buffer
     const ownEnd = effectiveEnd(p);
     const end = new Date(ownEnd.getTime() + lateMinutes * MS_MIN);
     forecast[p.id] = { start, end, lateMinutes, causeId: lateMinutes > 0 ? causeId : null };
-    prev = { id: p.id, end, causeId: lateMinutes > 0 ? causeId : ownEnd > p.officialEnd ? p.id : null };
+    after.set(p.id, { id: p.id, end, causeId: lateMinutes > 0 ? causeId : ownEnd > p.officialEnd ? p.id : null });
   });
 
   return {
@@ -442,6 +476,20 @@ export function analyseDay(all: PlanProgramme[], journeys: PlanJourney[], buffer
     criticalCount: issues.filter((i) => i.severity === "critical").length,
     warningCount: issues.filter((i) => i.severity === "warning").length,
   };
+}
+
+/**
+ * Adds the way into the first programme of the day from the last one before that day (owner, 26 Dec
+ * 2026): only what cannot be made is reported. A flight or train in between is a planned journey.
+ */
+export function withEntry(day: DayAnalysis, last: PlanProgramme, journeys: PlanJourney[], bufferMinutes: number, estimate: TravelEstimate | null): DayAnalysis {
+  const first = day.programmes[0];
+  if (!first || !isActive(last)) return day;
+  const pair = analyseDay([last, first], journeys, bufferMinutes, estimate ? { [gapKey(last.id, first.id)]: estimate } : {});
+  const issues = pair.issues.filter((i) => i.severity === "critical" && i.programmeIds.length === 2);
+  const gap = pair.gaps.find((g) => g.toId === first.id);
+  if (!gap || gap.status !== "conflict") return day;
+  return { ...day, entry: { from: last, gap }, issues: [...day.issues, ...issues], criticalCount: day.criticalCount + issues.length };
 }
 
 /** Travel minutes for a journey: sum of its segments, or planned departure → arrival. */

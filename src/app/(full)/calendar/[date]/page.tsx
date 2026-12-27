@@ -13,7 +13,7 @@ import { orNone, worksOfDay } from "@/server/on-the-way";
 import { visitedOn } from "@/server/visits";
 import { prisma } from "@/lib/db";
 import { DelhiContact } from "@/components/delhi-contact";
-import { ParliamentMark, SittingAdd } from "@/components/sitting";
+import { ParliamentMark, SessionEdit, SittingAdd } from "@/components/sitting";
 import { SpotIcon } from "@/components/where-now";
 import { Icon } from "@/components/ui/icons";
 import { Timeline, TimelineItem } from "@/components/ui/timeline";
@@ -32,6 +32,7 @@ import { dayStates } from "@/server/where";
 import { inDelhi } from "@/lib/day-states";
 import { stateName } from "@/lib/state-names";
 import { houseOf } from "@/lib/term";
+import { sessionViews } from "@/server/sessions";
 import { clashWords } from "@/lib/clash-words";
 import { cardStatusText, holds, placeLine } from "@/lib/card-words";
 
@@ -47,6 +48,7 @@ export default signedIn(async function DayPage({ params }: PageProps<"/calendar/
   const [{ ways, clashes, notes }, startStay, stay, cards, states, member, way, legs] = await Promise.all([getDictionary().then((d) => dayLineNow(date, new Date(), d)), stayOf(nightBefore(date)), stayOf(date), cardsOfDay(date, new Date()), dayStates(date, date), getMember(), date >= today ? orNone(visitedOn(prisma, date).then((v) => worksOfDay(date, undefined, v))) : null, legsOfDay(date, new Date())]);
   const state = states.get(date);
   const house = member ? houseOf(member.post) : null;
+  const session = date >= today ? (await sessionViews(prisma, house)).find((s) => s.days.some((d) => d.date === date)) : undefined;
   return (
     <>
       <header className="page-head day-head">
@@ -82,6 +84,7 @@ export default signedIn(async function DayPage({ params }: PageProps<"/calendar/
           </p>
         ) : null}
         {state?.parliament ? <ParliamentMark date={date} /> : house && !state?.spots.includes(house === "assembly" ? "ASM" : "PARL") ? <SittingAdd house={house} date={date} /> : null}
+        {session && house ? <SessionEdit key={session.digest} house={house} days={session.days} digest={session.digest} /> : null}
         {inDelhi(state) ? <DelhiContact /> : null}
         {startStay ? <StayRow key={`s${startStay.night}${startStay.version}`} stay={stayProps(startStay)} as="start" /> : null}
         {cards.length === 0 && legs.length === 0 ? (
@@ -93,7 +96,7 @@ export default signedIn(async function DayPage({ params }: PageProps<"/calendar/
               const c = x.card;
               return (
               <Fragment key={c.id}>
-              {c.stored === "planned" && (c.status === "next" || c.status === "now") ? <WayLine t={t} way={ways.get(c.id)} clock={clock} clash={clashWords(t, locale, clashes.get(c.id), cards)} /> : null}
+              {c.stored === "planned" && (c.status === "next" || c.status === "now") ? <WayLine t={t} way={ways.get(c.id)} to={c.id} day={date} clash={clashWords(t, locale, clashes.get(c.id), cards)} /> : null}
               <TimelineItem
                 href={`/programmes/${c.id}`}
                 status={c.status}

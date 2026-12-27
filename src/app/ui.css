@@ -805,6 +805,36 @@
     color: var(--mute);
     font-size: 13px;
   }
+  .session-days {
+    border: 0;
+    padding: 0;
+    margin: 0;
+  }
+  .session-days legend {
+    font-size: 14px;
+    font-weight: 700;
+    padding: 0;
+  }
+  .session-day {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 0 8px;
+    padding: 8px 0;
+    border-top: 1px solid var(--line);
+  }
+  .session-day > .two {
+    grid-column: 1 / -1;
+    padding: 6px 0 4px;
+  }
+  .session-day.is-begun {
+    color: var(--mute);
+    min-height: 52px;
+  }
+  .session-day.is-begun small {
+    display: block;
+    font-size: 13px;
+  }
   .own-day-head {
     display: flex;
     align-items: center;
@@ -2648,6 +2678,35 @@
     display: block;
     font-size: 13px;
     color: var(--mute);
+  }
+
+  .popup-turn {
+    margin-top: 12px;
+    font-size: 16px;
+    font-weight: 600;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+  }
+  /* Too far by car: straight to the ticket. What the office said about the programme before. */
+  .tl-far,
+  .said-mark {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 44px;
+    font-size: 15px;
+    font-weight: 600;
+    text-align: start;
+    color: var(--blue);
+  }
+  .said-mark {
+    font-size: 14px;
+    font-weight: 500;
+    color: var(--mute);
+  }
+  /* A name of a work leaves its button in one line. */
+  .ask-list .ask-btn {
+    white-space: nowrap;
   }
 
   /* Two programmes that do not fit: a small red mark that keeps asking to be looked at. */

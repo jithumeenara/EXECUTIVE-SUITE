@@ -7,12 +7,15 @@ import { prisma } from "@/lib/db";
 import { timesKey } from "@/lib/day-note";
 import { isUuid } from "@/lib/ids";
 import { readClock } from "@/i18n/format";
-import { checkTrip, type TripStep } from "@/lib/trip-rules";
+import { istDateKey } from "@/lib/time";
+import { checkTrip, roadKey, type TripStep } from "@/lib/trip-rules";
 import { askAgain, inApp } from "@/server/alert-settle";
 import { audit } from "@/server/audit";
 import { carryCrew } from "@/server/day-crew";
 import { guarded } from "@/server/guarded";
 import { placeRow, readPlace } from "@/server/places";
+import { programmeBefore } from "@/server/programme-plan";
+import { startOf } from "@/server/stays";
 import { attendIn, liveProgramme, lockedProgramme, markTripIn, setTimesIn, whenAsked } from "@/server/trip-marks";
 
 // The travel of a programme (app-18, app-19): who drives, which vehicle, who goes along, the
@@ -43,6 +46,10 @@ export async function saveTrip(_: ActionState, form: FormData): Promise<ActionRe
     const fromChanged = start === "other" && v.from !== str(form, "fromWas").trim();
     const place = fromChanged ? await readPlace(v.from, user.id) : ({ ok: true, found: null } as const);
     if (!place.ok) return refuse(place.say, ["from"]);
+
+    // Where that day starts, read before the save holds anything.
+    const of = v.ownKm !== null || v.ownMinutes !== null ? await prisma.programme.findUnique({ where: { id }, select: { startsAt: true } }) : null;
+    const dayStart = of ? await startOf(istDateKey(of.startsAt)) : null;
 
     return prisma.$transaction(async (tx) => {
       const p = await lockedProgramme(tx, id);
@@ -77,7 +84,14 @@ export async function saveTrip(_: ActionState, form: FormData): Promise<ActionRe
         fromPlaceId = b.placeId;
       } else if (fromChanged) fromPlaceId = await placeRow(tx, place.found, user.id);
 
-      const data = { driverId: v.driverId, vehicleId: v.vehicleId, ownKm: v.ownKm, ownMinutes: v.ownMinutes, fromPlaceId, updatedById: user.id };
+      // The road these km and minutes are for: another programme put before it later has its own.
+      let ownRoad: string | null = null;
+      if (v.ownKm !== null || v.ownMinutes !== null) {
+        const day = istDateKey(p.startsAt);
+        const before = await programmeBefore(tx, id, day);
+        ownRoad = roadKey(before?.id ?? null, before ? before.placeId : (fromPlaceId ?? (dayStart?.place.id || null)), p.placeId);
+      }
+      const data = { driverId: v.driverId, vehicleId: v.vehicleId, ownKm: v.ownKm, ownMinutes: v.ownMinutes, ownRoad, fromPlaceId, updatedById: user.id };
       const saved = trip
         ? await tx.trip.update({ where: { id: trip.id }, data: { ...data, version: { increment: 1 } }, select: { id: true } })
         : await tx.trip.create({ data: { ...data, programmeId: id, createdById: user.id }, select: { id: true } });

@@ -1,6 +1,7 @@
 import "server-only";
 import { ASKS, AT_ONCE, isSentKind, NOW_OR_NEVER, ON_THE_SPOT, type SentKind } from "@/lib/alerts";
 import { alertButtons, alertText, answeredLine, arrivedButton, lateLine, morningMessage, noAnswerLine, thanksLine } from "@/lib/alert-text";
+import { waitsForMorning } from "@/lib/alert-due";
 import { asksOffice } from "@/lib/journey-due";
 import { prisma } from "@/lib/db";
 import { heldUntil } from "@/lib/quiet-hours";
@@ -42,18 +43,20 @@ const send = (token: string, chatId: string, text: string, buttons: unknown[][])
 
 /** Sends what is due. Returns how many messages went out and how many could not. */
 export async function sendAlerts(token: string, now = new Date()): Promise<{ sent: number; failed: number }> {
-  const rows = await prisma.alertDelivery.findMany({
+  // Those about the minute are read by themselves: many that wait for the morning never stand in their way.
+  const due = (kind: { in: string[] } | { notIn: string[] }) => prisma.alertDelivery.findMany({
     where: {
       sentAt: null,
       sendFrom: { lte: now },
       attempts: { lt: MAX_TRIES },
       AND: [{ OR: [{ claimedAt: null }, { claimedAt: { lt: new Date(now.getTime() - CLAIM_MS) } }] }, { OR: [{ user: { active: true, telegramLink: { refusedAt: null } } }, { person: { active: true, telegramLink: { refusedAt: null } } }] }],
-      alert: { state: "open", sendFrom: { lte: now }, expiresAt: { gt: now } },
+      alert: { kind, state: "open", sendFrom: { lte: now }, expiresAt: { gt: now } },
     },
-    select: { id: true, attempts: true, claimedAt: true, user: USER, person: PERSON, alert: { select: { id: true, kind: true, workId: true, fundId: true, facts: true, sendFrom: true, toldAt: true } } },
+    select: { id: true, attempts: true, claimedAt: true, user: USER, person: PERSON, alert: { select: { id: true, kind: true, workId: true, fundId: true, facts: true, sendFrom: true, expiresAt: true, toldAt: true } } },
     orderBy: { sendFrom: "asc" },
     take: 300,
   });
+  const rows = (await Promise.all([due({ in: [...NOW_OR_NEVER] }), due({ notIn: [...NOW_OR_NEVER] })])).flat();
   const chats = new Map<string, typeof rows>();
   const sitting = rows.some((r) => r.user?.alertLabel === MEMBER) && (await memberInSitting(prisma, now));
   for (const r of rows) {
@@ -63,6 +66,7 @@ export async function sendAlerts(token: string, now = new Date()): Promise<{ sen
     if (sitting && r.user?.alertLabel === MEMBER) continue;
     // Quiet hours hold everything but "left yet?", "arrived?", "left from there?" and "running late".
     if (!NOW_OR_NEVER.has(r.alert.kind) && heldUntil(now, r.user)) continue;
+    if (waitsForMorning(r.alert.kind, factsOf(r.alert.facts), r.alert.expiresAt, now)) continue;
     chats.set(chatId, [...(chats.get(chatId) ?? []), r]);
   }
 
@@ -94,7 +98,7 @@ export async function sendAlerts(token: string, now = new Date()): Promise<{ sen
       const one = items.length === 1 ? items[0] : null;
       // A PA who did not get the question before is told why it comes now.
       const late = one && mine[0].alert.toldAt && mine[0].user?.alertLabel === "pa" ? `${noAnswerLine(true, reader.locale)}\n\n` : "";
-      const m = one ? { text: late + alertText(one.kind, one.facts, reader, today), buttons: alertButtons(one.kind, one.deliveryId, mine[0].alert, reader, appUrl()) } : morningMessage(items, reader, today);
+      const m = one ? { text: late + alertText(one.kind, one.facts, reader, today, now), buttons: alertButtons(one.kind, one.deliveryId, mine[0].alert, reader, appUrl()) } : morningMessage(items, reader, today, now);
       try {
         const { message_id } = await send(token, chatId, m.text, m.buttons);
         await prisma.alertDelivery.updateMany({ where: { id: { in: ids } }, data: { chatId, messageId: message_id, sentAt: new Date(), problem: null, shownState: one ? "open" : "list" } });

@@ -41,6 +41,18 @@ time (the message on saving, the red "!" on the day) the app turns it round:
 
 Later, not now: learning the usual length of a type from "arrived" and "left from there" (needs at least 5 of a type).
 
+## Also (owner's report, 26 Dec 2026, 22:02)
+
+No "good morning" at night, and messages counted in days wait for the morning.
+
 ## D. After the release
 
-One agent looks deeply into everything of updates 7 and 8 (logic, screens, security), not into the older phases.
+One agent looks very deeply into everything of updates 5, 6, 7 and 8 (logic, screens, security), not into the older phases:
+real days with many programmes, late and early, one put in between; a week in Parliament with a flight, nights, the vehicle
+there and the way back; journeys over midnight (also live location); marks and corrections that agree in the app, Telegram
+and the reports. Every fault is first shown by a test.
+
+Known already (found 26 Dec 2026, 23:30): "running late" stops at midnight, so a programme after twelve is not counted
+from a mark made before it (`todays` in `src/server/delays.ts`). Live location over midnight was put right in update 8.
+The assumed end of a programme never goes past midnight either: "10 minutes more" does nothing for one that began before twelve
+and is still going on after it (`lockForLonger`, `assumedEnd`).

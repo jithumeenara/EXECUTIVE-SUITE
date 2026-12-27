@@ -30,11 +30,18 @@ export interface Delay {
 
 const MIN = 60_000;
 
+interface Free {
+  at: number;
+  /** When it was to be over: a stop wholly inside it does not come after it. */
+  end: number;
+  cause: Delay["cause"];
+}
+
 /** The programmes still ahead that will be reached late, in the order of the day. */
 export function delaysOf(stops: readonly DelayStop[]): Map<string, Delay> {
   const out = new Map<string, Delay>();
   // When the one before lets them go, if a mark moved that.
-  let free: { at: number; cause: Delay["cause"] } | null = null;
+  let free: Free | null = null;
   for (const s of [...stops].sort((a, b) => a.due.getTime() - b.due.getTime())) {
     let there: number | null = null;
     let cause: Delay["cause"] | null = null;
@@ -44,17 +51,20 @@ export function delaysOf(stops: readonly DelayStop[]): Map<string, Delay> {
     } else if (s.departedAt) {
       cause = { mark: "left", stopId: s.id, at: s.departedAt };
       there = s.landing ? s.landing.getTime() : s.minutes === null ? null : s.departedAt.getTime() + s.minutes * MIN;
-    } else if (free && !s.landing && s.minutes !== null) {
+    } else if (free && s.endsAt.getTime() > free.end && !s.landing && s.minutes !== null) {
       cause = free.cause;
       there = free.at + s.minutes * MIN;
     }
     const late: number = there === null ? 0 : Math.floor((there - s.due.getTime()) / MIN);
     if (there !== null && cause && late > GRACE_MIN && !s.arrivedAt && !s.overAt) out.set(s.id, { expected: new Date(there), late, cause });
-    if (s.overAt) free = { at: s.overAt.getTime(), cause: { mark: "over", stopId: s.id, at: s.overAt } };
+    const old: Free | null = free;
+    if (s.overAt) free = { at: s.overAt.getTime(), end: s.endsAt.getTime(), cause: { mark: "over", stopId: s.id, at: s.overAt } };
     else if (there !== null && cause && late > GRACE_MIN)
       // It lasts as long as planned, from when they are there.
-      free = { at: s.fixedEnd ? Math.max(s.endsAt.getTime(), there) : Math.max(there, s.startsAt.getTime()) + (s.endsAt.getTime() - s.startsAt.getTime()), cause };
+      free = { at: s.fixedEnd ? Math.max(s.endsAt.getTime(), there) : Math.max(there, s.startsAt.getTime()) + (s.endsAt.getTime() - s.startsAt.getTime()), end: s.endsAt.getTime(), cause };
     else free = null;
+    // A long one before it that let them go only after this one was to be over still counts.
+    if (old && old.at > (free?.at ?? s.endsAt.getTime())) free = old;
   }
   return out;
 }

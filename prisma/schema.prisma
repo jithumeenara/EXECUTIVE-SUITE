@@ -380,6 +380,8 @@ model Programme {
   reachAt            DateTime?
   /// Worked out by the app, never typed (src/lib/programme-rules.ts, assumedEnd).
   endsAt             DateTime
+  /// The office said until when they stay ("40 minutes are enough"); else `endsAt` is what the app counts.
+  endSaid            Boolean         @default(false)
   /// "planned", "attended", "missed", "cancelled" or "postponed". "Over, not marked" is worked out
   /// from the clock, never stored.
   status             String          @default("planned")
@@ -607,6 +609,8 @@ model Trip {
   /// The office's own figures win over the map estimate.
   ownKm              Int?
   ownMinutes         Int?
+  /// The road they were typed for (src/lib/trip-rules.ts, roadKey); empty = typed before that was kept.
+  ownRoad            String?
   /// A leaving time the office chose; empty = worked out.
   leaveAt            DateTime?
   driverId           String?      @db.Uuid

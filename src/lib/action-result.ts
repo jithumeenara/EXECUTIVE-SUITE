@@ -9,11 +9,17 @@ export interface AskWhen {
   step: "left" | "arrived";
   onTime: string | null;
 }
-export type ActionResult = { ok: true; say?: Say } | { ok: false; say: Say; fields?: string[]; lines?: string[]; confirm?: boolean; when?: AskWhen };
+/** "So many minutes are enough at the programme before it": the question and its button, in the person's language. */
+export interface AskEnough {
+  say: string;
+  yes: string;
+  value: string;
+}
+export type ActionResult = { ok: true; say?: Say } | { ok: false; say: Say; fields?: string[]; lines?: string[]; confirm?: boolean; when?: AskWhen; enough?: AskEnough; /** Agreed to already, sent along with the next answer. */ agreed?: string };
 export type ActionState = ActionResult | null;
 
 export const done = (say?: Say): ActionResult => ({ ok: true, say });
 export const refuse = (say: Say, fields?: string[]): ActionResult => ({ ok: false, say, fields });
 export const askWhen = (when: AskWhen): ActionResult => ({ ok: false, say: when.step === "left" ? "whenLeft" : "whenArrived", when });
 /** A clash: the lines to show and a second button that saves anyway. */
-export const askAnyway = (lines: string[]): ActionResult => ({ ok: false, say: "clash", lines, confirm: true });
+export const askAnyway = (lines: string[], more: { enough?: AskEnough; agreed?: string } = {}): ActionResult => ({ ok: false, say: "clash", lines, confirm: true, ...more });

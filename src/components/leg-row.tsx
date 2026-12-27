@@ -4,6 +4,7 @@ import { ListRow } from "@/components/ui/list-box";
 import type { Dictionary } from "@/i18n/dictionaries/en";
 import { clockWords, dmy, fmt, minutesText } from "@/i18n/format";
 import { formatTime, istDateKey } from "@/lib/time";
+import { timeOn } from "@/lib/when-words";
 import type { DayLeg } from "@/server/journeys";
 
 const nameOf = (t: Dictionary, l: { mode: string; carrier: string | null }) => `${t.trip.modes[l.mode as "flight"] ?? l.mode}${l.carrier ? ` ${l.carrier}` : ""}`;
@@ -11,7 +12,7 @@ const nameOf = (t: Dictionary, l: { mode: string; carrier: string | null }) => `
 /** The same in one row, for the dashboard: what, from where to where, and when to leave for it. */
 export function LegLine({ t, leg }: { t: Dictionary; leg: DayLeg }) {
   const time = (d: Date) => clockWords(formatTime(d));
-  const leave = leg.state === "ahead" && leg.before ? (leg.before.leaveBy ? fmt(t.ticket.leaveAt, { time: time(leg.before.leaveBy) }) : fmt(t.ticket.beAt, { time: time(leg.before.beBy) })) : null;
+  const leave = leg.state === "ahead" && leg.before ? (leg.before.leaveBy ? fmt(t.ticket.leaveAt, { time: timeOn(leg.before.leaveBy, istDateKey(leg.departsAt)) }) : fmt(t.ticket.beAt, { time: timeOn(leg.before.beBy, istDateKey(leg.departsAt)) })) : null;
   const icon = leg.mode === "flight" || leg.mode === "train" ? leg.mode : "car";
   return <ListRow href={`/tickets/${leg.id}`} icon={icon} tone="blue" title={`${nameOf(t, leg)}: ${leg.from} ${time(leg.departsAt)} → ${leg.to} ${time(leg.arrivesAt)}`} note={leave} />;
 }

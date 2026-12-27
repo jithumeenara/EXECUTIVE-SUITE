@@ -40,6 +40,7 @@ export function issueText(issue: Pick<Issue, "kind" | "facts">, locale: Locale):
     const est = f.estimate ? " യാത്രാസമയം ഏകദേശ കണക്കാണ്; യാത്ര പ്ലാൻ ചെയ്ത് ഉറപ്പാക്കുക." : "";
     switch (issue.kind) {
       case "IMPOSSIBLE_TRAVEL":
+        if (f.far) return { title: `${b}: കാറിൽ പോകാവുന്ന ദൂരമല്ല; വിമാനമോ ട്രെയിനോ ചേർക്കണം`, detail: "" };
         return {
           title: `${b} സമയത്ത് എത്തില്ല (${d(f.late)} വൈകും)`,
           detail: `${onlyTea ? `ചായസമയത്തിന് ${d(f.brk)} വേണം` : `യാത്രയ്ക്ക് ${f.estimate ? "ഏകദേശം " : ""}${d(f.travel)}${f.brk ? `, ചായസമയം ${d(f.brk)}` : ""} വേണം`}, ഇടയിൽ ${d(f.available)} മാത്രം. ${f.moveOnly ? `${b} മാറ്റാൻ ആവശ്യപ്പെടുക.` : `${a} ${t(f.leaveBy)}-ന് മുമ്പ് വിടുക, അല്ലെങ്കിൽ ${b} മാറ്റാൻ ആവശ്യപ്പെടുക.`}${f.longRoad ? " ഇത്ര ദൂരമുള്ള റോഡ് യാത്രയെക്കാൾ ട്രെയിനോ വിമാനമോ വേഗത്തിലാകാം." : ""}${est}`,
@@ -87,6 +88,7 @@ export function issueText(issue: Pick<Issue, "kind" | "facts">, locale: Locale):
   const est = f.estimate ? " Travel time is an estimate: plan the travel to confirm." : "";
   switch (issue.kind) {
     case "IMPOSSIBLE_TRAVEL":
+      if (f.far) return { title: `${b}: too far by car; add a flight or train`, detail: "" };
       return {
         title: `Can't reach ${b} on time (${d(f.late)} late)`,
         detail: `${onlyTea ? `The tea break takes ${d(f.brk)}` : `Travel takes ${f.estimate ? "about " : ""}${d(f.travel)}${f.brk ? `, tea break ${d(f.brk)}` : ""}`}, but there is only ${d(f.available)} between them. ${f.moveOnly ? `Ask to move ${b}.` : `Leave ${a} by ${t(f.leaveBy)}, or ask to move ${b}.`}${f.longRoad ? " A train or flight may be quicker for a road trip this long." : ""}${est}`,

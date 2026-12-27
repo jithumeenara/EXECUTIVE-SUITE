@@ -5,6 +5,8 @@ import type { Locale } from "./locale";
 
 const en = {
   units: { min: "{n} min", hr: "{h} hr", hrMin: "{h} hr {m} min", day: "1 day", days: "{n} days" },
+  /** By the time of day. */
+  hello: { morning: "good morning", noon: "good afternoon", evening: "good evening", night: "good evening" },
   open: "Open in the app",
   buttons: {
     moved: "File moved",
@@ -56,7 +58,7 @@ const en = {
   workDone: { title: "Finished: {work}", body: "{to}, good news: {work} is finished. Shall we add the inauguration to the programmes?" },
   weekly: {
     title: "This week",
-    body: "{to}, good morning. This week in short:",
+    body: "{to}, {hello}. This week in short:",
     programmes: "Programmes this week: {n}",
     waiting: "Files waiting: {n}",
     moving: "Works moving: {n}",
@@ -151,7 +153,7 @@ const en = {
     legs: { flight: "Flight", train: "Train" },
     arrives: "arrives {time}",
     title: "Today's schedule: {day}",
-    body: "{to}, good morning. This is today:",
+    body: "{to}, {hello}. This is today:",
     none: "Nothing is on the schedule.",
     private: "Not free",
     reach: "be there by {time}",
@@ -183,7 +185,7 @@ const en = {
   followUp: { title: "To ask about today: {work}", body: "{to}, today is the day to ask about {work}. Could you do it?" },
   promise: { title: "Due tomorrow: {text}", body: "{to}, we promised this for tomorrow: {text}. Is it ready?", at: "Promised at: {at}, {date}" },
   taskDone: { title: "Done: {text}", body: "{to}, this is done.", by: "Marked done by {by}.", work: "{to}, the work for this promise is finished.", cannotTitle: "Cannot be done: {text}", cannot: "{to}, this cannot be done.", reason: "Reason: {note}", did: "What was done: {note}" },
-  morning: { body: "{to}, good morning. A few things for today:", pick: "Tap one to answer it." },
+  morning: { body: "{to}, {hello}. A few things to look at:", pick: "Tap one to answer it." },
   answered: {
     left: "{name}: left at {time}",
     arrived: "{name}: arrived at {time}",
@@ -277,6 +279,7 @@ export type AlertWords = Words<typeof en>;
 
 const ml: AlertWords = {
   units: { min: "{n} മിനിറ്റ്", hr: "{h} മണിക്കൂർ", hrMin: "{h} മണിക്കൂർ {m} മിനിറ്റ്", day: "1 ദിവസം", days: "{n} ദിവസം" },
+  hello: { morning: "സുപ്രഭാതം", noon: "നമസ്കാരം", evening: "നമസ്കാരം", night: "നമസ്കാരം" },
   open: "ആപ്പിൽ കാണുക",
   buttons: {
     moved: "ഫയൽ നീങ്ങി",
@@ -328,7 +331,7 @@ const ml: AlertWords = {
   workDone: { title: "പണി പൂർത്തിയായി: {work}", body: "{to}, സന്തോഷ വാർത്ത: {work} പണി പൂർത്തിയായി. ഉദ്ഘാടനം പരിപാടികളിൽ ചേർക്കട്ടെ?" },
   weekly: {
     title: "ഈ ആഴ്ച",
-    body: "{to}, സുപ്രഭാതം. ഈ ആഴ്ച ചുരുക്കത്തിൽ:",
+    body: "{to}, {hello}. ഈ ആഴ്ച ചുരുക്കത്തിൽ:",
     programmes: "ഈ ആഴ്ചയിലെ പരിപാടികൾ: {n}",
     waiting: "നീങ്ങാത്ത ഫയലുകൾ: {n}",
     moving: "നീങ്ങുന്ന വർക്കുകൾ: {n}",
@@ -423,7 +426,7 @@ const ml: AlertWords = {
     legs: { flight: "ഫ്ലൈറ്റ്", train: "ട്രെയിൻ" },
     arrives: "{time}-ന് എത്തും",
     title: "ഇന്നത്തെ ഷെഡ്യൂൾ: {day}",
-    body: "{to}, സുപ്രഭാതം. ഇന്നത്തെ കാര്യങ്ങൾ:",
+    body: "{to}, {hello}. ഇന്നത്തെ കാര്യങ്ങൾ:",
     none: "ഷെഡ്യൂളിൽ ഒന്നുമില്ല.",
     private: "ഒഴിവില്ല",
     reach: "{time}-ന് എത്തണം",
@@ -455,7 +458,7 @@ const ml: AlertWords = {
   followUp: { title: "ഇന്ന് അന്വേഷിക്കാൻ: {work}", body: "{to}, {work} അന്വേഷിക്കാൻ വെച്ച ദിവസം ഇന്നാണ്. ഒന്ന് നോക്കാമോ?" },
   promise: { title: "നാളെ ചെയ്യേണ്ടത്: {text}", body: "{to}, നാളേക്ക് പറഞ്ഞ കാര്യമാണ്: {text}. ശരിയായോ?", at: "പറഞ്ഞത്: {at}, {date}" },
   taskDone: { title: "ചെയ്തു: {text}", body: "{to}, ഇത് ചെയ്ത് കഴിഞ്ഞു.", by: "രേഖപ്പെടുത്തിയത്: {by}", work: "{to}, ഈ ഉറപ്പിന്റെ വർക്ക് പൂർത്തിയായി.", cannotTitle: "ചെയ്യാൻ കഴിയില്ല: {text}", cannot: "{to}, ഇത് ചെയ്യാൻ കഴിയില്ല.", reason: "കാരണം: {note}", did: "ചെയ്തത്: {note}" },
-  morning: { body: "{to}, സുപ്രഭാതം. ഇന്ന് നോക്കാനുള്ളത്:", pick: "മറുപടി പറയാൻ ഒന്നിൽ തൊടുക." },
+  morning: { body: "{to}, {hello}. നോക്കാനുള്ളത്:", pick: "മറുപടി പറയാൻ ഒന്നിൽ തൊടുക." },
   answered: {
     left: "{name}: {time}-ന് പുറപ്പെട്ടു",
     arrived: "{name}: {time}-ന് എത്തി",

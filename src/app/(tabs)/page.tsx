@@ -27,6 +27,7 @@ import { getDictionary, getLocale } from "@/i18n/server";
 import type { CurrentUser } from "@/lib/authz";
 import { weekday } from "@/lib/calendar";
 import { clashWords } from "@/lib/clash-words";
+import { timeOn } from "@/lib/when-words";
 import { cardStatusText, holds, placeLine } from "@/lib/card-words";
 import { calledAs } from "@/lib/alert-text";
 import { prisma } from "@/lib/db";
@@ -195,7 +196,7 @@ async function nextCard({ t, locale, list, today, now }: { t: Dictionary; locale
   const [full, day, trip] = await Promise.all([programmeFull(next.id, now), dayAnalysis(prisma, today), tripView(next.id, now)]);
   const leave = trip?.leaveBy ?? null;
   // When to leave (or when they left) and who drives, on the day itself.
-  const travel = trip && next.date === today ? [trip.departedAt ? fmt(t.trip.leftAt, { time: clock(formatTime(trip.departedAt)) }) : leave ? fmt(t.trip.leaveAt, { time: clock(formatTime(leave)) }) : null, !trip.departedAt && trip.km ? fmt(t.trip.kmOnly, { km: trip.km }) : null, trip.driver?.name].filter(Boolean).join(" · ") : "";
+  const travel = trip && next.date === today ? [trip.departedAt ? fmt(t.trip.leftAt, { time: clock(formatTime(trip.departedAt)) }) : leave ? fmt(t.trip.leaveAt, { time: timeOn(leave, today) }) : trip.far ? t.trip.far : null, !trip.departedAt && trip.km ? fmt(t.trip.kmOnly, { km: trip.km }) : null, trip.driver?.name].filter(Boolean).join(" · ") : "";
   const startsAt = day.programmes.find((p) => p.id === next.id)?.start ?? now;
   const left = Math.max(1, Math.round((startsAt.getTime() - now.getTime()) / 60000));
   const directions = full ? placeHref(full) : null;
@@ -294,7 +295,7 @@ async function Day({ t, locale, list, tomorrow, today, now }: { t: Dictionary; l
             const p = x.card;
             return (
             <Fragment key={p.id}>
-            {p.stored === "planned" && (p.status === "next" || p.status === "now") ? <WayLine t={t} way={ways.get(p.id)} clock={clock} clash={clashWords(t, locale, clashes.get(p.id), list)} /> : null}
+            {p.stored === "planned" && (p.status === "next" || p.status === "now") ? <WayLine t={t} way={ways.get(p.id)} to={p.id} day={today} clash={clashWords(t, locale, clashes.get(p.id), list)} /> : null}
             <TimelineItem
               href={`/programmes/${p.id}`}
               status={p.status}

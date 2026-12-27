@@ -7,12 +7,14 @@ import { QUICK, type AlertAnswer, type SentKind } from "./alerts";
 import type { Facts } from "./alert-due";
 import { asksOffice } from "./journey-due";
 import { sheetLines, dayTitle, unpackRows } from "./day-sheet";
+import { dayPart } from "./home-view";
 import { maskPhones } from "./mask-phones";
 import { readWayFacts } from "./on-the-way";
 import { rupees } from "./fund-sums";
 import type { Honorific } from "./term";
 import { b, esc } from "./tg-html";
-import { istDateKey, toInputDateTime } from "./time";
+import { istDateKey, istHour, toInputDateTime } from "./time";
+import { timeOn } from "./when-words";
 
 export interface Reader {
   /** "sir" / "madam" for the member, else null and the name is used. */
@@ -115,9 +117,10 @@ export function alertTitle(kind: SentKind, f: Facts, r: Pick<Reader, "locale" | 
 }
 
 /** What follows the title, addressed to the person (HTML, escaped). */
-function alertBody(kind: SentKind, f: Facts, r: Reader, today: string): string {
+function alertBody(kind: SentKind, f: Facts, r: Reader, today: string, now: Date): string {
   const w = alertWords(r.locale);
   const to = calledAs(r);
+  const hello = w.hello[dayPart(istHour(now))];
   const where = f.officer ? fmt(w.withOfficer, { officer: line(f.officer), stage: line(f.stage) }) : fmt(w.atStage, { stage: line(f.stage) });
   // The programme a promise was made at, when it has a name that may be told.
   const promisedAt = f.at ? [say(w.promise.at, { at: f.at, date: dmy(String(f.on)) })] : [];
@@ -144,7 +147,7 @@ function alertBody(kind: SentKind, f: Facts, r: Reader, today: string): string {
       return [say(f.how === "cannot" ? w.taskDone.cannot : f.how === "work" ? w.taskDone.work : w.taskDone.body, { to }), ...(f.note ? [say(f.how === "cannot" ? w.taskDone.reason : w.taskDone.did, { note: f.note })] : []), ...promisedAt, say(w.taskDone.by, { by: f.by ?? w.theOffice })].join("\n");
     case "weekly":
       return [
-        say(w.weekly.body, { to }),
+        say(w.weekly.body, { to, hello }),
         say(w.weekly.programmes, { n: f.programmes }),
         say(w.weekly.waiting, { n: f.waiting }),
         say(w.weekly.moving, { n: f.moving }),
@@ -152,7 +155,7 @@ function alertBody(kind: SentKind, f: Facts, r: Reader, today: string): string {
         ...[0, 1, 2].filter((i) => f[`fund${i}`]).map((i) => (Number(f[`left${i}`]) < 0 ? say(w.weekly.over, { fund: f[`fund${i}`], over: rupees(Number(f[`left${i}`])) }) : say(w.weekly.fund, { fund: f[`fund${i}`], left: rupees(Number(f[`left${i}`])) }))),
       ].join("\n");
     case "daySheet":
-      return [say(w.sheet.body, { to }), "", ...sheetLines(unpackRows(f.rows), r.locale, r.outside)].join("\n");
+      return [say(w.sheet.body, { to, hello }), "", ...sheetLines(unpackRows(f.rows), r.locale, r.outside)].join("\n");
     case "paperEnds": {
       const left = Math.round((Date.parse(String(f.date)) - Date.parse(today)) / 86_400_000);
       const when = left < 0 ? w.lastDate.past : left === 0 ? w.lastDate.today : fmt(w.lastDate.left, { n: daysWords(left, w) });
@@ -183,7 +186,7 @@ function alertBody(kind: SentKind, f: Facts, r: Reader, today: string): string {
       const what = f.what as JourneyWhat;
       const body = what === "noRide" && f.asked ? j.rideAsked : what === "moved" && f.now ? j.movedDay : what === "miss" ? j.miss[x.mode] : j.body[what];
       const lines = [say(body, { to, ...x, now: f.now ? dmy(String(f.now)) : "" }), "", say("{way}: {from} → {end}", x), say(j.times, x)];
-      if (kind === "journeyNow" && f.leaveBy && !f.late) lines.push(say(w.leftYet.leave, { time: timeWords(date(f.leaveBy)) }));
+      if (kind === "journeyNow" && f.leaveBy && !f.late) lines.push(say(w.leftYet.leave, { time: timeOn(date(f.leaveBy), istDateKey(date(f.departs))) }));
       else if (what === "leave" && f.beBy) lines.push(say(j.beBy, { from: f.from, time: timeWords(date(f.beBy)) }));
       return lines.join("\n");
     }
@@ -199,7 +202,7 @@ function alertBody(kind: SentKind, f: Facts, r: Reader, today: string): string {
       const lines = [say(w.leftYet.body, { to }), place ? say(w.leftYet.due, { place, time }) : say(w.leftYet.dueNoPlace, { time })];
       if (f.leg) lines.push(say(w.leftYet.legs[f.leg as "flight"], { time: timeWords(date(f.legAt)) }));
       // Only while it is still true: after that time nobody can arrive on time by leaving "by" it.
-      if (f.leaveBy && !f.late) lines.push(say(w.leftYet.leave, { time: timeWords(date(f.leaveBy)) }));
+      if (f.leaveBy && !f.late) lines.push(say(w.leftYet.leave, { time: timeOn(date(f.leaveBy), istDateKey(date(f.startsAt))) }));
       return lines.join("\n");
     }
     case "onTheWay": {
@@ -348,16 +351,17 @@ export function visitAsk(deliveryId: string, work: { id: string; name: string },
   };
 }
 
-export function alertText(kind: SentKind, f: Facts, r: Reader, today: string): string {
-  return kind === "weekly" ? alertBody(kind, f, r, today) : `${b(alertTitle(kind, f, r))}\n${alertBody(kind, f, r, today)}`;
+/** `now`: the greeting goes by the time of day. */
+export function alertText(kind: SentKind, f: Facts, r: Reader, today: string, now = new Date()): string {
+  return kind === "weekly" ? alertBody(kind, f, r, today, now) : `${b(alertTitle(kind, f, r))}\n${alertBody(kind, f, r, today, now)}`;
 }
 
-/** The one morning message for several alerts: the week first, then a numbered line and button each. */
-export function morningMessage(items: { deliveryId: string; kind: SentKind; facts: Facts }[], r: Reader, today: string): { text: string; buttons: Button[][] } {
+/** One message for several alerts (mostly in the morning): the week first, then a numbered line and button each. */
+export function morningMessage(items: { deliveryId: string; kind: SentKind; facts: Facts }[], r: Reader, today: string, now = new Date()): { text: string; buttons: Button[][] } {
   const w = alertWords(r.locale);
   const week = items.find((x) => x.kind === "weekly");
   const rest = items.filter((x) => x !== week);
-  const head = week ? alertBody("weekly", week.facts, r, today) : say(w.morning.body, { to: calledAs(r) });
+  const head = week ? alertBody("weekly", week.facts, r, today, now) : say(w.morning.body, { to: calledAs(r), hello: w.hello[dayPart(istHour(now))] });
   const lines = rest.map((x, i) => `${i + 1}. ${esc(alertTitle(x.kind, x.facts, r))}`);
   return { text: [head, "", ...lines, ...(rest.length ? ["", w.morning.pick] : [])].join("\n"), buttons: rest.map((x, i) => [{ text: line(`${i + 1}. ${alertTitle(x.kind, x.facts, r)}`, 60), callback_data: buttonData(x.deliveryId, "V") }]) };
 }

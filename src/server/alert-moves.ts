@@ -124,7 +124,7 @@ export async function lockForLonger(tx: Tx, a: { kind: string; programmeId: stri
     const p = await tx.programme.findUnique({ where: { id: at.id }, select: { title: true, endsAt: true, overAt: true, status: true } });
     // They have left from the last one: they are at none now, and an older one is not meant.
     if (!p || p.overAt || !["planned", "attended"].includes(p.status) || p.endsAt >= to) return;
-    await tx.programme.update({ where: { id: at.id }, data: { endsAt: to } });
+    await tx.programme.update({ where: { id: at.id }, data: { endsAt: to, endSaid: false } });
     // They are there still: not "attended" yet.
     await attendIn(tx, at.id, now);
     await audit(tx, d.actor, d.via, { action: "programme.longer", entityType: "programme", entityId: at.id, summary: `${p.title}: they are there longer`, before: { until: formatTime(p.endsAt) }, after: { until: formatTime(to) } });

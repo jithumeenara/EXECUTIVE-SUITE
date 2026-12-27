@@ -24,6 +24,8 @@ import { houseOf } from "@/lib/term";
 import { addDaysKey, istDayRange, parseDateKey, todayKey } from "@/lib/time";
 import { cardsBetween, type ProgrammeCard } from "@/server/programmes";
 import { getMember } from "@/server/member";
+import { sessionViews } from "@/server/sessions";
+import { SessionEdit } from "@/components/sitting";
 import { dayStates } from "@/server/where";
 
 const MORE_AFTER = 4;
@@ -48,6 +50,9 @@ export default signedIn(async function CalendarPage({ searchParams }: PageProps<
   const to = istDayRange(days[days.length - 1]).end;
   const [cards, states, member] = await Promise.all([cardsBetween(from, to, now), dayStates(days[0], days[days.length - 1]), getMember()]);
   const clashes = view === "m" ? await clashesOfDays(prisma, days) : new Map<string, never>();
+  // The house's session a day belongs to: it can be changed as a whole from there.
+  const house = member ? houseOf(member.post) : null;
+  const sessions = view === "m" ? await sessionViews(prisma, house, now) : [];
   const byDay = new Map<string, ProgrammeCard[]>();
   for (const c of cards) byDay.set(c.date, [...(byDay.get(c.date) ?? []), c]);
 
@@ -82,6 +87,7 @@ export default signedIn(async function CalendarPage({ searchParams }: PageProps<
   const chosen = asked ?? (days.includes(today) ? today : (days.find((k) => byDay.has(k)) ?? days[0]));
   const board = (key: string): BoardDay => {
     const list = byDay.get(key) ?? [];
+    const session = sessions.find((s) => s.days.some((d) => d.date === key));
     return {
       dots: dayDots(list.map((c) => c.status)),
       has: list.length > 0,
@@ -90,14 +96,17 @@ export default signedIn(async function CalendarPage({ searchParams }: PageProps<
       where: whereOf(key),
       parliament: states.get(key)?.parliament ?? false,
       list: list.length ? (
+        <>
         <Timeline>
           {list.map((c) => (
             <Fragment key={c.id}>
-              {c.stored === "planned" && (c.status === "next" || c.status === "now") ? <WayLine t={t} way={undefined} clock={clockWords} clash={clashWords(t, locale, clashes.get(c.id), list)} /> : null}
+              {c.stored === "planned" && (c.status === "next" || c.status === "now") ? <WayLine t={t} way={undefined} to={c.id} day={key} clash={clashWords(t, locale, clashes.get(c.id), list)} /> : null}
               <TimelineItem href={`/programmes/${c.id}`} status={c.status} time={clock12(c.start)} part={halfDay(c.start)} title={c.kind === "private" ? t.prog.privateBusy : c.title} place={placeLine(t, c, clockWords)} statusText={cardStatusText(t, c)} />
             </Fragment>
           ))}
         </Timeline>
+        {session && house ? <SessionEdit key={session.digest} house={house} days={session.days} digest={session.digest} /> : null}
+        </>
       ) : (
         <div className="empty">{w.noDay}</div>
       ),
@@ -160,7 +169,7 @@ export default signedIn(async function CalendarPage({ searchParams }: PageProps<
             days={Object.fromEntries(days.map((k) => [k, board(k)]))}
             first={chosen}
             today={today}
-            house={member ? houseOf(member.post) : null}
+            house={house}
             legend={
               <p className="cal-legend">
                 {(

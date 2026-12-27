@@ -153,6 +153,18 @@ describe("messages", () => {
     expect(m.buttons).toHaveLength(1);
   });
 
+  it("greets by the time of day: never \"good morning\" at night", () => {
+    const two = [{ deliveryId: ID, kind: "workDone" as const, facts: { work: "Road" } }, { deliveryId: ID, kind: "workDone" as const, facts: { work: "Hall" } }];
+    const at = (hm: string) => new Date(`2026-12-26T${hm}:00+05:30`);
+    const text = (hm: string, locale: "en" | "ml") => morningMessage(two, reader({ name: "Anu", locale }), today, at(hm)).text;
+    expect(text("08:00", "en")).toContain("good morning");
+    expect(text("22:02", "en")).not.toContain("good morning");
+    expect(text("22:02", "en")).toContain("good evening");
+    expect(text("08:00", "ml")).toContain("സുപ്രഭാതം");
+    for (const hm of ["13:00", "18:00", "22:02"]) expect(text(hm, "ml")).not.toContain("സുപ്രഭാതം");
+    for (const kind of ["weekly", "daySheet"] as const) expect(alertText(kind, FACTS[kind], reader({ name: "Anu" }), today, at("22:02"))).not.toContain("good morning");
+  });
+
   it("answers: who, what and until when", () => {
     const base = { state: "answered", at: new Date("2026-12-18T04:30:00Z"), name: "Anu <x>", facts: { until: "2026-12-21", movedTo: "Tender" } };
     const later = { ...base, answer: "later", value: 15, unit: "minutes" as const };

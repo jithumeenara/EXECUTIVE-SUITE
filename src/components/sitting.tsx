@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
+import { editSession } from "@/app/(tabs)/session-actions";
 import { addSittingDays, removeDelhiDay } from "@/app/(tabs)/where-actions";
 import { ActionForm, Field, AskForm, TextInput } from "@/components/form";
 import { Icon } from "@/components/ui/icons";
@@ -8,7 +9,8 @@ import { TimeField } from "@/components/time-field";
 import { Sheet } from "@/components/ui/sheet";
 import { Assembly, Parliament } from "@/components/where-now";
 import { useT } from "@/i18n/client";
-import { dmy, fmt } from "@/i18n/format";
+import { clockWords, dmy, fmt } from "@/i18n/format";
+import { sessionStart, type SessionDay } from "@/lib/session-edit";
 import { sittingDays } from "@/lib/sitting-days";
 
 /** The member's own house: the other one is never shown. */
@@ -114,9 +116,9 @@ export function SittingAdd({ house, date, start = false, show = false }: { house
 function OwnHours({ days }: { days: string[] }) {
   const t = useT();
   const w = t.where;
-  const [own, setOwn] = useState<Record<string, { time: string; end: string }>>({});
+  const [own, setOwn] = useState<Own>({});
   if (days.length < 2) return null;
-  const words = (d: string) => `${dmy(d)} · ${t.days[new Date(`${d}T00:00:00Z`).getUTCDay()]}`;
+  const words = (d: string) => dayWords(t, d);
   return (
     <details className="trip-fold own-hours">
       <summary>{w.ownHours}</summary>
@@ -130,14 +132,7 @@ function OwnHours({ days }: { days: string[] }) {
                 <Icon name="close" />
               </button>
             </div>
-            <div className="two">
-              <Field label={w.begins} htmlFor={`time-${d}`}>
-                <TimeField name={`time-${d}`} value={own[d].time} required />
-              </Field>
-              <Field label={w.ends} htmlFor={`end-${d}`}>
-                <TimeField name={`end-${d}`} value={own[d].end} required />
-              </Field>
-            </div>
+            <DayHours day={d} own={own[d]} />
           </div>
         ) : (
           <button
@@ -158,6 +153,134 @@ function OwnHours({ days }: { days: string[] }) {
         ),
       )}
     </details>
+  );
+}
+
+type Own = Record<string, { time: string; end: string }>;
+
+/** The whole session changed at once: its days, their hours, and which of them there is no sitting (owner, 26 Dec 2026). */
+export function SessionEdit({ house, days, digest }: { house: House; days: SessionDay[]; digest: string }) {
+  const [open, setOpen] = useState(false);
+  const w = useT().where;
+  return (
+    <>
+      <button type="button" className="delhi-add press" onClick={() => setOpen(true)}>
+        <Icon name="edit" />
+        {w.session}
+      </button>
+      <Sheet open={open} onClose={() => setOpen(false)} label={w.session}>
+        {open ? <SessionForm house={house} days={days} digest={digest} /> : null}
+      </Sheet>
+    </>
+  );
+}
+
+function SessionForm({ house, days, digest }: { house: House; days: SessionDay[]; digest: string }) {
+  const t = useT();
+  const w = t.where;
+  const [start] = useState(() => sessionStart(days));
+  const [span, setSpan] = useState({ from: start.from, until: start.until, weekdays: start.weekdays });
+  const [own, setOwn] = useState<Own>(start.own);
+  const [off, setOff] = useState<ReadonlySet<string>>(() => new Set(start.off));
+  const was = new Map(days.map((d) => [d.date, d]));
+  const Building = house === "assembly" ? Assembly : Parliament;
+  const tick = (d: string, on: boolean) =>
+    setOff((s) => {
+      const next = new Set(s);
+      if (on) next.delete(d);
+      else next.add(d);
+      return next;
+    });
+  return (
+    <>
+      <h2 className="sheet-title sitting-title">
+        <Building />
+        {w.session}
+      </h2>
+      <ActionForm action={editSession} submit={w.sessionSave} working={w.saving} keep anyway={t.prog.anywayEdit}>
+        <input type="hidden" name="house" value={house} />
+        <input type="hidden" name="id" value={days[0].id} />
+        <input type="hidden" name="digest" value={digest} />
+        <input type="hidden" name="quietWas" value={start.quiet ? "1" : ""} />
+        <div className="two">
+          <Field label={w.fromDay} htmlFor="from">
+            <TextInput name="from" type="date" defaultValue={start.from} required onChange={(e) => setSpan({ ...span, from: e.target.value })} />
+          </Field>
+          <Field label={w.untilDay} htmlFor="until">
+            <TextInput name="until" type="date" defaultValue={start.until} required onChange={(e) => setSpan({ ...span, until: e.target.value })} />
+          </Field>
+        </div>
+        <div className="two">
+          <Field label={w.begins} htmlFor="time">
+            <TimeField name="time" value={start.time} required />
+          </Field>
+          <Field label={w.ends} htmlFor="end">
+            <TimeField name="end" value={start.end} required />
+          </Field>
+        </div>
+        <label className="fs-check">
+          <input type="checkbox" checked={span.weekdays} onChange={(e) => setSpan({ ...span, weekdays: e.target.checked })} />
+          <span>{w.weekdays}</span>
+        </label>
+        <fieldset className="session-days">
+          <legend>{w.sessionDays}</legend>
+          <p className="note">{w.sessionHint}</p>
+          {sittingDays(span.from, span.until, span.weekdays).map((d) => {
+            const words = dayWords(t, d);
+            const on = !off.has(d);
+            const day = was.get(d);
+            if (day?.began)
+              return (
+                <div key={d} className="session-day is-begun">
+                  <span>
+                    <b>{words}</b>
+                    <small>{w.begun}</small>
+                  </span>
+                </div>
+              );
+            return (
+              <div key={d} className="session-day">
+                <label className="fs-check">
+                  <input type="checkbox" name="sits" value={d} checked={on} aria-label={fmt(w.sitsOn, { day: words })} onChange={(e) => tick(d, e.target.checked)} />
+                  <span>
+                    <b>{words}</b>
+                    <small>{[on ? (own[d] ? `${clockWords(own[d].time)} – ${clockWords(own[d].end)}` : w.usualHours) : w.noSitting, day?.ticket ? w.hasTicket : null].filter(Boolean).join(" · ")}</small>
+                  </span>
+                </label>
+                {on && !own[d] ? (
+                  <button type="button" className="icon-btn press" aria-label={fmt(w.ownTime, { day: words })} onClick={(e) => { const f = new FormData(e.currentTarget.form!); setOwn((all) => ({ ...all, [d]: { time: String(f.get("time") ?? ""), end: String(f.get("end") ?? "") } })); }}>
+                    <Icon name="edit" />
+                  </button>
+                ) : null}
+                {on && own[d] ? (
+                  <button type="button" className="icon-btn press" aria-label={fmt(w.usualAgain, { day: words })} onClick={() => setOwn((all) => Object.fromEntries(Object.entries(all).filter(([k]) => k !== d)))}>
+                    <Icon name="close" />
+                  </button>
+                ) : null}
+                {on && own[d] ? <DayHours day={d} own={own[d]} /> : null}
+              </div>
+            );
+          })}
+        </fieldset>
+        <QuietCheck on={start.quiet} />
+      </ActionForm>
+    </>
+  );
+}
+
+const dayWords = (t: ReturnType<typeof useT>, d: string) => `${dmy(d)} · ${t.days[new Date(`${d}T00:00:00Z`).getUTCDay()]}`;
+
+function DayHours({ day, own }: { day: string; own: { time: string; end: string } }) {
+  const w = useT().where;
+  return (
+    <div className="two">
+      <Field label={w.begins} htmlFor={`time-${day}`}>
+        <TimeField name={`time-${day}`} value={own.time} required />
+      </Field>
+      <Field label={w.ends} htmlFor={`end-${day}`}>
+        <TimeField name={`end-${day}`} value={own.end} required />
+      </Field>
+    </div>
   );
 }
 

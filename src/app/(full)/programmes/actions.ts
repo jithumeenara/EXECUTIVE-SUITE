@@ -8,7 +8,7 @@ import { changes } from "@/lib/changes";
 import { prisma } from "@/lib/db";
 import { FIELD, openField, sealField } from "@/lib/field-crypto";
 import { isUuid } from "@/lib/ids";
-import { checkProgramme, markAs, onSchedule, postponeTo, type MarkChoice } from "@/lib/programme-rules";
+import { assumedEnd, checkProgramme, markAs, onSchedule, postponeTo, type MarkChoice } from "@/lib/programme-rules";
 import { istDateKey, parseDateKey } from "@/lib/time";
 import { ATTACHMENTS_PER_PROGRAMME } from "@/lib/attachment-rules";
 import { getDictionary, getLocale } from "@/i18n/server";
@@ -25,7 +25,9 @@ import { ASSEMBLY, isSitting, KIND_NAME_MAX, NEW_KIND, PARLIAMENT, toChoose } fr
 import { guarded } from "@/server/guarded";
 import { closePromise, PROMISE_NOTE_MAX, tickPromise } from "@/server/promises";
 import { readNamedPlace, placeRow } from "@/server/places";
-import { clashLines } from "@/server/programme-plan";
+import { enoughWords } from "@/lib/clash-words";
+import { stayUntil } from "@/server/enough";
+import { clashCheck, clashLines } from "@/server/programme-plan";
 import { visitedOn } from "@/server/visits";
 import { ticketLines } from "@/lib/trip-troubles";
 import { alertWords } from "@/i18n/alert-messages";
@@ -120,18 +122,36 @@ export async function saveProgramme(_: ActionState, form: FormData): Promise<Act
 
       // An end typed before the app stopped asking for it is kept while the times stay the same.
       const sameTimes = !!cur && cur.startsAt.getTime() === v.startsAt.getTime() && (cur.reachAt?.getTime() ?? null) === (v.reachAt?.getTime() ?? null);
-      const endsAt = sameTimes && !isSitting(v.kind) && !isSitting(cur!.kind) ? cur!.endsAt : v.endsAt;
+      const keepsEnd = sameTimes && !isSitting(v.kind) && !isSitting(cur!.kind);
+      let endsAt = keepsEnd ? cur!.endsAt : v.endsAt;
+      let endSaid = keepsEnd && cur!.endSaid;
 
       const scheduled = cur ? onSchedule(cur) : !asInvitation;
       // A stop at one of our works: only a work that is there.
       const workId = str(form, "workId");
       const work = !cur && !asInvitation && isUuid(workId) ? await tx.work.findFirst({ where: { id: workId, removedAt: null }, select: { id: true } }) : null;
+      // "So many minutes are enough" was tapped in the message: it counts only for the very time asked about.
+      const agreed = scheduled ? str(form, "agreed") : "";
+      let shorter: { id: string; until: Date } | null = null;
+      const asIs = () => ({ id: cur?.id ?? "00000000-0000-0000-0000-000000000000", title: v.title, kind: v.kind, startsAt: v.startsAt, reachAt: v.reachAt, endsAt, endSaid, overAt: sameTimes ? cur!.overAt : null, placeId });
+      const enoughKey = (x: { fromId: string; toId: string; leaveAt: Date }) => `${x.fromId}>${x.toId}@${x.leaveAt.toISOString()}`;
+      if (agreed) {
+        const { enough } = await clashCheck(tx, asIs(), locale);
+        if (!enough || enoughKey(enough) !== agreed) return refuse("stale");
+        if (enough.fromId === asIs().id) {
+          endsAt = enough.leaveAt;
+          endSaid = true;
+        } else shorter = { id: enough.fromId, until: enough.leaveAt };
+      }
       if (scheduled && !anyway) {
-        const lines = await clashLines(tx, { id: cur?.id ?? "00000000-0000-0000-0000-000000000000", title: v.title, startsAt: v.startsAt, reachAt: v.reachAt, endsAt, placeId }, locale);
+        const { lines, enough } = await clashCheck(tx, asIs(), locale, { said: shorter ?? undefined });
         // Somebody else, or the chat, may have added this stop since the page was opened.
         if (work && (await visitedOn(tx, v.date)).has(work.id)) lines.push(alertWords(locale).visit.already);
-        if (lines.length > 0) return askAnyway(lines);
+        const t = await getDictionary();
+        const turn = enough && !agreed ? { value: enoughKey(enough), ...enoughWords(t, locale, enough, enough.names[0], enough.names[1]) } : undefined;
+        if (lines.length > 0) return askAnyway(lines, { enough: turn, agreed: agreed || undefined });
       }
+      if (shorter && !(await stayUntil(tx, user, shorter.id, shorter.until, v.title))) return refuse("stale");
 
       const data = {
         kind: v.kind,
@@ -141,6 +161,7 @@ export async function saveProgramme(_: ActionState, form: FormData): Promise<Act
         startsAt: v.startsAt,
         reachAt: v.reachAt,
         endsAt,
+        endSaid,
         quiet: v.quiet,
         contactName: v.contactName,
         contactPhoneSealed: sealField(v.contactPhone, FIELD.programmeContactPhone),
@@ -167,7 +188,7 @@ export async function saveProgramme(_: ActionState, form: FormData): Promise<Act
         const phoneChanged = (oldPhone ?? null) !== (v.contactPhone ?? null);
         const placeMoved = placeId !== cur.placeId && !diff.changed.includes("place");
         const descChanged = (cur.description ?? null) !== (v.description ?? null);
-        if (diff.changed.length === 0 && !phoneChanged && !descChanged && !placeMoved && !file.file) {
+        if (diff.changed.length === 0 && !phoneChanged && !descChanged && !placeMoved && !file.file && endsAt.getTime() === cur.endsAt.getTime()) {
           goTo = `/programmes/${cur.id}`;
           return { ok: true as const };
         }
@@ -204,6 +225,7 @@ export async function saveProgramme(_: ActionState, form: FormData): Promise<Act
           after: now as never,
         });
       }
+      if (agreed && !shorter) await audit(tx, actorOf(user), "app", { action: "programme.enough", entityType: "programme", entityId: rowId, summary: `${v.title}: they leave at ${formatHM(endsAt)}, to be at the next one in time`, after: { until: formatHM(endsAt) } });
       if (file.file && stored) {
         await tx.programmeFile.create({
           data: { programmeId: rowId, fileName: file.file.fileName, contentType: file.file.contentType, sizeBytes: file.file.bytes.length, sha256: file.file.sha256, storageKey: stored, uploadedById: user.id },
@@ -280,10 +302,12 @@ export async function postponeProgramme(_: ActionState, form: FormData): Promise
       if (p.status === "postponed") return refuse("postponedAlready");
       const to = postponeTo(p, day);
       if (!to.ok) return refuse(to.say, ["day"]);
+      // "So many minutes are enough" was said for the next programme of the old day.
+      if (p.endSaid) to.endsAt = assumedEnd(to.startsAt, to.reachAt);
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${"programme-day:" + day}))`;
       const trip = await tx.trip.findUnique({ where: { programmeId: p.id }, include: { people: { select: { personId: true } }, legs: { orderBy: { departsAt: "asc" }, select: { mode: true, carrier: true, fromText: true, toText: true, departsAt: true } } } });
       if (!anyway) {
-        const lines = await clashLines(tx, { id: "00000000-0000-0000-0000-000000000000", title: p.title, startsAt: to.startsAt, reachAt: to.reachAt, endsAt: to.endsAt, placeId: p.placeId }, locale);
+        const lines = await clashLines(tx, { id: "00000000-0000-0000-0000-000000000000", title: p.title, kind: p.kind, startsAt: to.startsAt, reachAt: to.reachAt, endsAt: to.endsAt, placeId: p.placeId }, locale, { without: [p.id] });
         // A ticket is for the old day: it stays there, and somebody has to change it.
         const tickets = ticketLines(trip?.legs ?? [], await getDictionary());
         if (lines.length > 0) return askAnyway([...lines, ...tickets]);
@@ -322,6 +346,7 @@ export async function postponeProgramme(_: ActionState, form: FormData): Promise
             fromPlaceId: trip.fromPlaceId,
             ownKm: trip.ownKm,
             ownMinutes: trip.ownMinutes,
+            ownRoad: trip.ownRoad,
             driverId: trip.driverId,
             vehicleId: trip.vehicleId,
             note: trip.note,
@@ -367,7 +392,7 @@ export async function acceptInvitation(_: ActionState, form: FormData): Promise<
       if (p.invitation !== "open" && p.invitation !== "declined") return refuse("invalid");
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${"programme-day:" + istDateKey(p.startsAt)}))`;
       if (!anyway) {
-        const lines = await clashLines(tx, { id: p.id, title: p.title, startsAt: p.startsAt, reachAt: p.reachAt, endsAt: p.endsAt, placeId: p.placeId }, locale);
+        const lines = await clashLines(tx, { id: p.id, title: p.title, kind: p.kind, startsAt: p.startsAt, reachAt: p.reachAt, endsAt: p.endsAt, endSaid: p.endSaid, placeId: p.placeId }, locale);
         if (lines.length > 0) return askAnyway(lines);
       }
       await tx.programme.update({ where: { id }, data: { invitation: "accepted", declineReply: null, version: { increment: 1 }, updatedById: user.id } });

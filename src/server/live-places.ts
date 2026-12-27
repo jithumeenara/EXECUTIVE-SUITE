@@ -13,10 +13,14 @@ import type { Doer } from "@/server/alert-settle";
 type Link = { id: string; userId: string | null; personId: string | null };
 const LIVE = { status: { notIn: ["cancelled", "postponed"] }, OR: [{ invitation: null }, { invitation: "accepted" }] };
 
-/** The people list's ids of everybody on a trip of that day: driver or going along. */
-async function onTrips(day: string): Promise<Set<string>> {
-  const { start, end } = istDayRange(day);
-  const trips = await prisma.trip.findMany({ where: { programme: { startsAt: { gte: start, lt: end }, ...LIVE } }, select: { driverId: true, people: { select: { personId: true } } } });
+/** The people list's ids of everybody travelling today or just now: driver or going along. */
+async function onTrips(now: Date): Promise<Set<string>> {
+  const { start, end } = istDayRange(istDateKey(now));
+  // A journey over midnight belongs to the day it is made on too: on the way there late in the evening, on the way
+  // home after twelve, a night train.
+  const [soon, lately] = [new Date(now.getTime() + 6 * 3_600_000), new Date(now.getTime() - 3 * 3_600_000)];
+  const trips = await prisma.trip.findMany({
+    where: { programme: LIVE, OR: [{ programme: { startsAt: { gte: start, lt: end } } }, { programme: { startsAt: { lt: soon }, endsAt: { gt: lately } } }, { legs: { some: { cancelledAt: null, departsAt: { lt: soon }, arrivesAt: { gt: lately } } } }] }, select: { driverId: true, people: { select: { personId: true } } } });
   return new Set(trips.flatMap((t) => [...(t.driverId ? [t.driverId] : []), ...t.people.map((p) => p.personId)]));
 }
 
@@ -31,7 +35,7 @@ export async function keepPlace(link: Link, d: Doer, m: { messageId: number; pla
     return "over";
   }
   const person = await personOf(link);
-  if (!person || !(await onTrips(istDateKey(now))).has(person)) {
+  if (!person || !(await onTrips(now)).has(person)) {
     await prisma.livePlace.deleteMany({ where: { linkId: link.id } });
     return "notFor";
   }
@@ -63,7 +67,7 @@ export async function endPlace(link: Link, d: Doer, messageId: number): Promise<
 export async function dropPlaces(now: Date): Promise<number> {
   const rows = await prisma.livePlace.findMany({ select: { linkId: true, endsAt: true, link: { select: { userId: true, personId: true } } } });
   if (!rows.length) return 0;
-  const on = await onTrips(istDateKey(now));
+  const on = await onTrips(now);
   const gone: string[] = [];
   for (const r of rows) {
     const person = r.endsAt > now ? await personOf(r.link) : null;
@@ -78,7 +82,7 @@ const WHO = { user: { select: { name: true, active: true } }, person: { select: 
 export async function placesNow(now: Date): Promise<{ id: string; name: string; seenAt: Date }[]> {
   const rows = await prisma.livePlace.findMany({ where: { endsAt: { gt: now } }, orderBy: { startedAt: "asc" }, select: { linkId: true, seenAt: true, link: { select: { userId: true, personId: true, ...WHO } } } });
   if (!rows.length) return [];
-  const on = await onTrips(istDateKey(now));
+  const on = await onTrips(now);
   const out: { id: string; name: string; seenAt: Date }[] = [];
   for (const r of rows) {
     const who = r.link.user ?? r.link.person;

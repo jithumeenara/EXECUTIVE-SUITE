@@ -14,9 +14,11 @@ const HOURS_4 = 4 * 3_600_000;
 const HOURS_2 = 2 * 3_600_000;
 
 const off = new Set(["cancelled", "postponed"]);
+/** "HH:MM", with its day in front when that is another one. */
+const leaveOf = (d: Date, day: string) => toInputDateTime(d).slice(istDateKey(d) === day ? 11 : 0, 16);
 const toRow = (c: ProgrammeCard, leave: Date | null = null): SheetRow => {
   const secret = c.kind === "private";
-  return { start: c.start, reach: secret ? null : c.reach, leave: secret || !leave ? null : toInputDateTime(leave).slice(11, 16), title: secret ? null : c.title, place: secret ? null : c.place };
+  return { start: c.start, reach: secret ? null : c.reach, leave: secret || !leave ? null : leaveOf(leave, c.date), title: secret ? null : c.title, place: secret ? null : c.place };
 };
 
 export async function sheetOfDay(day: string, now: Date): Promise<SheetRow[]> {
@@ -29,7 +31,7 @@ export async function sheetOfDay(day: string, now: Date): Promise<SheetRow[]> {
   const hm = (d: Date) => toInputDateTime(d).slice(11, 16);
   const travel = legs.flatMap((l): SheetRow[] =>
     l.leavesToday && l.state !== "off" && (l.mode === "flight" || l.mode === "train")
-      ? [{ start: hm(l.departsAt), reach: null, leave: l.before?.leaveBy ? hm(l.before.leaveBy) : null, title: `${l.from} → ${l.to}`, place: null, leg: { mode: l.mode, carrier: l.carrier, arrives: istDateKey(l.arrivesAt) === day ? hm(l.arrivesAt) : null } }]
+      ? [{ start: hm(l.departsAt), reach: null, leave: l.before?.leaveBy ? leaveOf(l.before.leaveBy, day) : null, title: `${l.from} → ${l.to}`, place: null, leg: { mode: l.mode, carrier: l.carrier, arrives: istDateKey(l.arrivesAt) === day ? hm(l.arrivesAt) : null } }]
       : [],
   );
   const rows = cards

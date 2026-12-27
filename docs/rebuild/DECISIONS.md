@@ -535,3 +535,18 @@ These add to `REBUILD.md`. Where they differ, this file wins.
     or "left from there" is marked anew: that answers it. The question row names the time.
 97. **The time section after arriving (owner, 26 Dec 2026).** Once "arrived" is marked: was to be there by, arrived, and
     after leaving, left from there. The times are the marked ones (put right on Travel). "Be there at" is only for before.
+98. **Greeting and nights (owner's report, 26 Dec 2026; update 8).** Messages greet by the time of day; "good morning" only
+    in the morning. What is counted in days (a file waiting, papers) waits for 8 in the morning and is not sent from 20:00
+    on, unless it is about today or tomorrow or would be too late (`waitsForMorning`, `src/lib/alert-due.ts`).
+99. **"40 minutes are enough" (owner, 26 Dec 2026).** One hour stays what is counted and the form asks for no length.
+    Where the next one cannot be reached, the red "!" and the message on saving turn it round: leave at 10:40, that is so
+    many minutes there. Yes keeps it as the end the office said (`programmes.endSaid`), told apart from a counted one,
+    and it can be taken back on the day. Not asked for less than 10 minutes, a sitting, a private one, or a time that is over.
+100. **The time check (owner, 26 Dec 2026).** They come from the programme before that ends last. The first of a day is
+    checked against the last one before it, on whatever day; a "leave at" on another day says its date. 15 hours or more by
+    road is "too far by car": no "leave at", the ticket is offered, a flight or train answers it, and no works on the way.
+    "Left from there" is the end. Typed km and minutes count only for the road they were typed for (`trips.ownRoad`).
+101. **A whole session changed at once (owner, 26 Dec 2026).** From a sitting's page, the day or the month: first and last
+    day, usual hours, a day's own hours, days without a sitting. A day that has begun stays as it is. A day left out is
+    called off, not deleted, and comes back when ticked again. A day with a ticket, or a clash, is told before anything is
+    saved; if somebody changed a day meanwhile, nothing is (`src/lib/session-edit.ts`, `src/server/sessions.ts`).

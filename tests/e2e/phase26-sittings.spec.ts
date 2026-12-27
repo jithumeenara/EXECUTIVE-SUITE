@@ -233,6 +233,8 @@ test("in a sitting the member's messages wait; the office gets its own; afterwar
   const s = await id(`INSERT INTO "programmes" ("id","title","kind","quiet","startsAt","endsAt","updatedAt") VALUES (gen_random_uuid(), $1, 'parliament', true, (now() AT TIME ZONE 'UTC') - interval '20 minutes', (now() AT TIME ZONE 'UTC') + interval '3 hours', now()) RETURNING "id"`, [name("sitting")]);
   const a = await promise("told");
   await row(`UPDATE "todos" SET "doneAt" = now() AT TIME ZONE 'UTC', "outcome" = 'done', "outcomeNote" = 'by post', "doneById" = (SELECT "id" FROM "user" WHERE "username" = $2) WHERE "id" = $1::uuid`, [a.t, who[0]]);
+  // Ways of today left there by other tests would say that they have left the sitting.
+  await row(`UPDATE "programmes" SET "status" = 'cancelled' WHERE "title" LIKE 'E2E %' AND "title" NOT LIKE 'E2E T26 %' AND "status" IN ('planned', 'attended') AND "startsAt" > (now() AT TIME ZONE 'UTC') - interval '1 day' AND "startsAt" < (now() AT TIME ZONE 'UTC') + interval '1 day'`);
   clearSent();
   const told = (chat: number) => sent(chat).filter((m) => String(m.text).includes(name("told")));
   const round = async () => {

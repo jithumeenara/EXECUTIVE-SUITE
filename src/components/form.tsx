@@ -91,8 +91,15 @@ export function ActionForm({
         <Popup open={!!refused && seen !== state} onClose={close} label={refused ? t.refusals[refused.say] : ""}>
           <IconTile name="warn" tone={refused?.confirm ? "yellow" : "red"} />
           <Answer state={state} names={names} />
+          {refused?.enough ? <p className="popup-turn">{refused.enough.say}</p> : null}
+          {refused?.agreed ? <input type="hidden" name="agreed" value={refused.agreed} /> : null}
           <div className="popup-btns">
-            <button type="button" className="btn-big btn-pri" disabled={pending} onClick={close}>
+            {refused?.enough ? (
+              <button type="submit" name="agreed" value={refused.enough.value} className="btn-big btn-pri" disabled={pending}>
+                {pending ? working : refused.enough.yes}
+              </button>
+            ) : null}
+            <button type="button" className={`btn-big ${refused?.enough ? "btn-sec" : "btn-pri"}`} disabled={pending} onClick={close}>
               {t.common.ok}
             </button>
             {refused?.confirm ? (

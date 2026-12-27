@@ -8,7 +8,8 @@ import { visitedOn } from "@/server/visits";
 import { prisma } from "@/lib/db";
 import { MOVE_OFFICERS, officerNames } from "@/lib/officers";
 import { istDayRange } from "@/lib/time";
-import { haversineKm, type Point } from "@/lib/travel-estimate";
+import { estimateTravel, haversineKm, type Point } from "@/lib/travel-estimate";
+import { FAR_ROAD_MIN } from "@/lib/conflicts";
 import { getSetting } from "@/server/system-settings";
 
 // Works near a programme and on the way of a day (REBUILD.md 8). Straight lines only: Google is never
@@ -122,6 +123,9 @@ async function wayOfDay(day: string): Promise<{ ways: Point[][]; travel: boolean
   const all: Point[] = [];
   const add = (p: { latitude: number | null; longitude: number | null } | null | undefined) => {
     if (!hasPosition(p)) return;
+    // Too far by car: they fly or take a train, also while no ticket is typed yet.
+    const last = ways.at(-1)!.at(-1);
+    if (last && (estimateTravel({ from: last, to: p, own: null })?.minutes ?? 0) >= FAR_ROAD_MIN) ways.push([]);
     ways[ways.length - 1].push(p);
     all.push(p);
   };
