@@ -163,16 +163,51 @@ test("stages: to the office and back, own lists, dates and instalments", async (
   await sheet.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByText("Planned for the stages: ₹12,000")).toBeVisible();
 
-  // 6. A stage in use cannot be removed, one nothing uses can.
+  // 6. A stage with a mark cannot be deleted. One in use goes off the lists and the old moves keep the name; one nothing uses is gone.
+  const keeps = String((await row(`SELECT "id" FROM "work_stages" WHERE "mark" = 'billPassed'`))[0].id);
+  await page.goto(`/settings/stages/${keeps}`);
+  await expect(page.getByText(/This stage cannot be deleted/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Delete the stage" })).toHaveCount(0);
+  const remove = async (id: string, says: RegExp) => {
+    await page.goto(`/settings/stages/${id}`);
+    await page.getByRole("button", { name: "Delete the stage" }).click();
+    const ask = page.getByRole("alertdialog", { name: "Delete this?" });
+    await expect(ask).toContainText(says);
+    await ask.getByRole("button", { name: "OK" }).dblclick();
+    await page.waitForURL(/\/settings\/stages$/);
+  };
+  // In the middle of the list, so that something comes after it.
+  await row(`UPDATE "work_stages" SET "position" = "position" + 1 WHERE "position" >= 1`);
+  await row(`UPDATE "work_stages" SET "position" = 1 WHERE "id" = $1::uuid`, [medicalId]);
+  await remove(medicalId, /Old file moves keep the name/);
+  expect(await row(`SELECT "active", "removedAt" IS NOT NULL AS "gone" FROM "work_stages" WHERE "id" = $1::uuid`, [medicalId])).toEqual([{ active: false, gone: true }]);
+  await expect(page.locator(".fs-row:visible").filter({ hasText: medical })).toHaveCount(0);
   await page.goto(`/settings/stages/${medicalId}`);
-  await expect(page.getByText(/so it can only be switched off/)).toBeVisible();
-  await expect(page.getByRole("button", { name: "Remove this stage" })).toHaveCount(0);
+  await expect(page.locator("#alertDays:visible")).toHaveCount(0);
+  // Changing the order of the others does not move the place of the deleted one: its file still finds the same next stage.
+  const later = `SELECT count(*)::int AS "n" FROM "work_stages" s, "work_stages" d WHERE d."id" = $1::uuid AND s."removedAt" IS NULL AND s."position" > d."position"`;
+  const wasLater = Number((await row(later, [medicalId]))[0].n);
+  expect(wasLater).toBeGreaterThan(0);
+  await page.goto("/settings/stages");
+  const names = () => page.locator(".fs-row:visible").allInnerTexts();
+  const order = await names();
+  await page.getByRole("button", { name: /^Move down: / }).filter({ visible: true }).first().click();
+  await expect.poll(async () => (await names())[1]).toBe(order[0]);
+  expect(Number((await row(later, [medicalId]))[0].n)).toBe(wasLater);
+  await page.getByRole("button", { name: /^Move up: / }).filter({ visible: true }).nth(1).click();
+  await expect.poll(async () => (await names())[0]).toBe(order[0]);
+  expect(Number((await row(later, [medicalId]))[0].n)).toBe(wasLater);
+  // The old work still says where its file was, and the name is free for a new stage.
+  await page.goto(`/fund/work/${workId}`);
+  await expect(page.getByText(medical).filter({ visible: true }).first()).toBeVisible();
+  await page.goto("/settings/stages/new");
+  await page.getByLabel("Name", { exact: true }).fill(medical);
+  await page.locator("form button.btn-pri").click();
+  await page.waitForURL(/\/settings\/stages$/);
+  await expect(page.locator(".fs-row:visible").filter({ hasText: medical })).toHaveCount(1);
   const spare = `Spare ${tag}`;
   const spareId = String((await row(`INSERT INTO "work_stages" ("id","name","position","usual","updatedAt") VALUES (gen_random_uuid(), $1, 99, false, now()) RETURNING "id"`, [spare]))[0].id);
-  await page.goto(`/settings/stages/${spareId}`);
-  await page.getByRole("button", { name: "Remove this stage" }).click();
-  await page.getByRole("alertdialog", { name: "Remove this?" }).getByRole("button", { name: "OK" }).click();
-  await page.waitForURL(/\/settings\/stages$/);
+  await remove(spareId, /Gone for good/);
   expect(await row(`SELECT 1 FROM "work_stages" WHERE "id" = $1::uuid`, [spareId])).toHaveLength(0);
   expect(await row(`SELECT 1 FROM "audit_logs" WHERE "action" = 'stage.remove' AND "entityId" = $1`, [spareId])).toHaveLength(1);
 

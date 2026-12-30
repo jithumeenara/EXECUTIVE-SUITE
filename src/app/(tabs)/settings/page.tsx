@@ -39,7 +39,7 @@ export default signedIn(async function SettingsPage({ user, searchParams }: Page
     fundList(fyOf(today)),
     prisma.electionPeriod.findFirst({ where: { toDay: { gte: new Date(`${today}T00:00:00Z`) } }, orderBy: { fromDay: "asc" }, select: { fromDay: true, toDay: true } }),
     prisma.fundCategory.count({ where: { fund: { removedAt: null } } }),
-    prisma.workStage.count(),
+    prisma.workStage.count({ where: { removedAt: null } }),
     prisma.officer.count({ where: { removedAt: null } }),
   ]);
   const f = t.fundSet;

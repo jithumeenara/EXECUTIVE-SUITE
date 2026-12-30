@@ -19,7 +19,7 @@ async function paths(): Promise<string[]> {
     id(`SELECT "id" FROM "officers" LIMIT 1`),
     id(`SELECT "id" FROM "people" LIMIT 1`),
     id(`SELECT "id" FROM "vehicles" LIMIT 1`),
-    id(`SELECT "id" FROM "work_stages" LIMIT 1`),
+    id(`SELECT "id" FROM "work_stages" WHERE "removedAt" IS NULL LIMIT 1`),
   ]);
   const today = new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10);
   return [

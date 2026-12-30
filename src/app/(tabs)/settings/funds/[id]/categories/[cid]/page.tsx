@@ -16,7 +16,8 @@ export default signedIn(async function CategoryPage({ params }: PageProps<"/sett
   if (!z.string().uuid().safeParse(id).success || !z.string().uuid().safeParse(cid).success) notFound();
   const c = await prisma.fundCategory.findUnique({ where: { id: cid }, include: { fund: { select: { span: true } } } });
   if (!c || c.fundId !== id) notFound();
-  const own = await prisma.fundCategoryStage.count({ where: { categoryId: cid } });
+  // The list opens with the stages still in use; one that was switched off or deleted is not counted.
+  const own = await prisma.fundCategoryStage.findMany({ where: { categoryId: cid }, select: { stage: { select: { active: true } } } });
   const works = await prisma.work.count({ where: { categoryId: cid } });
   const t = await getDictionary();
   const f = t.fundSet;
@@ -33,7 +34,7 @@ export default signedIn(async function CategoryPage({ params }: PageProps<"/sett
         />
         <div className="mt-[12px]">
           <ListBox spaced>
-            <ListRow href={`/settings/funds/${id}/categories/${cid}/stages`} icon="stages" tone="yellow" title={f.catStages} note={own === 0 ? f.catStagesUsual : fmt(f.catStagesCount, { n: own })} />
+            <ListRow href={`/settings/funds/${id}/categories/${cid}/stages`} icon="stages" tone="yellow" title={f.catStages} note={own.length === 0 ? f.catStagesUsual : fmt(f.catStagesCount, { n: own.filter((s) => s.stage.active).length })} />
           </ListBox>
         </div>
         <div className="mt-[12px] form-card">

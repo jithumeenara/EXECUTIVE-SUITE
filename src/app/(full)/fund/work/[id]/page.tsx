@@ -144,7 +144,8 @@ export default signedIn(async function WorkPage({ params, searchParams, user }: 
   if (cur && !moveStages.some((s) => s.id === cur.stage.id) && d.active.some((s) => s.id === cur.stage.id)) moveStages.push({ id: cur.stage.id, name: cur.stage.name });
   const plannedOfficers: Record<string, string[]> = {};
   for (const s of moveStages) if (officersAt(s.id).length) plannedOfficers[s.id] = officersAt(s.id).map((o) => o.id);
-  const nextStage = ahead[0]?.id ?? cur?.stage.id ?? moveStages[0]?.id ?? "";
+  // Nothing ahead and the file's own stage deleted: the person chooses, nothing is picked for them.
+  const nextStage = ahead[0]?.id ?? (cur ? moveStages.find((s) => s.id === cur.stage.id)?.id : moveStages[0]?.id) ?? "";
   const stateWord = !hold ? w.states.none : closed ? w.states.closed : w.states[hold.state];
   const kicker = hold ? (hold.days === 1 ? w.fileNowOne : fmt(w.fileNow, { n: hold.days })) : "";
   const limitText = hold ? (hold.days > hold.limit ? fmt(w.limitCrossed, { n: hold.limit }) : fmt(w.limitLeft, { n: hold.days, m: hold.limit })) : "";

@@ -284,6 +284,8 @@ test("a PDF letter shows small, opens full screen, downloads; delete asks once a
   // The promise stays on To do.
   await page.goto("/todo");
   await expect(page.getByText(promise)).toBeVisible();
+  // The list shows 300 at most: what these runs leave would push out what the next ones look for.
+  await query(`DELETE FROM "todos" WHERE "text" LIKE 'E2E Bring the lamp %'`);
 
   // The page of the deleted programme is not there any more.
   await page.goto(url);

@@ -85,7 +85,7 @@ test("funds, categories, stages, officers, election period, earlier spending", a
   expect(Number((await row(`SELECT count(*)::int AS n FROM "work_stages"`))[0].n)).toBeGreaterThanOrEqual(9);
 
   // 4b. One tap moves a stage one place: the same tap from a page shown before is refused.
-  const names = async () => (await row(`SELECT "name" FROM "work_stages" ORDER BY "position", "name"`)).map((r) => String(r.name));
+  const names = async () => (await row(`SELECT "name" FROM "work_stages" WHERE "removedAt" IS NULL ORDER BY "position", "name"`)).map((r) => String(r.name));
   const shown = await names();
   const old = await browser.newPage({ storageState: await page.context().storageState() });
   await old.goto("/settings/stages");

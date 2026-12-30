@@ -116,8 +116,9 @@ test("funds and officers: one never used is gone, one used keeps its name on the
   await expect(page.getByRole("alertdialog")).toContainText("Its works (1)");
   const [req] = await Promise.all([page.waitForRequest((r: Request) => r.method() === "POST" && !!r.headers()["next-action"]), ok(page).click()]);
   await page.waitForURL(/\/settings\/funds$/);
-  await expect(page.getByText(name("used")).filter({ visible: true })).toHaveCount(0);
-  await expect(page.getByText(name("empty")).filter({ visible: true })).toHaveCount(0);
+  // Only the page: Next's hidden line for screen readers may still hold the last heading.
+  await expect(page.locator("main").getByText(name("used")).filter({ visible: true })).toHaveCount(0);
+  await expect(page.locator("main").getByText(name("empty")).filter({ visible: true })).toHaveCount(0);
   expect(await row(`SELECT "active", "removedAt" IS NOT NULL AS "off" FROM "funds" WHERE "id" = $1::uuid`, [used])).toEqual([{ active: false, off: true }]);
   await page.goto(`/fund/work/${w}`);
   await expect(page.getByRole("heading", { name: name("bridge") })).toBeVisible();
@@ -160,7 +161,7 @@ test("funds and officers: one never used is gone, one used keeps its name on the
   await expect(page.getByRole("alertdialog")).toContainText("Old file moves keep the name");
   await ok(page).click();
   await page.waitForURL(/\/settings\/officers$/);
-  await expect(page.getByText(name("busy")).filter({ visible: true })).toHaveCount(0);
+  await expect(page.locator("main").getByText(name("busy")).filter({ visible: true })).toHaveCount(0);
   expect(await row(`SELECT "active", "phoneSealed", "removedAt" IS NOT NULL AS "off" FROM "officers" WHERE "id" = $1::uuid`, [busy])).toEqual([{ active: false, phoneSealed: null, off: true }]);
   await page.goto(`/fund/work/${w}`);
   await expect(page.locator(".work-page")).toContainText(name("busy"));

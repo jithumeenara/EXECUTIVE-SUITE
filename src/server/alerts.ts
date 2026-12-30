@@ -82,7 +82,7 @@ export async function dueNow(now: Date): Promise<Due[] | null> {
       name: true,
       spent: true,
       followUpOn: true,
-      plans: { where: { mode: { not: "skipped" }, expectedOn: { not: null } }, select: { stageId: true, expectedOn: true, stage: { select: { name: true } } } },
+      plans: { where: { mode: { not: "skipped" }, expectedOn: { not: null }, stage: { removedAt: null } }, select: { stageId: true, expectedOn: true, stage: { select: { name: true } } } },
       moves: { select: { id: true, onDay: true, createdAt: true, stage: { select: { id: true, name: true, alertDays: true, mark: true } }, ...MOVE_OFFICERS, extensions: { select: { days: true } } } },
     },
   });

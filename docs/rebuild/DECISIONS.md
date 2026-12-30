@@ -656,3 +656,7 @@ These add to `REBUILD.md`. Where they differ, this file wins.
     not see. Only whoever chooses who sees it may make it open to everybody. No "running late" message is sent for a
     private one, nor carried on through it. "Left yet?" still comes in good time; that its hour hints at the road is
     accepted, for asked later it would be of no use.
+132. **Deleting a stage that was used (owner, 30 Dec 2026).** As for officers: off every list for good, the old file moves
+    keep the name, and the name can be used again. One that carries one of the five marks stays, because the sums and
+    alerts count from it; its name can be changed. Every delete at the end of a page is a light red button, not a line
+    of text.

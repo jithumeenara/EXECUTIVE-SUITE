@@ -69,6 +69,7 @@ export function FileMovedSheet({
           <input type="hidden" name="was" value={was} />
           <Field label={w.stage} htmlFor="stageId">
             <select id="stageId" name="stageId" value={stage} onChange={(e) => setStage(e.target.value)} required>
+              {stageId ? null : <option value="">{w.chooseStage}</option>}
               {stages.map((s) => (
                 <option key={s.id} value={s.id}>
                   {s.name}

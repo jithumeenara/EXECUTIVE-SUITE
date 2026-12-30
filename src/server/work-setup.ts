@@ -11,8 +11,8 @@ import { audit } from "@/server/audit";
 import { createOfficer } from "@/server/officer-picks";
 
 // Stages and officers (REBUILD.md 6.6, DECISIONS.md 2): every office login. An officer is switched
-// off or deleted (old files keep the name); a stage can be removed only while nothing uses it, so old moves keep names. Each of the five marks the rules count from
-// stays on some stage once it is given: it can move to another stage, never be dropped.
+// off or deleted, and so is a stage: one that was used stays for the old files, which keep the name (DECISIONS 129, 132).
+// Each of the five marks the rules count from stays on some stage once it is given: it can move to another stage, never be dropped.
 
 type Tx = Parameters<Parameters<typeof prisma.$transaction>[0]>[0];
 const lockStages = (tx: Tx) => tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('work-stages'))`;
@@ -21,7 +21,7 @@ const lockStages = (tx: Tx) => tx.$executeRaw`SELECT pg_advisory_xact_lock(hasht
 export async function addStartingStages(by: CurrentUser, names: Record<string, string>): Promise<ActionResult> {
   return prisma.$transaction(async (tx) => {
     await lockStages(tx);
-    if ((await tx.workStage.count()) > 0) return refuse("stagesThere");
+    if ((await tx.workStage.count({ where: { removedAt: null } })) > 0) return refuse("stagesThere");
     for (const [i, s] of STARTING_STAGES.entries()) {
       await tx.workStage.create({ data: { name: names[s.key] ?? s.key, position: i, alertDays: s.days, mark: s.mark ?? null, createdById: by.id, updatedById: by.id } });
     }
@@ -63,7 +63,7 @@ export async function saveStage(by: CurrentUser, input: StageInput): Promise<Act
         await audit(tx, actorOf(by), "app", { action: "stage.create", entityType: "work_stage", entityId: s.id, summary: `Stage added: ${name}${other ? ` (mark ${mark} moved from ${other.name})` : ""}`, after: { name, alertDays: days, mark, usual } });
         return done("stageAdded");
       }
-      const [cur] = await tx.$queryRaw<{ name: string; alertDays: number; mark: string | null; version: number; active: boolean; usual: boolean }[]>`SELECT "name", "alertDays", "mark", "version", "active", "usual" FROM "work_stages" WHERE "id" = ${input.id}::uuid FOR UPDATE`;
+      const [cur] = await tx.$queryRaw<{ name: string; alertDays: number; mark: string | null; version: number; active: boolean; usual: boolean }[]>`SELECT "name", "alertDays", "mark", "version", "active", "usual" FROM "work_stages" WHERE "id" = ${input.id}::uuid AND "removedAt" IS NULL FOR UPDATE`;
       if (!cur) return refuse("gone");
       if (String(cur.version) !== String(input.version)) return refuse("stale");
       // A mark on a stage nobody can choose in "File moved" would leave no work able to finish.
@@ -92,7 +92,7 @@ export async function saveStage(by: CurrentUser, input: StageInput): Promise<Act
 export async function switchStage(by: CurrentUser, id: string, active: boolean): Promise<ActionResult> {
   return prisma.$transaction(async (tx) => {
     await lockStages(tx);
-    const [cur] = await tx.$queryRaw<{ name: string; active: boolean; mark: string | null }[]>`SELECT "name", "active", "mark" FROM "work_stages" WHERE "id" = ${id}::uuid FOR UPDATE`;
+    const [cur] = await tx.$queryRaw<{ name: string; active: boolean; mark: string | null }[]>`SELECT "name", "active", "mark" FROM "work_stages" WHERE "id" = ${id}::uuid AND "removedAt" IS NULL FOR UPDATE`;
     if (!cur) return refuse("gone");
     if (cur.active === active) return done(active ? "switchedOn" : "switchedOff");
     if (!active && cur.mark) return refuse("markNeeded");
@@ -109,18 +109,19 @@ export async function stageUses(id: string, db: Tx | typeof prisma = prisma) {
   return { works, categories };
 }
 
-/** Removes a stage nothing uses. One that was used can only be switched off. */
+/** Deletes a stage. Nothing used it: gone. Else off every list for good; the old moves keep the name. One with a mark stays: the sums count from it. */
 export async function removeStage(by: CurrentUser, id: string, version: unknown): Promise<ActionResult> {
   return prisma.$transaction(async (tx) => {
     await lockStages(tx);
-    const [cur] = await tx.$queryRaw<{ name: string; mark: string | null; version: number }[]>`SELECT "name", "mark", "version" FROM "work_stages" WHERE "id" = ${id}::uuid FOR UPDATE`;
+    const [cur] = await tx.$queryRaw<{ name: string; mark: string | null; version: number }[]>`SELECT "name", "mark", "version" FROM "work_stages" WHERE "id" = ${id}::uuid AND "removedAt" IS NULL FOR UPDATE`;
     if (!cur) return done("stageRemoved");
     if (String(cur.version) !== String(version)) return refuse("stale");
     if (cur.mark) return refuse("markNeeded");
     const uses = await stageUses(id, tx);
-    if (uses.works > 0 || uses.categories > 0) return refuse("stageInUse");
-    await tx.workStage.delete({ where: { id } });
-    await audit(tx, actorOf(by), "app", { action: "stage.remove", entityType: "work_stage", entityId: id, summary: `Stage removed: ${cur.name}`, before: { name: cur.name } });
+    const used = uses.works > 0 || uses.categories > 0;
+    if (used) await tx.workStage.update({ where: { id }, data: { active: false, removedAt: new Date(), version: { increment: 1 }, updatedById: by.id } });
+    else await tx.workStage.delete({ where: { id } });
+    await audit(tx, actorOf(by), "app", { action: "stage.remove", entityType: "work_stage", entityId: id, summary: `Stage deleted: ${cur.name}${used ? ", old files keep the name" : ""}`, before: { name: cur.name } });
     return done("stageRemoved");
   });
 }
@@ -152,14 +153,18 @@ export async function saveCategoryStages(by: CurrentUser, categoryId: string, ve
 export async function moveStage(by: CurrentUser, id: string, dir: "up" | "down", swapWith: string): Promise<ActionResult> {
   return prisma.$transaction(async (tx) => {
     await lockStages(tx);
-    const all = await tx.workStage.findMany({ orderBy: [{ position: "asc" }, { name: "asc" }], select: { id: true, name: true } });
+    // Deleted stages are counted along: a file that is at one finds what comes next by its place.
+    const rows = await tx.workStage.findMany({ orderBy: [{ position: "asc" }, { name: "asc" }], select: { id: true, name: true, removedAt: true } });
+    const all = rows.filter((s) => !s.removedAt);
     const i = all.findIndex((s) => s.id === id);
     if (i < 0) return refuse("gone");
     const j = dir === "up" ? i - 1 : i + 1;
     if ((all[j]?.id ?? "") !== swapWith) return refuse("stale");
     if (j < 0 || j >= all.length) return done();
+    const [a, b] = [rows.indexOf(all[i]), rows.indexOf(all[j])];
+    [rows[a], rows[b]] = [rows[b], rows[a]];
     [all[i], all[j]] = [all[j], all[i]];
-    for (const [k, s] of all.entries()) await tx.workStage.update({ where: { id: s.id }, data: { position: k } });
+    for (const [k, s] of rows.entries()) await tx.workStage.update({ where: { id: s.id }, data: { position: k } });
     await audit(tx, actorOf(by), "app", { action: "stage.order", entityType: "work_stage", entityId: id, summary: `Stages reordered: ${all.map((s) => s.name).join(", ")}`.slice(0, 500) });
     return done();
   });

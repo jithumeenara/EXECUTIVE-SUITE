@@ -647,15 +647,21 @@
     color: var(--red);
   }
 
-  /* Delete: a quiet red line at the end of the page, asked once more in a sheet. */
+  /* Delete: a light red button at the end of the page (owner, 30 Dec 2026), asked once more in a popup. */
   .prog-delete {
-    display: block;
-    margin: 28px auto 0;
-    min-height: 44px;
-    padding: 8px 16px;
-    color: var(--red);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    width: 100%;
+    max-width: 560px;
+    margin: 20px 0 0;
+    min-height: 52px;
+    padding: 10px 16px;
+    border-radius: 14px;
+    color: var(--noI);
     font-weight: 700;
-    background: none;
+    background: color-mix(in srgb, var(--noT) 80%, var(--bg));
   }
   .delete-form .btn-pri {
     background: var(--red);

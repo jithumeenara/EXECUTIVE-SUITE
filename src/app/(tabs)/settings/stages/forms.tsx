@@ -65,10 +65,10 @@ export function StartNine() {
   );
 }
 
-export function RemoveStage({ id, version }: { id: string; version: number }) {
+export function RemoveStage({ id, version, about }: { id: string; version: number; about: string }) {
   const t = useT();
   return (
-    <AskForm action={deleteStage} ask={t.ask.remove} values={{ id, version: String(version) }} className="btn-big btn-sec btn-remove">
+    <AskForm action={deleteStage} ask={t.ask.delete} about={about} values={{ id, version: String(version) }} className="prog-delete press">
       <Icon name="remove" /> {t.fundSet.stageRemove}
     </AskForm>
   );

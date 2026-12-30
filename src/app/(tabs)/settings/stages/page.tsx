@@ -12,11 +12,11 @@ import { orderStage } from "./actions";
 import { StartNine } from "./forms";
 import "@/app/fund-settings.css";
 
-// Stages of a work, in order. Every office login; never deleted, only switched off.
+// Stages of a work, in order. Every office login.
 export default signedIn(async function StagesPage() {
   const t = await getDictionary();
   const f = t.fundSet;
-  const stages = await prisma.workStage.findMany({ orderBy: [{ position: "asc" }, { name: "asc" }], select: { id: true, name: true, alertDays: true, mark: true, active: true, usual: true } });
+  const stages = await prisma.workStage.findMany({ where: { removedAt: null }, orderBy: [{ position: "asc" }, { name: "asc" }], select: { id: true, name: true, alertDays: true, mark: true, active: true, usual: true } });
   return (
     <>
       <PageHeader title={f.stages} leading={<BackLink href="/settings?tab=funds" label={t.common.back} />} />

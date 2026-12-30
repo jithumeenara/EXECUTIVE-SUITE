@@ -205,8 +205,7 @@
     color: var(--mute);
     font-size: 13px;
   }
-  .btn-remove,
-  .prog-delete:has(.ic) {
+  .btn-remove {
     display: flex;
     align-items: center;
     justify-content: center;

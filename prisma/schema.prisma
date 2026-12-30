@@ -1028,6 +1028,8 @@ model WorkStage {
   /// In the usual list. Off: only for the categories and works that add it.
   usual       Boolean             @default(true)
   active      Boolean             @default(true)
+  /// Deleted after it was used: off every list, kept for the old moves.
+  removedAt   DateTime?
   version     Int                 @default(1)
   createdById String?
   updatedById String?

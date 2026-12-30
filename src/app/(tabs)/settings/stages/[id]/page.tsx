@@ -13,7 +13,7 @@ import "@/app/fund-settings.css";
 export default signedIn(async function StagePage({ params }: PageProps<"/settings/stages/[id]">) {
   const { id } = await params;
   if (!z.string().uuid().safeParse(id).success) notFound();
-  const s = await prisma.workStage.findUnique({ where: { id } });
+  const s = await prisma.workStage.findUnique({ where: { id, removedAt: null } });
   if (!s) notFound();
   const uses = await stageUses(id);
   const t = await getDictionary();
@@ -27,11 +27,7 @@ export default signedIn(async function StagePage({ params }: PageProps<"/setting
         <div className="mt-[12px] form-card">
           <StageSwitch id={s.id} active={s.active} />
         </div>
-        {s.mark ? null : (
-          <div className="mt-[12px] form-card">
-            {uses.works > 0 || uses.categories > 0 ? <Note>{fmt(f.stageUsed, { n: uses.works, m: uses.categories })}</Note> : <RemoveStage id={s.id} version={s.version} />}
-          </div>
-        )}
+        {isStageMark(s.mark) ? <Note>{fmt(f.stageMarkStays, { mark: f.marks[s.mark] })}</Note> : <RemoveStage id={s.id} version={s.version} about={`${s.name}: ${uses.works > 0 || uses.categories > 0 ? f.stageDelUsed : f.stageDelNew}`} />}
       </PageBody>
     </>
   );

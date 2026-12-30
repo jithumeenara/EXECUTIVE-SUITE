@@ -30,6 +30,7 @@ const anyway = async (page: Page, there: () => Promise<boolean>) => {
   if (await b.isVisible()) await b.click();
 };
 const clean = async () => {
+  await row(`DELETE FROM "todos" WHERE "text" LIKE 'E2E T26 %'`);
   await row(`DELETE FROM "programmes" WHERE "title" LIKE 'E2E T26 %'`);
   await row(`DELETE FROM "programmes" WHERE "kind" IN ('parliament', 'assembly') AND "startsAt" BETWEEN $1::date - 1 AND $2::date + 1`, [day(1), day(30)]);
 };

@@ -20,7 +20,7 @@ export default signedIn(async function SetupPage() {
     getMember(),
     prisma.fund.findFirst({ where: { active: true }, orderBy: [{ position: "asc" }, { name: "asc" }], select: { id: true, _count: { select: { years: true } } } }),
     prisma.fundCategory.count({ where: { fund: { removedAt: null } } }),
-    prisma.workStage.count(),
+    prisma.workStage.count({ where: { removedAt: null } }),
     prisma.officer.count({ where: { removedAt: null } }),
     prisma.work.count({ where: { removedAt: null } }),
     prisma.fundEarlier.count({ where: { mode: { not: "none" } } }),

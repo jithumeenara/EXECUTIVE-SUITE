@@ -34,6 +34,8 @@ async function round(ids: string[]) {
 test.afterAll(async () => {
   await row(`DELETE FROM "telegram_links" WHERE "chatId" = $1`, [String(CHAT)]);
   await row(`DELETE FROM "programmes" WHERE "title" LIKE $1`, [`E2E Meet ${tag}%`]);
+  // The list shows 300 at most: what these runs leave would push out what the next ones look for.
+  await row(`DELETE FROM "todos" WHERE "text" LIKE 'E2E Say %'`);
 });
 
 test("a promise: where it was made, asked before it is ticked, told on Telegram once", async ({ browser }) => {
