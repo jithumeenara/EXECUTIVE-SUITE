@@ -73,7 +73,7 @@ test("Global Admin: the bot, labels, limits; others are refused", async ({ brows
   await expect(ga.getByRole("button", { name: "Add login" })).toHaveCount(0);
   await ga.goto(`/settings/logins/${await user("two")}`);
   await expect(ga.getByRole("button", { name: "No alerts" })).toBeVisible();
-  await expect(ga.getByRole("button", { name: /^Member of (Parliament|Legislative Assembly)$/ })).toHaveCount(0);
+  await expect(ga.getByRole("button", { name: /^(MP|MLA)$/ })).toHaveCount(0);
 
   await ga.goto("/settings/alerts");
   await expect(ga.getByText("Not reached by Telegram")).toBeVisible();

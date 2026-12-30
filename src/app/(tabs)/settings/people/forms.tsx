@@ -1,12 +1,13 @@
 "use client";
 
+import { CheckedInput } from "@/components/checked-input";
 import { useState } from "react";
 import { ActionForm, Field, AskForm, QuickForm, TextInput } from "@/components/form";
 import { FilePick, withFile } from "@/components/file-pick";
 import { useT } from "@/i18n/client";
 import { fmt } from "@/i18n/format";
 import { LoginFields } from "../logins/forms";
-import { addLoginTo, endPersonLink, removePerson, submitPerson, submitVehicle, togglePerson, toggleVehicle } from "./actions";
+import { addLoginTo, endPersonLink, removePerson, removeVehiclePhoto, submitPerson, submitVehicle, togglePerson, toggleVehicle } from "./actions";
 import { DeleteAsk } from "./delete-ask";
 
 export interface PersonValues {
@@ -105,7 +106,7 @@ export function PersonForm({ person, leadership, ga = false, mayLogin = false, t
         </Field>
       )}
       <Field label={w.phone} htmlFor="phone" hint={w.phoneHint}>
-        <TextInput name="phone" type="tel" inputMode="tel" defaultValue={person?.phone} maxLength={20} autoComplete="off" hint />
+        <CheckedInput check="phone" was={person?.phone} name="phone" type="tel" inputMode="tel" defaultValue={person?.phone} maxLength={20} autoComplete="off" hint />
       </Field>
       {person?.photo ? (
         // eslint-disable-next-line @next/next/no-img-element -- served by our own signed-in route, not optimised
@@ -237,11 +238,13 @@ export function DeletePerson({ id, name, version, login }: { id: string; name: s
   );
 }
 
-export function VehicleForm({ vehicle, usual, drivers }: { vehicle?: { id: string; name: string; number: string; driver: string; version: number }; /** It is there by itself every day. */ usual: boolean; drivers: { id: string; name: string }[] }) {
+const sendVehicle = withFile(submitVehicle);
+
+export function VehicleForm({ vehicle, usual, drivers, offices }: { vehicle?: { id: string; name: string; number: string; driver: string; version: number; photo: string | null; offices: string[] }; offices: OfficeChoice[]; /** It is there by itself every day. */ usual: boolean; drivers: { id: string; name: string }[] }) {
   const t = useT();
   const w = t.people;
   return (
-    <ActionForm action={submitVehicle} submit={vehicle ? w.save : w.addVehicle} working={w.saving} className="form-card" keep>
+    <ActionForm action={sendVehicle} submit={vehicle ? w.save : w.addVehicle} working={w.saving} className="form-card" keep>
       {vehicle ? (
         <>
           <input type="hidden" name="id" value={vehicle.id} />
@@ -254,6 +257,26 @@ export function VehicleForm({ vehicle, usual, drivers }: { vehicle?: { id: strin
       <Field label={w.number} htmlFor="number" hint={w.numberHint}>
         <TextInput name="number" defaultValue={vehicle?.number} maxLength={30} autoComplete="off" autoCapitalize="characters" hint />
       </Field>
+      {vehicle?.photo ? (
+        // eslint-disable-next-line @next/next/no-img-element -- served by our own signed-in route, not optimised
+        <img src={vehicle.photo} alt={fmt(t.profile.photoLater, { name: vehicle.name })} className="car-photo" />
+      ) : null}
+      <Field label={w.vehiclePhoto} htmlFor="file" hint={w.vehiclePhotoHint}>
+        <FilePick key={vehicle?.version} prompt={vehicle?.photo ? w.changePhoto : w.addPhoto} accept="image/jpeg,image/png,image/webp" describedBy="file-hint" />
+      </Field>
+      {offices.length === 1 ? <p className="note">{fmt(w.vehicleOffice, { name: offices[0].name })}</p> : null}
+      {offices.length > 1 ? (
+        <fieldset className="car-offices">
+          <legend>{w.vehicleOffices}</legend>
+          <small className="field-hint">{w.vehicleOfficesHint}</small>
+          {offices.map((o) => (
+            <label key={o.id} className="fs-check">
+              <input type="checkbox" name="office" value={o.id} defaultChecked={vehicle?.offices.includes(o.id)} />
+              <span>{o.name}</span>
+            </label>
+          ))}
+        </fieldset>
+      ) : null}
       <Field label={w.usualDriver} htmlFor="driver">
         <select id="driver" name="driver" defaultValue={vehicle?.driver ?? ""}>
           <option value="">{w.noDriver}</option>
@@ -273,6 +296,15 @@ export function VehicleForm({ vehicle, usual, drivers }: { vehicle?: { id: strin
       </label>
       {vehicle ? null : <p className="note">{w.papersNext}</p>}
     </ActionForm>
+  );
+}
+
+export function DropVehiclePhoto({ id, name, version }: { id: string; name: string; version: number }) {
+  const w = useT().people;
+  return (
+    <AskForm action={removeVehiclePhoto} ask={w.vehiclePhotoDrop} about={name} values={{ id, version: String(version) }} className="prog-delete press">
+      {w.vehiclePhotoDrop}
+    </AskForm>
   );
 }
 

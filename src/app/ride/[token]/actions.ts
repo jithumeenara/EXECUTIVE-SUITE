@@ -15,7 +15,7 @@ export async function sendRideDetails(_: ActionState, form: FormData): Promise<A
     const token = typeof given === "string" ? given : "";
     const open = (await rideByToken(token, new Date())).state === "open";
     if (!open && !allowLookup(`ride:${clientAddress(await headers())}`, Date.now(), 20)) return refuse("tooManySends");
-    return sendRide(token, Object.fromEntries([...form].filter(([, v]) => typeof v === "string")));
+    return sendRide(token, Object.fromEntries(["driver", "phone", "vehicle", "wait", "file"].map((k) => [k, form.get(k) ?? ""])));
   });
   if (result.ok) revalidatePath("/", "layout");
   return result;

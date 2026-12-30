@@ -9,8 +9,8 @@ const PARTS = ["system", "history", "logins", "alertsPage", "privacy"] as const;
 /** Single words of parts that everybody uses. */
 const WORDS = {
   settings: ["gaOnly", "gaNote", "adminNote", "alerts", "alertsCount", "history", "historyNote", "privacy", "privacyNote"],
-  security: ["twoStep", "twoStepNote", "twoStepIsOn", "setUp", "scan", "qr", "orType", "spare", "turnOn", "turnOff", "codeOrSpare", "guessed"],
-  refusals: ["notGa", "twoStepOn", "twoStepOff", "botOk", "botNoWorker", "botElsewhere", "monthsAsk", "lookShort", "leaderReplace"],
+  security: ["guessed", "mailTitle", "mailNote"],
+  refusals: ["notGa", "mailSaved", "botOk", "botNoWorker", "botElsewhere", "monthsAsk", "lookShort", "leaderReplace"],
   people: ["needsLogin", "needsLoginHint", "otherLogins", "deleteHintLogin", "offNoteLogin", "officeLeaderHint", "leaderReplace", "inChargeHere", "inChargeHereHint", "inChargeNow"],
   stay: ["inCharge", "inChargeHint", "inChargeNone"],
 } as const;

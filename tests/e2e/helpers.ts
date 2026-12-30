@@ -52,7 +52,7 @@ export async function signedInPage(browser: Browser, who: Who): Promise<Page> {
   // The limit of 5 sign-ins a minute has its own test; quick tests one after another must not run into it here.
   await query(`UPDATE "rateLimit" SET "count" = 0 WHERE "key" LIKE $1`, ["%/sign-in/username"]);
   await page.goto("/login");
-  await page.getByLabel("User name").fill(l.username);
+  await page.getByLabel("Mail ID or user name").fill(l.username);
   await page.getByLabel("Password").fill(l.password);
   await page.getByRole("button", { name: "Sign in" }).click();
   // A refusal (such as too many sign-ins) fails at once instead of waiting for the test's timeout.
@@ -70,6 +70,8 @@ export async function signedInPage(browser: Browser, who: Who): Promise<Page> {
   if (first === "stuck") first = await refused;
   if (first === "refused") throw new Error(`Sign-in refused: ${await alert.innerText()}`);
   if (first !== "moved") throw new Error("Sign-in did not open the app");
+  // The question about other devices has its own test (phase38).
+  await page.evaluate(() => sessionStorage.removeItem("es.justIn"));
   kept.set(who, await ctx.storageState());
   return page;
 }
@@ -92,6 +94,15 @@ export async function drivesTo(programmeId: string, driverId: string | null, veh
      ON CONFLICT ("programmeId") DO UPDATE SET "driverId" = EXCLUDED."driverId", "vehicleId" = EXCLUDED."vehicleId", "carChoiceId" = EXCLUDED."carChoiceId"`,
     [programmeId, driverId, vehicleId],
   );
+}
+
+/** The first sign-in asks two things, and both may wait. */
+export async function laterTwice(page: Page) {
+  const later = page.locator(".welcome:visible").getByText("Later", { exact: true });
+  await later.click();
+  await page.waitForURL(/step=2/);
+  await later.click();
+  await page.waitForURL((u) => u.pathname === "/");
 }
 
 /** Puts a login on a trip as somebody going along, or off it again; makes a person for the login when there is none. */

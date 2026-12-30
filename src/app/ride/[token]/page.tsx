@@ -32,7 +32,7 @@ export default suspended(async function RidePage({ params, searchParams }: PageP
   const a = link.arrival;
   const member = a ? await getMember() : null;
   // Only the words of this page go to a visitor's browser.
-  const words = { common: t.common, time: t.time, ridePage: w, refusals: clientWords(t, null).refusals } as unknown as Dictionary;
+  const words = { common: t.common, time: t.time, ridePage: w, filePick: t.filePick, refusals: clientWords(t, null).refusals } as unknown as Dictionary;
   const at = (d: Date) => clockWords(formatTime(d));
   return (
     <LanguageProvider locale={locale} t={words}>

@@ -120,8 +120,8 @@ test("ticket actions refuse a visitor, an old page, bad ids, a switched-off driv
 
   // 7. The vehicle there: a switched-off driver, a bad phone, a visitor, an old page.
   await page.goto(`/tickets/${first.id}`);
-  await page.getByRole("button", { name: "Add the vehicle there" }).click();
-  const ride = page.getByRole("dialog", { name: "Vehicle there" });
+  await page.getByRole("button", { name: "Add who fetches them" }).click();
+  const ride = page.getByRole("dialog", { name: /^Vehicle in / });
   await ride.getByRole("radio", { name: "Organisers" }).check();
   const sendRide = await capture(() => ride.getByRole("button", { name: "Save" }).click());
   await expect(ride).toBeHidden();

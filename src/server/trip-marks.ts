@@ -6,7 +6,7 @@ import { momentOf } from "@/lib/mark-time";
 import { dueAt, fromAt, onSchedule } from "@/lib/programme-rules";
 import { LEG_LEAD } from "@/lib/alert-due";
 import { istDateKey, istDayRange, toInputDateTime } from "@/lib/time";
-import { FOR_NEXT_MIN, goesOnTo, lateMark, leftForNext, markFrom, MARK_UNTIL_HOURS, mayMark, wasThere, type TripStep } from "@/lib/trip-rules";
+import { FOR_NEXT_MIN, goesOnTo, earlyMark, lateMark, leftForNext, markFrom, MARK_UNTIL_HOURS, mayMark, wasThere, type TripStep } from "@/lib/trip-rules";
 import { BREAK, breakOf, leaveWithBreak } from "@/lib/trip-break";
 import { prisma } from "@/lib/db";
 import { askAgain, loginId, personId, settleAlerts, type Doer } from "@/server/alert-settle";
@@ -240,7 +240,8 @@ export async function whenAsked(id: string, step: TripStep, now = new Date()): P
   if (!p || !liveProgramme(p)) return null;
   const leaveBy = step === "left" ? ((await tripView(id, now))?.leaveBy ?? null) : null;
   const late = lateMark(step, p.trip, { ...p, legs: p.trip?.legs }, leaveBy, now);
-  return late && { step, onTime: late.onTime && toInputDateTime(late.onTime).slice(11, 16) };
+  if (late) return { step, onTime: late.onTime && toInputDateTime(late.onTime).slice(11, 16) };
+  return earlyMark(step, p.trip, { ...p, legs: p.trip?.legs }, leaveBy, now) ? { step, onTime: null, early: true } : null;
 }
 
 /** `already`: somebody marked it before; nothing was changed. */

@@ -23,7 +23,7 @@ export function WhenAsk({ when, action, values, about, onClose }: { when: AskWhe
   }, null);
   const kept = Object.entries(values).map(([k, v]) => <input key={k} type="hidden" name={k} value={v} />);
   const left = when?.step === "left";
-  const ask = left ? t.refusals.whenLeft : t.refusals.whenArrived;
+  const ask = when?.early ? (left ? t.refusals.earlyLeft : t.refusals.earlyArrived) : left ? t.refusals.whenLeft : t.refusals.whenArrived;
   return (
     <Popup open={when !== null} onClose={onClose} label={ask}>
       <h2 className="popup-ask">{ask}</h2>

@@ -181,11 +181,11 @@ test("the member's own login from Settings, and their post in place of “Execut
   await row(`UPDATE "user" SET "alertLabel" = 'none' WHERE "id" = ANY($1)`, [had]);
   const ga = await signedInPage(browser, "ga");
   const clean = noConsoleErrors(ga);
-  const user = `e2e_member_${tag}`;
+  const user = `e2e_member_${tag}@example.com`;
   try {
     // On their own page (owner, 30 Dec 2026): the name is there already and is not asked again.
     await ga.goto("/settings?tab=office");
-    await ga.getByRole("link", { name: /^Executive and term/ }).filter({ visible: true }).click();
+    await ga.getByRole("link", { name: /^(MP|MLA) and term/ }).filter({ visible: true }).click();
     await ga.waitForURL(/\/settings\/member$/);
     await expect(ga.locator('input[name="name"]:visible')).toHaveCount(1);
     await ga.locator("#username:visible").fill(user);
@@ -207,13 +207,13 @@ test("the member's own login from Settings, and their post in place of “Execut
     // Everybody else neither sees the row nor the form.
     const one = await signedInPage(browser, "one");
     await one.goto("/settings?tab=office");
-    await expect(one.getByRole("link", { name: /^Executive and term/ }).filter({ visible: true })).toBeVisible();
+    await expect(one.getByRole("link", { name: /^(MP|MLA) and term/ }).filter({ visible: true })).toBeVisible();
     await one.goto("/settings/member");
     await expect(one.locator("#name:visible")).toBeVisible();
     await expect(one.getByText(user)).toHaveCount(0);
     await expect(one.locator("#username")).toHaveCount(0);
     await one.goto("/profile");
-    await expect(one.getByRole("tab", { name: /^Member of/ }).or(one.getByRole("link", { name: /^Member of/ })).filter({ visible: true }).first()).toBeVisible();
+    await expect(one.getByRole("tab", { name: /^(MP|MLA)$/ }).or(one.getByRole("link", { name: /^(MP|MLA)$/ })).filter({ visible: true }).first()).toBeVisible();
     await expect(one.getByText(/Executive(?! Suite)/)).toHaveCount(0);
   } finally {
     await row(`UPDATE "people" SET "active" = false WHERE "userId" = (SELECT "id" FROM "user" WHERE "username" = $1)`, [user]);

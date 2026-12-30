@@ -26,6 +26,9 @@ import { Tabs } from "@/components/ui/tabs";
 import { Timeline, TimelineItem } from "@/components/ui/timeline";
 import { NowCard } from "@/components/ui/tint-card";
 import { Dashboard } from "@/components/dashboard";
+import { OtherDevices } from "@/components/other-devices";
+import { SafetyCard } from "@/components/safety-card";
+import { otherDevices } from "@/server/devices";
 import { AlertAnswers } from "@/components/alert-answers";
 import type { Dictionary } from "@/i18n/dictionaries/en";
 import { clock12, clockWords, halfDay, dmy, fmt, minutesText } from "@/i18n/format";
@@ -70,7 +73,10 @@ export default signedIn(async function TodayPage({ searchParams, user }: PagePro
   const tab = homeTab((await searchParams).tab, view);
   const today = todayKey();
   const now = new Date();
-  const me = await prisma.user.findUniqueOrThrow({ where: { id: user.id }, select: { name: true, alertLabel: true } });
+  const me = await prisma.user.findUniqueOrThrow({ where: { id: user.id }, select: { name: true, alertLabel: true, asksFirst: true } });
+  // The first sign-in with a password that was given to them.
+  if (me.asksFirst) redirect("/welcome");
+  const others = await otherDevices(user.id);
   const reader = { honorific: me.alertLabel === "executive" ? member.honorific : null, name: me.name, locale, outside: false };
   const [list, tomorrow, asks, invites, due, alerts, ride] = await Promise.all([
     cardsOfDay(today, now),
@@ -111,8 +117,9 @@ export default signedIn(async function TodayPage({ searchParams, user }: PagePro
         </div>
       </PageHeader>
       <PageBody>
+        {others.length ? <OtherDevices list={others} /> : null}
         {figures ? (
-          <Dashboard withNow={withThem ? <WithNow t={t} who={withThem} /> : null} t={t} name={calledAs(reader)} now={now} list={list} next={await nextCard({ t, locale, list, today, now })} leg={ahead ? <ListBox small className="dash-leg"><LegLine t={t} leg={ahead} /></ListBox> : null} urgent={alerts.filter((a) => a.urgent)} waiting={waiting} figures={figures} dayHref={tabs.day.href} answersHref={tabs.answers.href} />
+          <Dashboard safety={<SafetyCard t={t} userId={user.id} />} withNow={withThem ? <WithNow t={t} who={withThem} /> : null} t={t} name={calledAs(reader)} now={now} list={list} next={await nextCard({ t, locale, list, today, now })} leg={ahead ? <ListBox small className="dash-leg"><LegLine t={t} leg={ahead} /></ListBox> : null} urgent={alerts.filter((a) => a.urgent)} waiting={waiting} figures={figures} dayHref={tabs.day.href} answersHref={tabs.answers.href} />
         ) : (
         <div className="split">
           <section data-tab-off={tab !== "day" || undefined}>

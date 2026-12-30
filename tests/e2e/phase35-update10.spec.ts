@@ -70,7 +70,7 @@ test("only somebody with them says a break and sends the place; everybody sees h
   // Nobody makes themself the member with a tick on their own page.
   await row(`UPDATE "people" SET "isMember" = true WHERE "userId" = (SELECT "id" FROM "user" WHERE "username" = $1)`, [login("one").username]);
   await sheet.getByRole("button", { name: "Start the break" }).click();
-  await expect(page.getByText("Only somebody going along, the driver or the member can do this.")).toBeVisible();
+  await expect(page.getByText(/^Only somebody going along, the driver or the (member|MP|MLA) can do this\.$/)).toBeVisible();
   await here.click();
   await expect(sheet.locator(".here-now .is-bad")).toBeVisible();
   expect(await row(`SELECT 1 FROM "trips" WHERE "programmeId" = $1::uuid AND "breakTaken" IS NOT NULL`, [p])).toHaveLength(0);
@@ -98,7 +98,7 @@ test("the dashboard says who is with them now; the member is never one of those 
   await row(`UPDATE "people" SET "isMember" = true WHERE "id" = $1::uuid`, [chief]);
   await ga.goto(`/settings/people/${chief}`);
   // Their own row asks nothing of the office, and saving it keeps them the Executive.
-  await expect(ga.getByRole("checkbox", { name: /This is the Executive/ })).toBeChecked();
+  await expect(ga.getByRole("checkbox", { name: /This is the (MP|MLA)/ })).toBeChecked();
   await expect(ga.getByLabel(/^Drives a vehicle/)).toHaveCount(0);
   await ga.getByRole("button", { name: "Save", exact: true }).first().dblclick();
   await expect(ga.getByText("Saved.").first()).toBeVisible();
@@ -106,7 +106,7 @@ test("the dashboard says who is with them now; the member is never one of those 
   await expect.poll(() => tick(chief)).toBe(true);
   // Another person is not asked: nothing is said about it.
   await ga.goto(`/settings/people/${anil}`);
-  await expect(ga.getByRole("checkbox", { name: /This is the Executive/ })).toHaveCount(0);
+  await expect(ga.getByRole("checkbox", { name: /This is the (MP|MLA)/ })).toHaveCount(0);
   await ga.getByRole("button", { name: "Save", exact: true }).first().dblclick();
   await expect(ga.getByText("Saved.").first()).toBeVisible();
   expect(await tick(anil)).toBeNull();

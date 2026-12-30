@@ -7,7 +7,7 @@ import type { ReactNode } from "react";
 import { signedIn } from "@/components/page-boundary";
 import { PdfPages } from "@/components/pdf-view";
 import { RideSheet, TicketFileDrop, TicketMarks, TicketRemove, TicketSheet } from "@/components/ticket-forms";
-import { RideLinkRow, RideSent } from "@/components/ride-links";
+import { CarPhoto, RideLinkRow, RideSent } from "@/components/ride-links";
 import { CallLink, WhatsAppLink } from "@/components/ui/contact";
 import { Icon } from "@/components/ui/icons";
 import { BackLink, PageHeader } from "@/components/ui/page";
@@ -19,7 +19,7 @@ import { byRailOrAir } from "@/lib/journey-rules";
 import { whatsappDigits } from "@/lib/tel";
 import { formatTime, istDateKey, istDayRange, toInputDateTime } from "@/lib/time";
 import type { PersonRole } from "@/lib/trip-rules";
-import { legPage } from "@/server/journeys";
+import { carToStation, legPage } from "@/server/journeys";
 import { notTheMember } from "@/server/member-people";
 import { callablePeople, rideLinksOf } from "@/server/ride-links";
 
@@ -49,7 +49,8 @@ export default signedIn(async function TicketPage({ params }: PageProps<"/ticket
       ])
     : [null, [], null];
   const r = l.ride;
-  const homeCar = l.arrivesAt > now && r.state === "none" ? (await carsAtHome([l.id], now)).get(l.id) : undefined;
+  const homeCar = l.arrivesAt > now && !off && long && r.stored !== "no" && !r.driver ? (await carsAtHome([l.id], now)).get(l.id) : undefined;
+  const toStation = ahead && l.departsAt > now ? await carToStation(l.id) : null;
   const filled = r.state !== "none" || !!r.vehicle || !!r.wait;
   const end = (place: string, when: Date, planned: Date | null) => (
     <div className="tk-end">
@@ -119,11 +120,35 @@ export default signedIn(async function TicketPage({ params }: PageProps<"/ticket
             ) : null}
           </section>
 
+          {toStation ? (
+            <section className="tk-card">
+              <div className="tk-top">
+                <h2>
+                  {fmt(w.carTo[l.mode as "flight"], { place: l.fromText })} <span className={`leg-tag ride-${toStation.state}`}>{w.rideStates[toStation.state]}</span>
+                </h2>
+              </div>
+              {contact(w.rideDriver, toStation.driver, toStation.phone)}
+              {toStation.vehicle ? (
+                <p className="tk-said">
+                  <small>{w.rideVehicle}</small> {toStation.vehicle}
+                </p>
+              ) : null}
+              {toStation.photo ? <CarPhoto id={toStation.legId} alt={t.people.vehiclePhoto} /> : null}
+              {toStation.driver ? (
+                <p className="tk-said">{w.rideWhole}</p>
+              ) : (
+                <Link href={`/tickets/${toStation.legId}#ride`} className="btn-big btn-sec">
+                  {w.carToAdd}
+                </Link>
+              )}
+            </section>
+          ) : null}
+
           {long && !off ? (
             <section className="tk-card" id="ride">
               <div className="tk-top">
                 <h2>
-                  {w.ride} <span className={`leg-tag ride-${r.state}`}>{w.rideStates[r.state]}</span>
+                  {fmt(w.rideIn, { place: l.toText })} <span className={`leg-tag ride-${homeCar ? "ready" : r.state}`}>{w.rideStates[homeCar ? "ready" : r.state]}</span>
                 </h2>
                 {filled ? <RideSheet key={l.version} {...rideProps(l, people)} filled /> : null}
               </div>
@@ -138,6 +163,7 @@ export default signedIn(async function TicketPage({ params }: PageProps<"/ticket
                   <small>{w.rideVehicle}</small> {r.vehicle}
                 </p>
               ) : null}
+              {r.photo ? <CarPhoto id={l.id} alt={t.people.vehiclePhoto} /> : null}
               {r.wait ? (
                 <p className="tk-said">
                   <small>{w.rideWait}</small> {r.wait}
@@ -146,9 +172,9 @@ export default signedIn(async function TicketPage({ params }: PageProps<"/ticket
               {r.driver || r.vehicle ? <p className="tk-said">{r.whole ? w.rideWhole : w.rideOnly}</p> : null}
               {homeCar ? <p className="tk-said">{fmt(w.homeCar, { who: homeCar })}</p> : null}
               {contact(w.rideArranger, r.arranger, r.arrangerPhone, ask)}
-              {links?.sent ? <RideSent key={links.sent.id} id={links.sent.id} version={l.version} {...links.sent.answer} /> : null}
+              {links?.sent ? <RideSent key={links.sent.id} id={links.sent.id} version={l.version} {...links.sent.answer} photo={links.sent.photo} /> : null}
               {filled ? null : <RideSheet key={l.version} {...rideProps(l, people)} filled={false} />}
-              {links && l.arrivesAt > now && r.stored !== "no" && !r.driver ? <RideLinkRow legId={l.id} purpose="fill" open={links.fill?.id ?? null} to={(r.arrangerPhone && whatsappDigits(r.arrangerPhone)) || ""} text={fmt(t.rideLink.fillText, arrival)} people={[]} first="" /> : null}
+              {links && l.arrivesAt > now && r.stored !== "no" && !r.driver && !homeCar ? <RideLinkRow legId={l.id} purpose="fill" open={links.fill?.id ?? null} to={(r.arrangerPhone && whatsappDigits(r.arrangerPhone)) || ""} text={fmt(t.rideLink.fillText, arrival)} people={[]} first="" /> : null}
               {links && r.driver && now.getTime() < l.arrivesAt.getTime() + 12 * 3_600_000 ? (
                 <RideLinkRow legId={l.id} purpose="driver" open={links.driver?.id ?? null} to={(r.driverPhone && whatsappDigits(r.driverPhone)) || ""} text={fmt(t.rideLink.driverText, arrival)} people={callable.map((p) => ({ id: p.id, name: p.name }))} first={along?.personId ?? ""} />
               ) : null}
@@ -202,6 +228,7 @@ function rideProps(l: NonNullable<Awaited<ReturnType<typeof legPage>>>, people: 
   return {
     id: l.id,
     version: l.version,
+    place: l.toText,
     people: people.map((p) => ({ ...p, role: p.role as PersonRole })),
     // Somebody from the list: only their name goes to the form, never their phone.
     ride: { by: r.by, none: r.stored === "no", arranger: r.arranger ?? "", arrangerPhone: r.arrangerPhone ?? "", driverId: r.driverId ?? "", driver: r.driverId ? "" : (r.driver ?? ""), driverPhone: r.driverId ? "" : (r.driverPhone ?? ""), vehicle: r.vehicle ?? "", wait: r.wait ?? "", only: !r.whole && !!(r.driver || r.vehicle) },

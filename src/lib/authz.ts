@@ -31,10 +31,10 @@ export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
   const session = await auth.api.getSession({ headers: await sessionHeaders(), query: { disableCookieCache: true } });
   if (!session) return null;
   // The session cookie cache can lag up to a minute: role and switch-off are read fresh.
-  const u = await prisma.user.findUnique({ where: { id: session.user.id }, select: { id: true, name: true, username: true, role: true, active: true, locale: true, untilDay: true, addsPeople: true, addsLogins: true } });
+  const u = await prisma.user.findUnique({ where: { id: session.user.id }, select: { id: true, name: true, username: true, role: true, active: true, locale: true, untilDay: true, addsPeople: true, addsLogins: true, addsMember: true } });
   // A temporary login ends with its last day, even when the worker is not running.
   if (!u || !u.active || isOver(u.untilDay) || !isRole(u.role)) return null;
-  return { id: u.id, name: u.name, username: u.username ?? "", role: u.role, locale: u.locale, addsPeople: u.addsPeople, addsLogins: u.addsLogins };
+  return { id: u.id, name: u.name, username: u.username ?? "", role: u.role, locale: u.locale, addsPeople: u.addsPeople, addsLogins: u.addsLogins, addsMember: u.addsMember };
 });
 
 /** Pages: visitors go to the login page; a Global Admin page is "not found" for everybody else. */

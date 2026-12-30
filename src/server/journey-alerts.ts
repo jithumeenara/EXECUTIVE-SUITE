@@ -2,7 +2,7 @@ import "server-only";
 import type { Prisma } from "@/generated/prisma/client";
 import type { Due } from "@/lib/alert-due";
 import { dueForLeg, dueForVisit, leftForStation, type DueLeg, type DueVisit, type EndBase } from "@/lib/journey-due";
-import { beAtStation, legFrom, legTo, rideState } from "@/lib/journey-rules";
+import { beAtStation, goesOnWith, legFrom, legTo, rideState } from "@/lib/journey-rules";
 import { stateOfStop } from "@/lib/where-now";
 import { stateAt } from "@/lib/where-region";
 import type { StateCode } from "@/lib/state-names";
@@ -23,8 +23,6 @@ const DAY = 24 * HOUR;
 const LIVE = { status: { in: ["planned", "attended"] }, OR: [{ invitation: null }, { invitation: "accepted" }] };
 /** A home or office is "there" within so many km of the station. */
 const NEAR_KM = 150;
-/** Another flight or train within so long is a change on the way. */
-const CHANGE = 12 * HOUR;
 /** So many days between a ticket and its programme, and the ticket is asked about. */
 const APART = 2;
 
@@ -66,7 +64,9 @@ export async function dueJourneys(now: Date, lead: number): Promise<Due[]> {
   // What the offices at both ends were told, for "once more the evening before".
   const told = new Map(soon.length ? (await prisma.alert.findMany({ where: { kind: "journey", OR: soon.flatMap((l) => [{ key: { startsWith: `journey:coming:${l.id}:` } }, { key: { startsWith: `journey:leaving:${l.id}:` } }]) }, select: { key: true, createdAt: true } })).map((a) => [a.key, a.createdAt]) : []);
   const on = rows.filter((l) => !l.cancelledAt);
-  const homeCars = await carsAtHome(on.filter((l) => l.arrivesAt > now && rideState({ state: l.rideState, driver: l.pickupPerson?.name ?? l.pickupName, by: l.rideBy }) === "none").map((l) => l.id), now);
+  // What is on the schedule between two of them: then the second is no change on the way.
+  const between = on.length > 1 ? await prisma.programme.findMany({ where: { ...LIVE, startsAt: { lt: on[on.length - 1].departsAt }, endsAt: { gt: on[0].departsAt } }, select: { startsAt: true, endsAt: true } }) : [];
+  const homeCars = await carsAtHome(on.filter((l) => l.arrivesAt > now && l.rideState !== "no" && !l.pickupPerson && !l.pickupName).map((l) => l.id), now);
   const out: Due[] = [];
 
   const baseNear = (p: Point | null): EndBase | null => {
@@ -82,8 +82,8 @@ export async function dueJourneys(now: Date, lead: number): Promise<Due[]> {
     const p = l.trip && LIVE.status.in.includes(l.trip.programme.status) ? l.trip.programme : null;
     const due = p ? dueAt(p) : null;
     const outward = !!due && l.departsAt < due;
-    const goesOn = on.some((o) => o.id !== l.id && o.departsAt >= l.arrivesAt && o.departsAt.getTime() - l.arrivesAt.getTime() < CHANGE);
-    const change = on.some((o) => o.id !== l.id && o.arrivesAt <= l.departsAt && l.departsAt.getTime() - o.arrivesAt.getTime() < CHANGE);
+    const goesOn = on.some((o) => o.id !== l.id && goesOnWith(l, o, between));
+    const change = on.some((o) => o.id !== l.id && goesOnWith(o, l, between));
     const first = !!p && on.find((o) => o.trip?.programme.id === p.id)?.id === l.id;
     const moved = l.landedAt || l.departsAt <= now ? null : fitOf(l, p, visits);
     const leg: DueLeg = {

@@ -9,8 +9,9 @@ import { actorOf, authorize } from "@/lib/authz";
 import { prisma } from "@/lib/db";
 import { may } from "@/lib/roles";
 import { guarded, guardedCars } from "@/server/guarded";
-import { addPersonLogin, deletePerson, savePerson, saveVehicle, switchPerson, switchVehicle } from "@/server/people";
+import { addPersonLogin, deletePerson, dropVehiclePhoto, savePerson, saveVehicle, switchPerson, switchVehicle } from "@/server/people";
 import { dropLink } from "@/server/telegram/links";
+import { storePhoto } from "@/server/uploads";
 import { removePaper, savePaper } from "@/server/vehicle-papers";
 
 // People and vehicles: every office login (authorize() with no power: signed in, active, known role).
@@ -21,7 +22,7 @@ const str = (f: FormData, k: string) => {
   return typeof v === "string" ? v : "";
 };
 
-const loginOf = (f: FormData) => ({ username: str(f, "username"), password: f.get("password"), label: str(f, "label"), until: "", addsPeople: f.get("addsPeople") === "1", addsLogins: f.get("addsLogins") === "1" });
+const loginOf = (f: FormData) => ({ username: str(f, "username"), password: f.get("password"), label: str(f, "label"), until: "", addsPeople: f.get("addsPeople") === "1", addsLogins: f.get("addsLogins") === "1", addsMember: f.get("addsMember") === "1" });
 
 export async function submitPerson(_: ActionState, form: FormData): Promise<ActionResult> {
   const r = await guardedCars(async () => {
@@ -97,7 +98,10 @@ export async function submitVehicle(_: ActionState, form: FormData): Promise<Act
     const id = str(form, "id");
     const driver = str(form, "driver");
     if ((id && !Uuid.safeParse(id).success) || (driver && !Uuid.safeParse(driver).success)) return refuse("invalid");
-    const { id: made, ...r } = await saveVehicle(user, { id: id || undefined, name: str(form, "name"), number: str(form, "number"), driver, usual: str(form, "usual"), version: str(form, "version") });
+    const file = form.get("file");
+    const p = file instanceof File && file.size ? await storePhoto(file) : null;
+    if (p && !p.ok) return p.r;
+    const { id: made, ...r } = await saveVehicle(user, { offices: form.getAll("office"), photo: p?.photo, id: id || undefined, name: str(form, "name"), number: str(form, "number"), driver, usual: str(form, "usual"), version: str(form, "version") });
     added = made;
     if (r.ok) revalidatePath("/", "layout");
     return r;
@@ -162,5 +166,17 @@ export async function endPersonLink(_: ActionState, form: FormData): Promise<Act
     await prisma.$transaction((tx) => dropLink(tx, { personId: id.data }, actorOf(user), "app", "by the office"));
     revalidatePath("/settings", "layout");
     return done("telegramEnded");
+  });
+}
+
+/** The photo of a vehicle is taken away. */
+export async function removeVehiclePhoto(_: ActionState, form: FormData): Promise<ActionResult> {
+  return guarded(async () => {
+    const user = await authorize();
+    const id = Uuid.safeParse(form.get("id"));
+    if (!id.success) return refuse("invalid");
+    const r = await dropVehiclePhoto(user, id.data, str(form, "version"));
+    if (r.ok) revalidatePath("/", "layout");
+    return r;
   });
 }

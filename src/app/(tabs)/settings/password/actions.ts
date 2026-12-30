@@ -1,5 +1,6 @@
 "use server";
 
+import { revalidatePath } from "next/cache";
 import { headers } from "next/headers";
 import { isAPIError } from "better-auth/api";
 import { done, refuse, type ActionResult, type ActionState } from "@/lib/action-result";
@@ -21,6 +22,8 @@ export async function changeOwnPassword(_: ActionState, form: FormData): Promise
     const bad = checkPassword(next);
     if (bad) return bad;
     if (next !== form.get("again")) return refuse("notSame", ["again"]);
+    // The given password typed again is not a new one: whoever gave it still knows it.
+    if (next === current) return refuse("samePassword", ["password"]);
     // Wrong current passwords count like wrong sign-ins (security review 24 Dec 2026, item 5):
     // somebody holding an unlocked phone cannot guess it without limit.
     const address = clientAddress(await headers());
@@ -45,9 +48,11 @@ export async function changeOwnPassword(_: ActionState, form: FormData): Promise
     });
     if (wrong) return wrong;
     await prisma.$transaction(async (tx) => {
+      await tx.user.update({ where: { id: user.id }, data: { passwordGiven: false } });
       await endAlertWays(tx, user.id, actorOf(user), "new password");
       await audit(tx, actorOf(user), "app", { action: "password.self", entityType: "user", entityId: user.id, summary: `${user.name}: changed own password; other devices signed out` });
     });
+    revalidatePath("/", "layout");
     return done("passwordChanged");
   });
 }

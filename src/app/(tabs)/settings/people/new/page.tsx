@@ -8,7 +8,7 @@ import { may } from "@/lib/roles";
 import { todayKey } from "@/lib/time";
 import { usualCar } from "@/server/day-cars";
 import { PersonForm, VehicleForm } from "../forms";
-import { officesFor } from "../offices";
+import { carOffices, officesFor } from "../offices";
 import "@/app/fund-settings.css";
 import "@/app/people.css";
 
@@ -24,7 +24,7 @@ export default signedIn(async function NewPage({ searchParams, user }: PageProps
       <PageHeader title={vehicle ? t.people.addVehicle : t.people.addPerson} leading={<BackLink href="/settings/people" label={t.common.back} />} />
       <PageBody>
         {vehicle ? (
-          <VehicleForm usual={!(await usualCar()).vehicleId} drivers={drivers} />
+          <VehicleForm usual={!(await usualCar()).vehicleId} drivers={drivers} offices={await carOffices(t)} />
         ) : (
           <PersonForm ga={ga} leadership={ga ? { on: false, other: await prisma.person.findFirst({ where: { officeLeader: true }, select: { id: true, name: true } }), telegram: false } : undefined} bases={await officesFor(t, ga)} mayLogin={mayAddLogins(user)} today={todayKey()} />
         )}

@@ -6,13 +6,13 @@ import { nextCookies } from "better-auth/next-js";
 import { haveIBeenPwned, twoFactor, username } from "better-auth/plugins";
 import { prisma } from "@/lib/db";
 import { isOver } from "@/lib/people";
-import { PASSWORD_MAX, PASSWORD_MIN } from "@/lib/login-name";
+import { MAIL_MAX, PASSWORD_MAX, PASSWORD_MIN, isLoginName } from "@/lib/login-name";
 import { noteCodeLock } from "@/server/two-step-guard";
 import { clearFailedSignIns, clientAddress, lockedUntil, recordFailedSignIn } from "@/server/sign-in-guard";
 
 const isProd = process.env.NODE_ENV === "production";
 
-// Sign-in with a user name and password. No sign-up: the Global Admin makes every login
+// Sign-in with a mail ID (or a name from before) and password. No sign-up: the Global Admin makes every login
 // (src/server/accounts.ts). Over HTTP only sign-in, sign-out and the session are open
 // (src/app/api/auth/[...all]/route.ts); everything else goes through Server Actions.
 export const auth = betterAuth({
@@ -97,11 +97,11 @@ export const auth = betterAuth({
   },
 
   plugins: [
-    username({ minUsernameLength: 3, maxUsernameLength: 30 }),
+    username({ minUsernameLength: 3, maxUsernameLength: MAIL_MAX, usernameValidator: isLoginName }),
     // Refuses passwords found in known data breaches. Only the first 5 characters of the password's
     // SHA-1 hash are sent (k-anonymity), never the password.
     haveIBeenPwned({ customPasswordCompromisedMessage: "This password has appeared in a data breach. Choose a different one." }),
-    // Two-step sign-in for the Global Admin: a code app and spare codes, never a message.
+    // Two-step sign-in for every login: a code app and spare codes, never a message.
     twoFactor({ issuer: "Executive Suite", backupCodeOptions: { storeBackupCodes: "encrypted" } }),
     nextCookies(), // must stay last
   ],

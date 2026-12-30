@@ -22,13 +22,13 @@ test.beforeAll(async ({ browser }: { browser: Browser }) => {
 
 test("sign-in gives the same answer for a wrong password and an unknown name", async ({ page }) => {
   await page.goto("/login");
-  await page.getByLabel("User name", { exact: true }).fill(login("one").username);
+  await page.getByLabel("Mail ID or user name").fill(login("one").username);
   await page.getByLabel("Password").fill("not-the-password-1");
   await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page.locator(".form-answer[role=alert]")).toHaveText("Wrong user name or password.");
-  await page.getByLabel("User name", { exact: true }).fill("nobody_here_e2e");
+  await expect(page.locator(".form-answer[role=alert]")).toHaveText("Wrong mail ID or password.");
+  await page.getByLabel("Mail ID or user name").fill("nobody_here_e2e");
   await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page.locator(".form-answer[role=alert]")).toHaveText("Wrong user name or password.");
+  await expect(page.locator(".form-answer[role=alert]")).toHaveText("Wrong mail ID or password.");
   await expect(page).toHaveURL(/\/login/);
 });
 
@@ -58,15 +58,15 @@ test("an office login fills in the member and the term; the other office login s
   await expect(one.getByText(/5 years · .* left/)).toBeVisible();
   await one.getByRole("button", { name: "Save" }).click();
   await expect(one).toHaveURL(/\/settings\?tab=office$/);
-  await expect(one.getByRole("link", { name: /Executive and term.*Member of Legislative Assembly · 03\/04\/2026 – 02\/04\/2031/ })).toBeVisible();
-  // Never "MP" or "MLA" (owner, DECISIONS 12); the side bar names the house of the post.
+  await expect(one.getByRole("link", { name: /MLA and term.*MLA · 03\/04\/2026 – 02\/04\/2031/ })).toBeVisible();
+  // MP or MLA in place of "Executive" (owner, 30 Dec 2026, DECISIONS 121).
   for (const path of ["/settings", "/more", "/setup"]) {
     await one.goto(path);
     await expect(one.locator("main")).toBeVisible();
-    await expect(one.locator("body")).not.toContainText(/\bMP\b|\bMLA\b/);
+    await expect(one.locator("body")).not.toContainText(/Executive(?! Suite)/);
   }
   await one.setViewportSize({ width: 1280, height: 800 });
-  await expect(one.locator(".nav-brand").getByText("Member of Legislative Assembly")).toBeVisible();
+  await expect(one.locator(".nav-brand").getByText("MLA", { exact: true })).toBeVisible();
   await one.setViewportSize({ width: 390, height: 844 });
 
   await two.goto("/settings/member");
@@ -164,14 +164,14 @@ test("an office login is refused the alert switch on the server, even with the G
 test("the Global Admin adds a login and switches it off; it can then no longer sign in", async ({ browser }) => {
   test.slow();
   const stamp = Date.now().toString(36);
-  const username = `e2e_t${stamp}`;
+  const username = `e2e_t${stamp}@example.com`;
   const password = `pw-${stamp}-Zq7!x`;
   // One form adds a person; the tick opens the login's fields (DECISIONS 36).
   await ga.goto("/settings/people/new?kind=person");
-  await expect(ga.getByLabel("User name", { exact: true })).toHaveCount(0);
+  await expect(ga.getByLabel("Mail ID", { exact: true })).toHaveCount(0);
   await ga.getByLabel("Needs a login").check();
   await ga.getByLabel("Name", { exact: true }).fill(`E2E Temp ${stamp}`);
-  await ga.getByLabel("User name", { exact: true }).fill(username);
+  await ga.getByLabel("Mail ID", { exact: true }).fill(username);
   await ga.getByLabel("Password", { exact: true }).fill(password);
   await ga.getByRole("button", { name: "Add a person" }).click();
   await ga.waitForURL(/\/settings\/people$/);
@@ -187,7 +187,7 @@ test("the Global Admin adds a login and switches it off; it can then no longer s
   const ctx = await browser.newContext();
   const page = await ctx.newPage();
   await page.goto("/login");
-  await page.getByLabel("User name", { exact: true }).fill(username);
+  await page.getByLabel("Mail ID or user name").fill(username);
   await page.getByLabel("Password").fill(password);
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page.locator(".form-answer[role=alert]")).toHaveText("This login is switched off. Ask the office.");

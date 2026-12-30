@@ -6,7 +6,7 @@ import { refuse, done, type ActionResult } from "@/lib/action-result";
 import { actorOf, type CurrentUser } from "@/lib/current-user";
 import { prisma } from "@/lib/db";
 import { isUnique } from "@/lib/fund-input";
-import { PASSWORD_MAX, PASSWORD_MIN, USERNAME_RE, cleanUsername, loginEmail } from "@/lib/login-name";
+import { PASSWORD_MAX, PASSWORD_MIN, cleanUsername, loginEmail, mailProblem, maskLogin } from "@/lib/login-name";
 import { cleanPersonName, dayDate, readUntil } from "@/lib/people";
 import { may } from "@/lib/roles";
 import { todayKey } from "@/lib/time";
@@ -58,6 +58,7 @@ export interface LoginInput {
   /** What the new login may add; counts from the Global Admin only. */
   addsPeople?: boolean;
   addsLogins?: boolean;
+  addsMember?: boolean;
 }
 export interface ReadyLogin {
   username: string;
@@ -66,37 +67,40 @@ export interface ReadyLogin {
   until: string | null;
   addsPeople: boolean;
   addsLogins: boolean;
+  addsMember: boolean;
 }
 
 /** Checks a new login's fields and hashes the password, before any transaction. */
 export async function readLogin(input: LoginInput): Promise<{ ok: true; login: ReadyLogin } | { ok: false; r: ActionResult }> {
   const no = (r: ActionResult) => ({ ok: false as const, r });
   const username = cleanUsername(input.username);
-  if (!USERNAME_RE.test(username)) return no(refuse("badUsername", ["username"]));
+  const wrong = mailProblem(username);
+  if (wrong) return no(refuse(wrong, ["username"]));
   const bad = checkPassword(input.password);
   if (bad) return no(bad);
   if (!isLabel(input.label)) return no(refuse("invalid"));
   const until = readUntil(input.until);
   if (until === "bad") return no(refuse("untilWrong", ["loginUntil"]));
   if (await breachedPassword(input.password as string)) return no(refuse("breached", ["password"]));
-  return { ok: true, login: { username, hash: await hashPassword(input.password as string), label: input.label, until, addsPeople: input.addsPeople === true, addsLogins: input.addsLogins === true } };
+  return { ok: true, login: { username, hash: await hashPassword(input.password as string), label: input.label, until, addsPeople: input.addsPeople === true, addsLogins: input.addsLogins === true, addsMember: input.addsMember === true } };
 }
 
 /** Adds the login, before anything else of the transaction is written: a refusal then leaves nothing behind. */
 export async function insertLogin(tx: Prisma.TransactionClient, by: CurrentUser, name: string, l: ReadyLogin): Promise<{ id: string } | { no: ActionResult }> {
   // Whoever may add logins does not hand that on: a new login may add nothing until the Global Admin says so.
   const ga = may(by.role, "accounts");
-  const rights = { addsPeople: ga && l.addsPeople, addsLogins: ga && l.addsLogins };
+  const rights = { addsPeople: ga && l.addsPeople, addsLogins: ga && l.addsLogins, addsMember: ga && l.addsMember };
   const id = randomUUID();
   // Only one login is the executive (unique index one_executive_login).
   if (l.label === "executive" && (await tx.user.count({ where: { alertLabel: "executive" } }))) return { no: refuse("executiveTaken", ["label"]) };
-  // The unique index on username decides between two adds at the same moment.
+  // The unique indexes decide between two adds at the same moment.
   const rows = await tx.$executeRaw`INSERT INTO "user" ("id", "name", "email", "username", "displayUsername", "role", "updatedAt")
-    VALUES (${id}, ${name}, ${loginEmail(l.username)}, ${l.username}, ${l.username}, 'office', now()) ON CONFLICT ("username") DO NOTHING`;
-  if (rows === 0) return { no: refuse("nameTaken", ["username"]) };
-  await tx.user.update({ where: { id }, data: { alertLabel: l.label, untilDay: l.until ? dayDate(l.until) : null, ...rights } });
+    VALUES (${id}, ${name}, ${loginEmail(l.username)}, ${l.username}, ${l.username}, 'office', now()) ON CONFLICT DO NOTHING`;
+  // Only the Global Admin sees every login: anybody else is not told that somebody has this name.
+  if (rows === 0) return { no: refuse(ga ? "nameTaken" : "nameNotFree", ["username"]) };
+  await tx.user.update({ where: { id }, data: { alertLabel: l.label, untilDay: l.until ? dayDate(l.until) : null, passwordGiven: true, asksFirst: true, ...rights } });
   await tx.account.create({ data: { id: randomUUID(), accountId: id, providerId: "credential", userId: id, password: l.hash } });
-  await audit(tx, actorOf(by), "app", { action: "login.create", entityType: "user", entityId: id, summary: `Login added: ${name} (${l.username})${l.until ? `, until ${l.until}` : ""}`, after: { name, username: l.username, alertLabel: l.label, until: l.until, ...rights } });
+  await audit(tx, actorOf(by), "app", { action: "login.create", entityType: "user", entityId: id, summary: `Login added: ${name} (${maskLogin(l.username)})${l.until ? `, until ${l.until}` : ""}`, after: { name, username: maskLogin(l.username), alertLabel: l.label, until: l.until, ...rights } });
   return { id };
 }
 
@@ -154,7 +158,7 @@ export async function deleteLoginIn(tx: Prisma.TransactionClient, by: CurrentUse
     data: { active: false, switchedOffAt: now, deletedAt: now, untilDay: null, username: null, displayUsername: null, email: `deleted-${id}@office.invalid`, alertLabel: "none", photoKey: null, photoType: null, photoAt: null, twoFactorEnabled: false, failedSignIns: 0, lockedUntil: null },
   });
   if (u.username) forgetAddressLocks(u.username);
-  await audit(tx, actorOf(by), "app", { action: "login.delete", entityType: "user", entityId: id, summary: `Login deleted: ${u.name} (${u.username ?? "–"})`, before: { username: u.username } });
+  await audit(tx, actorOf(by), "app", { action: "login.delete", entityType: "user", entityId: id, summary: `Login deleted: ${u.name} (${u.username ? maskLogin(u.username) : "–"})`, before: { username: u.username ? maskLogin(u.username) : null } });
   return { r: done("loginDeleted"), photo: u.photoKey };
 }
 
@@ -190,6 +194,7 @@ export async function setUntil(by: CurrentUser, id: string, value: unknown, was:
 export interface Rights {
   addsPeople: boolean;
   addsLogins: boolean;
+  addsMember: boolean;
 }
 
 const LABELS = ["executive", "pa", "none"] as const;
@@ -200,15 +205,15 @@ const isLabel = (v: unknown): v is Label => typeof v === "string" && (LABELS as 
 export async function setRights(by: CurrentUser, id: string, now: Rights, was: Rights): Promise<ActionResult> {
   if (!may(by.role, "accounts")) return refuse("notAllowed");
   return prisma.$transaction(async (tx) => {
-    const [u] = await tx.$queryRaw<({ name: string; role: string } & Rights)[]>`SELECT "name", "role", "addsPeople", "addsLogins" FROM "user" WHERE "id" = ${id} AND "deletedAt" IS NULL FOR UPDATE`;
+    const [u] = await tx.$queryRaw<({ name: string; role: string } & Rights)[]>`SELECT "name", "role", "addsPeople", "addsLogins", "addsMember" FROM "user" WHERE "id" = ${id} AND "deletedAt" IS NULL FOR UPDATE`;
     if (!u) return refuse("gone");
     if (u.role === "superadmin") return refuse("notGa");
-    const same = (a: Rights) => a.addsPeople === u.addsPeople && a.addsLogins === u.addsLogins;
+    const same = (a: Rights) => a.addsPeople === u.addsPeople && a.addsLogins === u.addsLogins && a.addsMember === u.addsMember;
     if (same(now)) return done("saved");
     if (!same(was)) return refuse("stale");
     await tx.user.update({ where: { id }, data: now });
     const yes = (on: boolean) => (on ? "yes" : "no");
-    await audit(tx, actorOf(by), "app", { action: "login.rights", entityType: "user", entityId: id, summary: `${u.name}: may add people: ${yes(now.addsPeople)}, may add logins: ${yes(now.addsLogins)}`, before: { addsPeople: u.addsPeople, addsLogins: u.addsLogins }, after: { ...now } });
+    await audit(tx, actorOf(by), "app", { action: "login.rights", entityType: "user", entityId: id, summary: `${u.name}: may add people: ${yes(now.addsPeople)}, may add logins: ${yes(now.addsLogins)}, may add the member's login: ${yes(now.addsMember)}`, before: { addsPeople: u.addsPeople, addsLogins: u.addsLogins, addsMember: u.addsMember }, after: { ...now } });
     return done("saved");
   });
 }
@@ -248,7 +253,7 @@ export async function setPassword(by: CurrentUser, id: string, password: unknown
     const changed = await tx.account.updateMany({ where: { userId: id, providerId: "credential" }, data: { password: hash } });
     if (changed.count === 0) await tx.account.create({ data: { id: randomUUID(), accountId: id, providerId: "credential", userId: id, password: hash } });
     await tx.session.deleteMany({ where: { userId: id } });
-    await tx.user.update({ where: { id }, data: { failedSignIns: 0, lockedUntil: null } });
+    await tx.user.update({ where: { id }, data: { failedSignIns: 0, lockedUntil: null, passwordGiven: true, asksFirst: true } });
     // Whoever knew the old password may have linked a chat or a browser of their own.
     await endAlertWays(tx, id, actorOf(by), "new password");
     if (u.username) forgetAddressLocks(u.username);
@@ -269,5 +274,60 @@ export async function rename(by: CurrentUser, id: string, nameIn: unknown, was: 
     await tx.user.update({ where: { id }, data: { name } });
     await audit(tx, actorOf(by), "app", { action: "login.rename", entityType: "user", entityId: id, summary: `Name changed: ${u.name} → ${name}`, before: { name: u.name }, after: { name } });
     return done("saved");
+  });
+}
+
+/** Another mail ID to sign in with. `was`: what the page showed. The caller has checked who may. */
+export async function setLoginName(by: CurrentUser, id: string, mailIn: unknown, was: unknown): Promise<ActionResult> {
+  const mail = cleanUsername(mailIn);
+  const wrong = mailProblem(mail);
+  if (wrong) return refuse(wrong, ["username"]);
+  try {
+    return await prisma.$transaction(async (tx) => {
+      const [u] = await tx.$queryRaw<{ name: string; role: string; username: string | null }[]>`SELECT "name", "role", "username" FROM "user" WHERE "id" = ${id} AND "deletedAt" IS NULL FOR UPDATE`;
+      if (!u) return refuse("gone");
+      if (u.role === "superadmin" && id !== by.id) return refuse("notGa");
+      if (u.username === mail) return done("saved");
+      if ((u.username ?? "") !== was) return refuse("stale");
+      await tx.user.update({ where: { id }, data: { username: mail, displayUsername: mail, email: loginEmail(mail) } });
+      if (u.username) forgetAddressLocks(u.username);
+      await audit(tx, actorOf(by), "app", { action: "login.username", entityType: "user", entityId: id, summary: `${u.name}: signs in as ${maskLogin(mail)}`, before: { username: u.username ? maskLogin(u.username) : null }, after: { username: maskLogin(mail) } });
+      return done("mailSaved");
+    });
+  } catch (err) {
+    if (isUnique(err)) return refuse("nameTaken", ["username"]);
+    throw err;
+  }
+}
+
+/** Somebody lost their phone and the spare codes: two-step sign-in ends, and every device is signed out (Global Admin). */
+export async function endTwoStepOf(by: CurrentUser, id: string): Promise<ActionResult> {
+  if (!may(by.role, "accounts")) return refuse("notAllowed");
+  if (id === by.id) return refuse("notSelf");
+  return prisma.$transaction(async (tx) => {
+    const [u] = await tx.$queryRaw<{ name: string; role: string; on: boolean }[]>`SELECT "name", "role", "twoFactorEnabled" AS "on" FROM "user" WHERE "id" = ${id} AND "deletedAt" IS NULL FOR UPDATE`;
+    if (!u) return refuse("gone");
+    if (u.role === "superadmin") return refuse("notGa");
+    await tx.twoFactor.deleteMany({ where: { userId: id } });
+    if (!u.on) return done("twoStepOff");
+    await tx.user.update({ where: { id }, data: { twoFactorEnabled: false } });
+    await tx.session.deleteMany({ where: { userId: id } });
+    await audit(tx, actorOf(by), "app", { action: "two_step.off", entityType: "user", entityId: id, summary: `${u.name}: two-step sign-in turned off for them; signed out everywhere` });
+    return done("twoStepOff");
+  });
+}
+
+/** Signs one device of a login out, or all of them (`session` null). Global Admin only. */
+export async function endDevicesOf(by: CurrentUser, id: string, session: string | null): Promise<ActionResult> {
+  if (!may(by.role, "accounts")) return refuse("notAllowed");
+  if (id === by.id) return refuse("notSelf");
+  return prisma.$transaction(async (tx) => {
+    const [u] = await tx.$queryRaw<{ name: string; role: string }[]>`SELECT "name", "role" FROM "user" WHERE "id" = ${id} FOR UPDATE`;
+    if (!u) return refuse("gone");
+    if (u.role === "superadmin") return refuse("notGa");
+    // Already gone (a second tap) is fine.
+    const { count } = await tx.session.deleteMany({ where: { userId: id, ...(session ? { id: session } : {}) } });
+    if (count) await audit(tx, actorOf(by), "app", { action: session ? "session.end" : "session.end_all", entityType: "user", entityId: id, summary: `${u.name}: ${session ? "one device" : `${count} device${count === 1 ? "" : "s"}`} signed out` });
+    return done(session ? "deviceOut" : "devicesOut");
   });
 }

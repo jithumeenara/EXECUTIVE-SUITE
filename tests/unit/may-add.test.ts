@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mayAddLogins, mayAddPeople, type CurrentUser } from "@/lib/current-user";
+import { mayAddLogins, mayAddMemberLogin, mayAddPeople, type CurrentUser } from "@/lib/current-user";
 import { clientWords } from "@/lib/client-words";
 import { en } from "@/i18n/dictionaries/en";
 import { ml } from "@/i18n/dictionaries/ml";
@@ -12,6 +12,9 @@ describe("who may add", () => {
     expect([mayAddPeople(user({})), mayAddLogins(user({}))]).toEqual([false, false]);
     expect([mayAddPeople(user({ addsPeople: true })), mayAddLogins(user({ addsPeople: true }))]).toEqual([true, false]);
     expect([mayAddPeople(user({ addsLogins: true })), mayAddLogins(user({ addsLogins: true }))]).toEqual([false, true]);
+  });
+  it("the member's login has a tick of its own", () => {
+    expect([mayAddMemberLogin(user({ addsPeople: true, addsLogins: true })), mayAddMemberLogin(user({ addsMember: true })), mayAddLogins(user({ addsMember: true })), mayAddMemberLogin(user({ role: "superadmin" }))]).toEqual([false, true, false, true]);
   });
   it("the Global Admin: always both", () => {
     const ga = user({ role: "superadmin" });

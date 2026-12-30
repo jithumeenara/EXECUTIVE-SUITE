@@ -63,7 +63,7 @@ test("who may add people and logins is ticked by the Global Admin, and the serve
   await add.click();
   await office.getByLabel("Name", { exact: true }).fill(name("Anu"));
   await expect(office.getByLabel("Needs a login")).toHaveCount(0);
-  await forge(office, { login: "1", username: `e2e_t37a${tag}`, password: `pw-${tag}-Zq7!xx`, label: "pa" });
+  await forge(office, { login: "1", username: `e2e_t37a${tag}@example.com`, password: `pw-${tag}-Zq7!xx`, label: "pa" });
   await office.getByRole("button", { name: "Add a person" }).click();
   await expect(office.locator(".form-answer[role=alert]:visible")).toHaveText("You may not do this.");
   expect(await count("Anu")).toBe(0);
@@ -85,26 +85,26 @@ test("who may add people and logins is ticked by the Global Admin, and the serve
   await office.getByLabel("Drives a vehicle").check();
   await expect(office.getByLabel("Alerts as")).toHaveValue("none");
   await expect(office.getByText("This login may")).toHaveCount(0);
-  await office.getByLabel("User name", { exact: true }).fill(`e2e_t37b${tag}`);
+  await office.getByLabel("Mail ID", { exact: true }).fill(`e2e_t37b${tag}@example.com`);
   await office.getByLabel("Password", { exact: true }).fill(`pw-${tag}-Zq7!xx`);
   await forge(office, { addsPeople: "1", addsLogins: "1" });
   await office.getByRole("button", { name: "Add a person" }).dblclick();
   await office.waitForURL(/\/settings\/people$/);
-  expect(await row(`SELECT "alertLabel" AS a, "addsPeople" AS p, "addsLogins" AS l, "role" AS r FROM "user" WHERE "username" = $1`, [`e2e_t37b${tag}`])).toEqual([{ a: "none", p: false, l: false, r: "office" }]);
+  expect(await row(`SELECT "alertLabel" AS a, "addsPeople" AS p, "addsLogins" AS l, "role" AS r FROM "user" WHERE "username" = $1`, [`e2e_t37b${tag}@example.com`])).toEqual([{ a: "none", p: false, l: false, r: "office" }]);
 
   // Somebody on the list too; never as the member, and no password or switch of a login that is there.
   const biju = await id(`INSERT INTO "people" ("id","name","role","updatedAt") VALUES (uuidv7(), $1, 'staff', now()) RETURNING "id"`, [name("Biju")]);
   await office.goto(`/settings/people/${biju}`);
   await office.locator("summary", { hasText: "Add a login" }).click();
-  await office.getByLabel("User name", { exact: true }).fill(`e2e_t37c${tag}`);
+  await office.getByLabel("Mail ID", { exact: true }).fill(`e2e_t37c${tag}@example.com`);
   await office.getByLabel("Password", { exact: true }).fill(`pw-${tag}-Zq7!xx`);
   await forge(office, { label: "executive" }, 'input[name="username"]');
   await office.getByRole("button", { name: "Add login" }).click();
   await expect(office.locator(".form-answer[role=alert]:visible")).toBeVisible();
-  expect(await row(`SELECT 1 FROM "user" WHERE "username" = $1`, [`e2e_t37c${tag}`])).toHaveLength(0);
+  expect(await row(`SELECT 1 FROM "user" WHERE "username" = $1`, [`e2e_t37c${tag}@example.com`])).toHaveLength(0);
   await office.reload();
   await office.locator("summary", { hasText: "Add a login" }).click();
-  await office.getByLabel("User name", { exact: true }).fill(`e2e_t37c${tag}`);
+  await office.getByLabel("Mail ID", { exact: true }).fill(`e2e_t37c${tag}@example.com`);
   await office.getByLabel("Password", { exact: true }).fill(`pw-${tag}-Zq7!xx`);
   await office.getByRole("button", { name: "Add login" }).dblclick();
   await expect(office.getByText("the name cannot be changed here")).toBeVisible();

@@ -10,7 +10,7 @@ import { kindName } from "@/lib/kinds";
 import { createOrganiserLink } from "./actions";
 
 /** Chooses how long the link works, makes it, and shows it once to copy or to send by WhatsApp. */
-export function LinkForm({ id, member, kinds }: { id: string; member: string | null; kinds: string[] }) {
+export function LinkForm({ id, member, kinds, onAgain }: { /** In a popup, which gives the next one its own id. */ onAgain?: () => void; id: string; member: string | null; kinds: string[] }) {
   const t = useT();
   const w = t.organiser;
   const [answer, run, pending] = useActionState(createOrganiserLink, null);
@@ -32,6 +32,7 @@ export function LinkForm({ id, member, kinds }: { id: string; member: string | n
       }
     };
     const another = () => {
+      if (onAgain) return onAgain();
       setAgain(made.id);
       setCopied(false);
     };

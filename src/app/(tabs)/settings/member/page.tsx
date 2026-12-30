@@ -5,7 +5,7 @@ import { BackLink, Note, PageBody, PageHeader, SectionTitle } from "@/components
 import { fmt } from "@/i18n/format";
 import { getDictionary } from "@/i18n/server";
 import { submitMemberPhoto } from "@/app/(tabs)/profile/actions";
-import type { CurrentUser } from "@/lib/current-user";
+import { mayAddMemberLogin, type CurrentUser } from "@/lib/current-user";
 import { prisma } from "@/lib/db";
 import { may } from "@/lib/roles";
 import { todayKey } from "@/lib/time";
@@ -54,16 +54,17 @@ export default signedIn(async function MemberPage({ searchParams, user }: PagePr
             </div>
           </>
         ) : null}
-        {may(user.role, "accounts") ? member ? <MemberLogin /> : <Note>{t.logins.memberAfter}</Note> : null}
+        {mayAddMemberLogin(user) ? member ? <MemberLogin ga={may(user.role, "accounts")} /> : <Note>{t.logins.memberAfter}</Note> : null}
       </PageBody>
     </>
   );
 });
 
-/** Their login: made, changed and taken away here (Global Admin only: the page checks). */
-async function MemberLogin() {
+/** Their login: made here by whoever may; changed and taken away by the Global Admin only (the page checks). */
+async function MemberLogin({ ga }: { ga: boolean }) {
   const w = (await getDictionary()).logins;
-  const login = await prisma.user.findFirst({ where: { alertLabel: "executive", deletedAt: null }, select: { id: true, name: true, username: true, alertLabel: true, untilDay: true, active: true, addsPeople: true, addsLogins: true } });
+  const login = await prisma.user.findFirst({ where: { alertLabel: "executive", deletedAt: null }, select: { id: true, name: true, username: true, alertLabel: true, untilDay: true, active: true, addsPeople: true, addsLogins: true, addsMember: true, twoFactorEnabled: true } });
+  if (login && !ga) return null;
   if (login)
     return (
       <>
@@ -78,6 +79,7 @@ async function MemberLogin() {
     );
   // They stand in the list with a login that gets other alerts: one login is enough.
   const other = (await memberRows(prisma)).find((p) => p.user?.active)?.user;
+  if (other && !ga) return null;
   return (
     <>
       <SectionTitle>{w.one}</SectionTitle>

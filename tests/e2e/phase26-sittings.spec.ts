@@ -178,11 +178,11 @@ test("Parliament: one picture on the add page, with days, times and messages off
   // Its own page says the times; changing the end keeps the rest, and it can be told again.
   await page.goto(`/programmes/${made[0].id}`);
   await expect(page.locator(".inf-first:visible")).toContainText("11:00 AM – 5:30 PM");
-  await expect(page.locator(".inf-first:visible")).toContainText("No alerts to the member during it");
+  await expect(page.locator(".inf-first:visible")).toContainText(/No alerts to the (member|MP) during it/);
   await page.goto(`/programmes/${made[0].id}/edit`);
   await expect(page.locator(".kind-chips")).toHaveCount(0);
   await page.locator("#until").fill("6:00 pm");
-  await page.getByLabel(/No alerts to the member/).uncheck();
+  await page.getByLabel(/No alerts to the (member|MP)/).uncheck();
   await page.getByRole("button", { name: "Save", exact: false }).last().click();
   // Something another test left on a day beside it is told first.
   const told = page.getByRole("button", { name: "Save anyway" });

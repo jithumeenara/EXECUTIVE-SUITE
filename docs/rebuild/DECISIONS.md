@@ -618,3 +618,19 @@ These add to `REBUILD.md`. Where they differ, this file wins.
     stored when it is over, or at once when somebody taps it.
 120. **The calendar (owner, 30 Dec 2026).** The month is a card with the days of the week on a colour, Sunday in red; the
     words under it are short and stand on one line.
+121. **MP or MLA everywhere (owner, 30 Dec 2026; UPDATE12).** Once the member is added, every page shows MP or MLA where the
+    word Executive stood, in Settings too (this changes 118 and, for the words only, 12). Before that it is Executive.
+122. **The first sign-in and the mail ID (owner, 30 Dec 2026).** A login made by somebody else is asked at its first sign-in to
+    change the password, then to turn on two-step sign-in; both may wait, and the dashboard keeps saying what is missing.
+    The user name of a new login is a mail ID; old names go on working. Phone numbers and mail IDs are checked while typed
+    and again on the server. The given password typed again is not a new one.
+123. **Devices (owner, 30 Dec 2026).** Right after signing in a popup says on how many other devices the login is open, with
+    "Sign out" for each and for all. The Global Admin sees and ends the devices of every login; nobody else sees that.
+124. **The member's login by somebody else (owner, 30 Dec 2026).** The Global Admin ticks who may add it. Only while there is
+    none, only adding; the server refuses a second one, and a row that merely has the same name is never joined to it.
+    Whoever is not the Global Admin is never told that a mail ID is taken, only that it cannot be used.
+125. **Vehicles (owner, 30 Dec 2026).** A vehicle belongs to one or more offices (the only office counts by itself) and has a
+    photo. The link for a car at the station takes a photo too: pictures only, written anew, one at a time, gone with a
+    "no" and 30 days after the journey.
+126. **A link from "Add programme" (owner, 30 Dec 2026).** An icon at the top opens the organiser link in a popup; what was
+    typed stays.

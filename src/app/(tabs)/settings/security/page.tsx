@@ -11,10 +11,10 @@ import { may } from "@/lib/roles";
 import { formatDateTime, istDateKey } from "@/lib/time";
 import { browserLabel } from "@/lib/web-push";
 import { guessedSince } from "@/server/two-step-guard";
-import { EndDevice, EndOthers, TwoStepOff, TwoStepSetUp } from "./parts";
+import { EndDevice, EndOthers, OwnMail } from "./parts";
 import "@/app/system.css";
 
-// Password, the devices signed in with this login, and two-step sign-in (the Global Admin only).
+// Password, the devices signed in with this login, and two-step sign-in: every login.
 export default signedIn(async function SecurityPage({ user }) {
   await io();
   const t = await getDictionary();
@@ -39,13 +39,14 @@ export default signedIn(async function SecurityPage({ user }) {
         ) : null}
         <ListBox spaced>
           <ListRow href="/settings/password" icon="key" tone="yellow" title={t.settings.password} note={t.settings.passwordNote} />
+          <ListRow href="/settings/security/two-step" icon="shield" tone="green" title={w.twoStep} note={me.twoFactorEnabled ? w.twoStepRowOn : w.twoStepRowOff} />
         </ListBox>
 
         {ga ? (
           <>
-            <SectionTitle icon="shield">{w.twoStep}</SectionTitle>
-            <Note>{me.twoFactorEnabled ? w.twoStepIsOn : w.twoStepNote}</Note>
-            {me.twoFactorEnabled ? <TwoStepOff /> : <TwoStepSetUp />}
+            <SectionTitle icon="key">{w.mailTitle}</SectionTitle>
+            <Note>{w.mailNote}</Note>
+            <OwnMail username={user.username} />
           </>
         ) : null}
 

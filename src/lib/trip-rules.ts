@@ -150,6 +150,16 @@ export function lateMark(step: TripStep, t: MarkState | null, p: { startsAt: Dat
   return { onTime: possible ? right : null };
 }
 
+/** A mark so many minutes before its time is asked about: it may be a slip of the finger. */
+export const ASK_EARLY_MIN = 60;
+
+/** "Left" or "Arrived" long before the time. Who has left already may arrive early; with a ticket nothing is asked. */
+export function earlyMark(step: TripStep, t: MarkState | null, p: { startsAt: Date; reachAt: Date | null; endsAt: Date; status: string; legs?: readonly { departsAt: Date }[] }, leaveBy: Date | null, now: Date): boolean {
+  if (p.legs?.length || !mayMark(step, t, p, now).ok) return false;
+  const right = step === "left" ? leaveBy : t?.departedAt ? null : dueAt(p);
+  return !!right && now.getTime() < right.getTime() - ASK_EARLY_MIN * 60_000;
+}
+
 /** Two time spans overlap (end exclusive). */
 export const overlaps = (a: { from: Date; to: Date }, b: { from: Date; to: Date }) => a.from < b.to && b.from < a.to;
 

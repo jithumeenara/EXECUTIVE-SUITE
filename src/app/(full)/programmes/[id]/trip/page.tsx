@@ -11,6 +11,7 @@ import { getDictionary } from "@/i18n/server";
 import { isUuid } from "@/lib/ids";
 import { addDaysKey, formatTime, istDateKey } from "@/lib/time";
 import { isLegMode } from "@/lib/trip-rules";
+import { carsAtHome } from "@/server/day-cars";
 import { legsOfProgrammes, type LegPage } from "@/server/journeys";
 import { tripPage } from "@/server/trips";
 
@@ -35,6 +36,17 @@ export default signedIn(async function TripPage({ params, searchParams }: PagePr
   // The way back begins where the way there ended.
   const inbound = there.findLast((l) => !l.cancelledAt);
   const wanted = typeof sp.add === "string" && isLegMode(sp.add) ? sp.add : null;
+  // Once there is a ticket the button goes: only a small line for a change on the way, until the journey is over.
+  const more = (rows: typeof legs) => {
+    const last = rows.findLast((l) => !l.cancelledAt);
+    return last ? { more: w.moreLeg, start: { mode: last.mode, from: last.toText, to: "", day: istDateKey(last.arrivesAt) } } : null;
+  };
+  const thereMore = more(there);
+  const backMore = more(back);
+  const thereOver = !!thereMore && middle <= now;
+  const backOver = !!backMore && back.findLast((l) => !l.cancelledAt)!.arrivesAt.getTime() + 6 * 3_600_000 <= now.getTime();
+  const waiting = legs.filter((l) => (l.mode === "flight" || l.mode === "train") && !l.cancelledAt && l.arrivesAt > now && l.ride.stored !== "no" && !l.ride.driver);
+  const homeCars = await carsAtHome(waiting.map((l) => l.id), now);
   const part = (title: string, rows: typeof legs, add: ReactNode) => (
     <section className="tk-part">
       <h2>{title}</h2>
@@ -75,9 +87,9 @@ export default signedIn(async function TripPage({ params, searchParams }: PagePr
         </span>
         <span className="leg-tags">
           <em className={`leg-tag is-${l.state}`}>{w.state[l.state]}</em>
-          {long && l.state !== "off" && l.ride.state !== "no" ? (
-            <em className={`leg-tag ride-${l.ride.state}`}>
-              {w.ride}: {w.rideStates[l.ride.state]}
+          {long && l.state !== "off" && l.ride.state !== "no" && (l.state !== "landed" || l.ride.driver) ? (
+            <em className={`leg-tag ride-${homeCars.has(l.id) ? "ready" : l.ride.state}`}>
+              {homeCars.has(l.id) ? fmt(w.homeCar, { who: homeCars.get(l.id)! }) : `${fmt(w.rideIn, { place: l.toText })}: ${w.rideStates[l.ride.state]}`}
             </em>
           ) : null}
         </span>
@@ -95,8 +107,8 @@ export default signedIn(async function TripPage({ params, searchParams }: PagePr
             <small>{p.visit && p.visit.days > 1 ? fmt(w.visit, { from: dmy(from).slice(0, 5), until: dmy(until), n: p.visit.days }) : dmy(istDateKey(p.startsAt))}</small>
           </p>
           {!p.live ? <p className="note">{t.trip.notLive}</p> : null}
-          {part(w.there, there, <TicketSheet key={`t${there.length}`} programmeId={span.first.id} label={w.thereAdd} start={{ mode: wanted ?? "flight", from: "", to: "", day: p.visit ? addDaysKey(from, -1) : from }} opened={!!wanted && !there.length} />)}
-          {part(w.back, back, <TicketSheet key={`b${back.length}`} programmeId={span.last.id} label={w.backAdd} start={{ mode: inbound?.mode ?? wanted ?? "flight", from: inbound?.toText ?? "", to: inbound?.fromText ?? "", day: until }} />)}
+          {part(w.there, there, thereOver ? null : <TicketSheet key={`t${there.length}`} programmeId={span.first.id} label={w.thereAdd} start={{ mode: wanted ?? "flight", from: "", to: "", day: p.visit ? addDaysKey(from, -1) : from }} opened={!!wanted && !there.length} {...thereMore} />)}
+          {part(w.back, back, backOver ? null : <TicketSheet key={`b${back.length}`} programmeId={span.last.id} label={w.backAdd} start={{ mode: inbound?.mode ?? wanted ?? "flight", from: inbound?.toText ?? "", to: inbound?.fromText ?? "", day: until }} {...backMore} />)}
         </div>
       </div>
     </>

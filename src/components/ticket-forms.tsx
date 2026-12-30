@@ -1,5 +1,6 @@
 "use client";
 
+import { fmt } from "@/i18n/format";
 import { useState, type FormEvent } from "react";
 import { dropTicketFile, cancelTicket, markTicket, removeTicket, restoreTicket, retimeTicket, saveRide, saveTicket, undoTicket } from "@/app/(full)/tickets/actions";
 import { FilePick, withFile } from "@/components/file-pick";
@@ -33,7 +34,7 @@ export interface TicketValues {
 }
 
 /** A flight, train or other part of a journey: adding one (no `ticket`) or changing it, in one sheet. */
-export function TicketSheet({ programmeId, ticket, start, label, icon = false, opened = false }: { programmeId?: string; ticket?: TicketValues; /** What a new one begins with. */ start?: { mode: string; from: string; to: string; day: string }; label: string; icon?: boolean; opened?: boolean }) {
+export function TicketSheet({ programmeId, ticket, start, label, more, icon = false, opened = false }: { programmeId?: string; ticket?: TicketValues; /** What a new one begins with. */ start?: { mode: string; from: string; to: string; day: string }; label: string; /** One is there already: a small line in place of the button. */ more?: string; icon?: boolean; opened?: boolean }) {
   const t = useT();
   const w = t.ticket;
   const locale = useLocale();
@@ -50,9 +51,9 @@ export function TicketSheet({ programmeId, ticket, start, label, icon = false, o
   };
   return (
     <>
-      <button type="button" className={icon ? "icon-btn press" : "btn-big btn-sec"} aria-label={icon ? label : undefined} title={icon ? label : undefined} onClick={() => setOpen(true)}>
-        <Icon name={icon ? "edit" : "add"} />
-        {icon ? null : label}
+      <button type="button" className={icon ? "icon-btn press" : more ? "trip-undo press" : "btn-big btn-sec"} aria-label={icon ? label : undefined} title={icon ? label : undefined} onClick={() => setOpen(true)}>
+        {more ? null : <Icon name={icon ? "edit" : "add"} />}
+        {icon ? null : (more ?? label)}
       </button>
       <Sheet open={open} onClose={() => setOpen(false)} label={label}>
         <h2 className="sheet-title">{ticket ? w.one : label}</h2>
@@ -150,11 +151,11 @@ export function TicketMarks({ id, version, mode, step, marked, off, over, depart
         {w.restore}
       </QuickForm>
     );
-  const word = step === "boarded" ? w.boarded : mode === "flight" ? w.landedFlight : w.landedTrain;
+  const word = step === "boarded" ? w.markBoarded : mode === "flight" ? w.markLanded : w.markArrived;
   return (
     <div className="ticket-marks">
       {step ? (
-        <QuickForm action={markTicket} values={{ ...it, step }} className="btn-big btn-pri">
+        <QuickForm action={markTicket} values={{ ...it, step }} className="btn-big btn-sec">
           <Icon name="check" /> {word}
         </QuickForm>
       ) : null}
@@ -236,7 +237,7 @@ export interface RideValues {
 }
 
 /** The vehicle at the other end: who arranges it, who drives, where it waits. */
-export function RideSheet({ id, version, ride, people, filled }: { id: string; version: number; ride: RideValues; people: { id: string; name: string; role: PersonRole }[]; filled: boolean }) {
+export function RideSheet({ id, version, place, ride, people, filled }: { id: string; /** Where it arrives. */ place: string; version: number; ride: RideValues; people: { id: string; name: string; role: PersonRole }[]; filled: boolean }) {
   const t = useT();
   const w = t.ticket;
   const [open, setOpen] = useState(false);
@@ -248,8 +249,8 @@ export function RideSheet({ id, version, ride, people, filled }: { id: string; v
         <Icon name={filled ? "edit" : "add"} />
         {filled ? null : w.rideAdd}
       </button>
-      <Sheet open={open} onClose={() => setOpen(false)} label={w.ride}>
-        <h2 className="sheet-title">{w.ride}</h2>
+      <Sheet open={open} onClose={() => setOpen(false)} label={fmt(w.rideIn, { place })}>
+        <h2 className="sheet-title">{fmt(w.rideIn, { place })}</h2>
         {open ? (
           <ActionForm action={saveRide} submit={w.save} working={w.saving} keep className="ticket-form">
             <input type="hidden" name="id" value={id} />

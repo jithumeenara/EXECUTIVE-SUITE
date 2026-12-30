@@ -7,12 +7,13 @@ import { clockWords, fmt } from "@/i18n/format";
 import { getDictionary } from "@/i18n/server";
 import { prisma } from "@/lib/db";
 import { parseDateKey, todayKey } from "@/lib/time";
-import { isSitting, notSittings, toChoose } from "@/lib/kinds";
+import { isSitting, notSittings, PRIVATE, toChoose } from "@/lib/kinds";
 import { houseOf } from "@/lib/term";
 import { SittingAdd } from "@/components/sitting";
 import { getMember } from "@/server/member";
 import { kindRows } from "@/server/kinds";
 import { visitedOn, visitTimes, visitWork } from "@/server/visits";
+import { LinkSheet } from "../link/link-sheet";
 import { ProgrammeForm } from "../programme-form";
 
 const BACK = /^\/(calendar(\/\d{4}-\d{2}-\d{2}|\?m=\d{4}-\d{2}&d=\d{4}-\d{2}-\d{2})?|programmes|)$/;
@@ -43,7 +44,7 @@ export default signedIn(async function NewProgramme({ searchParams }: PageProps<
   const back = b && BACK.test(b) ? b : stop ? `/calendar/${date}` : work ? `/fund/work/${work.id}` : "/programmes";
   return (
     <>
-      <PageHeader title={stop ? t.visit.title : invitation ? t.prog.addInvitation : t.prog.add} leading={<BackLink href={back} label={t.prog.letterClose} close />} />
+      <PageHeader title={stop ? t.visit.title : invitation ? t.prog.addInvitation : t.prog.add} leading={<BackLink href={back} label={t.prog.letterClose} close />} trailing={stop || work ? null : <LinkSheet member={member?.name ?? null} kinds={kinds.filter((k) => k !== PRIVATE)} />} />
       <PageBody>
         {stop ? (
           <section className="visit-times" aria-label={t.visit.title}>

@@ -18,7 +18,7 @@ test("the home page opens after signing in, every time", async ({ browser }) => 
       await ctx.addCookies(cookies);
       await route.fulfill({ json: { token: "x", user: { id: "x" } } });
     });
-    await page.getByLabel("User name", { exact: true }).fill("somebody");
+    await page.getByLabel("Mail ID or user name").fill("somebody");
     await page.getByLabel("Password").fill("not used here");
     await page.getByRole("button", { name: "Sign in" }).click();
     await expect(page.locator(".me-btn:visible"), `sign-in ${i}`).toBeVisible();

@@ -2,8 +2,8 @@ import { createHmac } from "node:crypto";
 import { expect, test, type Browser, type Page } from "@playwright/test";
 import { login, noConsoleErrors, query, signedInPage } from "./helpers";
 
-// Settings → Security: signed-in devices with sign out (everybody) and two-step sign-in (the Global
-// Admin). The test server and database only; whatever happens, two-step ends switched off.
+// Settings → Security: signed-in devices with sign out (everybody) and two-step sign-in (every
+// login). The test server and database only; whatever happens, two-step ends switched off.
 
 const wipe = async () => {
   await query(`DELETE FROM "two_factor"`);
@@ -29,7 +29,7 @@ async function typePassword(browser: Browser, who: "ga" | "two"): Promise<Page> 
   const page = await (await browser.newContext({ viewport: { width: 390, height: 844 } })).newPage();
   const l = login(who);
   await page.goto("/login");
-  await page.getByLabel("User name").fill(l.username);
+  await page.getByLabel("Mail ID or user name").fill(l.username);
   await page.getByLabel("Password").fill(l.password);
   await page.getByRole("button", { name: "Sign in" }).click();
   return page;
@@ -43,8 +43,8 @@ test("signed-in devices: one's own only, and a signed-out one is out at once", a
   await page.goto("/settings/security");
   const list = page.getByTestId("devices");
   await expect(list.getByText("This device")).toHaveCount(1);
-  // An office login has no two-step part.
-  await expect(page.getByText("Two-step sign-in")).toHaveCount(0);
+  // Two-step sign-in is there for an office login too (owner, 30 Dec 2026).
+  await expect(page.getByRole("link", { name: /Two-step sign-in \(MFA\).*Not on/ })).toBeVisible();
   const mine = await query<{ n: string }>(`SELECT count(*)::text n FROM "session" s JOIN "user" u ON u."id" = s."userId" WHERE u."username" = $1 AND s."expiresAt" > (now() AT TIME ZONE 'UTC')`, [login("two").username]);
   await expect(list.getByRole("listitem")).toHaveCount(Number(mine[0].n));
 
@@ -86,15 +86,19 @@ test("signed-in devices: one's own only, and a signed-out one is out at once", a
 
 test("two-step sign-in: set up, asked at sign-in, spare codes work once, and off again", async ({ browser }) => {
   const page = await signedInPage(browser, "ga");
-  await page.goto("/settings/security");
-  await page.getByLabel("Your password").fill("not the password");
+  await page.goto("/settings/security/two-step");
+  await expect(page.getByText("Somebody who learns your password still cannot get in.")).toBeVisible();
+  await page.getByRole("button", { name: "I have it" }).click();
+  await page.getByRole("textbox", { name: "Your password" }).fill("not the password");
   await page.getByRole("button", { name: "Set up" }).click();
   await expect(page.getByRole("alert").filter({ hasText: "not right" })).toBeVisible();
-  await page.getByLabel("Your password").fill(login("ga").password);
+  await page.getByRole("textbox", { name: "Your password" }).fill(login("ga").password);
   await page.getByRole("button", { name: "Set up" }).click();
   const secret = (await page.locator(".two-step-key").innerText()).trim();
-  const spare = await page.getByTestId("spare-codes").getByRole("listitem").allInnerTexts();
-  expect(spare).toHaveLength(10);
+  // On the same phone the code app opens with a tap.
+  await expect(page.getByRole("link", { name: "Open the code app" })).toHaveAttribute("href", /^otpauth:\/\/totp\//);
+  await expect(page.getByTestId("spare-codes")).toHaveCount(0);
+  await page.getByRole("button", { name: "Added, go on" }).click();
   // Nothing is on until a code is typed; a wrong one does not count.
   await page.getByLabel("Code from the app").fill(codeOf(secret) === "123456" ? "654321" : "123456");
   await page.getByRole("button", { name: "Turn on" }).click();
@@ -102,7 +106,12 @@ test("two-step sign-in: set up, asked at sign-in, spare codes work once, and off
   expect((await query<{ on: boolean }>(`SELECT "twoFactorEnabled" "on" FROM "user" WHERE "role" = 'superadmin'`))[0].on).toBe(false);
   await page.getByLabel("Code from the app").fill(codeOf(secret));
   await page.getByRole("button", { name: "Turn on" }).click();
-  await expect(page.getByText("It is on.")).toBeVisible();
+  // The spare codes are shown once it is on, until they are kept.
+  await expect(page.getByTestId("spare-codes").getByRole("listitem")).toHaveCount(10);
+  const spare = await page.getByTestId("spare-codes").getByRole("listitem").allInnerTexts();
+  expect(spare).toHaveLength(10);
+  await page.getByRole("button", { name: "I have kept them" }).click();
+  await page.waitForURL(/\/settings\/security$/);
   // This device stays signed in, the others are out, and nothing readable is kept.
   await expect(page.getByTestId("devices").getByRole("listitem")).toHaveCount(1);
   const [row] = await query<{ secret: string; backupCodes: string }>(`SELECT "secret", "backupCodes" FROM "two_factor"`);
@@ -144,10 +153,11 @@ test("two-step sign-in: set up, asked at sign-in, spare codes work once, and off
   await expect(again.getByRole("alert").first()).toContainText("not right");
   await again.context().close();
 
-  await page.reload();
+  await page.goto("/settings/security/two-step");
+  await expect(page.getByTestId("spare-codes")).toHaveCount(0);
   // Off needs a code too, not only the password.
   const off = async (code: string) => {
-    await page.getByLabel("Your password").fill(login("ga").password);
+    await page.getByRole("textbox", { name: "Your password" }).fill(login("ga").password);
     await page.getByLabel("Code from the app, or a spare code").fill(code);
     await page.getByRole("button", { name: "Turn off" }).click();
   };
@@ -167,16 +177,17 @@ test("two-step sign-in: set up, asked at sign-in, spare codes work once, and off
   }
   await guess.context().close();
   expect(await query(`SELECT 1 FROM "audit_logs" WHERE "action" = 'login.code_locked' AND "createdAt" > (now() AT TIME ZONE 'UTC') - interval '2 minutes'`)).toHaveLength(1);
-  await page.reload();
+  await page.goto("/settings/security");
   await expect(page.getByText("Somebody typed your right password")).toBeVisible();
+  await page.goto("/settings/security/two-step");
   await off(spare[1]);
-  await expect(page.getByRole("button", { name: "Set up" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "I have it" })).toBeVisible();
   expect(await query(`SELECT 1 FROM "two_factor"`)).toHaveLength(0);
   const done = await query<{ action: string }>(`SELECT "action" FROM "audit_logs" WHERE "action" LIKE 'two_step.%' ORDER BY "createdAt" DESC LIMIT 2`);
   expect(done.map((d) => d.action)).toEqual(["two_step.off", "two_step.on"]);
 });
 
-test("an office login cannot start two-step for anybody, and enabling is closed over HTTP", async ({ browser }) => {
+test("two-step cannot be turned on or off over HTTP", async ({ browser }) => {
   const page = await signedInPage(browser, "two");
   for (const p of ["enable", "disable", "get-totp-uri", "generate-backup-codes"]) {
     const r = await page.request.post(`/api/auth/two-factor/${p}`, { data: { password: login("two").password }, headers: { origin: "http://localhost:3200" } });

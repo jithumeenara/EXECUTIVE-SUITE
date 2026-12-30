@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import sharp from "sharp";
-import { login, noConsoleErrors, query, signedInPage } from "./helpers";
+import { laterTwice, login, noConsoleErrors, query, signedInPage } from "./helpers";
 
 // The owner's wishes of 25 Dec 2026 (DECISIONS 39, 40): a photo when somebody is added, shown in
 // their own login; the photo at the top right opens the profiles and sign out; sign out and the
@@ -21,13 +21,13 @@ test("a photo added with the person is shown in their login; the menu at the top
   const ga = await signedInPage(browser, "ga");
   const clean = noConsoleErrors(ga);
   const name = `Photo ${tag}`;
-  const username = `e2e_p${tag}`;
+  const username = `e2e_p${tag}@example.com`;
   const password = `pw-${tag}-Zq7!xx`;
   await ga.goto("/settings/people/new?kind=person");
   await ga.getByLabel("Name", { exact: true }).fill(name);
   await ga.locator("#file").setInputFiles({ name: "x.png", mimeType: "image/png", buffer: Buffer.from("%PDF-1.4 not a photo") });
   await ga.getByLabel("Needs a login").check();
-  await ga.getByLabel("User name", { exact: true }).fill(username);
+  await ga.getByLabel("Mail ID", { exact: true }).fill(username);
   await ga.getByLabel("Password", { exact: true }).fill(password);
   await ga.getByRole("button", { name: "Add a person" }).click();
   // What the bytes say counts, not the name: nothing is added.
@@ -49,10 +49,12 @@ test("a photo added with the person is shown in their login; the menu at the top
   const own = await (await browser.newContext()).newPage();
   expect((await own.request.get(`/api/person-photo/${p.id}`)).status()).toBe(401);
   await own.goto("/login");
-  await own.getByLabel("User name", { exact: true }).fill(username);
+  await own.getByLabel("Mail ID or user name").fill(username);
   await own.getByLabel("Password").fill(password);
   await own.getByRole("button", { name: "Sign in" }).click();
   await own.waitForURL((u) => !u.pathname.startsWith("/login"));
+  // A password that was given: the first sign-in asks two things, and both may wait.
+  await laterTwice(own);
   await expect(own.locator(".me-btn:visible img")).toBeVisible();
   expect(await own.locator(".me-btn:visible img").evaluate((e) => (e as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
   let sheet = await menu(own);
@@ -60,7 +62,7 @@ test("a photo added with the person is shown in their login; the menu at the top
   await own.waitForURL(/\/profile\/me$/);
   await expect(own.locator("img.profile-photo:visible")).toBeVisible();
   sheet = await menu(own);
-  await expect(sheet.getByRole("link", { name: /^Member of (Parliament|Legislative Assembly)$/ })).toBeVisible();
+  await expect(sheet.getByRole("link", { name: /^(MP|MLA)$/ })).toBeVisible();
   await sheet.getByRole("button", { name: "Sign out" }).click();
   await own.waitForURL(/\/login/);
   await own.goto("/settings");

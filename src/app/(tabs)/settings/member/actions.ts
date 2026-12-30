@@ -7,7 +7,7 @@ import { actorOf, authorize } from "@/lib/authz";
 import { changes } from "@/lib/changes";
 import { prisma } from "@/lib/db";
 import { checkMember } from "@/lib/member-input";
-import { may } from "@/lib/roles";
+import { mayAddMemberLogin } from "@/lib/current-user";
 import { en } from "@/i18n/dictionaries/en";
 import { audit } from "@/server/audit";
 import { guarded, guardedCars } from "@/server/guarded";
@@ -53,21 +53,21 @@ export async function saveMember(_: ActionState, form: FormData): Promise<Action
         before: diff?.before as never,
         after: (diff?.after ?? now) as never,
       });
-      added = !cur && may(user.role, "accounts");
+      added = !cur && mayAddMemberLogin(user);
       return { ok: true as const };
     });
   });
   if (!result.ok) return result;
-  // Just added: the Global Admin goes on to the login, on the same page.
+  // Just added: whoever may add the login goes on to the login, on the same page.
   if (added) next = next === "/" ? "/settings/member?first=1" : "/settings/member";
   revalidatePath("/", "layout");
   redirect(next);
 }
 
-/** The member's own login: Global Admin only, checked here and in addMemberLogin. */
+/** The member's own login: whoever the Global Admin lets, checked in addMemberLogin. */
 export async function submitMemberLogin(_: ActionState, form: FormData): Promise<ActionResult> {
   return guarded(async () => {
-    const user = await authorize("accounts");
+    const user = await authorize();
     const r = await addMemberLogin(user, { username: form.get("username"), password: form.get("password") });
     if (r.ok) revalidatePath("/", "layout");
     return r;

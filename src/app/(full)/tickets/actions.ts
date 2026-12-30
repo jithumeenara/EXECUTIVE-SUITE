@@ -15,7 +15,7 @@ import { inApp } from "@/server/alert-settle";
 import { audit } from "@/server/audit";
 import { removeStoredFile, storeFile, type PreparedFile } from "@/server/files";
 import { guardedCars } from "@/server/guarded";
-import { cancelLegIn, endLinks, legEntity, legName, lockedLeg, markLegIn, retimeLegIn, uncancelLegIn, unmarkLegIn } from "@/server/journeys";
+import { cancelLegIn, endLinks, filesOfLeg, LEG_FILES, legEntity, legName, lockedLeg, markLegIn, retimeLegIn, uncancelLegIn, unmarkLegIn } from "@/server/journeys";
 import { placeRow, readNamedPlace, type Found } from "@/server/places";
 import { liveProgramme, lockedProgramme } from "@/server/trip-marks";
 import { prepared } from "@/server/uploads";
@@ -176,21 +176,21 @@ export async function retimeTicket(_: ActionState, form: FormData): Promise<Acti
 
 /** Takes it off the journey, with its file. */
 export async function removeTicket(_: ActionState, form: FormData): Promise<ActionResult> {
-  let key: string | null = null;
+  let keys: string[] = [];
   let goTo = "";
   const r = await change(form, async (tx, id, version, d) => {
     const l = await lockedLeg(tx, id);
     if (!l) return refuse("gone");
     if (String(l.version) !== version) return refuse("stale");
+    keys = filesOfLeg(await tx.tripLeg.findUniqueOrThrow({ where: { id }, select: LEG_FILES }));
     await tx.tripLeg.delete({ where: { id } });
     if (l.trip) await tx.trip.update({ where: { id: l.trip.id }, data: { kind: (await tx.tripLeg.count({ where: { tripId: l.trip.id } })) ? "long" : "road", version: { increment: 1 } } });
     await audit(tx, d.actor, "app", { action: "trip.leg.remove", ...legEntity(l), summary: `${legName(l)} removed`, before: { mode: l.mode, from: l.fromText, to: l.toText, departsAt: l.departsAt.toISOString(), arrivesAt: l.arrivesAt.toISOString() } });
-    key = l.fileKey;
     const p = l.trip?.programmeId ?? l.cancelledForId;
     goTo = p ? `/programmes/${p}/trip` : "/calendar";
     return done("legRemoved");
   });
-  if (key) await removeStoredFile(key);
+  await Promise.all((r.ok ? keys : []).map((k) => removeStoredFile(k)));
   again(r);
   if (r.ok) redirect(goTo);
   return r;
@@ -209,7 +209,7 @@ export async function dropTicketFile(_: ActionState, form: FormData): Promise<Ac
     key = l.fileKey;
     return done("legRemoved");
   });
-  if (key) await removeStoredFile(key);
+  if (r.ok && key) await removeStoredFile(key);
   return again(r);
 }
 
@@ -217,8 +217,8 @@ const line = (v: string, max: number) => v.replace(/\s+/g, " ").slice(0, max) ||
 
 /** The vehicle at the other end: who arranges it, its driver, the vehicle, where it waits, until when. */
 export async function saveRide(_: ActionState, form: FormData): Promise<ActionResult> {
-  return again(
-    await change(form, async (tx, id, version, d) => {
+  let photo: string | null = null;
+  const r = await change(form, async (tx, id, version, d) => {
       const by = str(form, "by");
       if (by && !isRideBy(by)) return refuse("invalid");
       const none = str(form, "none") === "1";
@@ -250,7 +250,10 @@ export async function saveRide(_: ActionState, form: FormData): Promise<ActionRe
         rideWait: none ? null : line(str(form, "wait"), 160),
         rideWhole: none || str(form, "only") !== "1",
       };
-      await tx.tripLeg.update({ where: { id }, data: { ...data, version: { increment: 1 } } });
+      // The photo is of the vehicle that was there: another one, or none, has another face.
+      const photoGoes = !!l.ridePhotoKey && data.rideVehicle !== l.rideVehicle;
+      await tx.tripLeg.update({ where: { id }, data: { ...data, ...(photoGoes ? { ridePhotoKey: null, ridePhotoType: null } : {}), version: { increment: 1 } } });
+      if (photoGoes) photo = l.ridePhotoKey;
       if (l.trip) await tx.trip.update({ where: { id: l.trip.id }, data: { version: { increment: 1 } } });
       if (data.pickupPersonId !== l.pickupPersonId || data.pickupName !== l.pickupName || phones.driverPhone !== (openField(l.pickupPhoneSealed, FIELD.pickupPhone) ?? "")) await endLinks(tx, id, ["driver"]);
       // A driver is there, nobody is needed, or somebody else arranges it: nothing is left to fill in.
@@ -258,6 +261,8 @@ export async function saveRide(_: ActionState, form: FormData): Promise<ActionRe
       const shown = (x: typeof data) => ({ by: x.rideBy, state: x.rideState, arranger: x.rideArranger ? "given" : null, driver: x.pickupPersonId ?? (x.pickupName ? "typed" : null), vehicle: x.rideVehicle, wait: x.rideWait, whole: x.rideWhole });
       await audit(tx, d.actor, "app", { action: "ticket.ride", ...legEntity(l), summary: `${legName(l)}: vehicle there`, before: shown(l as unknown as typeof data), after: shown(data) });
       return done("rideSaved");
-    }),
-  );
+  });
+  // Only once it is really saved.
+  if (r.ok && photo) await removeStoredFile(photo);
+  return again(r);
 }

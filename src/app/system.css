@@ -160,6 +160,70 @@
     gap: 2px;
     overflow-wrap: anywhere;
   }
+  .two-step,
+  .two-step-why {
+    display: grid;
+    gap: 12px;
+  }
+  .two-step-dots {
+    display: flex;
+    gap: 6px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .two-step-dots li {
+    flex: 1;
+    height: 4px;
+    border-radius: 2px;
+    background: var(--line);
+  }
+  .two-step-dots li[data-on] {
+    background: var(--done);
+  }
+  .two-step-why ul {
+    display: grid;
+    gap: 10px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .two-step-why li {
+    display: flex;
+    gap: 10px;
+  }
+  .two-step-why .ic {
+    flex: none;
+    color: var(--done);
+  }
+  .btn-big.store-link {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    padding: 8px 10px;
+    border: 1px solid var(--line);
+    background: var(--bg);
+    color: var(--ink);
+    line-height: 1.25;
+    text-align: start;
+  }
+  .store-link svg {
+    flex: none;
+  }
+  .store-link small {
+    display: block;
+    color: var(--mute);
+    font-weight: 500;
+  }
+  .two-step a.btn-big,
+  .welcome a.btn-big {
+    text-decoration: none;
+  }
+  .welcome {
+    display: grid;
+    gap: 14px;
+  }
   .two-step-key {
     font-size: 16px;
     overflow-wrap: anywhere;
@@ -173,4 +237,8 @@
     list-style: none;
     font-size: 16px;
   }
+}
+
+.tk-card + .two-step {
+  margin-top: 12px;
 }

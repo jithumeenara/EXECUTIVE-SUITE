@@ -2833,6 +2833,20 @@
     }
   }
 
+  /* A vehicle's photo, on its own page and on a ticket. */
+  .car-photo {
+    display: block;
+    width: 100%;
+    max-width: 360px;
+    aspect-ratio: 4 / 3;
+    object-fit: cover;
+    border-radius: 14px;
+    background: var(--soft);
+  }
+  .popup-devices {
+    margin: 14px 0 0;
+    text-align: left;
+  }
   /* One file to attach. */
   .fp-row {
     display: flex;

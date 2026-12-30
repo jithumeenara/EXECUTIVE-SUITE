@@ -206,8 +206,8 @@ test("after a train the car there is in the plan until the way back; at home the
   await expect(visible(page, ".tl-way.is-ride")).toContainText("Not arranged");
   await visible(page, ".tl-way.is-ride").click();
   await page.waitForURL(/\/tickets\//);
-  await page.getByRole("button", { name: "Add the vehicle there" }).click();
-  const ride = page.getByRole("dialog", { name: "Vehicle there" });
+  await page.getByRole("button", { name: "Add who fetches them" }).click();
+  const ride = page.getByRole("dialog", { name: /^Vehicle in / });
   await expect(ride.getByLabel(/^Only to the place/)).not.toBeChecked();
   await ride.locator('[name="driver"]').fill(name("Salim"));
   await ride.getByRole("button", { name: "Save", exact: true }).dblclick();
@@ -220,7 +220,7 @@ test("after a train the car there is in the plan until the way back; at home the
 
   // Only to the place: the next day has none.
   await page.goto(`/tickets/${out}`);
-  await page.getByRole("button", { name: "Vehicle there: change" }).click();
+  await page.getByRole("button", { name: "Change who fetches them" }).click();
   await ride.getByLabel(/^Only to the place/).check();
   await ride.getByRole("button", { name: "Save", exact: true }).click();
   await expect(ride).toBeHidden();

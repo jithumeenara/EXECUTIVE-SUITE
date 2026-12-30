@@ -30,7 +30,7 @@ import "@/app/system.css";
 export default signedIn(async function PersonPage({ params, user }: PageProps<"/settings/people/[id]"> & { user: CurrentUser }) {
   const { id } = await params;
   if (!z.string().uuid().safeParse(id).success) notFound();
-  const p = await prisma.person.findUnique({ where: { id }, include: { inChargeOf: { where: { endedAt: null }, select: { id: true } }, telegramLink: { select: { username: true, refusedAt: true, clearAfter: true } }, user: { select: { id: true, name: true, username: true, alertLabel: true, untilDay: true, addsPeople: true, addsLogins: true, photoKey: true, photoAt: true } } } });
+  const p = await prisma.person.findUnique({ where: { id }, include: { inChargeOf: { where: { endedAt: null }, select: { id: true } }, telegramLink: { select: { username: true, refusedAt: true, clearAfter: true } }, user: { select: { id: true, name: true, username: true, alertLabel: true, untilDay: true, addsPeople: true, addsLogins: true, addsMember: true, twoFactorEnabled: true, photoKey: true, photoAt: true } } } });
   if (!p || p.deletedAt) notFound();
   const ga = may(user.role, "accounts");
   const other = ga ? await prisma.person.findFirst({ where: { officeLeader: true, id: { not: p.id } }, select: { id: true, name: true } }) : null;

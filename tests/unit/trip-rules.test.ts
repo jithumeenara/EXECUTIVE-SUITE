@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { earlyMark } from "@/lib/trip-rules";
 import { checkLeg, checkTrip, freePosition, legJourneys, MAX_LEGS, mayMark, nextStep, overlaps } from "@/lib/trip-rules";
 
 const A = "0193f6a0-0000-7000-8000-000000000001";
@@ -147,4 +148,21 @@ it("“Left” counts from 12 hours before the first flight or train, not only b
   const legs = [{ departsAt: new Date("2026-12-24T12:00:00Z") }, { departsAt: new Date("2026-12-23T15:00:00Z") }];
   expect(mayMark("left", null, { ...p, legs }, evening)).toEqual({ ok: true });
   expect(mayMark("left", null, { ...p, legs }, new Date("2026-12-23T02:59:00Z"))).toEqual({ ok: false, say: "tripTooEarly" });
+});
+
+// Owner, 30 Dec 2026: a slip in the morning put them at a place of the afternoon without a word.
+describe("a mark long before its time is asked about", () => {
+  const T = (v: string) => new Date(`2026-12-30T${v}:00+05:30`);
+  const p = { startsAt: T("17:00"), reachAt: null, endsAt: T("18:00"), status: "planned" };
+  const none = { departedAt: null, arrivedAt: null };
+  it("left more than an hour before the time to leave", () => {
+    expect(earlyMark("left", none, p, T("16:00"), T("09:00"))).toBe(true);
+    expect(earlyMark("left", none, p, T("16:00"), T("15:10"))).toBe(false);
+    expect(earlyMark("left", none, p, null, T("09:00"))).toBe(false);
+  });
+  it("arrived more than an hour before the time to be there, unless they had left", () => {
+    expect(earlyMark("arrived", none, p, null, T("09:00"))).toBe(true);
+    expect(earlyMark("arrived", none, p, null, T("16:10"))).toBe(false);
+    expect(earlyMark("arrived", { departedAt: T("08:00"), arrivedAt: null }, p, null, T("09:00"))).toBe(false);
+  });
 });

@@ -123,9 +123,9 @@ test("a breached password is refused when the Global Admin sets one or adds a lo
   const add = ga.locator("form:visible").filter({ has: ga.getByRole("button", { name: "Add a person" }) });
   await add.getByLabel("Needs a login").check();
   await add.getByLabel("Name", { exact: true }).fill(`E2E br new ${tag}`);
-  await add.getByLabel("User name", { exact: true }).fill(`e2e_brn_${tag}`);
+  await add.getByLabel("Mail ID", { exact: true }).fill(`e2e_brn_${tag}@example.com`);
   await add.getByLabel("Password", { exact: true }).fill(BREACHED);
   await add.getByRole("button", { name: "Add a person" }).click();
   await expect(ga.locator(".form-answer:visible")).toHaveText("This password has appeared in a data breach. Choose a different one.");
-  expect(await query(`SELECT 1 FROM "user" WHERE "username" = $1`, [`e2e_brn_${tag}`])).toHaveLength(0);
+  expect(await query(`SELECT 1 FROM "user" WHERE "username" = $1`, [`e2e_brn_${tag}@example.com`])).toHaveLength(0);
 });

@@ -1,7 +1,7 @@
 import "server-only";
 import type { Prisma } from "@/generated/prisma/client";
 import { done, refuse, type ActionResult } from "@/lib/action-result";
-import { beAtStation, byRailOrAir, legFrom, legNow, legStep, legTo, leaveForStation, mayMarkLeg, newTimes, programmeFor, reachAfter, rideState, type LegStep, type RideBy, type RideState } from "@/lib/journey-rules";
+import { beAtStation, byRailOrAir, goesOnWith, legFrom, legNow, legStep, legTo, leaveForStation, mayMarkLeg, newTimes, programmeFor, reachAfter, rideState, type LegState, type LegStep, type RideBy, type RideState } from "@/lib/journey-rules";
 import { prisma } from "@/lib/db";
 import { FIELD, openField } from "@/lib/field-crypto";
 import { dueAt } from "@/lib/programme-rules";
@@ -73,7 +73,7 @@ export interface DayLeg {
   arrivesAt: Date;
   /** The time on the ticket, when a new one was given. */
   was: Date | null;
-  state: "ahead" | "flying" | "due" | "landed" | "off";
+  state: LegState;
   /** It leaves on this day (else it only arrives on it). */
   leavesToday: boolean;
   /** Its programme was cancelled or postponed. */
@@ -97,7 +97,7 @@ export async function legsOfDay(date: string, now: Date): Promise<DayLeg[]> {
     startOf(date),
   ]);
   const on = rows.filter((r) => !r.cancelledAt);
-  const homeCars = await carsAtHome(on.filter((l) => byRailOrAir(l.mode) && l.arrivesAt > now && rideState({ state: l.rideState, driver: l.pickupPerson?.name ?? l.pickupName, by: l.rideBy }) === "none").map((l) => l.id), now);
+  const homeCars = await carsAtHome(on.filter((l) => byRailOrAir(l.mode) && l.arrivesAt > now && l.rideState !== "no" && !l.pickupPerson && !l.pickupName).map((l) => l.id), now);
   return Promise.all(
     rows.map(async (l): Promise<DayLeg> => {
       const long = byRailOrAir(l.mode);
@@ -108,15 +108,19 @@ export async function legsOfDay(date: string, now: Date): Promise<DayLeg[]> {
       if (!long || l.cancelledAt) return { ...base, before: null, after: null };
 
       let before: DayLeg["before"] = null;
-      const change = on.some((o) => o.id !== l.id && o.arrivesAt <= l.departsAt && l.departsAt.getTime() - o.arrivesAt.getTime() < 12 * 3_600_000);
+      const change = on.some((o) => o.id !== l.id && goesOnWith(o, l, programmes));
       if (leavesToday && !change) {
         const p = programmes.findLast((x) => x.startsAt < l.departsAt && x.endsAt <= l.departsAt);
         // After a private programme only the time to be at the station is said: the road would tell where it was.
-        const road = p?.kind === "private" ? null : await roadOf(p ? pointOf(p.place) : pointOf(startStay?.place), from);
+        // Landed there the same day, with nothing on the schedule since: from that place, and not from home.
+        const came = on.findLast((o) => o.id !== l.id && o.arrivesAt <= l.departsAt && o.arrivesAt >= start && (!p || o.arrivesAt > p.endsAt));
+        const near = came && legTo(came);
+        const since = came ? (near && from && haversineKm(near, from) > 5 ? near : null) : pointOf(startStay?.place);
+        const road = p?.kind === "private" ? null : await roadOf(p && !came ? pointOf(p.place) : since, from);
         before = { minutes: road?.minutes ?? null, km: road?.km ?? null, leaveBy: leaveForStation(l, road?.minutes ?? null, times), beBy: beAtStation(l, times) };
       }
       let after: DayLeg["after"] = null;
-      const goesOn = on.some((o) => o.id !== l.id && o.departsAt >= l.arrivesAt && o.departsAt.getTime() - l.arrivesAt.getTime() < 12 * 3_600_000);
+      const goesOn = on.some((o) => o.id !== l.id && goesOnWith(l, o, programmes));
       if (!goesOn) {
         const day = istDateKey(l.arrivesAt);
         const p = programmes.find((x) => dueAt(x) > l.departsAt && x.endsAt > l.arrivesAt && istDateKey(x.startsAt) === day);
@@ -166,6 +170,8 @@ export interface LegPage {
     driver: string | null;
     driverPhone: string | null;
     vehicle: string | null;
+    /** There is a photo of it. */
+    photo: boolean;
     wait: string | null;
     whole: boolean;
   };
@@ -183,6 +189,7 @@ const PAGE = {
   rideArranger: true,
   rideArrangerPhoneSealed: true,
   rideVehicle: true,
+  ridePhotoKey: true,
   rideWhole: true,
   pickupPerson: { select: { name: true, phoneSealed: true } },
   trip: { select: { programme: { select: { id: true, title: true, kind: true, startsAt: true, status: true, invitation: true } } } },
@@ -223,6 +230,7 @@ const toPage = (l: PageRow, now: Date): LegPage => {
       driver,
       driverPhone: l.pickupPerson ? openField(l.pickupPerson.phoneSealed, FIELD.personPhone) : openField(l.pickupPhoneSealed, FIELD.pickupPhone),
       vehicle: l.rideVehicle,
+      photo: !!l.ridePhotoKey,
       wait: l.rideWait,
       whole: l.rideWhole,
     },
@@ -238,6 +246,25 @@ export async function legPage(id: string, now: Date): Promise<LegPage | null> {
 export async function legsOfProgrammes(ids: string[], now: Date): Promise<(LegPage & { programmeId: string })[]> {
   const rows = await prisma.tripLeg.findMany({ where: { OR: [{ trip: { programmeId: { in: ids } } }, { cancelledForId: { in: ids } }] }, select: PAGE, orderBy: [{ departsAt: "asc" }, { position: "asc" }] });
   return rows.map((l) => ({ ...toPage(l, now), programmeId: (l.trip?.programme ?? l.cancelledFor)!.id }));
+}
+
+/**
+ * The car to the station or airport while they are away (owner, 30 Dec 2026): the one that fetched them there and stays
+ * with them. Null when they leave from home, or go on by the next flight.
+ */
+export async function carToStation(id: string): Promise<{ legId: string; driver: string | null; phone: string | null; vehicle: string | null; photo: boolean; state: "ready" | "none" } | null> {
+  const l = await prisma.tripLeg.findUnique({ where: { id }, select: PAGE });
+  if (!l || !byRailOrAir(l.mode) || l.cancelledAt) return null;
+  const from = legFrom(l);
+  const came = await prisma.tripLeg.findFirst({ where: { AND: [OPEN, { cancelledAt: null, mode: { in: ["flight", "train"] }, id: { not: id }, arrivesAt: { lte: l.departsAt, gt: new Date(l.departsAt.getTime() - 14 * 86_400_000) } }] }, orderBy: { arrivesAt: "desc" }, select: PAGE });
+  if (!came || came.rideState === "no") return null;
+  const at = legTo(came);
+  // The same town, not only the same station: the flight there, the train back.
+  if (at && from ? haversineKm(at, from) > 60 : came.toText.trim().toLowerCase() !== l.fromText.trim().toLowerCase()) return null;
+  const between = await prisma.programme.findMany({ where: { ...LIVE, startsAt: { lt: l.departsAt }, endsAt: { gt: came.arrivesAt } }, select: { startsAt: true, endsAt: true }, take: 1 });
+  if (goesOnWith(came, l, between)) return null;
+  const r = toPage(came, new Date()).ride;
+  return r.whole && r.driver ? { legId: came.id, driver: r.driver, phone: r.driverPhone, vehicle: r.vehicle, photo: r.photo, state: "ready" } : { legId: came.id, driver: null, phone: null, vehicle: null, photo: false, state: "none" };
 }
 
 /** Who has come for them: shown for so long after they are there. */
@@ -385,7 +412,7 @@ async function hang(tx: Tx, legs: readonly { id: string; departsAt: Date; arrive
 export async function loosenLegs(tx: Tx, programmeId: string, how: { gone: boolean; now: Date }): Promise<string[]> {
   const p = await tx.programme.findUnique({ where: { id: programmeId }, select: { kind: true, trip: { select: { id: true } } } });
   if (!p) return [];
-  const mine = await tx.tripLeg.findMany({ where: { OR: [...(p.trip ? [{ tripId: p.trip.id }] : []), { cancelledForId: programmeId }] }, select: { id: true, mode: true, departsAt: true, arrivesAt: true, cancelledAt: true, fileKey: true } });
+  const mine = await tx.tripLeg.findMany({ where: { OR: [...(p.trip ? [{ tripId: p.trip.id }] : []), { cancelledForId: programmeId }] }, select: { id: true, mode: true, departsAt: true, arrivesAt: true, cancelledAt: true, ...LEG_FILES } });
   const keep = mine.filter((l) => p.kind !== "private" && !l.cancelledAt && byRailOrAir(l.mode) && l.arrivesAt > how.now);
   const drop = how.gone ? mine.filter((l) => !keep.includes(l)) : [];
   if (drop.length) await tx.tripLeg.deleteMany({ where: { id: { in: drop.map((l) => l.id) } } });
@@ -394,14 +421,28 @@ export async function loosenLegs(tx: Tx, programmeId: string, how: { gone: boole
     await freshKind(tx, p.trip.id);
     await hang(tx, keep, null);
   }
-  return drop.flatMap((l) => (l.fileKey ? [l.fileKey] : []));
+  return drop.flatMap(filesOfLeg);
 }
+
+/** The files that hang on a flight or train: the ticket, the photo of the vehicle there, one sent in and not answered. */
+export const LEG_FILES = { fileKey: true, ridePhotoKey: true, links: { where: { photoKey: { not: null } }, select: { photoKey: true } } } as const;
+export const filesOfLeg = (l: { fileKey: string | null; ridePhotoKey: string | null; links: { photoKey: string | null }[] }): string[] => [l.fileKey, l.ridePhotoKey, ...l.links.map((x) => x.photoKey)].filter((k) => k !== null);
 
 /** The tickets' photos and PDFs go 30 days after the journey (owner, 26 Dec 2026). The worker does it; how many went. */
 export async function dropOldTickets(now: Date): Promise<number> {
   // A driver sent in through a link that the office never answered: that number goes as well.
-  await prisma.rideLink.updateMany({ where: { answerSealed: { not: null }, leg: { arrivesAt: { lt: new Date(now.getTime() - 30 * 86_400_000) } } }, data: { answerSealed: null, decidedAt: now } });
-  const old = await prisma.tripLeg.findMany({ where: { fileKey: { not: null }, arrivesAt: { lt: new Date(now.getTime() - 30 * 86_400_000) } }, select: { id: true, fileKey: true }, take: 100 });
+  const before = new Date(now.getTime() - 30 * 86_400_000);
+  await prisma.rideLink.updateMany({ where: { answerSealed: { not: null }, leg: { arrivesAt: { lt: before } } }, data: { answerSealed: null, decidedAt: now } });
+  // And the photos of the vehicles there.
+  for (const x of await prisma.rideLink.findMany({ where: { photoKey: { not: null }, leg: { arrivesAt: { lt: before } } }, select: { id: true, photoKey: true }, take: 100 })) {
+    const { count } = await prisma.rideLink.updateMany({ where: { id: x.id, photoKey: x.photoKey }, data: { photoKey: null, photoType: null } });
+    if (count) await removeStoredFile(x.photoKey!);
+  }
+  for (const l of await prisma.tripLeg.findMany({ where: { ridePhotoKey: { not: null }, arrivesAt: { lt: before } }, select: { id: true, ridePhotoKey: true }, take: 100 })) {
+    const { count } = await prisma.tripLeg.updateMany({ where: { id: l.id, ridePhotoKey: l.ridePhotoKey }, data: { ridePhotoKey: null, ridePhotoType: null } });
+    if (count) await removeStoredFile(l.ridePhotoKey!);
+  }
+  const old = await prisma.tripLeg.findMany({ where: { fileKey: { not: null }, arrivesAt: { lt: before } }, select: { id: true, fileKey: true }, take: 100 });
   for (const l of old) {
     // The row first: a file nobody points to is harmless, a ticket that opens nothing is not.
     const { count } = await prisma.tripLeg.updateMany({ where: { id: l.id, fileKey: l.fileKey }, data: { fileKey: null, fileName: null, fileType: null, fileSize: null } });

@@ -7,6 +7,7 @@ import { dueAt } from "@/lib/programme-rules";
 import { liveEnds, packPlace, readPlace, type LivePlace } from "@/lib/live-place";
 import { istDateKey, istDayRange } from "@/lib/time";
 import { audit } from "@/server/audit";
+import { homeCarsOf } from "@/server/day-cars";
 import type { Doer } from "@/server/alert-settle";
 
 // Where somebody going along is now, while they share it in Telegram (owner, 26 Dec 2026). They
@@ -44,7 +45,17 @@ async function onTrips(now: Date, out = false): Promise<Set<string>> {
   const [soon, lately] = [new Date(now.getTime() + 6 * 3_600_000), new Date(now.getTime() - 3 * 3_600_000)];
   const trips = await prisma.trip.findMany({
     where: { programme: LIVE, OR: out ? stillOut(now) : [{ programme: { startsAt: { gte: start, lt: end } } }, { programme: { startsAt: { lt: soon }, endsAt: { gt: lately } } }, { legs: { some: { cancelledAt: null, departsAt: { lt: soon }, arrivesAt: { gt: lately } } } }] }, select: { driverId: true, people: { select: { personId: true } } } });
-  return new Set(trips.flatMap((t) => [MEMBER, ...(t.driverId ? [t.driverId] : []), ...t.people.map((p) => p.personId)]));
+  return new Set([...trips.flatMap((t) => [MEMBER, ...(t.driverId ? [t.driverId] : []), ...t.people.map((p) => p.personId)]), ...(await fetching(now))]);
+}
+
+/** Who fetches them from a flight or train soon: the driver named there, or the one of the car from home (owner, 30 Dec 2026). */
+async function fetching(now: Date): Promise<string[]> {
+  const legs = await prisma.tripLeg.findMany({
+    where: { cancelledAt: null, mode: { in: ["flight", "train"] }, rideState: { not: "no" }, arrivesAt: { gt: HOURS(now, -3), lt: HOURS(now, 6) }, OR: [{ tripId: null, OR: [{ cancelledForId: null }, { cancelledFor: { kind: { not: "private" } } }] }, { trip: { programme: LIVE } }] },
+    select: { id: true, pickupPersonId: true, pickupName: true },
+  });
+  const home = await homeCarsOf(legs.filter((l) => !l.pickupPersonId && !l.pickupName).map((l) => l.id), now);
+  return legs.flatMap((l) => l.pickupPersonId ?? home.get(l.id)?.driverId ?? []);
 }
 
 /**

@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { legFrom, legNow, legStep, leaveForStation, mayMarkLeg, newTimes, nightFrom, programmeFor, reachAfter, rideState } from "@/lib/journey-rules";
+import { goesOnWith, legFrom, legNow, legStep, leaveForStation, mayMarkLeg, newTimes, nightFrom, programmeFor, reachAfter, rideState } from "@/lib/journey-rules";
 import { STATIONS, stationOf } from "@/lib/stations";
 import { stateAt } from "@/lib/where-region";
 import { stateOfStop } from "@/lib/where-now";
 
 const t = (s: string) => new Date(`${s}:00+05:30`);
-const leg = (over = {}) => ({ departsAt: t("2027-02-01T17:05"), arrivesAt: t("2027-02-01T22:40"), boardedAt: null, landedAt: null, cancelledAt: null, ...over });
+const leg = (over = {}) => ({ mode: "flight", fromText: "Delhi", toText: "Kochi", departsAt: t("2027-02-01T17:05"), arrivesAt: t("2027-02-01T22:40"), boardedAt: null, landedAt: null, cancelledAt: null, ...over });
 
 describe("stations", () => {
   it("a name, a code or a Malayalam name finds the station of that kind", () => {
@@ -59,6 +59,46 @@ describe("marks", () => {
     expect(mayMarkLeg("boarded", leg({ cancelledAt: t("2027-02-01T10:00") }), t("2027-02-01T17:00"))).toEqual({ ok: false, say: "legGone" });
     expect(mayMarkLeg("landed", leg(), t("2027-02-03T10:00"))).toEqual({ ok: false, say: "tripTooLate" });
     expect(mayMarkLeg("landed", leg(), t("2027-02-01T22:50"))).toEqual({ ok: true });
+  });
+  // Owner, 30 Dec 2026: at three o'clock "Got on" was offered for a flight at five.
+  it("got on is offered an hour before a flight, three quarters before a train", () => {
+    const f = leg({ departsAt: t("2026-12-30T17:00"), arrivesAt: t("2026-12-30T19:00") });
+    expect(legStep(f, t("2026-12-30T15:00"))).toBeNull();
+    expect(mayMarkLeg("boarded", f, t("2026-12-30T15:00"))).toEqual({ ok: false, say: "legTooEarly" });
+    expect(legStep(f, t("2026-12-30T16:00"))).toBe("boarded");
+    expect(legStep({ ...f, mode: "train" }, t("2026-12-30T16:10"))).toBeNull();
+    expect(legStep({ ...f, mode: "train" }, t("2026-12-30T16:15"))).toBe("boarded");
+  });
+  it("arrived is never offered before it has left", () => {
+    const short = leg({ mode: "train", departsAt: t("2026-12-30T14:00"), arrivesAt: t("2026-12-30T14:30") });
+    expect(legStep(short, t("2026-12-30T13:50"))).toBe("boarded");
+    expect(mayMarkLeg("landed", short, t("2026-12-30T13:50"))).toEqual({ ok: false, say: "legTooEarly" });
+    expect(legStep(short, t("2026-12-30T14:15"))).toBe("landed");
+    const hop = leg({ departsAt: t("2026-12-30T14:00"), arrivesAt: t("2026-12-30T14:50") });
+    expect(legStep(hop, t("2026-12-30T14:10"))).toBe("boarded");
+    expect(legStep(hop, t("2026-12-30T14:20"))).toBe("landed");
+  });
+  it("on the way only once somebody said they got on", () => {
+    const at = t("2027-02-01T17:30");
+    expect(legNow(leg(), at)).toBe("unsaid");
+    expect(legNow(leg({ boardedAt: t("2027-02-01T16:50") }), at)).toBe("flying");
+    expect(legNow(leg({ boardedAt: t("2027-02-01T16:50") }), t("2027-02-01T16:55"))).toBe("on");
+    expect(legNow(leg(), t("2027-02-01T16:55"))).toBe("ahead");
+  });
+});
+
+describe("a change on the way", () => {
+  const out = leg({ fromText: "Thiruvananthapuram", toText: "Bengaluru", departsAt: t("2027-02-01T06:00"), arrivesAt: t("2027-02-01T07:15") });
+  const back = leg({ fromText: "Bengaluru", toText: "Thiruvananthapuram", departsAt: t("2027-02-01T18:00"), arrivesAt: t("2027-02-01T19:15") });
+  const on = leg({ fromText: "Bengaluru", toText: "Delhi", departsAt: t("2027-02-01T09:30"), arrivesAt: t("2027-02-01T12:15") });
+  it("the flight home in the evening is none, the next flight two hours later is", () => {
+    expect(goesOnWith(out, on, [])).toBe(true);
+    expect(goesOnWith(out, back, [])).toBe(false);
+  });
+  it("a programme between, another place or the wrong order is none", () => {
+    expect(goesOnWith(out, { ...on, departsAt: t("2027-02-01T12:00") }, [{ startsAt: t("2027-02-01T09:00"), endsAt: t("2027-02-01T10:00") }])).toBe(false);
+    expect(goesOnWith(out, { ...on, fromText: "Chennai" }, [])).toBe(false);
+    expect(goesOnWith(on, out, [])).toBe(false);
   });
 });
 

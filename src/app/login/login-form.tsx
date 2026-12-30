@@ -4,6 +4,7 @@ import { useState, useSyncExternalStore, type FormEvent } from "react";
 import { authClient } from "@/lib/auth-client";
 import { Icon } from "@/components/ui/icons";
 import { useT } from "@/i18n/client";
+import { markJustIn } from "@/lib/just-in";
 import { LoginCode } from "./login-code";
 
 type Problem = "wrong" | "locked" | "off" | "tooMany" | "failed";
@@ -52,6 +53,7 @@ export function LoginForm() {
       }
       // A full page load: moving on and refreshing at the same time could leave the page empty, and nothing
       // kept in this browser from the login before stays.
+      markJustIn();
       window.location.replace("/");
     } catch {
       setProblem("failed");
@@ -66,7 +68,7 @@ export function LoginForm() {
         <label htmlFor="username">{t.login.username}</label>
         <span className="login-field">
           <Icon name="profile" />
-          <input id="username" name="username" className="input" autoComplete="username" autoCapitalize="none" spellCheck={false} required maxLength={60} aria-invalid={problem === "wrong" || undefined} />
+          <input id="username" name="username" className="input" autoComplete="username" autoCapitalize="none" spellCheck={false} required maxLength={100} aria-invalid={problem === "wrong" || undefined} />
         </span>
       </div>
       <div className="field">

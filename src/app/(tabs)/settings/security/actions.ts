@@ -11,11 +11,13 @@ import { actorOf, authorize, sessionHeaders } from "@/lib/authz";
 import type { CurrentUser } from "@/lib/current-user";
 import { prisma } from "@/lib/db";
 import { browserLabel } from "@/lib/web-push";
+import { setLoginName } from "@/server/accounts";
 import { audit } from "@/server/audit";
 import { guarded } from "@/server/guarded";
 import { clientAddress, lockedUntil, oneTryAtATime, recordFailedSignIn } from "@/server/sign-in-guard";
 
-// One's own signed-in devices (every login) and two-step sign-in (the Global Admin). The id of the
+// One's own signed-in devices (every login) and two-step sign-in (every login since
+// 30 Dec 2026). The id of the
 // person always comes from the session, never from the form.
 
 const PATH = "/settings/security";
@@ -38,7 +40,7 @@ export async function endDevice(_: ActionState, form: FormData): Promise<ActionR
     });
     return done("deviceOut");
   });
-  revalidatePath(PATH);
+  revalidatePath("/", "layout");
   return r;
 }
 
@@ -51,7 +53,7 @@ export async function endOtherDevices(): Promise<ActionResult> {
     await prisma.$transaction((tx) => endOthers(tx, user, here));
     return done("devicesOut");
   });
-  revalidatePath(PATH);
+  revalidatePath("/", "layout");
   return r;
 }
 
@@ -93,13 +95,13 @@ async function withPassword(user: CurrentUser, form: FormData, step: (password: 
   });
 }
 
-export type TwoStepSetup = { result: ActionResult; qr?: string; secret?: string; codes?: string[] } | null;
+export type TwoStepSetup = { result: ActionResult; qr?: string; uri?: string; secret?: string; codes?: string[] } | null;
 
 /** Password, then the picture for the code app and the spare codes. Not on until a code is typed. */
 export async function startTwoStep(_: TwoStepSetup, form: FormData): Promise<TwoStepSetup> {
-  let made: { qr: string; secret: string; codes: string[] } | undefined;
+  let made: { qr: string; uri: string; secret: string; codes: string[] } | undefined;
   const result = await guarded(async () => {
-    const user = await authorize("accounts");
+    const user = await authorize();
     const bad = await withPassword(user, form, async (password, from) => {
       const r = await auth.api.enableTwoFactor({ body: { password, method: "totp" }, headers: from });
       if (r.method !== "totp") throw new Error("Two-step set-up gave no code address");
@@ -107,7 +109,7 @@ export async function startTwoStep(_: TwoStepSetup, form: FormData): Promise<Two
       const uri = new URL(r.totpURI);
       const secret = uri.searchParams.get("secret") ?? "";
       const shown = `otpauth://totp/${encodeURIComponent(`Executive Suite:${user.username}`)}?${uri.searchParams.toString()}`;
-      made = { qr: await QRCode.toDataURL(shown, { margin: 1, width: 220 }), secret, codes: r.backupCodes };
+      made = { qr: await QRCode.toDataURL(shown, { margin: 1, width: 220 }), uri: shown, secret, codes: r.backupCodes };
     });
     return bad ?? done();
   });
@@ -117,7 +119,7 @@ export async function startTwoStep(_: TwoStepSetup, form: FormData): Promise<Two
 /** The first code from the app turns it on; other devices are signed out. */
 export async function confirmTwoStep(_: ActionState, form: FormData): Promise<ActionResult> {
   const r = await guarded(async () => {
-    const user = await authorize("accounts");
+    const user = await authorize();
     const code = String(form.get("code") ?? "").replace(/\s/g, "");
     if (!/^\d{6}$/.test(code)) return refuse("wrongCode", ["code"]);
     const from = await headers();
@@ -143,7 +145,7 @@ export async function confirmTwoStep(_: ActionState, form: FormData): Promise<Ac
     });
     return done("twoStepOn");
   });
-  if (r.ok) revalidatePath(PATH);
+  if (r.ok) revalidatePath("/", "layout");
   return r;
 }
 
@@ -153,7 +155,7 @@ export async function confirmTwoStep(_: ActionState, form: FormData): Promise<Ac
  */
 export async function stopTwoStep(_: ActionState, form: FormData): Promise<ActionResult> {
   const r = await guarded(async () => {
-    const user = await authorize("accounts");
+    const user = await authorize();
     const code = String(form.get("code") ?? "").replace(/\s/g, "");
     if (!code || code.length > 20) return refuse("wrongCode", ["code"]);
     const here = await currentSessionId();
@@ -172,6 +174,20 @@ export async function stopTwoStep(_: ActionState, form: FormData): Promise<Actio
     });
     return done("twoStepOff");
   });
-  if (r.ok) revalidatePath(PATH);
+  if (r.ok) revalidatePath("/", "layout");
   return r;
+}
+
+/** The Global Admin's own mail ID, with their password. The others' are changed on their pages. */
+export async function changeOwnMail(_: ActionState, form: FormData): Promise<ActionResult> {
+  return guarded(async () => {
+    const user = await authorize("accounts");
+    const bad = await withPassword(user, form, async (password, from) => {
+      await auth.api.verifyPassword({ body: { password }, headers: from });
+    });
+    if (bad) return bad;
+    const r = await setLoginName(user, user.id, form.get("username"), form.get("was"));
+    if (r.ok) revalidatePath("/settings", "layout");
+    return r;
+  });
 }

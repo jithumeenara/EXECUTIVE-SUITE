@@ -99,8 +99,14 @@ export function RideLinkRow({ legId, purpose, open: working, to, text, people, f
   );
 }
 
+/** The photo of a vehicle: of a ticket's (its id) or one just sent in (the link's id). */
+export function CarPhoto({ id, alt }: { id: string; alt: string }) {
+  // eslint-disable-next-line @next/next/no-img-element -- served by our own signed-in route, not optimised
+  return <img src={`/api/vehicle-photo/${id}`} alt={alt} className="car-photo" loading="lazy" />;
+}
+
 /** What was sent in through the link, to take or not. */
-export function RideSent({ id, version, driver, phone, vehicle, wait }: { id: string; version: number; driver: string; phone: string; vehicle: string; wait: string }) {
+export function RideSent({ id, version, driver, phone, vehicle, wait, photo }: { photo: boolean; id: string; version: number; driver: string; phone: string; vehicle: string; wait: string }) {
   const t = useT();
   const w = t.rideLink;
   return (
@@ -111,6 +117,7 @@ export function RideSent({ id, version, driver, phone, vehicle, wait }: { id: st
         {vehicle ? <span>{vehicle}</span> : null}
         {wait ? <span>{wait}</span> : null}
       </p>
+      {photo ? <CarPhoto id={id} alt={t.people.vehiclePhoto} /> : null}
       <QuickForm action={answerRide} values={{ id, version: String(version), yes: "1" }} className="btn-big btn-pri">
         {w.take}
       </QuickForm>

@@ -11,7 +11,9 @@ import { photoUrl } from "@/lib/people";
 import { getMember, memberPhotoUrl } from "@/server/member";
 import { personNote } from "@/lib/person-note";
 import { may } from "@/lib/roles";
+import { fmt } from "@/i18n/format";
 import { todayKey } from "@/lib/time";
+import { deviceCounts } from "@/server/devices";
 import { SettingsMenus } from "../menus";
 import { ValidTag } from "./valid-tag";
 import "@/app/people.css";
@@ -26,9 +28,15 @@ export default signedIn(async function PeoplePage({ user }: { user: CurrentUser 
   const ga = may(user.role, "accounts");
   const today = todayKey();
   const memberPhoto = memberPhotoUrl(await getMember());
+  // On how many devices each login is signed in: for the Global Admin only.
+  const devices = ga ? await deviceCounts() : null;
+  const onDevices = (id: string | null) => {
+    const n = id ? devices?.get(id) : 0;
+    return n ? <span className="tag">{n === 1 ? t.logins.deviceOne : fmt(t.logins.deviceMany, { n })}</span> : null;
+  };
   const [people, vehicles, logins] = await Promise.all([
     prisma.person.findMany({ where: { deletedAt: null }, orderBy: [{ active: "desc" }, { name: "asc" }], select: { id: true, name: true, role: true, active: true, ownStaff: true, designation: true, standIn: true, untilDay: true, licenceUntil: true, inChargeOf: { where: { endedAt: null }, orderBy: { createdAt: "asc" }, select: { kind: true, label: true } }, base: { select: { kind: true, label: true } }, officeLeader: true, userId: true, photoKey: true, photoAt: true, user: { select: { photoKey: true, photoAt: true, alertLabel: true } } } }),
-    prisma.vehicle.findMany({ orderBy: [{ active: "desc" }, { name: "asc" }], select: { id: true, name: true, number: true, active: true, papers: { where: { validUntil: { not: null } }, select: { validUntil: true } }, defaultDriver: { select: { name: true } } } }),
+    prisma.vehicle.findMany({ orderBy: [{ active: "desc" }, { name: "asc" }], select: { id: true, name: true, number: true, active: true, photoKey: true, photoAt: true, offices: { where: { base: { endedAt: null } }, select: { base: { select: { kind: true, label: true } } } }, papers: { where: { validUntil: { not: null } }, select: { validUntil: true } }, defaultDriver: { select: { name: true } } } }),
     ga ? prisma.user.findMany({ where: { deletedAt: null, person: null }, orderBy: [{ active: "desc" }, { name: "asc" }], select: { id: true, name: true, username: true, role: true, active: true, alertLabel: true } }) : [],
   ]);
   const baseName = (b: { kind: string; label: string }) => b.label || t.stay.kinds[b.kind === "home" ? "home" : "office"];
@@ -51,6 +59,7 @@ export default signedIn(async function PeoplePage({ user }: { user: CurrentUser 
                   <>
                     {p.name}
                     {p.userId ? <span className="tag">{w.hasLogin}</span> : null}
+                    {onDevices(p.userId)}
                     {p.officeLeader ? <span className="tag">{w.officeLeader}</span> : null}
                     {p.active ? <ValidTag w={w} name={w.licenceShort} until={dayOf(p.licenceUntil)} today={today} /> : <span className="tag tag-off">{w.off}</span>}
                   </>
@@ -78,6 +87,7 @@ export default signedIn(async function PeoplePage({ user }: { user: CurrentUser 
                     <>
                       {p.name}
                       {p.role === "superadmin" ? <span className="tag tag-key">{t.logins.ga}</span> : null}
+                      {onDevices(p.id)}
                       {p.active ? null : <span className="tag tag-off">{w.off}</span>}
                     </>
                   }
@@ -96,14 +106,14 @@ export default signedIn(async function PeoplePage({ user }: { user: CurrentUser 
             {vehicles.map((v) => (
               <ListRow
                 key={v.id}
-                href={`/settings/people/vehicle/${v.id}`} icon="car" tone="blue"
+                href={`/settings/people/vehicle/${v.id}`} photo={v.photoKey ? `/api/vehicle-photo/${v.id}?v=${v.photoAt?.getTime() ?? 0}` : null} icon="car" tone="blue"
                 title={
                   <>
                     {v.name}
                     {v.active ? <ValidTag w={w} name={w.papersShort} until={v.papers.map((x) => dayOf(x.validUntil)).sort()[0]} today={today} /> : <span className="tag tag-off">{w.off}</span>}
                   </>
                 }
-                note={[v.number, v.defaultDriver?.name].filter(Boolean).join(" · ") || undefined}
+                note={[v.number, v.defaultDriver?.name, ...v.offices.map((o) => baseName(o.base))].filter(Boolean).join(" · ") || undefined}
               />
             ))}
           </ListBox>

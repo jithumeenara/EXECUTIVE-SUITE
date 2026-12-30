@@ -36,7 +36,8 @@ const { findPerson, saveContact, saveMonths } = await import("@/app/(tabs)/setti
 const { checkBot, checkGoogleKeys, saveGoogleKey, setDailyLimit, setGoogleOn } = await import("@/app/(tabs)/settings/system/actions");
 const { saveBot } = await import("@/app/(tabs)/settings/system/actions");
 const { addLoginTo, submitPerson } = await import("@/app/(tabs)/settings/people/actions");
-const { labelLogin, switchLogin, newPassword, renameLogin, untilLogin, removeLogin } = await import("@/app/(tabs)/settings/logins/actions");
+const { changeOwnMail } = await import("@/app/(tabs)/settings/security/actions");
+const { rightsLogin, mailLogin, endTwoStepFor, endDeviceOf, labelLogin, switchLogin, newPassword, renameLogin, untilLogin, removeLogin } = await import("@/app/(tabs)/settings/logins/actions");
 
 const form = (v: Record<string, string>) => {
   const f = new FormData();
@@ -65,6 +66,11 @@ const CALLS = [
   ["removeLogin", () => removeLogin(null, form({ id: "u2", back: "1" }))],
   ["switchLogin", () => switchLogin(null, form({ id: "u2", on: "0" }))],
   ["newPassword", () => newPassword(null, form({ id: "u2", password: "long-enough-pw" }))],
+  ["rightsLogin", () => rightsLogin(null, form({ id: "u2", addsLogins: "1", addsMember: "1" }))],
+  ["mailLogin", () => mailLogin(null, form({ id: "u2", username: "x@example.com", was: "x_one" }))],
+  ["endTwoStepFor", () => endTwoStepFor(null, form({ id: "u2" }))],
+  ["endDeviceOf", () => endDeviceOf(null, form({ id: "u2", session: "s1" }))],
+  ["changeOwnMail", () => changeOwnMail(null, form({ username: "x@example.com", was: "office", password: "long-enough-pw" }))],
   ["renameLogin", () => renameLogin(null, form({ id: "u2", name: "Y", was: "X" }))],
 ] as const;
 

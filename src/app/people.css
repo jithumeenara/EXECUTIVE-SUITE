@@ -95,3 +95,17 @@
   flex: 1;
   min-width: 0;
 }
+/* A vehicle: its photo, and the offices it belongs to. */
+.car-offices {
+  display: grid;
+  gap: 10px;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.car-offices legend {
+  font-size: 14px;
+  font-weight: 700;
+}

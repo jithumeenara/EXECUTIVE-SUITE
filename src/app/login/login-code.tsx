@@ -3,6 +3,7 @@
 import { useState, type FormEvent } from "react";
 import { authClient } from "@/lib/auth-client";
 import { useT } from "@/i18n/client";
+import { markJustIn } from "@/lib/just-in";
 
 /** The second step: the 6 digits of the code app, or one of the spare codes. */
 export function LoginCode({ onRestart }: { onRestart: () => void }) {
@@ -23,6 +24,7 @@ export function LoginCode({ onRestart }: { onRestart: () => void }) {
       if (!error) {
         // A full page load: moving on and refreshing at the same time could leave the page empty, and nothing
         // kept in this browser from the login before stays.
+        markJustIn();
         window.location.replace("/");
         return;
       }

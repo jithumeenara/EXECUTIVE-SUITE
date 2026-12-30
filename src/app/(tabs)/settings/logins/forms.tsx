@@ -1,12 +1,13 @@
 "use client";
 
 import { useState } from "react";
-import { ActionForm, Field, QuickForm, TextInput } from "@/components/form";
+import { CheckedInput } from "@/components/checked-input";
+import { ActionForm, AskForm, Field, QuickForm, TextInput } from "@/components/form";
 import { useT } from "@/i18n/client";
 import { fmt } from "@/i18n/format";
 import { DeleteAsk } from "../people/delete-ask";
 import { submitMemberLogin } from "../member/actions";
-import { labelLogin, newPassword, removeLogin, renameLogin, rightsLogin, switchLogin, untilLogin } from "./actions";
+import { endDeviceOf, endTwoStepFor, labelLogin, mailLogin, newPassword, removeLogin, renameLogin, rightsLogin, switchLogin, untilLogin } from "./actions";
 
 /** User name and password of a new login. */
 function NewKey() {
@@ -14,7 +15,7 @@ function NewKey() {
   return (
     <>
       <Field label={w.username} htmlFor="username" hint={w.usernameHint}>
-        <TextInput name="username" maxLength={30} autoComplete="off" autoCapitalize="none" spellCheck={false} required hint />
+        <CheckedInput check="mail" name="username" type="email" inputMode="email" maxLength={100} autoComplete="off" autoCapitalize="none" spellCheck={false} required hint />
       </Field>
       <Field label={w.password} htmlFor="password" hint={w.passwordHint}>
         <TextInput name="password" type="password" minLength={10} maxLength={128} autoComplete="new-password" required hint />
@@ -24,7 +25,7 @@ function NewKey() {
 }
 
 /** What a login may add, chosen by the Global Admin. */
-function RightTicks({ people = false, logins = false }: { people?: boolean; logins?: boolean }) {
+function RightTicks({ people = false, logins = false, member = false }: { people?: boolean; logins?: boolean; member?: boolean }) {
   const w = useT().logins;
   return (
     <fieldset className="fs-group">
@@ -38,6 +39,13 @@ function RightTicks({ people = false, logins = false }: { people?: boolean; logi
         <span>
           {w.mayAddLogins}
           <small>{w.mayAddLoginsHint}</small>
+        </span>
+      </label>
+      <label className="fs-check">
+        <input type="checkbox" name="addsMember" value="1" defaultChecked={member} />
+        <span>
+          {w.mayAddMember}
+          <small>{w.mayAddMemberHint}</small>
         </span>
       </label>
     </fieldset>
@@ -77,14 +85,15 @@ export function MemberLoginForm() {
 }
 
 /** What a login that is there may add. */
-export function RightsForm({ id, people, logins }: { id: string; people: boolean; logins: boolean }) {
+export function RightsForm({ id, people, logins, member }: { id: string; people: boolean; logins: boolean; member: boolean }) {
   const t = useT();
   return (
     <ActionForm action={rightsLogin} submit={t.people.save} working={t.people.saving} className="form-card">
       <input type="hidden" name="id" value={id} />
       <input type="hidden" name="peopleWas" value={people ? "1" : "0"} />
       <input type="hidden" name="loginsWas" value={logins ? "1" : "0"} />
-      <RightTicks key={`${people} ${logins}`} people={people} logins={logins} />
+      <input type="hidden" name="memberWas" value={member ? "1" : "0"} />
+      <RightTicks key={`${people} ${logins} ${member}`} people={people} logins={logins} member={member} />
     </ActionForm>
   );
 }
@@ -151,6 +160,41 @@ export function PasswordForm({ id }: { id: string }) {
         <TextInput name="password" type="password" minLength={10} maxLength={128} autoComplete="new-password" required hint />
       </Field>
     </ActionForm>
+  );
+}
+
+/** What they sign in with: a mail ID, also in place of a user name from before. */
+export function MailForm({ id, username }: { id: string; username: string }) {
+  const t = useT();
+  const w = t.logins;
+  return (
+    <ActionForm action={mailLogin} submit={w.saveMail} working={t.member.saving} className="form-card">
+      <input type="hidden" name="id" value={id} />
+      <input type="hidden" name="was" value={username} />
+      <Field label={w.username} htmlFor="username" hint={w.saveMailNote}>
+        <CheckedInput key={username} check="mail" name="username" type="email" inputMode="email" maxLength={100} autoComplete="off" autoCapitalize="none" spellCheck={false} defaultValue={username.includes("@") ? username : ""} required hint />
+      </Field>
+    </ActionForm>
+  );
+}
+
+/** Two-step sign-in off, for somebody who has neither the phone nor the spare codes. */
+export function TwoStepEnd({ id, name }: { id: string; name: string }) {
+  const w = useT().logins;
+  return (
+    <AskForm action={endTwoStepFor} ask={`${w.mfaEnd}?`} about={name} values={{ id }} className="btn-big btn-sec">
+      {w.mfaEnd}
+    </AskForm>
+  );
+}
+
+/** Signs one device of this login out, or every one (`session` left out). */
+export function DeviceOut({ id, session, label }: { id: string; session?: string; label: string }) {
+  const t = useT();
+  return (
+    <AskForm action={endDeviceOf} ask={t.ask.signOut} about={label} values={session ? { id, session } : { id }} className={session ? "tg-off press" : "prog-delete press"} label={session ? `${t.security.signOut}: ${label}` : undefined}>
+      {session ? t.security.signOut : t.logins.signOutAll}
+    </AskForm>
   );
 }
 

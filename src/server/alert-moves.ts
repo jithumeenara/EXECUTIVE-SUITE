@@ -25,7 +25,7 @@ export async function dueMoves(now: Date, lead: number): Promise<Due[]> {
       // Also those the app itself marked attended: "left from there?" is still asked.
       AND: [ON, { OR: [{ status: "planned" }, { status: "attended", statusById: null }] }, { OR: [{ startsAt: { lt: new Date(now.getTime() + 24 * HOUR) } }, { trip: { legs: { some: { departsAt: { gt: now, lt: new Date(now.getTime() + 4 * HOUR) } } } } }] }],
     },
-    select: { id: true, title: true, kind: true, startsAt: true, reachAt: true, endsAt: true, overAt: true, place: { select: { name: true } }, trip: { select: { departedAt: true, arrivedAt: true } } },
+    select: { id: true, title: true, kind: true, startsAt: true, reachAt: true, endsAt: true, overAt: true, place: { select: { name: true } }, trip: { select: { departedAt: true, arrivedAt: true, legs: { where: { cancelledAt: null, OR: [{ boardedAt: { not: null } }, { landedAt: { not: null } }] }, select: { departsAt: true } } } } },
     orderBy: { startsAt: "asc" },
     take: 60,
   });
@@ -51,7 +51,8 @@ export async function dueMoves(now: Date, lead: number): Promise<Due[]> {
         endsAt: p.endsAt,
         leaveBy: t.leaveBy,
         noTravel: t.minutes === 0,
-        departed: !!t.departedAt,
+        // Who got on the flight or train there has left.
+        departed: !!t.departedAt || !!p.trip?.legs.some((l) => l.departsAt < due),
         departedAt: t.departedAt,
         // With a flight or train its landing counts, not the road.
         minutes: there.length ? 0 : t.minutes,

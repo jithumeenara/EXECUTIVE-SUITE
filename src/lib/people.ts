@@ -24,6 +24,18 @@ export const cleanVehicleNumber = (v: unknown) => (typeof v === "string" ? v.tri
 /** A phone as typed: digits, plus, spaces, dashes, brackets only; 5 to 20 characters. */
 export const PHONE_RE = /^[+\d][\d\s()-]{4,19}$/;
 
+/**
+ * What is wrong with the phone of somebody added to the list, or null: an Indian mobile (10 digits, with or without
+ * 0 or +91), a landline with its code (0…), or another country's with + in front.
+ */
+export function phoneProblem(v: string): "badPhone" | null {
+  if (!PHONE_RE.test(v)) return "badPhone";
+  const n = v.replace(/[\s()-]/g, "").replace(/^00/, "+");
+  if (/(\d)\1{8}/.test(n) || n.indexOf("+", 1) > 0) return "badPhone";
+  const indian = /^(?:\+?91|0)?[6-9]\d{9}$/.test(n) || /^(?:0|\+91)[1-8]\d{8,9}$/.test(n);
+  return indian || (/^\+[1-9]\d{7,14}$/.test(n) && !n.startsWith("+91")) ? null : "badPhone";
+}
+
 export const cleanDesignation = oneLine;
 export const DESIGNATION_MAX = 80;
 

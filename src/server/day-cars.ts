@@ -127,8 +127,11 @@ export async function settleCars(now = new Date()): Promise<number> {
 }
 
 /** The flights and trains that bring them home, with the car from home that fetches them there ("Rajan · Innova"). */
-export async function carsAtHome(ids: readonly string[], now = new Date()): Promise<Map<string, string>> {
-  const out = new Map<string, string>();
+export const carsAtHome = async (ids: readonly string[], now = new Date()): Promise<Map<string, string>> => new Map([...(await homeCarsOf(ids, now))].map(([id, c]) => [id, c.who]));
+
+/** The same with the driver, whose shared location counts from then on. */
+export async function homeCarsOf(ids: readonly string[], now: Date): Promise<Map<string, { who: string; driverId: string | null }>> {
+  const out = new Map<string, { who: string; driverId: string | null }>();
   if (!ids.length) return out;
   const [legs, home] = await Promise.all([rideLegs(prisma, new Date(now.getTime() - LOOK_DAYS * 86_400_000)), homePoint()]);
   const back = legs.filter((l) => ids.includes(l.id) && fetchedFromHome(legs, l.id, home));
@@ -148,7 +151,7 @@ export async function carsAtHome(ids: readonly string[], now = new Date()): Prom
   ]);
   for (const { id, c } of cars) {
     const who = [people.find((p) => p.id === c.driverId)?.name, vehicles.find((v) => v.id === c.vehicleId)?.name ?? choices.find((x) => x.id === c.carChoiceId)?.words].filter(Boolean).join(" · ");
-    if (who) out.set(id, who);
+    if (who) out.set(id, { who, driverId: c.driverId });
   }
   return out;
 }

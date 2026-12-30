@@ -55,7 +55,7 @@ test("a flight: added once, on the day, new time, vehicle there, marks, called o
   const card = page.locator(".leg-card:visible");
   await expect(card).toHaveCount(1);
   await expect(card).toContainText("Flight 6E 2131");
-  await expect(card).toContainText("Vehicle there: Not arranged");
+  await expect(card).toContainText(/Vehicle in .+: Not arranged/);
   expect(await legs()).toHaveLength(1);
   expect((await legs())[0].ticketSealed).not.toContain(ticket);
 
@@ -81,8 +81,8 @@ test("a flight: added once, on the day, new time, vehicle there, marks, called o
   expect((await legs())[0].plannedArrivesAt).not.toBeNull();
 
   // 5. The vehicle there: asked of the organisers, then its driver; both phones sealed, call buttons here.
-  await page.getByRole("button", { name: "Add the vehicle there" }).click();
-  let ride = page.getByRole("dialog", { name: "Vehicle there" });
+  await page.getByRole("button", { name: "Add who fetches them" }).click();
+  let ride = page.getByRole("dialog", { name: /^Vehicle in / });
   await ride.getByRole("button", { name: "Save" }).click();
   await expect(ride.getByRole("alert")).toBeVisible();
   await ride.getByRole("radio", { name: "Organisers" }).check();
@@ -91,8 +91,8 @@ test("a flight: added once, on the day, new time, vehicle there, marks, called o
   await ride.getByRole("button", { name: "Save" }).click();
   await expect(ride).toBeHidden();
   await expect(page.locator("#ride:visible .leg-tag")).toHaveText("Asked for");
-  await page.getByRole("button", { name: "Vehicle there: change" }).click();
-  ride = page.getByRole("dialog", { name: "Vehicle there" });
+  await page.getByRole("button", { name: "Change who fetches them" }).click();
+  ride = page.getByRole("dialog", { name: /^Vehicle in / });
   await ride.locator('[name="driver"]').fill(`E2E Pickup ${tag}`);
   await ride.locator('[name="driverPhone"]').fill(phone);
   await ride.getByLabel("Vehicle and number").fill("Innova DL 1C 0001");
@@ -123,15 +123,15 @@ test("a flight: added once, on the day, new time, vehicle there, marks, called o
 
   // 8. Got on and landed: only near the time; the marks can be taken back.
   await page.reload();
-  await expect(page.getByRole("button", { name: "Got on" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Tap once they got on" })).toHaveCount(0);
   await row(`UPDATE "trip_legs" SET "departsAt" = now() - interval '3 hours', "arrivesAt" = now() + interval '10 minutes', "plannedDepartsAt" = NULL, "plannedArrivesAt" = NULL WHERE "id" = $1::uuid`, [legId]);
   await page.reload();
-  await page.getByRole("button", { name: "Landed" }).dblclick();
+  await page.getByRole("button", { name: "Tap once it has landed" }).dblclick();
   await expect(page.locator(".tk-card:visible .leg-tag").first()).toHaveText("Arrived");
   expect((await legs())[0].landedAt).not.toBeNull();
   expect(await row(`SELECT 1 FROM "audit_logs" WHERE "entityId" = $1 AND "action" = 'ticket.landed'`, [id])).toHaveLength(1);
   await page.getByRole("button", { name: "Marked by mistake? Undo" }).click();
-  await expect(page.getByRole("button", { name: "Landed" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Tap once it has landed" })).toBeVisible();
 
   // 9. Called off: it stays to be seen but no way counts it; then it is on again on the same programme.
   await page.getByRole("button", { name: "Called off" }).click();
@@ -139,7 +139,7 @@ test("a flight: added once, on the day, new time, vehicle there, marks, called o
   await expect(page.getByRole("button", { name: "It is on again" })).toBeVisible();
   expect((await legs())[0]).toMatchObject({ tripId: null, cancelledForId: id });
   await page.getByRole("button", { name: "It is on again" }).click();
-  await expect(page.getByRole("button", { name: "Landed" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Tap once it has landed" })).toBeVisible();
   expect((await legs())[0].tripId).not.toBeNull();
 
   // 10. Deleted, asked once more; the trip goes by road again. Nothing secret is in the history.

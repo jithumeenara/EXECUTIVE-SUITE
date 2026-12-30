@@ -1,12 +1,12 @@
 import "server-only";
 import { memberRows, membersAmong, notTheMember } from "@/server/member-people";
 import { refuse, done, type ActionResult } from "@/lib/action-result";
-import { actorOf, mayAddLogins, mayAddPeople, type CurrentUser } from "@/lib/current-user";
+import { actorOf, mayAddLogins, mayAddMemberLogin, mayAddPeople, type CurrentUser } from "@/lib/current-user";
 import { prisma } from "@/lib/db";
 import type { Prisma } from "@/generated/prisma/client";
 import { changes } from "@/lib/changes";
 import { FIELD, openField, sealField } from "@/lib/field-crypto";
-import { DESIGNATION_MAX, LICENCE_RE, PHONE_RE, cleanLicence, readValidUntil, cleanDesignation, cleanPersonName, cleanVehicleName, cleanVehicleNumber, dayDate, readUntil, sameText } from "@/lib/people";
+import { DESIGNATION_MAX, LICENCE_RE, phoneProblem, cleanLicence, readValidUntil, cleanDesignation, cleanPersonName, cleanVehicleName, cleanVehicleNumber, dayDate, readUntil, sameText } from "@/lib/people";
 import { may } from "@/lib/roles";
 import { istDateKey, todayKey } from "@/lib/time";
 import { deleteLoginIn, insertLogin, readLogin, switchLoginIn, type LoginInput, type ReadyLogin } from "@/server/accounts";
@@ -72,9 +72,9 @@ export interface PersonInput {
   isMember?: boolean;
 }
 
-type Row = { name: string; role: string; version: number; userId: string | null; active: boolean; ownStaff: boolean; designation: string | null; standIn: boolean; until: string | null; licenceSealed: string | null; licenceUntil: string | null; baseId: string | null; photoKey: string | null; photoType: string | null; photoAt: Date | null; officeLeader: boolean; isMember: boolean | null };
+type Row = { name: string; role: string; version: number; userId: string | null; active: boolean; ownStaff: boolean; designation: string | null; standIn: boolean; until: string | null; licenceSealed: string | null; licenceUntil: string | null; baseId: string | null; photoKey: string | null; photoType: string | null; photoAt: Date | null; officeLeader: boolean; isMember: boolean | null; phoneSealed: string | null };
 const lockPerson = async (tx: Tx, id: string) =>
-  (await tx.$queryRaw<Row[]>`SELECT "name", "role", "version", "userId", "active", "ownStaff", "designation", "standIn", "untilDay"::text AS "until", "licenceSealed", "licenceUntil"::text AS "licenceUntil", "baseId", "photoKey", "photoType", "photoAt", "officeLeader", "isMember" FROM "people" WHERE "id" = ${id}::uuid AND "deletedAt" IS NULL FOR UPDATE`)[0];
+  (await tx.$queryRaw<Row[]>`SELECT "name", "role", "version", "userId", "active", "ownStaff", "designation", "standIn", "untilDay"::text AS "until", "licenceSealed", "licenceUntil"::text AS "licenceUntil", "baseId", "photoKey", "photoType", "photoAt", "officeLeader", "isMember", "phoneSealed" FROM "people" WHERE "id" = ${id}::uuid AND "deletedAt" IS NULL FOR UPDATE`)[0];
 const forGa = (by: CurrentUser) => may(by.role, "accounts");
 
 export async function savePerson(by: CurrentUser, input: PersonInput): Promise<ActionResult> {
@@ -83,7 +83,9 @@ export async function savePerson(by: CurrentUser, input: PersonInput): Promise<A
   if (!name) return refuse("nameMissing", ["name"]);
   if (name.length > 120) return refuse("invalid", ["name"]);
   const phone = typeof input.phone === "string" ? input.phone.trim() : "";
-  if (phone && !PHONE_RE.test(phone)) return refuse("badPhone", ["phone"]);
+  // A number kept from before may stay as it is; a new one is checked (owner, 30 Dec 2026).
+  const badPhone = phone ? phoneProblem(phone) : null;
+  if (badPhone && !input.id) return refuse(badPhone, ["phone"]);
   const designation = cleanDesignation(input.designation) || null;
   if (designation && designation.length > DESIGNATION_MAX) return refuse("invalid", ["designation"]);
   // The licence goes when somebody no longer drives.
@@ -180,6 +182,7 @@ export async function savePerson(by: CurrentUser, input: PersonInput): Promise<A
       const cur = await lockPerson(tx, id);
       if (!cur) return refuse("gone");
       if (String(cur.version) !== String(input.version)) return refuse("stale");
+      if (badPhone && phone !== openField(cur.phoneSealed, FIELD.personPhone)) return refuse(badPhone, ["phone"]);
       // A last day that was not changed may have passed already.
       if (until === "bad" && String(input.until) !== cur.until) return refuse("untilWrong", ["until"]);
       const day = until === "bad" ? cur.until : until;
@@ -267,7 +270,7 @@ async function joinLogin(tx: Tx, by: CurrentUser, id: string, cur: Row, userId: 
  * (owner, 30 Dec 2026). When the member stands in the list of people too, it is that row's login.
  */
 export async function addMemberLogin(by: CurrentUser, input: { username: unknown; password: unknown }): Promise<ActionResult> {
-  if (!forGa(by)) return refuse("notAllowed");
+  if (!mayAddMemberLogin(by)) return refuse("notAllowed");
   const l = await readLogin({ ...input, label: "executive", until: "" });
   if (!l.ok) return l.r;
   try {
@@ -275,7 +278,11 @@ export async function addMemberLogin(by: CurrentUser, input: { username: unknown
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('member'))`;
       const m = await tx.member.findUnique({ where: { id: 1 }, select: { name: true } });
       if (!m) return refuse("memberFirst");
-      const id = (await memberRows(tx)).find((p) => p.active && !p.userId && !p.officeLeader)?.id;
+      const rows = await memberRows(tx);
+      // Somebody who may only add it: not beside a login the member has, and no row that merely has the name.
+      const all = forGa(by);
+      if (!all && rows.some((p) => p.user?.active)) return refuse("memberLoginThere");
+      const id = rows.find((p) => p.active && !p.userId && !p.officeLeader && (all || p.isMember === true))?.id;
       const cur = id ? await lockPerson(tx, id) : null;
       const made = await insertLogin(tx, by, m.name, l.login);
       if ("no" in made) return made.no;
@@ -398,11 +405,33 @@ export interface VehicleInput {
   driver: unknown;
   /** The car that is there by itself every day; one at most. */
   usual?: unknown;
+  /** The offices it belongs to. */
+  offices?: unknown[];
+  /** A new photo, on disk already. */
+  photo?: { photoKey: string; photoType: string };
   version?: unknown;
 }
 
 /** `id`: the new vehicle, to go on to its papers. */
 export async function saveVehicle(by: CurrentUser, input: VehicleInput): Promise<ActionResult & { id?: string }> {
+  // The new photo goes when it is not kept, the old one when it is.
+  let drop: string | null = input.photo?.photoKey ?? null;
+  try {
+    const { old, ...r } = await saveVehicleIn(by, input);
+    if (r.ok) drop = input.photo ? (old ?? null) : null;
+    return r;
+  } finally {
+    if (drop) await removeStoredFile(drop);
+  }
+}
+
+/** The offices ticked that are there; the only office there is counts by itself. */
+async function officesOf(tx: Tx, ticked: unknown[]): Promise<string[]> {
+  const rows = await tx.$queryRaw<{ id: string }[]>`SELECT "id" FROM "member_bases" WHERE "kind" = 'office' AND "endedAt" IS NULL ORDER BY "id" FOR SHARE`;
+  return rows.length === 1 ? [rows[0].id] : rows.map((r) => r.id).filter((x) => ticked.includes(x));
+}
+
+async function saveVehicleIn(by: CurrentUser, input: VehicleInput): Promise<ActionResult & { id?: string; old?: string | null }> {
   const name = cleanVehicleName(input.name);
   if (!name) return refuse("nameMissing", ["name"]);
   if (name.length > 120) return refuse("invalid", ["name"]);
@@ -414,6 +443,8 @@ export async function saveVehicle(by: CurrentUser, input: VehicleInput): Promise
     return await prisma.$transaction(async (tx) => {
       // One usual car: whoever may change which one does it alone.
       await lockCars(tx);
+      const offices = await officesOf(tx, input.offices ?? []);
+      const photo = input.photo ? { ...input.photo, photoAt: new Date() } : {};
       if (driverId) {
         const [d] = await tx.$queryRaw<{ id: string }[]>`SELECT "id" FROM "people" WHERE "id" = ${driverId}::uuid AND "role" = 'driver' AND "active" FOR SHARE`;
         if (!d) return refuse("badDriver", ["driver"]);
@@ -422,32 +453,56 @@ export async function saveVehicle(by: CurrentUser, input: VehicleInput): Promise
         const usual = ticked;
         if (usual) await notUsual(tx, by);
         else await keepUsual(tx, by);
-        const v = await tx.vehicle.create({ data: { name, number: number || null, defaultDriverId: driverId, usual, createdById: by.id, updatedById: by.id }, select: { id: true } });
-        await audit(tx, actorOf(by), "app", { action: "vehicle.create", entityType: "vehicle", entityId: v.id, summary: `Vehicle added: ${name}${number ? ` (${number})` : ""}`, after: { name, number: number || null, defaultDriverId: driverId, usual } });
+        const v = await tx.vehicle.create({ data: { name, number: number || null, defaultDriverId: driverId, usual, ...photo, offices: { create: offices.map((baseId) => ({ baseId })) }, createdById: by.id, updatedById: by.id }, select: { id: true } });
+        await audit(tx, actorOf(by), "app", { action: "vehicle.create", entityType: "vehicle", entityId: v.id, summary: `Vehicle added: ${name}${number ? ` (${number})` : ""}`, after: { name, number: number || null, defaultDriverId: driverId, usual, offices, photo: input.photo ? "given" : null } });
         return { ...done("vehicleAdded"), id: v.id };
       }
-      const [cur] = await tx.$queryRaw<{ name: string; number: string | null; defaultDriverId: string | null; active: boolean; usual: boolean; version: number }[]>`SELECT "name", "number", "defaultDriverId", "active", "usual", "version" FROM "vehicles" WHERE "id" = ${input.id}::uuid FOR UPDATE`;
+      const [cur] = await tx.$queryRaw<{ name: string; number: string | null; defaultDriverId: string | null; active: boolean; usual: boolean; photoKey: string | null; version: number }[]>`SELECT "name", "number", "defaultDriverId", "active", "usual", "photoKey", "version" FROM "vehicles" WHERE "id" = ${input.id}::uuid FOR UPDATE`;
       if (!cur) return refuse("gone");
       if (String(cur.version) !== String(input.version)) return refuse("stale");
       // One that is switched off takes no place.
       const usual = ticked && cur.active;
-      if (cur.name === name && (cur.number ?? "") === number && cur.defaultDriverId === driverId && cur.usual === usual) return done("saved");
+      // One taken off the list meanwhile is not a change of the person.
+      const had = (await tx.vehicleOffice.findMany({ where: { vehicleId: input.id, base: { endedAt: null } }, select: { baseId: true }, orderBy: { baseId: "asc" } })).map((o) => o.baseId);
+      const sameOffices = had.length === offices.length && offices.every((o) => had.includes(o));
+      if (cur.name === name && (cur.number ?? "") === number && cur.defaultDriverId === driverId && cur.usual === usual && sameOffices && !input.photo) return done("saved");
       if (usual && !cur.usual) await notUsual(tx, by);
-      await tx.vehicle.update({ where: { id: input.id }, data: { name, number: number || null, defaultDriverId: driverId, usual, version: { increment: 1 }, updatedById: by.id } });
+      if (!sameOffices) {
+        await tx.vehicleOffice.deleteMany({ where: { vehicleId: input.id, baseId: { notIn: offices } } });
+        await tx.vehicleOffice.createMany({ data: offices.map((baseId) => ({ vehicleId: input.id as string, baseId })), skipDuplicates: true });
+      }
+      await tx.vehicle.update({ where: { id: input.id }, data: { name, number: number || null, defaultDriverId: driverId, usual, ...photo, version: { increment: 1 }, updatedById: by.id } });
       await audit(tx, actorOf(by), "app", {
         action: "vehicle.update",
         entityType: "vehicle",
         entityId: input.id,
-        summary: `Vehicle changed: ${name}`,
-        before: { name: cur.name, number: cur.number, defaultDriverId: cur.defaultDriverId, usual: cur.usual },
-        after: { name, number: number || null, defaultDriverId: driverId, usual },
+        summary: `Vehicle changed: ${name}${input.photo ? ", photo changed" : ""}`,
+        before: { name: cur.name, number: cur.number, defaultDriverId: cur.defaultDriverId, usual: cur.usual, offices: had },
+        after: { name, number: number || null, defaultDriverId: driverId, usual, offices },
       });
-      return done("saved");
+      return { ...done("saved"), old: cur.photoKey };
     });
   } catch (err) {
     if (isUnique(err)) return refuse("vehicleNameTaken", ["name"]);
     throw err;
   }
+}
+
+/** Only the photo of a vehicle goes. */
+export async function dropVehiclePhoto(by: CurrentUser, id: string, version: string): Promise<ActionResult> {
+  let key: string | null = null;
+  const r = await prisma.$transaction(async (tx) => {
+    const [cur] = await tx.$queryRaw<{ name: string; photoKey: string | null; version: number }[]>`SELECT "name", "photoKey", "version" FROM "vehicles" WHERE "id" = ${id}::uuid FOR UPDATE`;
+    if (!cur) return refuse("gone");
+    if (!cur.photoKey) return done("saved");
+    if (String(cur.version) !== version) return refuse("stale");
+    await tx.vehicle.update({ where: { id }, data: { photoKey: null, photoType: null, photoAt: null, version: { increment: 1 }, updatedById: by.id } });
+    await audit(tx, actorOf(by), "app", { action: "vehicle.update", entityType: "vehicle", entityId: id, summary: `Vehicle changed: ${cur.name}, photo removed` });
+    key = cur.photoKey;
+    return done("saved");
+  });
+  if (key) await removeStoredFile(key);
+  return r;
 }
 
 /** The car that was the usual one is not any more. */

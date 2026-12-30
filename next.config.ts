@@ -64,7 +64,7 @@ const nextConfig: NextConfig = {
       { source: "/((?!api/map-frame$).*)", headers: securityHeaders },
       // Uploaded files and photos: nothing in them may run. These headers win over the ones a Route
       // Handler sets, so the stricter rule has to stand here, after the general one.
-      ...["/api/files/:id", "/api/member-photo", "/api/my-photo", "/api/person-photo/:id"].map((source) => ({
+      ...["/api/files/:id", "/api/member-photo", "/api/my-photo", "/api/person-photo/:id", "/api/vehicle-photo/:id"].map((source) => ({
         source,
         headers: [{ key: "Content-Security-Policy", value: "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'none'; sandbox" }],
       })),

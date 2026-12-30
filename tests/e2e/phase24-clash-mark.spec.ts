@@ -92,9 +92,9 @@ test("the sign-in screen: the picture is there without a script, the password ca
   await expect(field).toHaveAttribute("type", "text");
   await page.getByRole("button", { name: "Hide what is typed" }).click();
   await expect(field).toHaveAttribute("type", "password");
-  await page.getByLabel("User name").fill(login("two").username);
+  await page.getByLabel("Mail ID or user name").fill(login("two").username);
   await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page.locator(".form-answer[role=alert]")).toHaveText("Wrong user name or password.");
+  await expect(page.locator(".form-answer[role=alert]")).toHaveText("Wrong mail ID or password.");
   for (const [w, h] of [[360, 560], [360, 800], [820, 1180], [1280, 800]]) {
     await page.setViewportSize({ width: w, height: h });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${w}`).toBe(true);

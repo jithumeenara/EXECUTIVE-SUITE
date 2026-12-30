@@ -33,6 +33,10 @@ test.beforeAll(async () => {
   post = String((await row(`SELECT "post" FROM "member" WHERE "id" = 1`))[0].post);
   await row(`UPDATE "member" SET "post" = 'LS' WHERE "id" = 1`);
 });
+// Days other files left behind here (test database only) would be one more clash.
+test.beforeAll(async () => {
+  await row(`DELETE FROM "programmes" WHERE "startsAt" >= '2027-06-01' AND "startsAt" < '2027-07-01' AND ("title" LIKE 'E2E %' OR "title" LIKE 'Crew %')`);
+});
 test.afterAll(async () => {
   await row(`UPDATE "member" SET "post" = $1 WHERE "id" = 1`, [post]);
   await clean();

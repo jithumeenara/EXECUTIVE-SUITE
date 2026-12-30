@@ -131,20 +131,20 @@ test("one form: staff, a guest until a day, a temporary login; it ends by itself
   const ga = await signedInPage(browser, "ga");
   const clean = noConsoleErrors(ga);
   const name = `Guest ${tag}`;
-  const username = `e2e_g${tag}`;
+  const username = `e2e_g${tag}@example.com`;
   const password = `pw-${tag}-Zq7!xx`;
 
   await ga.goto("/settings");
   await ga.getByRole("link", { name: /People and vehicles/ }).filter({ visible: true }).click();
   await ga.getByRole("link", { name: "Add a person" }).filter({ visible: true }).click();
   await ga.getByLabel("Name", { exact: true }).fill(name);
-  await ga.getByLabel("Whose staff").selectOption({ label: "Executive's staff" });
+  await ga.getByLabel("Whose staff").selectOption({ value: "1" });
   await ga.getByLabel("Designation").fill("Private Secretary");
   await ga.getByLabel("Drives a vehicle").check();
   await ga.getByLabel(/^Only for a few days/).check();
   await ga.getByLabel("Until which day").fill(ist(-1));
   await ga.getByLabel("Needs a login").check();
-  await ga.getByLabel("User name", { exact: true }).fill(username);
+  await ga.getByLabel("Mail ID", { exact: true }).fill(username);
   await ga.getByLabel("Password", { exact: true }).fill(password);
   await ga.getByRole("button", { name: "Add a person" }).click();
   await expect(ga.locator(".form-answer[role=alert]")).toHaveText("Choose a day from today, at most two years ahead.");
@@ -152,7 +152,7 @@ test("one form: staff, a guest until a day, a temporary login; it ends by itself
   await ga.getByRole("button", { name: "Add a person" }).dblclick();
   await ga.waitForURL(/\/settings\/people$/);
   const row = ga.getByRole("link", { name: new RegExp(name) });
-  await expect(row).toContainText("Private Secretary · Driver · Executive's staff · Guest until");
+  await expect(row).toContainText(/Private Secretary · Driver · (MP|MLA)'s staff · Guest until/);
   await expect(row).toContainText("Login");
   const p = (await one<{ id: string; userId: string }>(`SELECT "id", "userId" FROM "people" WHERE "name" = $1`, [name]))!;
   expect((await one(`SELECT "untilDay"::text AS d, "role" FROM "user" WHERE "id" = $1`, [p.userId]))!).toEqual({ d: ist(3), role: "office" });
@@ -197,10 +197,12 @@ test("one form: staff, a guest until a day, a temporary login; it ends by itself
   // The temporary login: a session of it ends with its last day at once, and the worker switches it off.
   const guest = await (await browser.newContext()).newPage();
   await guest.goto("/login");
-  await guest.getByLabel("User name", { exact: true }).fill(username);
+  await guest.getByLabel("Mail ID or user name").fill(username);
   await guest.getByLabel("Password").fill(password);
   await guest.getByRole("button", { name: "Sign in" }).click();
-  await guest.waitForURL((u) => !u.pathname.startsWith("/login"));
+  // A new login is asked for its own password first; wait until that page stands.
+  await guest.waitForURL(/\/welcome/);
+  await guest.waitForLoadState("networkidle");
   await query(`UPDATE "user" SET "untilDay" = $2::date WHERE "id" = $1`, [p.userId, ist(-1)]);
   await query(`UPDATE "people" SET "untilDay" = $2::date WHERE "id" = $1::uuid`, [p.id, ist(-1)]);
   await guest.goto("/settings");
@@ -219,10 +221,10 @@ test("one form: staff, a guest until a day, a temporary login; it ends by itself
   await expect(ga.getByLabel("Name", { exact: true })).toHaveCount(0);
   expect(await (await ga.request.get(`/settings/people/${p.id}`)).text()).not.toContain(name);
   await guest.goto("/login");
-  await guest.getByLabel("User name", { exact: true }).fill(username);
+  await guest.getByLabel("Mail ID or user name").fill(username);
   await guest.getByLabel("Password").fill(password);
   await guest.getByRole("button", { name: "Sign in" }).click();
-  await expect(guest.locator(".form-answer[role=alert]")).toHaveText("Wrong user name or password.");
+  await expect(guest.locator(".form-answer[role=alert]")).toHaveText("Wrong mail ID or password.");
   clean();
 });
 
@@ -233,11 +235,13 @@ test("a login for somebody in the list, its last day, and deleting only the logi
   await query(`UPDATE "people" SET "standIn" = true, "untilDay" = $2::date WHERE "id" = $1::uuid`, [id, ist(9)]);
   await ga.goto(`/settings/people/${id}`);
   await ga.locator("summary", { hasText: "Add a login" }).click();
-  await ga.getByLabel("User name", { exact: true }).fill(login("one").username);
+  const username1 = `E2E_taken${tag}@Example.com`;
+  await query(`INSERT INTO "user" ("id","name","email","username","displayUsername","role","active","updatedAt") VALUES (gen_random_uuid()::text, 'E2E taken', $1, $1, $1, 'office', false, now())`, [username1.toLowerCase()]);
+  await ga.getByLabel("Mail ID", { exact: true }).fill(username1);
   await ga.getByLabel("Password", { exact: true }).fill(`pw-${tag}-Later!7`);
   await ga.getByRole("button", { name: "Add login" }).click();
-  await expect(ga.locator(".form-answer[role=alert]")).toHaveText("This user name is already used.");
-  await ga.getByLabel("User name", { exact: true }).fill(`e2e_l${tag}`);
+  await expect(ga.locator(".form-answer[role=alert]")).toHaveText("This mail ID is already used.");
+  await ga.getByLabel("Mail ID", { exact: true }).fill(`e2e_l${tag}@example.com`);
   await ga.getByRole("button", { name: "Add login" }).dblclick();
   await expect(ga.getByRole("heading", { name: "Alerts as" })).toBeVisible();
   const u = String((await one(`SELECT "userId" FROM "people" WHERE "id" = $1::uuid`, [id]))!.userId);

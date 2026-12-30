@@ -69,6 +69,12 @@ model User {
   /// May add new people / logins: ticked by the Global Admin only (src/lib/current-user.ts).
   addsPeople       Boolean   @default(false)
   addsLogins       Boolean   @default(false)
+  /// May add the login of the MP or MLA, while there is none.
+  addsMember       Boolean   @default(false)
+  /// The password is one somebody else gave: asked at the next sign-in, and said on the dashboard until changed.
+  passwordGiven    Boolean   @default(false)
+  /// The questions after signing in (own password, two-step) are not answered yet (/welcome).
+  asksFirst        Boolean   @default(false)
   /// Quiet hours, minutes from midnight in IST; both or none. "Left yet?" is not held back.
   quietFrom        Int?
   quietUntil       Int?
@@ -76,7 +82,7 @@ model User {
   photoKey         String?
   photoType        String?
   photoAt          DateTime?
-  /// Two-step sign-in is on (the Global Admin; Settings → Security).
+  /// Two-step sign-in is on (every login; Settings → Security).
   twoFactorEnabled Boolean   @default(false)
 
   twoFactor         TwoFactor?
@@ -260,6 +266,7 @@ model MemberBase {
   startOf     Member[]
   nights      NightStay[]
   staff       Person[]    @relation("WorksAt")
+  vehicles    VehicleOffice[]
 
   @@index([inChargeId])
   @@map("member_bases")
@@ -575,6 +582,9 @@ model Vehicle {
   active          Boolean        @default(true)
   /// There by itself every day (one at most: vehicles_one_usual). None marked and one in use: that one.
   usual           Boolean        @default(false)
+  photoKey        String?
+  photoType       String?
+  photoAt         DateTime?
   version         Int            @default(1)
   createdById     String?
   updatedById     String?
@@ -583,8 +593,21 @@ model Vehicle {
   trips           Trip[]
   papers          VehiclePaper[]
   carChoices      CarChoice[]
+  offices         VehicleOffice[]
 
   @@map("vehicles")
+}
+
+/// The offices a vehicle belongs to: one or more.
+model VehicleOffice {
+  vehicleId String     @db.Uuid
+  vehicle   Vehicle    @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+  baseId    String     @db.Uuid
+  base      MemberBase @relation(fields: [baseId], references: [id], onDelete: Cascade)
+
+  @@id([vehicleId, baseId])
+  @@index([baseId])
+  @@map("vehicle_offices")
 }
 
 /// Insurance, pollution, fitness, tax or another paper of a vehicle (src/lib/vehicle-papers.ts).
@@ -758,6 +781,9 @@ model TripLeg {
   rideArranger            String?    @db.VarChar(120)
   rideArrangerPhoneSealed String?
   rideVehicle             String?    @db.VarChar(80)
+  /// The photo of that vehicle, taken over from the link (GET /api/vehicle-photo/[id]).
+  ridePhotoKey            String?
+  ridePhotoType           String?
   /// Where it waits, such as "Exit 2".
   rideWait                String?    @db.VarChar(160)
   /// It stays with them the whole time, not only to the place.
@@ -803,6 +829,9 @@ model RideLink {
   usedAt       DateTime?
   /// What was sent in, sealed with FIELD.rideAnswer; gone once the office has decided.
   answerSealed String?
+  /// A photo of the vehicle that came with it; on yes it goes to the flight or train.
+  photoKey     String?
+  photoType    String?
   decidedAt    DateTime?
 
   @@index([legId])

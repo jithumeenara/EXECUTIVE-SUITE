@@ -1,7 +1,7 @@
 // A flight or train on the day (owner, 26 Dec 2026): the road to the station before it and from the other
 // one after it, what is still missing about the vehicle there, and what may be marked. Pure.
 import { stationOf } from "./stations";
-import type { Point } from "./travel-estimate";
+import { haversineKm, type Point } from "./travel-estimate";
 
 const MIN = 60_000;
 export const RAIL_AIR = ["flight", "train"] as const;
@@ -60,38 +60,58 @@ export function rideState(r: { state: string; driver: string | null; by: string 
 
 export type LegStep = "boarded" | "landed";
 interface LegMarks {
+  mode: string;
   departsAt: Date;
   arrivesAt: Date;
   boardedAt: Date | null;
   landedAt: Date | null;
   cancelledAt: Date | null;
 }
-/** "Got on" counts from so long before it leaves; "landed" from a little before the time. */
-const BOARD_FROM_MIN = 180;
-const LAND_EARLY_MIN = 45;
+/** "Got on" counts from so long before it leaves (owner, 30 Dec 2026: not hours before). */
+const boardFrom = (l: LegMarks) => l.departsAt.getTime() - (l.mode === "flight" ? 60 : 45) * MIN;
+/** "Landed" counts from a little before the time, and never before it has left. */
+const landFrom = (l: LegMarks) => {
+  const [early, least] = l.mode === "flight" ? [45, 20] : [15, 5];
+  return Math.min(Math.max(l.arrivesAt.getTime() - early * MIN, l.departsAt.getTime() + least * MIN), l.arrivesAt.getTime());
+};
 export const LEG_MARK_HOURS = 24;
 
 /** The one thing to mark now, or null. */
 export function legStep(l: LegMarks, now: Date): LegStep | null {
   if (l.cancelledAt || l.landedAt || now.getTime() > l.arrivesAt.getTime() + LEG_MARK_HOURS * 60 * MIN) return null;
-  if (now.getTime() >= l.arrivesAt.getTime() - LAND_EARLY_MIN * MIN) return "landed";
-  return !l.boardedAt && now.getTime() >= l.departsAt.getTime() - BOARD_FROM_MIN * MIN ? "boarded" : null;
+  if (now.getTime() >= landFrom(l)) return "landed";
+  return !l.boardedAt && now.getTime() >= boardFrom(l) ? "boarded" : null;
 }
 /** May this step be marked now? The same rule for the page, Telegram and a repeated tap. */
 export function mayMarkLeg(step: LegStep, l: LegMarks, now: Date): { ok: true } | { ok: false; say: "legGone" | "legTooEarly" | "tripMarkedAlready" | "tripTooLate" } {
   if (l.cancelledAt) return { ok: false, say: "legGone" };
   if (l.landedAt || (step === "boarded" && l.boardedAt)) return { ok: false, say: "tripMarkedAlready" };
   if (now.getTime() > l.arrivesAt.getTime() + LEG_MARK_HOURS * 60 * MIN) return { ok: false, say: "tripTooLate" };
-  const from = step === "boarded" ? l.departsAt.getTime() - BOARD_FROM_MIN * MIN : l.arrivesAt.getTime() - LAND_EARLY_MIN * MIN;
+  const from = step === "boarded" ? boardFrom(l) : landFrom(l);
   return now.getTime() < from ? { ok: false, say: "legTooEarly" } : { ok: true };
 }
 
-/** What is said of it on the day: never "landed" only because the clock says so. */
-export function legNow(l: LegMarks, now: Date): "ahead" | "flying" | "due" | "landed" | "off" {
+/** What is said of it on the day: never "landed" or "on the way" only because the clock says so. */
+export type LegState = "ahead" | "on" | "unsaid" | "flying" | "due" | "landed" | "off";
+export function legNow(l: LegMarks, now: Date): LegState {
   if (l.cancelledAt) return "off";
   if (l.landedAt) return "landed";
-  if (now < l.departsAt) return "ahead";
-  return now < l.arrivesAt ? "flying" : "due";
+  if (now < l.departsAt) return l.boardedAt ? "on" : "ahead";
+  return now >= l.arrivesAt ? "due" : l.boardedAt ? "flying" : "unsaid";
+}
+
+/** So long between two of them at the most, for the second to be a change on the way. */
+const CHANGE_HOURS = 6;
+/**
+ * Is `next` a change on the way of `l`? Only when it leaves soon from where `l` arrived, with no programme between:
+ * the flight home in the evening is a journey of its own, with its own road to the airport and its own messages.
+ */
+export function goesOnWith(l: LegEnds & { arrivesAt: Date }, next: LegEnds & { departsAt: Date }, programmes: readonly { startsAt: Date; endsAt: Date }[]): boolean {
+  const wait = next.departsAt.getTime() - l.arrivesAt.getTime();
+  if (wait < 0 || wait > CHANGE_HOURS * 60 * MIN) return false;
+  const [a, b] = [legTo(l), legFrom(next)];
+  const same = a && b ? haversineKm(a, b) <= 5 : l.toText.trim().toLowerCase() === next.fromText.trim().toLowerCase();
+  return same && !programmes.some((p) => p.startsAt < next.departsAt && p.endsAt > l.arrivesAt);
 }
 
 /** A new time given once: the end moves with the start unless it was given too. Null when it cannot be right. */
