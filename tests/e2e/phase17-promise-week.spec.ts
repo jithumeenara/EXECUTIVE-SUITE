@@ -240,7 +240,7 @@ test("a finger moves between the tabs: programme, settings, profile, day; not fr
   await expect(tab).toHaveText(tabs[0]);
 
   await open("/settings?tab=office");
-  await expect(page.locator(".chips:visible [aria-current]")).toHaveText("Member");
+  await expect(page.locator(".chips:visible [aria-current]")).toHaveText("Executive");
   await drag(-160);
   await page.waitForURL(/tab=funds/, { timeout: 20_000 });
   await expect(page.locator(".chips:visible [aria-current]")).toHaveText("Funds");

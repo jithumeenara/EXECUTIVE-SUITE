@@ -1,4 +1,5 @@
 import "server-only";
+import { sameText } from "@/lib/people";
 import type { Prisma } from "@/generated/prisma/client";
 import { coordsFromPlainText, keptLink, namedSpot, parseMapsLink, placeNameFromMapsText } from "@/lib/maps-link";
 import { allowLookup, coordinatesFromMapsLink } from "@/server/maps-link";
@@ -98,7 +99,7 @@ export async function placeRow(tx: Tx, found: Found | null, userId: string | nul
     if (found.link && p.link === null) await tx.place.update({ where: { id: p.id }, data: { link: found.link, updatedById: userId } });
     return p.id;
   };
-  const sameName = typed ? { name: { equals: found.name, mode: "insensitive" as const } } : {};
+  const sameName = typed ? { name: sameText(found.name) } : {};
   if (found.googlePlaceId) {
     const same = await tx.place.findFirst({ where: { googlePlaceId: found.googlePlaceId, ...sameName, ...sameLink, ...open }, select: { id: true, link: true }, orderBy: { link: { sort: "asc", nulls: "last" } } });
     if (same) return take(same);
@@ -112,7 +113,7 @@ export async function placeRow(tx: Tx, found: Found | null, userId: string | nul
     if (near) return take(near);
   } else if (found.link) {
     // A link without a known position: only the same link under the same name is the same place.
-    const same = await tx.place.findFirst({ where: { link: found.link, name: { equals: found.name, mode: "insensitive" }, ...open }, select: { id: true } });
+    const same = await tx.place.findFirst({ where: { link: found.link, name: sameText(found.name), ...open }, select: { id: true } });
     if (same) return same.id;
   } else {
     const rows = await tx.$queryRaw<{ id: string }[]>`SELECT "id" FROM "places" WHERE lower("name") = lower(${found.name})

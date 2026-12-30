@@ -6,6 +6,7 @@ import { BackLink, Empty, PageBody, PageHeader, SectionTitle } from "@/component
 import { getDictionary } from "@/i18n/server";
 import { prisma } from "@/lib/db";
 import type { CurrentUser } from "@/lib/authz";
+import { mayAddPeople } from "@/lib/current-user";
 import { photoUrl } from "@/lib/people";
 import { getMember, memberPhotoUrl } from "@/server/member";
 import { personNote } from "@/lib/person-note";
@@ -28,7 +29,7 @@ export default signedIn(async function PeoplePage({ user }: { user: CurrentUser 
   const [people, vehicles, logins] = await Promise.all([
     prisma.person.findMany({ where: { deletedAt: null }, orderBy: [{ active: "desc" }, { name: "asc" }], select: { id: true, name: true, role: true, active: true, ownStaff: true, designation: true, standIn: true, untilDay: true, licenceUntil: true, inChargeOf: { where: { endedAt: null }, orderBy: { createdAt: "asc" }, select: { kind: true, label: true } }, base: { select: { kind: true, label: true } }, officeLeader: true, userId: true, photoKey: true, photoAt: true, user: { select: { photoKey: true, photoAt: true, alertLabel: true } } } }),
     prisma.vehicle.findMany({ orderBy: [{ active: "desc" }, { name: "asc" }], select: { id: true, name: true, number: true, active: true, papers: { where: { validUntil: { not: null } }, select: { validUntil: true } }, defaultDriver: { select: { name: true } } } }),
-    ga ? prisma.user.findMany({ where: { deletedAt: null, person: null }, orderBy: [{ active: "desc" }, { name: "asc" }], select: { id: true, name: true, username: true, role: true, active: true } }) : [],
+    ga ? prisma.user.findMany({ where: { deletedAt: null, person: null }, orderBy: [{ active: "desc" }, { name: "asc" }], select: { id: true, name: true, username: true, role: true, active: true, alertLabel: true } }) : [],
   ]);
   const baseName = (b: { kind: string; label: string }) => b.label || t.stay.kinds[b.kind === "home" ? "home" : "office"];
   return (
@@ -59,9 +60,11 @@ export default signedIn(async function PeoplePage({ user }: { user: CurrentUser 
             ))}
           </ListBox>
         )}
-        <Link href="/settings/people/new?kind=person" className="btn-big btn-sec people-add">
-          <Icon name="add" /> {w.addPerson}
-        </Link>
+        {mayAddPeople(user) ? (
+          <Link href="/settings/people/new?kind=person" className="btn-big btn-sec people-add">
+            <Icon name="add" /> {w.addPerson}
+          </Link>
+        ) : null}
 
         {logins.length ? (
           <>
@@ -70,7 +73,7 @@ export default signedIn(async function PeoplePage({ user }: { user: CurrentUser 
               {logins.map((p) => (
                 <ListRow
                   key={p.id}
-                  href={p.id === user.id ? "/settings/password" : `/settings/logins/${p.id}`} icon="key" tone="yellow"
+                  href={p.id === user.id ? "/settings/password" : p.alertLabel === "executive" ? "/settings/member" : `/settings/logins/${p.id}`} icon="key" tone="yellow"
                   title={
                     <>
                       {p.name}

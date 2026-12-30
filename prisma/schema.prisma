@@ -66,6 +66,9 @@ model User {
   /// Which alerts this login gets: "executive", "pa" or "none". A label for delivery only, never a
   /// right (user_alert_label_check; at most one "executive").
   alertLabel       String    @default("pa")
+  /// May add new people / logins: ticked by the Global Admin only (src/lib/current-user.ts).
+  addsPeople       Boolean   @default(false)
+  addsLogins       Boolean   @default(false)
   /// Quiet hours, minutes from midnight in IST; both or none. "Left yet?" is not held back.
   quietFrom        Int?
   quietUntil       Int?

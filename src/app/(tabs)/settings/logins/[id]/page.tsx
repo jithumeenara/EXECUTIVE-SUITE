@@ -12,9 +12,10 @@ import "@/app/system.css";
 // the two lists became one. Somebody in the list has all of this on their own page.
 export default signedIn(async function LoginPage({ params, user }: PageProps<"/settings/logins/[id]"> & { user: { id: string } }) {
   const { id } = await params;
-  const p = await prisma.user.findUnique({ where: { id }, select: { id: true, name: true, username: true, role: true, active: true, alertLabel: true, untilDay: true, deletedAt: true, person: { select: { id: true } } } });
+  const p = await prisma.user.findUnique({ where: { id }, select: { id: true, name: true, username: true, role: true, active: true, alertLabel: true, untilDay: true, addsPeople: true, addsLogins: true, deletedAt: true, person: { select: { id: true } } } });
   // The Global Admin's own login is changed under Settings → Change password.
   if (!p || p.deletedAt || p.role === "superadmin" || p.id === user.id) notFound();
+  if (p.alertLabel === "executive") redirect("/settings/member");
   if (p.person) redirect(`/settings/people/${p.person.id}`);
   const t = await getDictionary();
   const w = t.logins;

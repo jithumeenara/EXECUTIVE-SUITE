@@ -7,6 +7,7 @@ import { dmy } from "@/i18n/format";
 import { actorOf, authorize } from "@/lib/authz";
 import { prisma } from "@/lib/db";
 import { isUuid } from "@/lib/ids";
+import { may } from "@/lib/roles";
 import { BASE_LABEL_MAX, isBaseKind, isStayKind, nightsOf, type StayKind } from "@/lib/stay-rules";
 import { addDaysKey, todayKey } from "@/lib/time";
 import { audit } from "@/server/audit";
@@ -37,9 +38,11 @@ export async function submitBase(_: ActionState, form: FormData): Promise<Action
     // A place that was not changed is kept without a new look-up.
     const p = id && typed === text(form, "placeWas") ? ({ ok: true, found: null } as const) : await readPlace(typed, user.id);
     if (!p.ok) return refuse(p.say, ["place"]);
-    const inCharge = text(form, "inCharge", 40);
+    // Only the Global Admin chooses who is in charge; saveBase checks the role again.
+    const asked = may(user.role, "accounts") && form.has("inCharge");
+    const inCharge = asked ? text(form, "inCharge", 40) : "";
     if (inCharge && !isUuid(inCharge)) return refuse("invalid");
-    return saveBase(user, { id: id || null, version: text(form, "version", 40), kind, label, found: p.found, usual: text(form, "usual", 1) === "1", inChargeId: inCharge || null });
+    return saveBase(user, { id: id || null, version: text(form, "version", 40), kind, label, found: p.found, usual: text(form, "usual", 1) === "1", inChargeId: asked ? inCharge || null : undefined });
   });
   if (!r.ok) return r;
   revalidatePath("/", "layout");

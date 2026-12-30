@@ -1,12 +1,12 @@
 import "server-only";
-import { membersAmong, notTheMember } from "@/server/member-people";
+import { memberRows, membersAmong, notTheMember } from "@/server/member-people";
 import { refuse, done, type ActionResult } from "@/lib/action-result";
-import { actorOf, type CurrentUser } from "@/lib/current-user";
+import { actorOf, mayAddLogins, mayAddPeople, type CurrentUser } from "@/lib/current-user";
 import { prisma } from "@/lib/db";
 import type { Prisma } from "@/generated/prisma/client";
 import { changes } from "@/lib/changes";
 import { FIELD, openField, sealField } from "@/lib/field-crypto";
-import { DESIGNATION_MAX, LICENCE_RE, PHONE_RE, cleanLicence, readValidUntil, cleanDesignation, cleanPersonName, cleanVehicleName, cleanVehicleNumber, dayDate, readUntil } from "@/lib/people";
+import { DESIGNATION_MAX, LICENCE_RE, PHONE_RE, cleanLicence, readValidUntil, cleanDesignation, cleanPersonName, cleanVehicleName, cleanVehicleNumber, dayDate, readUntil, sameText } from "@/lib/people";
 import { may } from "@/lib/roles";
 import { istDateKey, todayKey } from "@/lib/time";
 import { deleteLoginIn, insertLogin, readLogin, switchLoginIn, type LoginInput, type ReadyLogin } from "@/server/accounts";
@@ -20,8 +20,9 @@ import { dropLink } from "@/server/telegram/links";
 type Tx = Prisma.TransactionClient;
 
 // One list of people, with or without a login, and the vehicles (DECISIONS 36, 37). Every office
-// login adds and changes people; everything about a login (making one, and the name, last day,
-// switching off or deleting of somebody who has one) is the Global Admin's. A deleted person leaves
+// login changes people; who may add one, and who may make a login, is ticked on each login by the Global
+// Admin (DECISIONS 117). Everything else about a login (the name, last day, switching off or deleting of
+// somebody who has one) and who is in charge of an office is the Global Admin's. A deleted person leaves
 // the lists and the trips still to come; the name stays on old trips and in the history. A phone is
 // sealed and never goes into the history ("phone changed" only).
 
@@ -54,7 +55,8 @@ export interface PersonInput {
   licenceUntil?: unknown;
   /** The home or office where they work, and whether they answer the phone there. */
   base?: unknown;
-  /** The homes and offices they are in charge of, and the ones the form showed; undefined = not asked. */
+  /** The homes and offices they are in charge of, and the ones the form showed; undefined = not asked.
+   *  Counts from the Global Admin only. */
   inCharge?: string[];
   inChargeWas?: string[];
   version?: unknown;
@@ -66,7 +68,7 @@ export interface PersonInput {
   leader?: boolean;
   /** "Yes, replace": the id of the leader the form showed. */
   leaderReplace?: string;
-  /** "This is the member themself"; undefined = not asked. */
+  /** "This is the member themself"; undefined = not asked. Anybody may take it away; only the Global Admin sets it. */
   isMember?: boolean;
 }
 
@@ -76,12 +78,13 @@ const lockPerson = async (tx: Tx, id: string) =>
 const forGa = (by: CurrentUser) => may(by.role, "accounts");
 
 export async function savePerson(by: CurrentUser, input: PersonInput): Promise<ActionResult> {
+  if (!input.id && !mayAddPeople(by)) return refuse("notAllowed");
   const name = cleanPersonName(input.name);
   if (!name) return refuse("nameMissing", ["name"]);
   if (name.length > 120) return refuse("invalid", ["name"]);
   const phone = typeof input.phone === "string" ? input.phone.trim() : "";
   if (phone && !PHONE_RE.test(phone)) return refuse("badPhone", ["phone"]);
-  const designation = input.ownStaff ? cleanDesignation(input.designation) || null : null;
+  const designation = cleanDesignation(input.designation) || null;
   if (designation && designation.length > DESIGNATION_MAX) return refuse("invalid", ["designation"]);
   // The licence goes when somebody no longer drives.
   const licence = input.drives ? cleanLicence(input.licence) : "";
@@ -96,11 +99,13 @@ export async function savePerson(by: CurrentUser, input: PersonInput): Promise<A
   if (!id) {
     if (until === "bad") return refuse("untilWrong", ["until"]);
     if (input.login) {
-      if (!forGa(by)) return refuse("notAllowed");
-      const l = await readLogin(input.login);
+      if (!mayAddLogins(by)) return refuse("notAllowed");
+      // The member's own login is added on their page (addMemberLogin).
+      if (input.login.label === "executive") return refuse("invalid", ["label"]);
+      // One last day for both: the login ends with the person.
+      const l = await readLogin({ ...input.login, until });
       if (!l.ok) return l.r;
-      // Somebody who stands in until a day: the login ends with them.
-      login = { ...l.login, until: l.login.until ?? until };
+      login = l.login;
     }
   }
   let photo: { photoKey: string; photoType: string; photoAt: Date } | null = null;
@@ -116,8 +121,9 @@ export async function savePerson(by: CurrentUser, input: PersonInput): Promise<A
     const r = await prisma.$transaction(async (tx) => {
       // Held until the end, and taken before any person: none is taken off the list meanwhile, and
       // one person at a time is put in charge.
-      const wanted = [...new Set(input.inCharge ?? [])];
-      const held = [...new Set([...(baseId ? [baseId] : []), ...wanted, ...(input.inChargeWas ?? [])])];
+      const charged = forGa(by) ? input.inCharge : undefined;
+      const wanted = [...new Set(charged ?? [])];
+      const held = [...new Set([...(baseId ? [baseId] : []), ...wanted, ...((charged && input.inChargeWas) ?? [])])];
       const rows = held.length ? await tx.$queryRaw<{ id: string; endedAt: Date | null; inChargeId: string | null }[]>`SELECT "id", "endedAt", "inChargeId" FROM "member_bases" WHERE "id" = ANY(${held}::uuid[]) ORDER BY "id" FOR UPDATE` : [];
       const live = (x: string) => rows.some((b) => b.id === x && !b.endedAt);
       if (baseId && !live(baseId)) return refuse("baseGone", ["base"]);
@@ -142,11 +148,14 @@ export async function savePerson(by: CurrentUser, input: PersonInput): Promise<A
         }
       };
       if (!id) {
-        if (wantLeader && (input.isMember || login?.label === "executive")) return refuse("leaderMember", ["leader"]);
+        const isMember = forGa(by) && !!input.isMember;
+        if (wantLeader && isMember) return refuse("leaderMember", ["leader"]);
         if (holder && input.leaderReplace !== holder.id) return refuse("leaderReplace", ["leader"]);
         let userId: string | null = null;
         if (login) {
-          if (await tx.person.findFirst({ where: { name: { equals: name, mode: "insensitive" }, deletedAt: null }, select: { id: true } })) return refuse("personNameTaken", ["name"]);
+          // The member has their login on their own page.
+          if (isMember || (await tx.member.count({ where: { name: sameText(name) } }))) return refuse("memberLoginThere", ["name"]);
+          if (await tx.person.findFirst({ where: { name: sameText(name), deletedAt: null }, select: { id: true } })) return refuse("personNameTaken", ["name"]);
           const made = await insertLogin(tx, by, name, login);
           if ("no" in made) return made.no;
           userId = made.id;
@@ -155,7 +164,7 @@ export async function savePerson(by: CurrentUser, input: PersonInput): Promise<A
         const role = input.drives ? "driver" : "staff";
         if (wantLeader) await stepDown();
         const p = await tx.person.create({
-          data: { name, role, phoneSealed: sealField(phone, FIELD.personPhone), ownStaff: input.ownStaff, designation, standIn: input.standIn, untilDay: until && until !== "bad" ? dayDate(until) : null, licenceSealed: sealField(licence, FIELD.licence), licenceUntil: licenceDay, baseId, userId, ...(userId ? {} : photo), officeLeader: !!wantLeader, ...(input.isMember ? { isMember: true } : {}), createdById: by.id, updatedById: by.id },
+          data: { name, role, phoneSealed: sealField(phone, FIELD.personPhone), ownStaff: input.ownStaff, designation, standIn: input.standIn, untilDay: until && until !== "bad" ? dayDate(until) : null, licenceSealed: sealField(licence, FIELD.licence), licenceUntil: licenceDay, baseId, userId, ...(userId ? {} : photo), officeLeader: !!wantLeader, ...(isMember ? { isMember: true } : {}), createdById: by.id, updatedById: by.id },
           select: { id: true },
         });
         await audit(tx, actorOf(by), "app", {
@@ -165,7 +174,7 @@ export async function savePerson(by: CurrentUser, input: PersonInput): Promise<A
           summary: `Person added: ${name}${input.drives ? " (driver)" : ""}${input.standIn ? ", stands in" : ""}${phone ? ", phone added" : ""}${licence ? ", licence added" : ""}${photo ? ", photo added" : ""}${userId ? ", with a login" : ""}${wantLeader ? ", the office leader" : ""}`,
           after: { name, role, ownStaff: input.ownStaff, designation, standIn: input.standIn, until, licenceUntil, baseId },
         });
-        await charge(p.id);
+        if (charged) await charge(p.id);
         return done("personAdded");
       }
       const cur = await lockPerson(tx, id);
@@ -181,7 +190,8 @@ export async function savePerson(by: CurrentUser, input: PersonInput): Promise<A
       // Somebody switched off is nobody's leader.
       const officeLeader = wantLeader === undefined ? cur.officeLeader : wantLeader && cur.active;
       // Not ticked and never said: it stays unsaid, unless the name alone made them the member.
-      const isMember = input.isMember === undefined || (!input.isMember && cur.isMember === null && !(await membersAmong(tx, [id])).has(id)) ? cur.isMember : input.isMember;
+      const already = input.isMember !== undefined && (await membersAmong(tx, [id])).has(id);
+      const isMember = input.isMember === undefined || (input.isMember ? !already && !forGa(by) : cur.isMember === null && !already) ? cur.isMember : input.isMember;
       const memberLogin = !!userId && (await tx.user.count({ where: { id: userId, alertLabel: "executive" } })) > 0;
       if (officeLeader && (isMember === true || memberLogin)) return refuse("leaderMember", ["leader"]);
       if (officeLeader && holder && input.leaderReplace !== holder.id) return refuse("leaderReplace", ["leader"]);
@@ -191,8 +201,8 @@ export async function savePerson(by: CurrentUser, input: PersonInput): Promise<A
       const licenceChanged = licence !== (openField(cur.licenceSealed, FIELD.licence) ?? "");
       // The ticks are of the list the form showed: another list meanwhile is not overwritten.
       const had = rows.filter((b) => b.inChargeId === id && !b.endedAt).map((b) => b.id);
-      if (input.inCharge && (had.some((x) => !input.inChargeWas?.includes(x)) || input.inChargeWas?.some((x) => !had.includes(x)))) return refuse("stale");
-      if (input.inCharge && cur.active) await charge(id);
+      if (charged && (had.some((x) => !input.inChargeWas?.includes(x)) || input.inChargeWas?.some((x) => !had.includes(x)))) return refuse("stale");
+      if (charged && cur.active) await charge(id);
       if (diff.changed.length === 0 && !phoneChanged && !licenceChanged && !photo) return done("saved");
       if (officeLeader && !cur.officeLeader) await stepDown();
       await tx.person.update({ where: { id }, data: { officeLeader, isMember, name, role, ownStaff: input.ownStaff, designation, standIn: input.standIn, untilDay: day ? dayDate(day) : null, licenceUntil: licenceDay, baseId, ...(licenceChanged ? { licenceSealed: sealField(licence, FIELD.licence) } : {}), ...(phoneChanged ? { phoneSealed: sealField(phone, FIELD.personPhone) } : {}), ...(userId ? {} : photo), version: { increment: 1 }, updatedById: by.id } });
@@ -201,8 +211,8 @@ export async function savePerson(by: CurrentUser, input: PersonInput): Promise<A
         if (userId) await tx.user.update({ where: { id: userId }, data: photo });
       }
       if (userId && cur.name !== name) await tx.user.update({ where: { id: userId }, data: { name } });
-      // The login ended on the same day: it goes along.
-      if (userId && cur.until !== day) await tx.user.updateMany({ where: { id: userId, untilDay: cur.until ? dayDate(cur.until) : null }, data: { untilDay: day ? dayDate(day) : null } });
+      // One last day for both: the login goes along.
+      if (userId && cur.until !== day) await tx.user.update({ where: { id: userId }, data: { untilDay: day ? dayDate(day) : null } });
       // The chat was linked by the old number.
       if (phoneChanged) await dropLink(tx, { personId: id }, actorOf(by), "app", "phone changed");
       // Who no longer drives is no longer anybody's usual driver.
@@ -224,29 +234,62 @@ export async function savePerson(by: CurrentUser, input: PersonInput): Promise<A
 export const mayBeInCharge = async (also: string[] = []) =>
   prisma.person.findMany({ where: { ...(await notTheMember(prisma)), deletedAt: null, OR: [{ active: true }, { id: { in: also } }] }, orderBy: { name: "asc" }, select: { id: true, name: true } });
 
-/** A login for somebody who is in the list already (Global Admin). */
+/** A login for somebody who is in the list already: whoever may add logins. */
 export async function addPersonLogin(by: CurrentUser, id: string, input: LoginInput): Promise<ActionResult> {
-  if (!forGa(by)) return refuse("notAllowed");
-  const l = await readLogin(input);
+  if (!mayAddLogins(by)) return refuse("notAllowed");
+  if (input.label === "executive") return refuse("invalid", ["label"]);
+  const l = await readLogin({ ...input, until: "" });
   if (!l.ok) return l.r;
-  return prisma
-    .$transaction(async (tx) => {
+  return prisma.$transaction(async (tx) => {
     const cur = await lockPerson(tx, id);
     if (!cur || !cur.active) return refuse("gone");
     if (cur.userId) return refuse("stale");
-    const made = await insertLogin(tx, by, cur.name, { ...l.login, until: l.login.until ?? cur.until });
+    // The member has their login on their own page.
+    if ((await membersAmong(tx, [id])).has(id)) return refuse("memberLoginThere");
+    const made = await insertLogin(tx, by, cur.name, { ...l.login, until: cur.until });
     if ("no" in made) return made.no;
-    // From now on Telegram is linked from the login, with its password.
-    await dropLink(tx, { personId: id }, actorOf(by), "app", "has a login now");
-    // One photo of each person: from now on it is the login's.
-    if (cur.photoKey) await tx.user.update({ where: { id: made.id }, data: { photoKey: cur.photoKey, photoType: cur.photoType, photoAt: cur.photoAt } });
-    await tx.person.update({ where: { id }, data: { userId: made.id, photoKey: null, photoType: null, photoAt: null, version: { increment: 1 }, updatedById: by.id } });
+    await joinLogin(tx, by, id, cur, made.id);
     return done("loginAdded");
-  })
-    .catch((err: unknown) => {
-      if (isUnique(err)) return refuse("executiveTaken", ["label"]);
-      throw err;
+  });
+}
+
+/** This login is this person's from now on. */
+async function joinLogin(tx: Tx, by: CurrentUser, id: string, cur: Row, userId: string) {
+  // From now on Telegram is linked from the login, with its password.
+  await dropLink(tx, { personId: id }, actorOf(by), "app", "has a login now");
+  // One photo of each person: from now on it is the login's.
+  if (cur.photoKey) await tx.user.update({ where: { id: userId }, data: { photoKey: cur.photoKey, photoType: cur.photoType, photoAt: cur.photoAt } });
+  await tx.person.update({ where: { id }, data: { userId, photoKey: null, photoType: null, photoAt: null, version: { increment: 1 }, updatedById: by.id } });
+}
+
+/**
+ * The member's own login, added on their page (Global Admin). Its name is the member's: it is typed once
+ * (owner, 30 Dec 2026). When the member stands in the list of people too, it is that row's login.
+ */
+export async function addMemberLogin(by: CurrentUser, input: { username: unknown; password: unknown }): Promise<ActionResult> {
+  if (!forGa(by)) return refuse("notAllowed");
+  const l = await readLogin({ ...input, label: "executive", until: "" });
+  if (!l.ok) return l.r;
+  try {
+    return await prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('member'))`;
+      const m = await tx.member.findUnique({ where: { id: 1 }, select: { name: true } });
+      if (!m) return refuse("memberFirst");
+      const id = (await memberRows(tx)).find((p) => p.active && !p.userId && !p.officeLeader)?.id;
+      const cur = id ? await lockPerson(tx, id) : null;
+      const made = await insertLogin(tx, by, m.name, l.login);
+      if ("no" in made) return made.no;
+      if (id && cur && !cur.userId) {
+        await joinLogin(tx, by, id, cur, made.id);
+        // Theirs for good: no last day noted on the row ends it.
+        await tx.person.update({ where: { id }, data: { isMember: true, standIn: false, untilDay: null } });
+      }
+      return done("loginAdded");
     });
+  } catch (err) {
+    if (isUnique(err)) return refuse("executiveTaken");
+    throw err;
+  }
 }
 
 /** Switches a person off or on, with their login. */

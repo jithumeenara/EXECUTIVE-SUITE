@@ -12,7 +12,6 @@ import { PageHeader } from "@/components/ui/page";
 import { StatusDot, StatusIcon, statusClass, type Status } from "@/components/ui/status";
 import { DayMark, MonthBoard, type BoardDay } from "@/components/month-board";
 import { Timeline, TimelineItem } from "@/components/ui/timeline";
-import { SpotIcon } from "@/components/where-now";
 import { getDictionary, getLocale } from "@/i18n/server";
 import { clock12, clockWords, dmy, fmt, halfDay } from "@/i18n/format";
 import { addMonths, dayDots, isMonth, monthGrid, monthOf, weekDays, weekStart, weekday } from "@/lib/calendar";
@@ -81,8 +80,6 @@ export default signedIn(async function CalendarPage({ searchParams }: PageProps<
   const spotName = (x: Spot) => (x === "PARL" ? t.where.inParliament : x === "ASM" ? t.prog.kinds.assembly : stateName(x, locale));
   const whereOf = (key: string) => (states.get(key)?.spots ?? []).map(spotName).join(", ");
   const labelOf = (key: string) => fmt(w.dayLabel, { date: dmy(key), weekday: t.days[weekday(key)], n: byDay.has(key) ? countText(byDay.get(key)!.length) : t.common.none }) + (whereOf(key) ? `, ${whereOf(key)}` : "");
-  // The states seen this month, for the line under it.
-  const seen = [...new Set(days.flatMap((k) => states.get(k)?.spots ?? []))];
   const asked = typeof q.d === "string" && days.includes(q.d) ? q.d : null;
   const chosen = asked ?? (days.includes(today) ? today : (days.find((k) => byDay.has(k)) ?? days[0]));
   const board = (key: string): BoardDay => {
@@ -120,7 +117,7 @@ export default signedIn(async function CalendarPage({ searchParams }: PageProps<
       <Link
         key={key}
         href={`/calendar/${key}`}
-        className={`cal-cell${list.length ? " has" : ""}${key === today ? " today" : ""}`}
+        className={`cal-cell${list.length ? " has" : ""}${key === today ? " today" : ""}${weekday(key) === 0 ? " is-sunday" : ""}`}
         aria-label={labelOf(key)}
         aria-current={key === today ? "date" : undefined}
         data-week
@@ -175,7 +172,7 @@ export default signedIn(async function CalendarPage({ searchParams }: PageProps<
                 {(
                   [
                     ["done", w.legendDone],
-                    ["now", t.status.now],
+                    ["now", w.legendNow],
                     ["next", w.legendNext],
                     ["ask", w.legendAsk],
                     ["no", w.legendNo],
@@ -184,12 +181,6 @@ export default signedIn(async function CalendarPage({ searchParams }: PageProps<
                   <span key={x}>
                     <StatusDot status={x} />
                     {l}
-                  </span>
-                ))}
-                {seen.map((x) => (
-                  <span key={x}>
-                    <SpotIcon spot={x} className="cal-key" />
-                    {spotName(x)}
                   </span>
                 ))}
               </p>

@@ -13,7 +13,7 @@ export function MemberForm({ member, today, next }: { member: MemberView | null;
   const t = useT();
   const w = t.member;
   const [post, setPost] = useState<Post>(member?.post ?? "MLA");
-  const [honorific, setHonorific] = useState<Honorific>(member?.honorific ?? "sir");
+  const [honorific, setHonorific] = useState<Honorific | "">(member?.honorific ?? "");
   const [from, setFrom] = useState(member?.from ?? "");
   const [to, setTo] = useState(member?.to ?? "");
   const [suggested, setSuggested] = useState(false);
@@ -63,8 +63,10 @@ export function MemberForm({ member, today, next }: { member: MemberView | null;
           ))}
         </select>
       </Field>
-      <Field label={w.honorific} htmlFor="honorific" hint={fmt(w.honorificHint, { word: w.honorifics[honorific] })}>
-        <select id="honorific" name="honorific" value={honorific} aria-describedby="honorific-hint" onChange={(e) => setHonorific(isHonorific(e.target.value) ? e.target.value : "sir")}>
+      <Field label={w.honorific} htmlFor="honorific" hint={fmt(w.honorificHint, { word: w.honorifics[honorific || "sir"] })}>
+        <select id="honorific" name="honorific" value={honorific} aria-describedby="honorific-hint" onChange={(e) => setHonorific(isHonorific(e.target.value) ? e.target.value : "")} required>
+          {/* Chosen, not guessed: a madam was a sir until somebody noticed. */}
+          {member ? null : <option value="">{w.choose}</option>}
           {HONORIFICS.map((h) => (
             <option key={h} value={h}>
               {w.honorifics[h]}

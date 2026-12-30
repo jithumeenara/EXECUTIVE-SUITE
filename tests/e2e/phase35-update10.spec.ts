@@ -90,18 +90,23 @@ test("the dashboard says who is with them now; the member is never one of those 
     await ga.getByRole("button", { name: "Change who goes along" }).filter({ visible: true }).first().click();
     await expect(ga.getByRole("dialog")).toBeVisible();
   };
-  // Said once on the person's own page; before that the name is offered.
+  // Before anybody has said it the name is offered. (It is said by their login or the member's name; owner, 30 Dec 2026.)
   const offered = ga.getByRole("checkbox", { name: name("Chief") });
   await sheet();
   await expect(ga.getByRole("checkbox", { name: name("Anil") })).toHaveCount(1);
   await expect(offered).toHaveCount(1);
+  await row(`UPDATE "people" SET "isMember" = true WHERE "id" = $1::uuid`, [chief]);
   await ga.goto(`/settings/people/${chief}`);
-  await ga.getByRole("checkbox", { name: /This is the member themself/ }).check();
+  // Their own row asks nothing of the office, and saving it keeps them the Executive.
+  await expect(ga.getByRole("checkbox", { name: /This is the Executive/ })).toBeChecked();
+  await expect(ga.getByLabel(/^Drives a vehicle/)).toHaveCount(0);
   await ga.getByRole("button", { name: "Save", exact: true }).first().dblclick();
+  await expect(ga.getByText("Saved.").first()).toBeVisible();
   const tick = async (x: string) => (await row(`SELECT "isMember" AS m FROM "people" WHERE "id" = $1::uuid`, [x]))[0].m;
   await expect.poll(() => tick(chief)).toBe(true);
-  // Another person saved without that tick: nothing is said about it.
+  // Another person is not asked: nothing is said about it.
   await ga.goto(`/settings/people/${anil}`);
+  await expect(ga.getByRole("checkbox", { name: /This is the Executive/ })).toHaveCount(0);
   await ga.getByRole("button", { name: "Save", exact: true }).first().dblclick();
   await expect(ga.getByText("Saved.").first()).toBeVisible();
   expect(await tick(anil)).toBeNull();

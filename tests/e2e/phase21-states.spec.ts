@@ -108,19 +108,24 @@ test("a session is added from the calendar; the day before is spent in Delhi; th
   await expect(page.locator(".delhi-who")).toBeVisible();
 
   // Two people at that office: one in charge only, the one chosen last.
+  // Who is in charge is the Global Admin's choice (owner, 30 Dec 2026).
+  const ga = await signedInPage(browser, "ga");
   const add = async (who: string, phone: string) => {
-    await page.goto("/settings/people/new?kind=person");
-    await page.getByLabel("Name", { exact: true }).fill(name(who));
-    await page.locator("#phone").fill(phone);
-    await page.locator("#base").selectOption(base);
-    await page.getByRole("group", { name: "In charge of" }).getByLabel(name("Delhi office")).check();
-    await page.getByRole("button", { name: "Add a person" }).dblclick();
-    await page.waitForURL(/\/settings\/people$/);
+    await ga.goto("/settings/people/new?kind=person");
+    await ga.getByLabel("Name", { exact: true }).fill(name(who));
+    await ga.locator("#phone").fill(phone);
+    await expect(ga.getByLabel(/^In charge here/)).toHaveCount(0);
+    await ga.locator("#base").selectOption(base);
+    if (who === "Biju") await expect(ga.getByText(`Now ${name("Anil")}. Only one person can be.`)).toBeVisible();
+    await ga.getByLabel(/^In charge here/).check();
+    await ga.getByRole("button", { name: "Add a person" }).dblclick();
+    await ga.waitForURL(/\/settings\/people$/);
   };
   await add("Anil", "9847011111");
   await add("Biju", "9847022222");
   const inCharge = async () => (await row(`SELECT p."name" FROM "member_bases" b LEFT JOIN "people" p ON p."id" = b."inChargeId" WHERE b."id" = $1::uuid`, [base]))[0].name;
   expect(await inCharge()).toBe(name("Biju"));
+  await page.goto("/settings/people");
   await expect(page.getByRole("link", { name: new RegExp(name("Biju")) })).toContainText("In charge");
   await page.goto(`/calendar/${days[0]}`);
   const who = page.locator(".stay-row").filter({ hasText: name("Biju") });
@@ -130,13 +135,13 @@ test("a session is added from the calendar; the day before is spent in Delhi; th
 
   // The office's own page chooses too; a person's page that is still open does not put the old one back.
   const [biju] = await row(`SELECT "id" FROM "people" WHERE "name" = $1`, [name("Biju")]);
-  const old = await page.context().newPage();
+  const old = await ga.context().newPage();
   await old.goto(`/settings/people/${biju.id}`);
-  await expect(old.getByRole("group", { name: "In charge of" }).getByLabel(name("Delhi office"))).toBeChecked();
-  await page.goto(`/settings/bases/${base}`);
-  await page.getByLabel("In charge here").selectOption({ label: name("Anil") });
-  await page.getByRole("button", { name: "Save" }).click();
-  await page.waitForURL(/\/settings\/bases$/);
+  await expect(old.getByLabel(/^In charge here/)).toBeChecked();
+  await ga.goto(`/settings/bases/${base}`);
+  await ga.getByLabel("In charge here").selectOption({ label: name("Anil") });
+  await ga.getByRole("button", { name: "Save" }).click();
+  await ga.waitForURL(/\/settings\/bases$/);
   expect(await inCharge()).toBe(name("Anil"));
   await old.getByRole("button", { name: "Save" }).click();
   await expect(old.getByText("Somebody changed this")).toBeVisible();

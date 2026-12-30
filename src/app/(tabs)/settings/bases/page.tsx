@@ -53,7 +53,7 @@ export default signedIn(async function BasesPage() {
           <>
             <Note>{t.refusals.memberFirst}</Note>
             <ListBox spaced className="mt-[14px]">
-              <ListRow href="/settings/member" icon="profile" tone="blue" title={t.settings.memberRow} />
+              <ListRow href="/settings/member" icon="profile" tone="blue" title={t.member.add} />
             </ListBox>
           </>
         )}

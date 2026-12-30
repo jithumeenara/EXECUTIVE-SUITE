@@ -4,6 +4,7 @@ import { actorOf, type CurrentUser } from "@/lib/current-user";
 import { prisma } from "@/lib/db";
 import { pointKey } from "@/lib/road-route";
 import { MAX_BASES, type BaseKind } from "@/lib/stay-rules";
+import { may } from "@/lib/roles";
 import { todayKey } from "@/lib/time";
 import { audit } from "@/server/audit";
 import type { Found } from "@/server/places";
@@ -48,8 +49,8 @@ export interface BaseInput {
   found: Found | null;
   /** A day usually starts here. */
   usual: boolean;
-  /** Who is in charge there; null = nobody. */
-  inChargeId: string | null;
+  /** Who is in charge there; null = nobody, undefined = not asked. Counts from the Global Admin only. */
+  inChargeId?: string | null;
 }
 
 /** Puts somebody (or nobody) in charge; the caller holds the row of the home or office. A refusal, or null. */
@@ -91,7 +92,7 @@ export async function saveBase(user: CurrentUser, v: BaseInput): Promise<ActionR
     const starts = member.startBaseId !== id && (v.usual || !rows.some((r) => r.id === member.startBaseId));
     if (starts) await tx.member.update({ where: { id: 1 }, data: { startBaseId: id, dayStart: kind, updatedById: user.id } });
     const what = [cur && v.found ? "place" : null, cur && cur.label !== v.label ? "name" : null, starts ? "usual start" : null].filter(Boolean);
-    const no = await putInCharge(tx, user, id!, v.inChargeId);
+    const no = v.inChargeId === undefined || !may(user.role, "accounts") ? null : await putInCharge(tx, user, id!, v.inChargeId);
     if (no) throw new Refused(no);
     if (!cur || what.length) await audit(tx, actorOf(user), "app", { action: "member.bases", entityType: "member", entityId: "1", summary: cur ? `${word(kind)} changed: ${what.join(", ")}` : `${word(kind)} added` });
     return done("saved");

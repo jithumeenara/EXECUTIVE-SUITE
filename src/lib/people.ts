@@ -15,6 +15,8 @@ export const cleanPersonName = (v: unknown) => {
   return /\p{L}/u.test(name) ? name : "";
 };
 export const cleanVehicleName = oneLine;
+/** The same text, whatever its case. Prisma compares it with ILIKE, where %, _ and \\ stand for something else. */
+export const sameText = (v: string) => ({ equals: v.replace(/[\\%_]/g, "\\$&"), mode: "insensitive" as const });
 
 /** A registration number: trimmed, upper case, spaces folded. */
 export const cleanVehicleNumber = (v: unknown) => (typeof v === "string" ? v.trim().replace(/\s+/g, " ").toUpperCase() : "");

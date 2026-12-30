@@ -1,5 +1,6 @@
 // Checks the member form (Settings → Member and term). Pure; the Server Action uses it.
 import type { Dictionary } from "@/i18n/dictionaries/en";
+import { cleanPersonName } from "@/lib/people";
 import { POSTS, isHonorific, parseDay, termSpan, type Honorific, type Post } from "@/lib/term";
 
 type Say = keyof Dictionary["refusals"];
@@ -22,7 +23,7 @@ const text = (v: unknown, max: number) => (typeof v === "string" ? v.trim().repl
 export const MAX_TERM_YEARS = 7;
 
 export function checkMember(input: Record<string, unknown>): MemberCheck {
-  const name = text(input.name, 120);
+  const name = cleanPersonName(input.name).slice(0, 120).trim();
   if (!name) return { ok: false, say: "nameMissing", fields: ["name"] };
   const post = input.post;
   if (typeof post !== "string" || !(POSTS as readonly string[]).includes(post)) return { ok: false, say: "invalid", fields: ["post"] };

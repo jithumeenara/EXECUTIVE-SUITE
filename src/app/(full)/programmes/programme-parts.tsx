@@ -12,7 +12,7 @@ import { fmt } from "@/i18n/format";
 import { acceptInvitation, addTodo, declineInvitation, deleteProgramme, deleteTodo, markProgramme, postponeProgramme, setTodoDone } from "./actions";
 
 /** പങ്കെടുത്തു · മാറ്റിവെച്ചു · പങ്കെടുത്തില്ല. A pressed one, tapped again, asks, then goes back to not marked. */
-export function MarkButtons({ id, version, stored, date }: { id: string; version: number; stored: string; date: string }) {
+export function MarkButtons({ id, version, stored, date, there = false }: { id: string; version: number; stored: string; date: string; /** Arrived, and it still goes on. */ there?: boolean }) {
   const t = useT();
   const w = t.prog;
   const [askDay, setAskDay] = useState(false);
@@ -33,7 +33,7 @@ export function MarkButtons({ id, version, stored, date }: { id: string; version
     <>
       <div className="mark-row" aria-busy={pending || undefined}>
         <form action={() => (done ? setAskOff(version) : run(send("attended")))}>
-          <button type="submit" className={`mark-btn ${statusClass("done")}${done && state?.ok ? " just-marked" : ""}`} aria-pressed={done} disabled={pending || put}>
+          <button type="submit" className={`mark-btn ${statusClass("done")}${done && state?.ok ? " just-marked" : ""}`} aria-pressed={done || there} disabled={pending || put}>
             <StatusIcon status="done" />
             {w.attended}
           </button>
@@ -49,6 +49,7 @@ export function MarkButtons({ id, version, stored, date }: { id: string; version
           </button>
         </form>
       </div>
+      {there ? <p className="field-hint">{w.thereNote}</p> : null}
       <Popup open={askOff !== null} onClose={() => setAskOff(null)} label={w.markOff}>
         <IconTile name="warn" tone="red" />
         <h2 className="popup-ask">{w.markOff}</h2>

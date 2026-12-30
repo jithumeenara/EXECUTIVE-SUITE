@@ -86,3 +86,12 @@
   background: var(--askT);
   color: var(--askI);
 }
+.member-photo {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.member-photo .btn-big {
+  flex: 1;
+  min-width: 0;
+}

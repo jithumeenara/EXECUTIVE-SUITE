@@ -8,6 +8,7 @@ import { prisma } from "@/lib/db";
 import { isUnique } from "@/lib/fund-input";
 import { PASSWORD_MAX, PASSWORD_MIN, USERNAME_RE, cleanUsername, loginEmail } from "@/lib/login-name";
 import { cleanPersonName, dayDate, readUntil } from "@/lib/people";
+import { may } from "@/lib/roles";
 import { todayKey } from "@/lib/time";
 import { audit, type Actor } from "@/server/audit";
 import { removeStoredFile } from "@/server/files";
@@ -54,12 +55,17 @@ export interface LoginInput {
   label: unknown;
   /** The last day of a temporary login; "" = not temporary. */
   until: unknown;
+  /** What the new login may add; counts from the Global Admin only. */
+  addsPeople?: boolean;
+  addsLogins?: boolean;
 }
 export interface ReadyLogin {
   username: string;
   hash: string;
   label: Label;
   until: string | null;
+  addsPeople: boolean;
+  addsLogins: boolean;
 }
 
 /** Checks a new login's fields and hashes the password, before any transaction. */
@@ -73,11 +79,14 @@ export async function readLogin(input: LoginInput): Promise<{ ok: true; login: R
   const until = readUntil(input.until);
   if (until === "bad") return no(refuse("untilWrong", ["loginUntil"]));
   if (await breachedPassword(input.password as string)) return no(refuse("breached", ["password"]));
-  return { ok: true, login: { username, hash: await hashPassword(input.password as string), label: input.label, until } };
+  return { ok: true, login: { username, hash: await hashPassword(input.password as string), label: input.label, until, addsPeople: input.addsPeople === true, addsLogins: input.addsLogins === true } };
 }
 
 /** Adds the login, before anything else of the transaction is written: a refusal then leaves nothing behind. */
 export async function insertLogin(tx: Prisma.TransactionClient, by: CurrentUser, name: string, l: ReadyLogin): Promise<{ id: string } | { no: ActionResult }> {
+  // Whoever may add logins does not hand that on: a new login may add nothing until the Global Admin says so.
+  const ga = may(by.role, "accounts");
+  const rights = { addsPeople: ga && l.addsPeople, addsLogins: ga && l.addsLogins };
   const id = randomUUID();
   // Only one login is the executive (unique index one_executive_login).
   if (l.label === "executive" && (await tx.user.count({ where: { alertLabel: "executive" } }))) return { no: refuse("executiveTaken", ["label"]) };
@@ -85,9 +94,9 @@ export async function insertLogin(tx: Prisma.TransactionClient, by: CurrentUser,
   const rows = await tx.$executeRaw`INSERT INTO "user" ("id", "name", "email", "username", "displayUsername", "role", "updatedAt")
     VALUES (${id}, ${name}, ${loginEmail(l.username)}, ${l.username}, ${l.username}, 'office', now()) ON CONFLICT ("username") DO NOTHING`;
   if (rows === 0) return { no: refuse("nameTaken", ["username"]) };
-  await tx.user.update({ where: { id }, data: { alertLabel: l.label, untilDay: l.until ? dayDate(l.until) : null } });
+  await tx.user.update({ where: { id }, data: { alertLabel: l.label, untilDay: l.until ? dayDate(l.until) : null, ...rights } });
   await tx.account.create({ data: { id: randomUUID(), accountId: id, providerId: "credential", userId: id, password: l.hash } });
-  await audit(tx, actorOf(by), "app", { action: "login.create", entityType: "user", entityId: id, summary: `Login added: ${name} (${l.username})${l.until ? `, until ${l.until}` : ""}`, after: { name, username: l.username, alertLabel: l.label, until: l.until } });
+  await audit(tx, actorOf(by), "app", { action: "login.create", entityType: "user", entityId: id, summary: `Login added: ${name} (${l.username})${l.until ? `, until ${l.until}` : ""}`, after: { name, username: l.username, alertLabel: l.label, until: l.until, ...rights } });
   return { id };
 }
 
@@ -178,9 +187,31 @@ export async function setUntil(by: CurrentUser, id: string, value: unknown, was:
   });
 }
 
+export interface Rights {
+  addsPeople: boolean;
+  addsLogins: boolean;
+}
+
 const LABELS = ["executive", "pa", "none"] as const;
 type Label = (typeof LABELS)[number];
 const isLabel = (v: unknown): v is Label => typeof v === "string" && (LABELS as readonly string[]).includes(v);
+
+/** What a login may add: new people, new logins (Global Admin). `was`: what the page showed. */
+export async function setRights(by: CurrentUser, id: string, now: Rights, was: Rights): Promise<ActionResult> {
+  if (!may(by.role, "accounts")) return refuse("notAllowed");
+  return prisma.$transaction(async (tx) => {
+    const [u] = await tx.$queryRaw<({ name: string; role: string } & Rights)[]>`SELECT "name", "role", "addsPeople", "addsLogins" FROM "user" WHERE "id" = ${id} AND "deletedAt" IS NULL FOR UPDATE`;
+    if (!u) return refuse("gone");
+    if (u.role === "superadmin") return refuse("notGa");
+    const same = (a: Rights) => a.addsPeople === u.addsPeople && a.addsLogins === u.addsLogins;
+    if (same(now)) return done("saved");
+    if (!same(was)) return refuse("stale");
+    await tx.user.update({ where: { id }, data: now });
+    const yes = (on: boolean) => (on ? "yes" : "no");
+    await audit(tx, actorOf(by), "app", { action: "login.rights", entityType: "user", entityId: id, summary: `${u.name}: may add people: ${yes(now.addsPeople)}, may add logins: ${yes(now.addsLogins)}`, before: { addsPeople: u.addsPeople, addsLogins: u.addsLogins }, after: { ...now } });
+    return done("saved");
+  });
+}
 
 /** Which alerts this login gets: as the executive, as a PA, or none. No rights come with it. */
 export async function setAlertLabel(by: CurrentUser, id: string, label: unknown, was: unknown): Promise<ActionResult> {

@@ -58,7 +58,7 @@ test("an office login fills in the member and the term; the other office login s
   await expect(one.getByText(/5 years · .* left/)).toBeVisible();
   await one.getByRole("button", { name: "Save" }).click();
   await expect(one).toHaveURL(/\/settings\?tab=office$/);
-  await expect(one.getByRole("link", { name: /Member and term.*Member of Legislative Assembly · 03\/04\/2026 – 02\/04\/2031/ })).toBeVisible();
+  await expect(one.getByRole("link", { name: /Executive and term.*Member of Legislative Assembly · 03\/04\/2026 – 02\/04\/2031/ })).toBeVisible();
   // Never "MP" or "MLA" (owner, DECISIONS 12); the side bar names the house of the post.
   for (const path of ["/settings", "/more", "/setup"]) {
     await one.goto(path);

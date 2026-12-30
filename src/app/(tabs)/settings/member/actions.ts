@@ -7,9 +7,12 @@ import { actorOf, authorize } from "@/lib/authz";
 import { changes } from "@/lib/changes";
 import { prisma } from "@/lib/db";
 import { checkMember } from "@/lib/member-input";
+import { may } from "@/lib/roles";
 import { en } from "@/i18n/dictionaries/en";
 import { audit } from "@/server/audit";
-import { guardedCars } from "@/server/guarded";
+import { guarded, guardedCars } from "@/server/guarded";
+import { renameMember } from "@/server/member-people";
+import { addMemberLogin } from "@/server/people";
 
 const NEXT = new Set(["/settings?tab=office", "/"]);
 
@@ -19,6 +22,7 @@ const NEXT = new Set(["/settings?tab=office", "/"]);
  */
 export async function saveMember(_: ActionState, form: FormData): Promise<ActionResult> {
   let next = "/settings?tab=office";
+  let added = false;
   const result = await guardedCars(async () => {
     const user = await authorize();
     const c = checkMember(Object.fromEntries(form));
@@ -39,6 +43,7 @@ export async function saveMember(_: ActionState, form: FormData): Promise<Action
         : null;
       const diff = old ? changes(old, now) : null;
       if (diff && diff.changed.length === 0) return { ok: true as const };
+      if (cur && cur.name !== v.name) await renameMember(tx, v.name, user);
       await tx.member.upsert({ where: { id: 1 }, create: { id: 1, ...data }, update: data });
       await audit(tx, actorOf(user), "app", {
         action: cur ? "member.update" : "member.create",
@@ -48,10 +53,23 @@ export async function saveMember(_: ActionState, form: FormData): Promise<Action
         before: diff?.before as never,
         after: (diff?.after ?? now) as never,
       });
+      added = !cur && may(user.role, "accounts");
       return { ok: true as const };
     });
   });
   if (!result.ok) return result;
+  // Just added: the Global Admin goes on to the login, on the same page.
+  if (added) next = next === "/" ? "/settings/member?first=1" : "/settings/member";
   revalidatePath("/", "layout");
   redirect(next);
+}
+
+/** The member's own login: Global Admin only, checked here and in addMemberLogin. */
+export async function submitMemberLogin(_: ActionState, form: FormData): Promise<ActionResult> {
+  return guarded(async () => {
+    const user = await authorize("accounts");
+    const r = await addMemberLogin(user, { username: form.get("username"), password: form.get("password") });
+    if (r.ok) revalidatePath("/", "layout");
+    return r;
+  });
 }

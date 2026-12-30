@@ -65,13 +65,15 @@ test("Global Admin: the bot, labels, limits; others are refused", async ({ brows
   expect(String(kept[0].value)).not.toContain("AAAA");
   expect(JSON.stringify(await row(`SELECT * FROM "audit_logs" WHERE "action" = 'system.bot.save'`))).not.toContain("AAAA");
 
-  // Only one login is the executive.
+  // Only one login is the member's: it is looked after on their own page and offered nowhere else (owner, 30 Dec 2026).
+  await row(`UPDATE "user" SET "alertLabel" = 'executive' WHERE "username" = $1`, [login("one").username]);
   await ga.goto(`/settings/logins/${await user("one")}`);
-  await ga.getByRole("button", { name: /^Member of (Parliament|Legislative Assembly)$/ }).click();
-  await expect(ga.getByRole("button", { name: /^Member of (Parliament|Legislative Assembly)$/ })).toHaveAttribute("aria-pressed", "true");
+  await ga.waitForURL(/\/settings\/member$/);
+  await expect(ga.locator(".sys-state:visible")).toContainText(login("one").username);
+  await expect(ga.getByRole("button", { name: "Add login" })).toHaveCount(0);
   await ga.goto(`/settings/logins/${await user("two")}`);
-  await ga.getByRole("button", { name: /^Member of (Parliament|Legislative Assembly)$/ }).click();
-  await expect(ga.locator(".form-answer.is-error")).toContainText("Another login already gets the member's alerts.");
+  await expect(ga.getByRole("button", { name: "No alerts" })).toBeVisible();
+  await expect(ga.getByRole("button", { name: /^Member of (Parliament|Legislative Assembly)$/ })).toHaveCount(0);
 
   await ga.goto("/settings/alerts");
   await expect(ga.getByText("Not reached by Telegram")).toBeVisible();

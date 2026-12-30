@@ -144,6 +144,8 @@ const moved = (c: number, messageId: number, lat: number, live = true, at = now(
 test("live location: only of somebody travelling today, seen after sign-in only, gone when stopped", async ({ browser, baseURL }) => {
   test.setTimeout(400_000);
   const places = () => row(`SELECT * FROM "live_places"`);
+  // Another test marks a trip of next year as left today: here that would be leaving the private one.
+  await row(`UPDATE "trips" SET "departedAt" = NULL, "arrivedAt" = NULL WHERE "programmeId" IN (SELECT "id" FROM "programmes" WHERE "title" LIKE 'Crew D %')`);
   await programme("Drive", 100);
   clearSent();
   // Not along today, one point only, somebody else's sent on, a stranger: nothing is kept.

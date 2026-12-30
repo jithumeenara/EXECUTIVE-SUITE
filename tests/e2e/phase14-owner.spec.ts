@@ -70,7 +70,7 @@ test("home and office, a stay on a programme: the next days start there with the
 
   // Settings: a home and an office.
   await page.goto("/settings");
-  await page.getByRole("link", { name: /^Member/ }).filter({ visible: true }).click();
+  await page.getByRole("link", { name: /^Executive/ }).filter({ visible: true }).click();
   await page.getByRole("link", { name: /Homes and offices/ }).filter({ visible: true }).click();
   await page.waitForURL(/\/settings\/bases$/);
   await addBase(page, "home", "", home);

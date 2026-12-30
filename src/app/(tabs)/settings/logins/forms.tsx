@@ -5,54 +5,87 @@ import { ActionForm, Field, QuickForm, TextInput } from "@/components/form";
 import { useT } from "@/i18n/client";
 import { fmt } from "@/i18n/format";
 import { DeleteAsk } from "../people/delete-ask";
-import { labelLogin, newPassword, removeLogin, renameLogin, switchLogin, untilLogin } from "./actions";
+import { submitMemberLogin } from "../member/actions";
+import { labelLogin, newPassword, removeLogin, renameLogin, rightsLogin, switchLogin, untilLogin } from "./actions";
 
-const LABELS = ["pa", "executive", "none"] as const;
-
-/** The fields of a new login, inside a person's form. */
-export function LoginFields({ today, executiveTaken, member = false }: { today: string; executiveTaken: boolean; /** The member's own login: nothing to choose, and it does not end. */ member?: boolean }) {
+/** User name and password of a new login. */
+function NewKey() {
   const w = useT().logins;
-  const [temporary, setTemporary] = useState(false);
   return (
-    <div className="fs-cat">
-      <h3>{w.one}</h3>
+    <>
       <Field label={w.username} htmlFor="username" hint={w.usernameHint}>
         <TextInput name="username" maxLength={30} autoComplete="off" autoCapitalize="none" spellCheck={false} required hint />
       </Field>
       <Field label={w.password} htmlFor="password" hint={w.passwordHint}>
         <TextInput name="password" type="password" minLength={10} maxLength={128} autoComplete="new-password" required hint />
       </Field>
-      {member ? (
-        <>
-          <input type="hidden" name="login" value="1" />
-          <input type="hidden" name="label" value="executive" />
-        </>
-      ) : (
-        <>
+    </>
+  );
+}
+
+/** What a login may add, chosen by the Global Admin. */
+function RightTicks({ people = false, logins = false }: { people?: boolean; logins?: boolean }) {
+  const w = useT().logins;
+  return (
+    <fieldset className="fs-group">
+      <legend>{w.rights}</legend>
+      <label className="fs-check">
+        <input type="checkbox" name="addsPeople" value="1" defaultChecked={people} />
+        <span>{w.mayAddPeople}</span>
+      </label>
+      <label className="fs-check">
+        <input type="checkbox" name="addsLogins" value="1" defaultChecked={logins} />
+        <span>
+          {w.mayAddLogins}
+          <small>{w.mayAddLoginsHint}</small>
+        </span>
+      </label>
+    </fieldset>
+  );
+}
+
+/** The fields of a new login, inside a person's form. A driver gets the messages of their own trips anyway. */
+export function LoginFields({ drives, ga }: { drives: boolean; ga: boolean }) {
+  const w = useT().logins;
+  const [chosen, setChosen] = useState<string | null>(null);
+  return (
+    <div className="fs-cat">
+      <h3>{w.one}</h3>
+      <NewKey />
       <Field label={w.label} htmlFor="label" hint={w.labelNote}>
-        <select id="label" name="label" defaultValue="pa" aria-describedby="label-hint">
-          {LABELS.filter((k) => k !== "executive" || !executiveTaken).map((k) => (
+        <select id="label" name="label" value={chosen ?? (drives ? "none" : "pa")} onChange={(e) => setChosen(e.target.value)} aria-describedby="label-hint">
+          {(["pa", "none"] as const).map((k) => (
             <option key={k} value={k}>
               {w.labels[k]}
             </option>
           ))}
         </select>
       </Field>
-      <label className="fs-check">
-        <input type="checkbox" checked={temporary} onChange={(e) => setTemporary(e.target.checked)} />
-        <span>
-          {w.temporary}
-          <small>{w.temporaryHint}</small>
-        </span>
-      </label>
-      {temporary ? (
-        <Field label={w.until} htmlFor="loginUntil">
-          <TextInput name="loginUntil" type="date" min={today} required />
-        </Field>
-      ) : null}
-        </>
-      )}
+      {ga ? <RightTicks /> : null}
     </div>
+  );
+}
+
+/** The member's own login, on their page: the name is there already. */
+export function MemberLoginForm() {
+  const w = useT().logins;
+  return (
+    <ActionForm action={submitMemberLogin} submit={w.create} working={w.creating} className="form-card" keep>
+      <NewKey />
+    </ActionForm>
+  );
+}
+
+/** What a login that is there may add. */
+export function RightsForm({ id, people, logins }: { id: string; people: boolean; logins: boolean }) {
+  const t = useT();
+  return (
+    <ActionForm action={rightsLogin} submit={t.people.save} working={t.people.saving} className="form-card">
+      <input type="hidden" name="id" value={id} />
+      <input type="hidden" name="peopleWas" value={people ? "1" : "0"} />
+      <input type="hidden" name="loginsWas" value={logins ? "1" : "0"} />
+      <RightTicks key={`${people} ${logins}`} people={people} logins={logins} />
+    </ActionForm>
   );
 }
 
@@ -121,16 +154,26 @@ export function PasswordForm({ id }: { id: string }) {
   );
 }
 
-/** Which alerts this login gets. */
+/** Which alerts this login gets. The member's are chosen on their own page; one that has them can give them up here. */
 export function LabelPicker({ id, label }: { id: string; label: string }) {
   const w = useT().logins;
   return (
     <div className="pick-grid">
-      {(["executive", "pa", "none"] as const).map((k) => (
+      {(["executive", "pa", "none"] as const).filter((k) => k !== "executive" || label === k).map((k) => (
         <QuickForm key={k} action={labelLogin} values={{ id, label: k, was: label }} className="pick" pressed={k === label}>
           {w.labels[k]}
         </QuickForm>
       ))}
     </div>
+  );
+}
+
+/** The member has a login already that gets other alerts: from now on it is theirs. */
+export function UseForMember({ id, label }: { id: string; label: string }) {
+  const w = useT().logins;
+  return (
+    <QuickForm action={labelLogin} values={{ id, label: "executive", was: label }} className="btn-big btn-pri">
+      {w.memberUse}
+    </QuickForm>
   );
 }

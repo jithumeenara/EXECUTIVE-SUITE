@@ -29,7 +29,7 @@ async function Shell({ children, full }: { children: ReactNode; full: boolean })
   const [locale, user] = await Promise.all([getLocale(), getCurrentUser()]);
   const words = user ? withTitle(await wordsFor(locale), await getMember()) : dictionaryFor(locale);
   return (
-    <LanguageProvider locale={locale} t={clientWords(words, user?.role ?? null)}>
+    <LanguageProvider locale={locale} t={clientWords(words, user?.role ?? null, user?.addsLogins)}>
       <div lang={locale} className={full ? "with-nav is-full" : "with-nav"}>
         <TapOrigin />
         <SwipeTabs />

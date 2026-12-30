@@ -226,7 +226,7 @@ export default signedIn(async function ProgrammePage({ params, searchParams, use
           {p.onSchedule ? (
             <div className="inf">
               <small className="inf-gap">{w.whatHappened}</small>
-              <MarkButtons id={p.id} version={p.version} stored={p.stored} date={p.date} />
+              <MarkButtons id={p.id} version={p.version} stored={p.stored} date={p.date} there={p.there} />
             </div>
           ) : null}
 

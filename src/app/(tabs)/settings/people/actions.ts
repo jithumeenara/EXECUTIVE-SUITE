@@ -21,11 +21,12 @@ const str = (f: FormData, k: string) => {
   return typeof v === "string" ? v : "";
 };
 
-const loginOf = (f: FormData) => ({ username: str(f, "username"), password: f.get("password"), label: str(f, "label"), until: str(f, "loginUntil") });
+const loginOf = (f: FormData) => ({ username: str(f, "username"), password: f.get("password"), label: str(f, "label"), until: "", addsPeople: f.get("addsPeople") === "1", addsLogins: f.get("addsLogins") === "1" });
 
 export async function submitPerson(_: ActionState, form: FormData): Promise<ActionResult> {
   const r = await guardedCars(async () => {
     const user = await authorize();
+    const ga = may(user.role, "accounts");
     const id = str(form, "id");
     const base = str(form, "base");
     if ((id && !Uuid.safeParse(id).success) || (base && !Uuid.safeParse(base).success)) return refuse("invalid");
@@ -45,13 +46,13 @@ export async function submitPerson(_: ActionState, form: FormData): Promise<Acti
       licence: str(form, "licence"),
       licenceUntil: str(form, "licenceUntil"),
       base,
-      inCharge: on("inChargeAsked") ? ids("inCharge") : undefined,
+      inCharge: ga && on("inChargeAsked") ? ids("inCharge") : undefined,
       inChargeWas: ids("inChargeWas"),
       version: str(form, "version"),
       photo: form.get("file"),
       login: !id && on("login") ? loginOf(form) : undefined,
-      // Only the Global Admin's form has these; savePerson checks the role again.
-      leader: may(user.role, "accounts") && str(form, "leaderAsked") === "1" ? on("leader") : undefined,
+      // Only the Global Admin's form has these and who is in charge; savePerson checks the role again.
+      leader: ga && str(form, "leaderAsked") === "1" ? on("leader") : undefined,
       leaderReplace: str(form, "leaderReplace") || undefined,
       isMember: str(form, "memberAsked") === "1" ? on("isMember") : undefined,
     });
@@ -63,10 +64,10 @@ export async function submitPerson(_: ActionState, form: FormData): Promise<Acti
   return r;
 }
 
-/** A login for somebody in the list: the Global Admin only, checked here. */
+/** A login for somebody in the list: whoever may add logins, checked in addPersonLogin. */
 export async function addLoginTo(_: ActionState, form: FormData): Promise<ActionResult> {
   return guarded(async () => {
-    const user = await authorize("accounts");
+    const user = await authorize();
     const id = Uuid.safeParse(form.get("id"));
     if (!id.success) return refuse("invalid");
     const r = await addPersonLogin(user, id.data, loginOf(form));

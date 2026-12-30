@@ -183,25 +183,34 @@ test("the member's own login from Settings, and their post in place of “Execut
   const clean = noConsoleErrors(ga);
   const user = `e2e_member_${tag}`;
   try {
+    // On their own page (owner, 30 Dec 2026): the name is there already and is not asked again.
     await ga.goto("/settings?tab=office");
-    await ga.getByRole("link", { name: /^Login of the Member of/ }).click();
-    await ga.waitForURL(/login=member/);
-    await expect(ga.locator("#name:visible")).not.toHaveValue("");
-    await ga.locator("#name:visible").fill(name("member"));
+    await ga.getByRole("link", { name: /^Executive and term/ }).filter({ visible: true }).click();
+    await ga.waitForURL(/\/settings\/member$/);
+    await expect(ga.locator('input[name="name"]:visible')).toHaveCount(1);
     await ga.locator("#username:visible").fill(user);
     await ga.locator("#password:visible").fill(`Long-${tag}-${randomInt(1e9)}-pass`);
-    await ga.locator(".form-card:visible > button[type=submit]").dblclick();
+    await ga.getByRole("button", { name: "Add login" }).dblclick();
     await expect.poll(async () => (await row(`SELECT "alertLabel" AS "l" FROM "user" WHERE "username" = $1`, [user]))[0]?.l).toBe("executive");
-    await ga.goto("/settings?tab=office");
-    await expect(ga.getByRole("link", { name: /^Login of the Member of/ })).toContainText(user);
+    expect(await row(`SELECT u."name" = m."name" AS "same" FROM "user" u, "member" m WHERE u."username" = $1`, [user])).toEqual([{ same: true }]);
+    await expect(ga.locator(".sys-state:visible")).toContainText(user);
+    // Another name for the member is the login's too.
+    const was = String((await row(`SELECT "name" FROM "member"`))[0].name);
+    for (const n of [name("renamed"), was]) {
+      await ga.goto("/settings/member");
+      await ga.getByLabel("Name", { exact: true }).fill(n);
+      await ga.getByRole("button", { name: "Save", exact: true }).first().click();
+      await ga.waitForURL(/tab=office/);
+      expect(await row(`SELECT "name" FROM "user" WHERE "username" = $1`, [user])).toEqual([{ name: n }]);
+    }
     clean();
     // Everybody else neither sees the row nor the form.
     const one = await signedInPage(browser, "one");
     await one.goto("/settings?tab=office");
-    await expect(one.getByRole("link", { name: /Member and term/ }).filter({ visible: true })).toBeVisible();
-    await expect(one.getByText(/^Login of the/)).toHaveCount(0);
-    await one.goto("/settings/people/new?login=member");
+    await expect(one.getByRole("link", { name: /^Executive and term/ }).filter({ visible: true })).toBeVisible();
+    await one.goto("/settings/member");
     await expect(one.locator("#name:visible")).toBeVisible();
+    await expect(one.getByText(user)).toHaveCount(0);
     await expect(one.locator("#username")).toHaveCount(0);
     await one.goto("/profile");
     await expect(one.getByRole("tab", { name: /^Member of/ }).or(one.getByRole("link", { name: /^Member of/ })).filter({ visible: true }).first()).toBeVisible();

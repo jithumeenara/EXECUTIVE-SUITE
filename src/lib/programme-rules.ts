@@ -85,6 +85,9 @@ export const dueAt = (p: { startsAt: Date; reachAt?: Date | null }): Date => p.r
 export const fromAt = (p: { startsAt: Date; reachAt?: Date | null }): Date => (p.reachAt && p.reachAt < p.startsAt ? p.reachAt : p.startsAt);
 
 /** The next programme to be at: by the asked time, not by the official start. */
+/** They arrived and are there now, and nobody has said by hand whether it was attended. */
+export const isThere = (p: Timed & { statusAt: Date | null }, now: Date): boolean => p.status === "planned" && !p.statusAt && !p.overAt && !!p.trip?.arrivedAt && p.trip.arrivedAt <= now && shownStatus(p, now) === "now";
+
 export function nextByDue<T extends { startsAt: Date; reachAt?: Date | null }>(list: readonly T[], now: Date): T | null {
   return list.filter((p) => dueAt(p) > now).sort((a, b) => dueAt(a).getTime() - dueAt(b).getTime())[0] ?? null;
 }

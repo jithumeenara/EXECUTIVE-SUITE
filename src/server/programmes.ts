@@ -4,7 +4,7 @@ import { spanOf, type Span } from "@/lib/day-progress";
 import { isSitting } from "@/lib/kinds";
 import { prisma } from "@/lib/db";
 import { FIELD, openField } from "@/lib/field-crypto";
-import { goneAt, onSchedule, shownStatus, dueAt, nextByDue } from "@/lib/programme-rules";
+import { goneAt, isThere, onSchedule, shownStatus, dueAt, nextByDue } from "@/lib/programme-rules";
 import { istDateKey, istDayRange, toInputDateTime } from "@/lib/time";
 import type { Status } from "@/components/ui/status";
 import { clashTitles } from "@/server/programme-plan";
@@ -204,6 +204,8 @@ export async function openInvitations(now: Date): Promise<InvitationCard[]> {
 }
 
 export interface ProgrammeFull extends ProgrammeCard {
+  /** Arrived and it goes on: it becomes "attended" by itself when it is over, and shows so already. */
+  there: boolean;
   /** The office said so many minutes are enough here, until then; it can be taken back while it is ahead. */
   said: { minutes: number; until: Date } | null;
   description: string | null;
@@ -231,6 +233,7 @@ export async function programmeFull(id: string, now: Date): Promise<ProgrammeFul
       ...cardSelect,
       placeId: true,
       endSaid: true,
+      statusAt: true,
       description: true,
       contactName: true,
       quiet: true,
@@ -247,6 +250,7 @@ export async function programmeFull(id: string, now: Date): Promise<ProgrammeFul
   const last = await prisma.auditLog.findFirst({ where: { entityType: "programme", entityId: id }, orderBy: { createdAt: "desc" }, select: { actorId: true, actorName: true, createdAt: true } });
   return {
     ...toCard(p, now),
+    there: isThere(p, now),
     said: p.endSaid && !p.overAt && p.status === "planned" && onSchedule(p) && p.endsAt > now ? { until: p.endsAt, minutes: Math.round((p.endsAt.getTime() - Math.max(p.startsAt.getTime(), p.reachAt?.getTime() ?? 0)) / 60_000) } : null,
     description: p.description,
     contactName: p.contactName,

@@ -5,7 +5,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { refuse, type ActionResult, type ActionState } from "@/lib/action-result";
 import { authorize } from "@/lib/authz";
-import { deleteLogin, rename, setActive, setAlertLabel, setPassword, setUntil } from "@/server/accounts";
+import { deleteLogin, rename, setActive, setAlertLabel, setPassword, setRights, setUntil } from "@/server/accounts";
 import { guarded } from "@/server/guarded";
 
 // Logins: Global Admin only, checked here (authorize("accounts")), never only by hiding buttons.
@@ -20,6 +20,19 @@ export async function untilLogin(_: ActionState, form: FormData): Promise<Action
     if (!id.success) return refuse("invalid");
     const r = await setUntil(user, id.data, form.get("loginUntil"), form.get("was"));
     revalidatePath("/settings", "layout");
+    return r;
+  });
+}
+
+/** What a login may add: new people, new logins. */
+export async function rightsLogin(_: ActionState, form: FormData): Promise<ActionResult> {
+  return guarded(async () => {
+    const user = await authorize("accounts");
+    const id = Id.safeParse(form.get("id"));
+    if (!id.success) return refuse("invalid");
+    const on = (k: string) => form.get(k) === "1";
+    const r = await setRights(user, id.data, { addsPeople: on("addsPeople"), addsLogins: on("addsLogins") }, { addsPeople: on("peopleWas"), addsLogins: on("loginsWas") });
+    revalidatePath("/", "layout");
     return r;
   });
 }

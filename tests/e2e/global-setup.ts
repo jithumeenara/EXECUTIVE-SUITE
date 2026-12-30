@@ -48,8 +48,9 @@ export default async function globalSetup() {
         await db.query(`UPDATE "account" SET "password" = $1, "updatedAt" = now() WHERE "userId" = $2 AND "providerId" = 'credential'`, [hash, id]);
         await db.query(`UPDATE "user" SET "active" = true, "switchedOffAt" = NULL, "failedSignIns" = 0, "lockedUntil" = NULL, "name" = $2 WHERE "id" = $1`, [id, l.name]);
       }
+      // The office logins may add people, and no logins, as the ones that were there before the choice came.
       // The tests walk the day (Today); the dashboard has its own test (phase23), which chooses it.
-      await db.query(`UPDATE "user" SET "homeView" = 'today' WHERE "id" = $1`, [id]);
+      await db.query(`UPDATE "user" SET "homeView" = 'today', "addsPeople" = ("role" = 'office'), "addsLogins" = false WHERE "id" = $1`, [id]);
       out[key] = { username: l.username, password };
     }
     // A new, empty test database: the member and the usual stages, as the first setup leaves them (invented).

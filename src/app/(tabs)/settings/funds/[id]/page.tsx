@@ -57,7 +57,7 @@ export default signedIn(async function FundPage({ params }: PageProps<"/settings
           <>
             <Note>{t.refusals.memberFirst}</Note>
             <Link href="/settings/member" className="btn-big btn-sec fs-add" style={{ border: 0 }}>
-              {t.settings.memberRow}
+              {t.member.add}
             </Link>
           </>
         )}

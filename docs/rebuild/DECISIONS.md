@@ -602,3 +602,19 @@ These add to `REBUILD.md`. Where they differ, this file wins.
     may change it. The choice of who is in charge of a home or office is unchanged.
 115. **Telegram layout.** Emojis at the start of lines, bold title, a dashed line between programmes. Still no phone numbers,
     ticket numbers or notes.
+116. **Adding a person asks each thing once (owner, 30 Dec 2026; UPDATE11, A).** One office, with "in charge here" beside it;
+    one last day for the person and their login; designation for everybody. A driver's new login starts with no office
+    alerts (the messages of their own trips come all the same). The member is not asked about here.
+117. **Who may add (owner, 30 Dec 2026; UPDATE11, B).** The Global Admin ticks on each login whether it may add people and
+    whether it may add logins. Office logins there were before go on adding people; a new one may do neither until ticked,
+    and nobody hands the right on. Passwords, switching off and deleting of logins stay with the Global Admin.
+    Who is in charge of a home or office is the Global Admin's choice too (this changes the last sentence of 114).
+118. **"Add Executive" (owner, 30 Dec 2026; UPDATE11, C).** In Settings, where the member is added and looked after, the
+    word is Executive (this changes 62 there; Profile, menus and messages keep the post). Their photo and login are on that
+    page; the login has the member's name, and a new name goes along to it and to the row in the people's list that is marked as theirs, never to somebody who only has the
+    same name (that one goes along when the Global Admin changes it). Only the Global Admin marks a row as the Executive.
+    Sir or madam is chosen, never assumed.
+119. **Arrived shows as attended (owner, 30 Dec 2026).** While they are there the button "Attended" is already on; it is
+    stored when it is over, or at once when somebody taps it.
+120. **The calendar (owner, 30 Dec 2026).** The month is a card with the days of the week on a colour, Sunday in red; the
+    words under it are short and stand on one line.

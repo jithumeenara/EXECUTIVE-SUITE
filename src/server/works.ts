@@ -1,4 +1,5 @@
 import "server-only";
+import { sameText } from "@/lib/people";
 import { done, refuse, type ActionResult } from "@/lib/action-result";
 import { actorOf, type CurrentUser } from "@/lib/current-user";
 import { prisma } from "@/lib/db";
@@ -131,7 +132,7 @@ export async function saveWork(by: CurrentUser, input: WorkInput): Promise<{ r: 
       }
       // The same work sent twice within two minutes (a second tap, a retry) is added once.
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${"work-add:" + fields.categoryId + ":" + name.toLowerCase()}))`;
-      const twin = await tx.work.findFirst({ where: { categoryId: fields.categoryId, name: { equals: name, mode: "insensitive" }, createdById: by.id, removedAt: null, createdAt: { gte: new Date(Date.now() - 120_000) } }, select: { id: true } });
+      const twin = await tx.work.findFirst({ where: { categoryId: fields.categoryId, name: sameText(name), createdById: by.id, removedAt: null, createdAt: { gte: new Date(Date.now() - 120_000) } }, select: { id: true } });
       if (twin && !input.todoId) return { r: done("workAdded"), id: twin.id };
       if (input.todoId) {
         // Locked, so two people cannot make two works from one promise.

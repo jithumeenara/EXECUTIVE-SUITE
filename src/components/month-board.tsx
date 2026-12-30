@@ -46,13 +46,14 @@ export function MonthBoard({ month, rows, days, first, today, house, legend }: {
   };
   return (
     <>
+      <div className="cal-card">
       <div className="cal-wk" aria-hidden="true">
         {t.daysShort.map((x) => (
           <span key={x}>{x}</span>
         ))}
       </div>
       {rows.map((row, i) => (
-        <div key={i} className="cal-row">
+        <div key={i} className={`cal-row${row.includes(today) ? " is-week" : ""}`}>
           {row.map((k, j) =>
             k ? (
               <Link
@@ -83,6 +84,7 @@ export function MonthBoard({ month, rows, days, first, today, house, legend }: {
           )}
         </div>
       ))}
+      </div>
       {legend}
       <section className="cal-day" aria-label={d.label}>
         <h2 className="cal-day-head">
