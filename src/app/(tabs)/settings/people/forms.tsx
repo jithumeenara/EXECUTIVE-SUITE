@@ -28,6 +28,19 @@ export interface PersonValues {
   /** The homes and offices they are in charge of. */
   inCharge: string[];
   version: number;
+  login: boolean;
+  /** "This is the member themself". */
+  isMember: boolean;
+}
+
+/** The office leader's tick: given to the Global Admin's form only. */
+export interface Leadership {
+  /** This person is the leader now. */
+  on: boolean;
+  /** Another one who is, to be replaced. */
+  other: { id: string; name: string } | null;
+  /** They have a Telegram link; a login counts too. */
+  telegram: boolean;
 }
 
 // A big phone photo is made smaller in the browser first.
@@ -46,7 +59,7 @@ function Tick({ name, label, hint, checked, onChange }: { name: string; label: s
 }
 
 /** One form for everybody (DECISIONS 36): what is ticked opens its own fields. `mayLogin`: the Global Admin, when adding. */
-export function PersonForm({ person, mayLogin = false, executiveTaken = false, today, bases, forMember }: { person?: PersonValues; /** The member's name: the form adds their own login and asks nothing else. */ forMember?: string; /** The homes and offices, to choose where they work. */ bases: { id: string; name: string }[]; mayLogin?: boolean; executiveTaken?: boolean; today: string }) {
+export function PersonForm({ person, leadership, mayLogin = false, executiveTaken = false, today, bases, forMember }: { person?: PersonValues; leadership?: Leadership; /** The member's name: the form adds their own login and asks nothing else. */ forMember?: string; /** The homes and offices, to choose where they work. */ bases: { id: string; name: string }[]; mayLogin?: boolean; executiveTaken?: boolean; today: string }) {
   const t = useT();
   const w = t.people;
   const photoOf = t.profile.photoLater;
@@ -54,6 +67,10 @@ export function PersonForm({ person, mayLogin = false, executiveTaken = false, t
   const [own, setOwn] = useState(person?.ownStaff ?? false);
   const [standIn, setStandIn] = useState(person?.standIn ?? false);
   const [login, setLogin] = useState(!!forMember);
+  const [leader, setLeader] = useState(leadership?.on ?? false);
+  const [replace, setReplace] = useState(false);
+  const [member, setMember] = useState(person?.isMember ?? false);
+  const reachable = !!leadership?.telegram || !!person?.login || login;
   const [base, setBase] = useState(person?.base ?? "");
   const [charge, setCharge] = useState<string[]>(person?.inCharge ?? []);
   return (
@@ -80,6 +97,8 @@ export function PersonForm({ person, mayLogin = false, executiveTaken = false, t
           <FilePick prompt={person?.photo ? w.changePhoto : w.addPhoto} accept="image/jpeg,image/png,image/webp" describedBy="file-hint" />
         </Field>
       ) : null}
+      {forMember !== undefined ? <input type="hidden" name="memberAsked" value="1" /> : null}
+      {forMember !== undefined ? <input type="hidden" name="isMember" value="1" /> : null}
       {forMember !== undefined ? (
         <LoginFields today={today} executiveTaken={false} member />
       ) : (
@@ -132,6 +151,21 @@ export function PersonForm({ person, mayLogin = false, executiveTaken = false, t
         <Field label={w.until} htmlFor="until" hint={w.untilHint}>
           <TextInput name="until" type="date" min={today} defaultValue={person?.until} hint />
         </Field>
+      ) : null}
+      <input type="hidden" name="memberAsked" value="1" />
+      <Tick name="isMember" label={w.isMember} hint={w.isMemberHint} checked={member} onChange={setMember} />
+      {leadership ? (
+        <>
+          <input type="hidden" name="leaderAsked" value="1" />
+          <Tick name="leader" label={w.officeLeader} hint={w.officeLeaderHint} checked={leader} onChange={setLeader} />
+          {leader && leadership.other ? (
+            <label className="fs-check">
+              <input type="checkbox" name="leaderReplace" value={leadership.other.id} checked={replace} onChange={(e) => setReplace(e.target.checked)} />
+              <span>{fmt(w.leaderReplace, { name: leadership.other.name })}</span>
+            </label>
+          ) : null}
+          {leader && !reachable ? <p className="note">{w.leaderUnreached}</p> : null}
+        </>
       ) : null}
       {mayLogin ? <Tick name="login" label={w.needsLogin} hint={w.needsLoginHint} checked={login} onChange={setLogin} /> : null}
       {mayLogin && login ? <LoginFields today={today} executiveTaken={executiveTaken} /> : null}

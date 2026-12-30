@@ -49,24 +49,47 @@ const leaveWords = (v: string) => (v.length > 5 ? `${dmy(v.slice(0, 10)).slice(0
 /** More on one day than a message holds: the rest is in the app. */
 const DAY_MOST = 12;
 
+/** Between two programmes. */
+const BETWEEN = "┈┈┈┈┈┈┈┈";
+/** A day's lines stay under this, so that one message holds them. */
+const MOST_CHARS = 3400;
+
+/** One programme: one fact a line, the title bold. */
+function block(r: SheetRow, locale: Locale): string[] {
+  const w = alertWords(locale).sheet;
+  const at = clockWords(r.start);
+  const head = r.title === null ? `🔒 ${at} · ${esc(w.private)}` : r.leg ? `${r.leg.mode === "train" ? "🚆" : "✈️"} ${at} · ${b(`${w.legs[r.leg.mode] ?? ""}${r.leg.carrier ? ` ${one(r.leg.carrier, 40)}` : ""}: ${one(r.title)}`)}` : `🕒 ${at} · ${b(one(r.title))}`;
+  return [
+    head,
+    ...(r.title !== null && !r.leg && r.place ? [`📍 ${esc(one(r.place, 100))}`] : []),
+    ...(r.reach && r.reach !== r.start ? [`⏱ ${esc(fmt(w.reach, { time: clockWords(r.reach) }))}`] : []),
+    ...(r.leave ? [`🚗 ${esc(fmt(w.leave, { time: leaveWords(r.leave) }))}`] : []),
+    ...(r.leg?.arrives ? [`🛬 ${esc(fmt(w.arrives, { time: clockWords(r.leg.arrives) }))}`] : []),
+  ];
+}
+
 /** The lines of one day (HTML, escaped). `outside`: somebody without a login, who hears nothing of a private programme. */
 export function sheetLines(rows: readonly SheetRow[], locale: Locale, outside: boolean): string[] {
   const w = alertWords(locale).sheet;
   const shown = outside ? rows.filter((r) => r.title !== null) : rows;
   if (!shown.length) return [esc(w.none)];
-  const most = shown.slice(0, DAY_MOST);
-  return [
-    ...most.flatMap((r, i) => {
-    const what = r.leg && r.title ? `${w.legs[r.leg.mode] ?? ""}${r.leg.carrier ? ` ${one(r.leg.carrier, 40)}` : ""}: ${one(r.title)}` : r.title === null ? w.private : [one(r.title), r.place ? one(r.place, 100) : null].filter(Boolean).join(" · ");
-    const times = [r.reach && r.reach !== r.start ? fmt(w.reach, { time: clockWords(r.reach) }) : null, r.leave ? fmt(w.leave, { time: leaveWords(r.leave) }) : null, r.leg?.arrives ? fmt(w.arrives, { time: clockWords(r.leg.arrives) }) : null].filter(Boolean).join(" · ");
-    return [`${i ? "\n" : ""}${clockWords(r.start)}  ${esc(what)}`, ...(times ? [esc(times)] : [])];
-    }),
-    ...(shown.length > most.length ? ["", esc(w.rest)] : []),
-  ];
+  const out: string[] = [];
+  let used = 0;
+  let n = 0;
+  // Whole programmes only: a message is never cut inside one.
+  for (const r of shown.slice(0, DAY_MOST)) {
+    const lines = [...(n ? [BETWEEN] : []), ...block(r, locale)];
+    const size = lines.join("\n").length + 1;
+    if (n && used + size > MOST_CHARS) break;
+    out.push(...lines);
+    used += size;
+    n++;
+  }
+  return [...out, ...(shown.length > n ? ["", esc(w.rest)] : [])];
 }
 
 /** One day, asked for in the chat. */
-export const dayText = (day: string, rows: readonly SheetRow[], locale: Locale, outside: boolean) => [b(dayTitle(day, locale)), "", ...sheetLines(rows, locale, outside)].join("\n");
+export const dayText = (day: string, rows: readonly SheetRow[], locale: Locale, outside: boolean) => [`🗓 ${b(dayTitle(day, locale))}`, "", ...sheetLines(rows, locale, outside)].join("\n");
 
 const PART = 3500;
 const PARTS = 6;
@@ -79,10 +102,12 @@ export function monthText(month: string, days: readonly { day: string; rows: rea
   const out: string[] = [];
   let text = head;
   for (const d of busy) {
-    const block = [b(dayTitle(d.day, locale)), ...d.rows.map((r) => `${clockWords(r.start)}  ${esc(r.title === null ? w.private : [one(r.title, 100), r.place ? one(r.place, 60) : null].filter(Boolean).join(" · "))}`)];
+    const head = `🗓 ${b(dayTitle(d.day, locale))}`;
+    // A programme's two lines stay in one message; a line between days.
+    const blocks = [head, ...d.rows.map((r) => (r.title === null ? `🔒 ${clockWords(r.start)} · ${esc(w.private)}` : [`🕒 ${clockWords(r.start)} · ${b(one(r.title, 100))}`, ...(r.place ? [`📍 ${esc(one(r.place, 60))}`] : [])].join("\n")))];
     let first = true;
-    for (const l of block) {
-      const sep = first ? "\n\n" : "\n";
+    for (const l of blocks) {
+      const sep = first ? `\n${BETWEEN}\n` : "\n";
       if (text.length + l.length + sep.length > PART) {
         out.push(text);
         text = l;

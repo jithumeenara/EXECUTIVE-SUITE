@@ -8,7 +8,7 @@ import { changes } from "@/lib/changes";
 import { prisma } from "@/lib/db";
 import { FIELD, openField, sealField } from "@/lib/field-crypto";
 import { isUuid } from "@/lib/ids";
-import { assumedEnd, checkProgramme, markAs, onSchedule, postponeTo, type MarkChoice } from "@/lib/programme-rules";
+import { assumedEnd, visitEnd, checkProgramme, markAs, onSchedule, postponeTo, type MarkChoice } from "@/lib/programme-rules";
 import { istDateKey, parseDateKey } from "@/lib/time";
 import { ATTACHMENTS_PER_PROGRAMME } from "@/lib/attachment-rules";
 import { getDictionary, getLocale } from "@/i18n/server";
@@ -131,6 +131,7 @@ export async function saveProgramme(_: ActionState, form: FormData): Promise<Act
       // A stop at one of our works: only a work that is there.
       const workId = str(form, "workId");
       const work = !cur && !asInvitation && isUuid(workId) ? await tx.work.findFirst({ where: { id: workId, removedAt: null }, select: { id: true } }) : null;
+      if (work && !isSitting(v.kind)) [endsAt, endSaid] = [visitEnd(v.startsAt, v.reachAt), true];
       // "So many minutes are enough" was tapped in the message: it counts only for the very time asked about.
       const agreed = scheduled ? str(form, "agreed") : "";
       let shorter: { id: string; until: Date } | null = null;

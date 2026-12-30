@@ -170,7 +170,7 @@ export async function markOverIn(tx: Tx, d: Doer, id: string, now = new Date(), 
 }
 
 /** A break said on the way goes with "left". */
-export const NO_BREAK = { breakTaken: null, breakLast: null, breakUntil: null } as const;
+export const NO_BREAK = { breakTaken: null, breakLast: null, breakUntil: null, breakNow: null, breakWords: null, hereSealed: null, hereAt: null } as const;
 const isClock = (v: string) => /^([01]\d|2[0-3]):[0-5]\d$/.test(v);
 const shownTime = (x: Date | null) => (x ? toInputDateTime(x).slice(11, 16) : "");
 export interface GivenTimes {
@@ -270,7 +270,7 @@ export async function markTripIn(tx: Tx, d: Doer, id: string, shown: TripStep, n
     else await tx.trip.create({ data: { ...mark, programmeId: id, createdById: by } });
     await settleAlerts(tx, { programmeId: id }, ["leftYet"], d, said);
   } else {
-    const mark = { arrivedAt: when, arrivedById: by, arrivedByPersonId: personId(d), arrivedVia: d.via, updatedById: by };
+    const mark = { arrivedAt: when, arrivedById: by, arrivedByPersonId: personId(d), arrivedVia: d.via, hereSealed: null, hereAt: null, updatedById: by };
     if (trip) await tx.trip.update({ where: { id: trip.id }, data: { ...mark, version: { increment: 1 } } });
     else await tx.trip.create({ data: { ...mark, programmeId: id, createdById: by } });
     await settleAlerts(tx, { programmeId: id }, ["leftYet", "arrivedYet"], d, said);

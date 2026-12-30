@@ -4,7 +4,7 @@ import { spanOf, type Span } from "@/lib/day-progress";
 import { isSitting } from "@/lib/kinds";
 import { prisma } from "@/lib/db";
 import { FIELD, openField } from "@/lib/field-crypto";
-import { onSchedule, shownStatus, dueAt, nextByDue } from "@/lib/programme-rules";
+import { goneAt, onSchedule, shownStatus, dueAt, nextByDue } from "@/lib/programme-rules";
 import { istDateKey, istDayRange, toInputDateTime } from "@/lib/time";
 import type { Status } from "@/components/ui/status";
 import { clashTitles } from "@/server/programme-plan";
@@ -26,6 +26,8 @@ export interface ProgrammeCard {
   until: string | null;
   /** From when to when it takes the member up, for the day's line. */
   span: Span;
+  /** The time to be there. */
+  due: Date;
   /** "Left" and "arrived" as marked, for the row of the way. Null for a private one, and with a ticket: its own row says it. */
   left: Date | null;
   arrived: Date | null;
@@ -73,6 +75,28 @@ type CardRow = {
   postponedTo: { startsAt: Date } | null;
 };
 
+/** By id: the ones that seem to go on now though they left for a later one (`goneAt`). */
+async function goneOf(rows: readonly CardRow[], now: Date): Promise<Map<string, Date>> {
+  const on = rows.filter((r) => (r.status === "planned" || r.status === "attended") && !r.overAt && r.startsAt <= new Date(now.getTime() + 6 * 3_600_000) && r.endsAt > now);
+  if (!on.length) return new Map();
+  const since = new Date(Math.min(...on.map((r) => r.startsAt.getTime())));
+  const later = await prisma.programme.findMany({
+    where: { ...scheduled, status: { in: ["planned", "attended"] }, startsAt: { gte: since, lt: new Date(now.getTime() + 24 * 3_600_000) } },
+    select: { id: true, kind: true, startsAt: true, reachAt: true, placeId: true, trip: { select: { departedAt: true, arrivedAt: true } } },
+  });
+  return new Map(on.flatMap((r) => {
+    const me = later.find((x) => x.id === r.id);
+    // When they left for a private one is not said at another either.
+    const at = me && goneAt(me, later.filter((x) => x.kind !== "private" || x === me));
+    return at && at <= now ? [[r.id, at] as const] : [];
+  }));
+}
+
+const cardsOf = async (rows: CardRow[], now: Date) => {
+  const gone = await goneOf(rows, now);
+  return rows.map((r) => toCard(gone.has(r.id) ? { ...r, overAt: gone.get(r.id)! } : r, now));
+};
+
 export function toCard(r: CardRow, now: Date): ProgrammeCard {
   // A ticket home after it says nothing about the way there.
   const byRoad = r.kind !== "private" && !r.trip?.legs.some((l) => l.departsAt < dueAt(r));
@@ -85,6 +109,7 @@ export function toCard(r: CardRow, now: Date): ProgrammeCard {
     reach: r.reachAt ? hm(r.reachAt) : null,
     until: isSitting(r.kind) ? hm(r.endsAt) : null,
     span: spanOf(r),
+    due: dueAt(r),
     left: byRoad ? (r.trip?.departedAt ?? null) : null,
     arrived: byRoad ? (r.trip?.arrivedAt ?? null) : null,
     place: r.place?.name ?? null,
@@ -102,7 +127,7 @@ const scheduled = { OR: [{ invitation: null }, { invitation: "accepted" }] };
 /** The programmes on the schedule between two instants (calendar, ഇന്ന്), in time order. */
 export async function cardsBetween(start: Date, end: Date, now: Date): Promise<ProgrammeCard[]> {
   const rows = await prisma.programme.findMany({ where: { startsAt: { lt: end }, endsAt: { gt: start }, ...scheduled }, select: cardSelect, orderBy: [{ startsAt: "asc" }, { createdAt: "asc" }] });
-  return rows.map((r) => toCard(r, now));
+  return cardsOf(rows, now);
 }
 
 export const cardsOfDay = (dateKey: string, now: Date) => {
@@ -137,7 +162,7 @@ export async function listCards(filter: ListFilter, q: string, now: Date, take =
     orderBy: [{ startsAt: ascending ? "asc" : "desc" }, { createdAt: "asc" }],
     take,
   });
-  return rows.map((r) => toCard(r, now));
+  return cardsOf(rows, now);
 }
 
 /** "25/12" or "25/12/2026" typed in the search box: that day. */
@@ -312,8 +337,8 @@ export async function doneTodos(now: Date): Promise<TodoRow[]> {
   return rows.map(toTodo);
 }
 
-/** Promises due today or already late (ഇന്ന് → മറുപടി വേണ്ടത്). */
+/** Promises due today or already late (ഇന്ന് → മറുപടി വേണ്ടത്). One with a work of its own is seen to there: its file has its own alerts. */
 export async function dueTodos(todayKey: string): Promise<TodoRow[]> {
-  const rows = await prisma.todo.findMany({ where: { doneAt: null, dueOn: { lte: new Date(`${todayKey}T00:00:00Z`) } }, select: todoSelect, orderBy: { dueOn: "asc" }, take: 20 });
+  const rows = await prisma.todo.findMany({ where: { doneAt: null, dueOn: { lte: new Date(`${todayKey}T00:00:00Z`) }, OR: [{ workId: null }, { work: { removedAt: { not: null } } }] }, select: todoSelect, orderBy: { dueOn: "asc" }, take: 20 });
   return rows.map(toTodo);
 }

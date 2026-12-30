@@ -10,6 +10,11 @@ describe("words that go to the browser (DECISIONS 41)", () => {
     it(`${name}: nothing names the Global Admin for an office login or a visitor`, () => {
       for (const role of ["office", null] as const) expect(JSON.stringify(clientWords(t, role)).match(TRACE)).toBeNull();
     });
+    it(`${name}: nor the choice of the office leader, which only the Global Admin has`, () => {
+      const o = clientWords(t, "office");
+      expect([o.people.officeLeaderHint, o.people.leaderReplace, o.refusals.leaderReplace]).toEqual([undefined, undefined, undefined]);
+      expect(o.refusals.leaderMember).toBe(t.refusals.leaderMember);
+    });
     it(`${name}: the Global Admin keeps every word, and an office login the ones it needs`, () => {
       expect(clientWords(t, "superadmin")).toBe(t);
       const o = clientWords(t, "office");

@@ -179,6 +179,25 @@ test("live location: only of somebody travelling today, seen after sign-in only,
   await visitor.dispose();
   for (const bad of ["x", "00000000-0000-7000-8000-000000000000"]) expect((await page.request.get(`/api/live-place/${bad}`, { maxRedirects: 0 })).headers().location).toBe("/");
 
+  // A private programme from about now: nobody sees where they are, nor through an address opened before.
+  const secret = await id(`INSERT INTO "programmes" ("id", "title", "kind", "startsAt", "endsAt", "updatedAt") VALUES (gen_random_uuid(), $1, 'private', now() + interval '60 minutes', now() + interval '120 minutes', now()) RETURNING "id"`, [`E2E T28 secret ${tag}`]);
+  await page.reload();
+  await expect(page.getByRole("heading").first()).toBeVisible();
+  await expect(link).toHaveCount(0);
+  expect((await page.request.get(href, { maxRedirects: 0 })).headers().location).toBe("/");
+  // It goes on longer than planned and nobody marks it: still nothing. An hour after "over" it is shown again.
+  await row(`UPDATE "programmes" SET "startsAt" = now() - interval '4 hours', "endsAt" = now() - interval '3 hours' WHERE "id" = $1::uuid`, [secret]);
+  await page.reload();
+  await expect(page.getByRole("heading").first()).toBeVisible();
+  await expect(link).toHaveCount(0);
+  expect((await page.request.get(href, { maxRedirects: 0 })).headers().location).toBe("/");
+  await row(`UPDATE "programmes" SET "overAt" = now() - interval '2 hours' WHERE "id" = $1::uuid`, [secret]);
+  await page.reload();
+  await expect(link).toBeVisible();
+  await row(`DELETE FROM "programmes" WHERE "id" = $1::uuid`, [secret]);
+  await page.reload();
+  await expect(link).toBeVisible();
+
   // Stopped: gone at once. Shared again, then taken off the trip: gone with the next round.
   work([{ do: "updates", list: [moved(ALONG, 20, 8.6, false)] }]);
   expect(await places()).toHaveLength(0);
@@ -189,6 +208,12 @@ test("live location: only of somebody travelling today, seen after sign-in only,
   await row(`DELETE FROM "trip_people" WHERE "personId" = $1::uuid`, [along]);
   work([{ do: "jobs" }]);
   expect(await places()).toHaveLength(0);
+  // Along only on a private one: nothing is kept.
+  const closedOne = await programme("closed", 200);
+  await row(`UPDATE "programmes" SET "kind" = 'private' WHERE "id" = $1::uuid`, [closedOne]);
+  work([{ do: "updates", list: [shared(ALONG, 31, 8.7)] }]);
+  expect(await places()).toHaveLength(0);
+  await row(`DELETE FROM "programmes" WHERE "id" = $1::uuid`, [closedOne]);
   const history = await row(`SELECT "action", concat_ws(' ', "summary", "before"::text, "after"::text) AS "line" FROM "audit_logs" WHERE "action" LIKE 'live.%' AND "entityId" = $1`, [along]);
   expect(history.map((h) => h.action).sort()).toEqual(["live.off", "live.on", "live.on"]);
   for (const h of history) expect(String(h.line)).not.toMatch(/8\.[567]|76\.9/);

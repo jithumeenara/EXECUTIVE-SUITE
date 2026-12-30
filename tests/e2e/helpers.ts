@@ -94,6 +94,17 @@ export async function drivesTo(programmeId: string, driverId: string | null, veh
   );
 }
 
+/** Puts a login on a trip as somebody going along, or off it again; makes a person for the login when there is none. */
+export async function goesAlong(who: Who, programmeId: string, on = true) {
+  const user = (await query<{ id: string }>(`SELECT "id" FROM "user" WHERE "username" = $1`, [login(who).username]))[0].id;
+  const person =
+    (await query<{ id: string }>(`SELECT "id" FROM "people" WHERE "userId" = $1 AND "active"`, [user]))[0]?.id ??
+    (await query<{ id: string }>(`INSERT INTO "people" ("id","name","role","locale","userId","updatedAt") VALUES (gen_random_uuid(), $1, 'staff', 'en', $2, now()) RETURNING "id"`, [`E2E along ${who}`, user]))[0].id;
+  const trip = (await query<{ id: string }>(`INSERT INTO "trips" ("id","programmeId","updatedAt") VALUES (gen_random_uuid(), $1::uuid, now()) ON CONFLICT ("programmeId") DO UPDATE SET "updatedAt" = now() RETURNING "id"`, [programmeId]))[0].id;
+  if (on) await query(`INSERT INTO "trip_people" ("tripId","personId") VALUES ($1::uuid, $2::uuid) ON CONFLICT DO NOTHING`, [trip, person]);
+  else await query(`DELETE FROM "trip_people" WHERE "tripId" = $1::uuid AND "personId" = $2::uuid`, [trip, person]);
+}
+
 /** The ids of the server's actions, as the development build lists them (the newest list wins: old ones stay on disk). */
 export function actionIds(dir: string) {
   const ids = new Map<string, string>();

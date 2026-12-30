@@ -3,6 +3,7 @@ import { ASKS, AT_ONCE, isSentKind, NOW_OR_NEVER, ON_THE_SPOT, type SentKind } f
 import { onTheRoad } from "@/server/breaks";
 import { alertButtons, alertText, answeredLine, lateLine, morningMessage, noAnswerLine, onWayButtons, thanksLine } from "@/lib/alert-text";
 import { waitsForMorning } from "@/lib/alert-due";
+import { asksDone } from "@/lib/alerts";
 import { asksOffice } from "@/lib/journey-due";
 import { prisma } from "@/lib/db";
 import { heldUntil } from "@/lib/quiet-hours";
@@ -32,7 +33,7 @@ export const appUrl = () => (process.env.BETTER_AUTH_URL ?? "http://localhost:30
 const PERSON = { select: { id: true, name: true, locale: true, active: true, telegramLink: { select: { id: true, chatId: true, refusedAt: true } } } } as const;
 const USER = { select: { id: true, name: true, locale: true, active: true, alertLabel: true, quietFrom: true, quietUntil: true, telegramLink: { select: { id: true, chatId: true, refusedAt: true } } } } as const;
 
-const OWN: ReadonlySet<string> = new Set<string>([...NOW_OR_NEVER, "daySheet", "onTheWay"]);
+const OWN: ReadonlySet<string> = new Set<string>([...NOW_OR_NEVER, "daySheet", "onTheWay", "greeting"]);
 /** Leaving first, then the day's schedule, the question about the works after it. */
 const rank = (kind: string) => (NOW_OR_NEVER.has(kind) ? 0 : kind === "daySheet" ? 1 : kind === "onTheWay" ? 3 : 2);
 
@@ -143,7 +144,7 @@ export async function showAnswers(token: string, alertId?: string): Promise<numb
     const { count } = await prisma.alertDelivery.updateMany({ where: { id: r.id, shownState: "open" }, data: { shownState: r.alert.state } });
     if (!count) continue;
     // Told, not asked: nothing to put right.
-    if (r.alert.kind === "journey" && !asksOffice(factsOf(r.alert.facts))) continue;
+    if (r.alert.kind === "journey" && !asksOffice(factsOf(r.alert.facts)) && !asksDone(r.alert.kind, factsOf(r.alert.facts))) continue;
     // The link ended or moved to another phone: nothing more is written there.
     const who = r.user ?? r.person;
     if (!who?.active || who.telegramLink?.chatId !== r.chatId) continue;
@@ -166,7 +167,7 @@ export async function showAnswers(token: string, alertId?: string): Promise<numb
     const text = `${alertText(kind, a.facts, reader, istDateKey(r.sentAt ?? new Date()))}\n\n${own ? thanksLine(a, reader.locale) : answeredLine(a, reader.locale)}`;
     try {
       // They have left: "arrived" can be said on the same message.
-      const there = kind === "leftYet" && a.answer === "left" && a.state === "answered" ? await onTheRoad(r.alert.programmeId!) : null;
+      const there = kind === "leftYet" && a.answer === "left" && a.state === "answered" ? await onTheRoad(r.alert.programmeId!, r) : null;
       await telegramCall("editMessageText", { chat_id: r.chatId, message_id: r.messageId, text, ...(there ? { reply_markup: { inline_keyboard: onWayButtons(r.id, there.pause, reader.locale) } } : {}) }, { token });
       shown++;
     } catch (err) {

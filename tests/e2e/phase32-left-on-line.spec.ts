@@ -142,8 +142,8 @@ test("left is marked: the line says so and the green mark is on the way to the f
   test.setTimeout(240_000);
   const minute = Math.floor(((Date.now() / 60_000 + 330) % 1440 + 1440) % 1440);
   test.skip(minute < 30 || minute > 1300, "too close to midnight for two programmes on one day");
-  // Nothing else of today, so that the places on the line are known. The rows are put back.
-  const others = await row(`SELECT "id", "status" FROM "programmes" WHERE "status" IN ('planned', 'attended') AND "startsAt" + interval '330 minutes' >= date_trunc('day', ${NOW} + interval '330 minutes') AND "startsAt" + interval '330 minutes' < date_trunc('day', ${NOW} + interval '330 minutes') + interval '1 day'`);
+  // Nothing else of today, nor of the evening before that goes on past midnight, so that the places on the line are known. The rows are put back.
+  const others = await row(`SELECT "id", "status" FROM "programmes" WHERE "status" IN ('planned', 'attended') AND greatest("startsAt", "endsAt") + interval '330 minutes' >= date_trunc('day', ${NOW} + interval '330 minutes') AND "startsAt" + interval '330 minutes' < date_trunc('day', ${NOW} + interval '330 minutes') + interval '1 day'`);
   await row(`UPDATE "programmes" SET "status" = 'cancelled' WHERE "id" = ANY($1::uuid[])`, [others.map((x) => x.id)]);
   const add = (x: string, from: number, to: number) => id(`INSERT INTO "programmes" ("id","title","startsAt","endsAt","updatedAt") VALUES (gen_random_uuid(), $1, ${NOW} + $2 * interval '1 minute', ${NOW} + $3 * interval '1 minute', now()) RETURNING "id"`, [name(x), from, to]);
   try {

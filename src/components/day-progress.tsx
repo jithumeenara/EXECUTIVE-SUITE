@@ -22,7 +22,7 @@ export function DayProgress() {
   const ref = useRef<HTMLDivElement>(null);
   const router = useRouter();
   const stood = useRef<string | null>(null);
-  const [s, setS] = useState<{ top: number; height: number; at: "on" | "between" | "way" | "after" } | null>(null);
+  const [s, setS] = useState<{ rest: boolean; top: number; height: number; at: "on" | "between" | "way" | "after" } | null>(null);
   useEffect(() => {
     const line = ref.current?.parentElement;
     if (!line) return;
@@ -40,12 +40,13 @@ export function DayProgress() {
       });
       const going = ways.map((x): Going | null => {
         if (!x || x.dataset.arrived) return null;
-        return [Number(x.dataset.left), x.dataset.there ? Number(x.dataset.there) : null];
+        return [Number(x.dataset.left), x.dataset.there ? Number(x.dataset.there) : null, Number(x.dataset.taken ?? 0), x.dataset.pause ? Number(x.dataset.pause) : null];
       });
       const now = Date.now();
       const p = progressAt(spans, now, going);
       // One began or ended meanwhile: its words and colour come from the server.
-      const stands = standingAt(spans, now, going);
+      const resting = going.some((g) => g?.[3] && g[3] > now);
+      const stands = `${standingAt(spans, now, going)}${resting ? " break" : ""}`;
       if (stood.current !== null && stood.current !== stands) router.refresh();
       stood.current = stands;
       if (p.at === "before") return setS(null);
@@ -76,8 +77,8 @@ export function DayProgress() {
         }
         return v;
       };
-      const next = { top: Math.round(top), height: Math.max(0, Math.round((p.at === "on" || p.at === "after" ? y : free(y)) - top)), at: p.at };
-      setS((old) => (old && old.top === next.top && old.height === next.height && old.at === next.at ? old : next));
+      const next = { rest: resting, top: Math.round(top), height: Math.max(0, Math.round((p.at === "on" || p.at === "after" ? y : free(y)) - top)), at: p.at };
+      setS((old) => (old && old.top === next.top && old.height === next.height && old.at === next.at && old.rest === next.rest ? old : next));
     };
     const size = new ResizeObserver(look);
     size.observe(line);
@@ -90,7 +91,7 @@ export function DayProgress() {
     };
   }, [router]);
   return (
-    <div ref={ref} className="tl-now" aria-hidden="true" data-at={s?.at}>
+    <div ref={ref} className="tl-now" aria-hidden="true" data-at={s?.at} data-rest={s?.rest || undefined}>
       {s ? (
         <>
           <span className="tl-done" style={{ top: s.top, height: s.height }}>

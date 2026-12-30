@@ -3,8 +3,8 @@
 
 /** From when to when a programme takes the member up, in ms. */
 export type Span = readonly [from: number, to: number];
-/** Under way to a programme: when they left, and when they should be there (null: the road is not known). In ms. */
-export type Going = readonly [left: number, there: number | null];
+/** Under way to a programme: when they left, and when they should be there (null: the road is not known); of that, the breaks, and the end of the one going on. In ms. */
+export type Going = readonly [left: number, there: number | null, taken?: number, until?: number | null];
 /**
  * `on`: at programme `index`. `between`: `part` of the time between `index` and the next one is over.
  * `way`: "left" was marked for programme `index`, and `part` of the way there is over, by the time it takes.
@@ -19,12 +19,14 @@ function underWay(spans: readonly Span[], going: readonly (Going | null)[], now:
   for (let i = spans.length - 1; i >= 0; i--) {
     const g = going[i];
     if (!g || g[0] > now) continue;
-    const [left, there] = g;
+    const [left, there, taken = 0, until = null] = g;
     if (now >= Math.max(there ?? 0, spans[i][0])) continue;
     // Another one began after they left: that is where they are.
     if (spans.some(([from], k) => k !== i && from <= now && (k > i || from > left))) continue;
-    const length = (there ?? spans[i][0]) - left;
-    return { at: "way", index: i, part: length > 0 ? Math.min(NEARLY, (now - left) / length) : NEARLY };
+    // On a break they stand still: only the road counts, up to where it began.
+    const length = (there ?? spans[i][0]) - left - (there === null ? 0 : taken);
+    const gone = Math.max(0, (until !== null && until > now ? until : now) - left - taken);
+    return { at: "way", index: i, part: length > 0 ? Math.min(NEARLY, gone / length) : NEARLY };
   }
   return null;
 }

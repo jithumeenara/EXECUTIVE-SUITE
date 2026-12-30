@@ -36,11 +36,13 @@ describe("a break on Telegram", () => {
   const codes = (rows: ReturnType<typeof onWayButtons>) => rows.flat().map((b) => readButton("callback_data" in b ? b.callback_data : null)?.pressed);
   it("the buttons can be read back", () => {
     expect(codes(onWayButtons(ID, null, "en"))).toEqual([{ type: "answer", answer: { type: "arrived" } }]);
-    expect(codes(onWayButtons(ID, 0, "ml"))[1]).toEqual({ type: "break", minutes: null });
-    expect(codes(onWayButtons(ID, 30, "en"))[1]).toEqual({ type: "break", minutes: 0 });
-    expect(codes(breakButtons(ID, "ml"))).toEqual([...[15, 30, 45, 60].map((minutes) => ({ type: "break", minutes })), { type: "onWay" }]);
+    expect(codes(onWayButtons(ID, 0, "ml"))[1]).toEqual({ type: "break", minutes: null, kind: null });
+    // In a break: moving again (what they stopped is kept), or it was never one.
+    expect(codes(onWayButtons(ID, 30, "en")).slice(1)).toEqual([{ type: "go" }, { type: "break", minutes: 0, kind: null }]);
+    expect(codes(breakButtons(ID, null, "ml"))).toEqual([...["meal", "tea", "rest", "other"].map((kind) => ({ type: "break", minutes: null, kind })), { type: "onWay" }]);
+    expect(codes(breakButtons(ID, "tea", "ml"))).toEqual([...[15, 30, 45, 60].map((minutes) => ({ type: "break", minutes, kind: "tea" })), { type: "onWay" }]);
   });
   it("another value is not a button of ours", () => {
-    for (const bad of ["Qff", "Q1234", "Q5", "Z1"]) expect(readButton(buttonData(ID, bad))).toBeNull();
+    for (const bad of ["Qff", "Q1234", "Q5", "Qf", "Qb0", "Z1"]) expect(readButton(buttonData(ID, bad))).toBeNull();
   });
 });

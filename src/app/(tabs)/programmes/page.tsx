@@ -73,7 +73,7 @@ export default signedIn(async function ProgrammesPage({ searchParams }: PageProp
                   <span>
                     {dmy(p.date).slice(0, 5)} {clock(p.start)}
                     {p.place ? ` · ${p.place}` : ""}
-                    {p.reach ? ` · ${fmt(t.prog.reachAt, { time: clock(p.reach) })}` : ""}
+                    {p.reach && p.status === "next" ? ` · ${fmt(t.prog.reachAt, { time: clock(p.reach) })}` : ""}
                   </span>
                 </a>
                 {p.clashes.map((c, i) => (

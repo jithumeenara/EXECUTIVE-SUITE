@@ -10,6 +10,7 @@ import type { CurrentUser } from "@/lib/authz";
 import { photoUrl } from "@/lib/people";
 import { getMember, memberPhotoUrl } from "@/server/member";
 import { may } from "@/lib/roles";
+import { membersAmong } from "@/server/member-people";
 import { todayKey } from "@/lib/time";
 import { getBases } from "@/server/stays";
 import { comingTrips } from "@/server/trips";
@@ -30,6 +31,10 @@ export default signedIn(async function PersonPage({ params, user }: PageProps<"/
   const p = await prisma.person.findUnique({ where: { id }, include: { inChargeOf: { where: { endedAt: null }, select: { id: true } }, telegramLink: { select: { username: true, refusedAt: true, clearAfter: true } }, user: { select: { id: true, name: true, username: true, alertLabel: true, untilDay: true, photoKey: true, photoAt: true } } } });
   if (!p || p.deletedAt) notFound();
   const ga = may(user.role, "accounts");
+  const other = ga ? await prisma.person.findFirst({ where: { officeLeader: true, id: { not: p.id } }, select: { id: true, name: true } }) : null;
+  const leadership = ga ? { on: p.officeLeader, other, telegram: !!p.telegramLink && !p.telegramLink.refusedAt } : undefined;
+  // Nothing reaches a leader without a login or a Telegram link: said to everybody.
+  const unreached = p.officeLeader && !p.userId && !(p.telegramLink && !p.telegramLink.refusedAt);
   const taken = ga && !p.user && (await prisma.user.count({ where: { alertLabel: "executive" } })) > 0;
   // A person with a login is switched off or deleted by the Global Admin, together with the login.
   const mine = p.userId === user.id;
@@ -43,6 +48,8 @@ export default signedIn(async function PersonPage({ params, user }: PageProps<"/
       <PageHeader title={p.name} leading={<BackLink href="/settings/people" label={t.common.back} />} />
       <PageBody>
         {p.active ? null : <p className="tag tag-off people-off">{w.off}</p>}
+        {p.officeLeader ? <p className="tag people-off">{w.officeLeader}</p> : null}
+        {unreached ? <Note>{w.leaderUnreached}</Note> : null}
         {coming.length ? (
           <>
             <SectionTitle>{w.comingTrips}</SectionTitle>
@@ -62,7 +69,7 @@ export default signedIn(async function PersonPage({ params, user }: PageProps<"/
             </div>
           </>
         ) : null}
-        <PersonForm key={p.inChargeOf.map((b) => b.id).join()} bases={bases} today={todayKey()} person={{ id: p.id, name: p.name, phone: openField(p.phoneSealed, FIELD.personPhone) ?? "", photo: photoUrl(p, memberPhotoUrl(await getMember())), mayPhoto: !p.userId || (ga && p.user?.alertLabel !== "executive"), drives: p.role === "driver", ownStaff: p.ownStaff, designation: p.designation ?? "", standIn: p.standIn, until: p.untilDay?.toISOString().slice(0, 10) ?? "", licence: openField(p.licenceSealed, FIELD.licence) ?? "", licenceUntil: p.licenceUntil?.toISOString().slice(0, 10) ?? "", base: p.baseId ?? "", inCharge: p.inChargeOf.map((b) => b.id), version: p.version }} />
+        <PersonForm key={`${p.inChargeOf.map((b) => b.id).join()} ${p.officeLeader}`} leadership={leadership} bases={bases} today={todayKey()} person={{ id: p.id, name: p.name, phone: openField(p.phoneSealed, FIELD.personPhone) ?? "", photo: photoUrl(p, memberPhotoUrl(await getMember())), mayPhoto: !p.userId || (ga && p.user?.alertLabel !== "executive"), drives: p.role === "driver", ownStaff: p.ownStaff, designation: p.designation ?? "", standIn: p.standIn, until: p.untilDay?.toISOString().slice(0, 10) ?? "", licence: openField(p.licenceSealed, FIELD.licence) ?? "", licenceUntil: p.licenceUntil?.toISOString().slice(0, 10) ?? "", base: p.baseId ?? "", inCharge: p.inChargeOf.map((b) => b.id), version: p.version, login: !!p.userId, isMember: (await membersAmong(prisma, [p.id])).has(p.id) }} />
         {p.active ? (
           <>
             <SectionTitle>{w.telegram}</SectionTitle>

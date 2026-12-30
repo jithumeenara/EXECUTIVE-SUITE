@@ -7,6 +7,7 @@ import { z } from "zod";
 import { done, refuse, type ActionResult, type ActionState } from "@/lib/action-result";
 import { actorOf, authorize } from "@/lib/authz";
 import { prisma } from "@/lib/db";
+import { may } from "@/lib/roles";
 import { guarded, guardedCars } from "@/server/guarded";
 import { addPersonLogin, deletePerson, savePerson, saveVehicle, switchPerson, switchVehicle } from "@/server/people";
 import { dropLink } from "@/server/telegram/links";
@@ -49,6 +50,10 @@ export async function submitPerson(_: ActionState, form: FormData): Promise<Acti
       version: str(form, "version"),
       photo: form.get("file"),
       login: !id && on("login") ? loginOf(form) : undefined,
+      // Only the Global Admin's form has these; savePerson checks the role again.
+      leader: may(user.role, "accounts") && str(form, "leaderAsked") === "1" ? on("leader") : undefined,
+      leaderReplace: str(form, "leaderReplace") || undefined,
+      isMember: str(form, "memberAsked") === "1" ? on("isMember") : undefined,
     });
     if (r.ok) revalidatePath("/", "layout");
     return r;

@@ -12,6 +12,7 @@ import { CAR, carView, type TripCarView } from "@/lib/car-words";
 import { dueAt, fromAt } from "@/lib/programme-rules";
 import type { BaseKind, StayKind } from "@/lib/stay-rules";
 import { visitOf } from "@/server/journeys";
+import { membersAmong, notTheMember } from "@/server/member-people";
 import { getBases, startOf } from "@/server/stays";
 import { baseRegion, dayStates } from "@/server/where";
 import { inDelhi } from "@/lib/day-states";
@@ -138,6 +139,7 @@ export async function tripView(programmeId: string, now: Date): Promise<TripView
   });
   if (!p || p.status === "cancelled" || p.status === "postponed") return null;
   if (p.invitation === "open" || p.invitation === "declined") return null;
+  const self = await membersAmong(prisma, (p.trip?.people ?? []).map((x) => x.personId));
   const t = p.trip;
   const due = dueAt(p);
   const dateKey = istDateKey(p.startsAt);
@@ -220,7 +222,7 @@ export async function tripView(programmeId: string, now: Date): Promise<TripView
     lateMinutes: day.forecast[p.id]?.lateMinutes ?? 0,
     driver: t?.driver ? { id: t.driver.id, name: t.driver.name, role: t.driver.role as PersonRole } : null,
     vehicle: t?.vehicle ? { id: t.vehicle.id, name: t.vehicle.name, number: t.vehicle.number } : null,
-    people: (t?.people ?? []).map((x) => ({ id: x.person.id, name: x.person.name, role: x.person.role as PersonRole })),
+    people: (t?.people ?? []).filter((x) => !self.has(x.personId)).map((x) => ({ id: x.person.id, name: x.person.name, role: x.person.role as PersonRole })),
     departedAt: t?.departedAt ?? null,
     arrivedAt: t?.arrivedAt ?? null,
     reasonFor: t?.timesReasonFor ?? null,
@@ -240,8 +242,8 @@ export async function tripView(programmeId: string, now: Date): Promise<TripView
 async function alongChoices(day: string, on: string[]): Promise<Choice[]> {
   const [everyone, states] = await Promise.all([
     prisma.person.findMany({
-      // The member's own login is not somebody who goes along.
-      where: { NOT: { user: { is: { alertLabel: "executive" } } }, deletedAt: null, OR: [{ active: true }, { id: { in: on } }] },
+      // The member is not somebody who goes along.
+      where: { ...(await notTheMember(prisma)), deletedAt: null, OR: [{ active: true }, { id: { in: on } }] },
       select: { id: true, name: true, role: true, base: BASE },
       orderBy: [{ role: "asc" }, { name: "asc" }],
     }),

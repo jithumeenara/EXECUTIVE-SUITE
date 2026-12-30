@@ -4,7 +4,9 @@ import { Fragment } from "react";
 import { LegRow, inOrder } from "@/components/leg-row";
 import { WayLine } from "@/components/ui/way-line";
 import { DayMark } from "@/components/ui/day-mark";
+import type { CurrentUser } from "@/lib/authz";
 import { dayLineNow } from "@/server/delays";
+import { isMine } from "@/server/with-them";
 import { notFound } from "next/navigation";
 import { signedIn } from "@/components/page-boundary";
 import { AddButton } from "@/components/ui/add-button";
@@ -43,7 +45,7 @@ import { clashWords } from "@/lib/clash-words";
 import { cardStatusText, holds, placeLine } from "@/lib/card-words";
 
 // The full-screen day (cal-04): back to the calendar, the day before and after, the day's line.
-export default signedIn(async function DayPage({ params }: PageProps<"/calendar/[date]">) {
+export default signedIn(async function DayPage({ params, user }: PageProps<"/calendar/[date]"> & { user: CurrentUser }) {
   await io();
   const { date } = await params;
   if (!parseDateKey(date)) notFound();
@@ -51,7 +53,7 @@ export default signedIn(async function DayPage({ params }: PageProps<"/calendar/
   const clock = (hhmm: string) => clockWords(hhmm);
   const w = t.calendar;
   const today = todayKey();
-  const [{ ways, clashes, notes }, startStay, stay, cards, states, member, way, legs] = await Promise.all([getDictionary().then((d) => dayLineNow(date, new Date(), d)), stayOf(nightBefore(date)), stayOf(date), cardsOfDay(date, new Date()), dayStates(date, date), getMember(), date >= today ? orNone(visitedOn(prisma, date).then((v) => worksOfDay(date, undefined, v))) : null, legsOfDay(date, new Date())]);
+  const [{ ways, clashes, notes, mine, onWay }, startStay, stay, cards, states, member, way, legs] = await Promise.all([getDictionary().then((d) => dayLineNow(date, new Date(), d, user.id)), stayOf(nightBefore(date)), stayOf(date), cardsOfDay(date, new Date()), dayStates(date, date), getMember(), date >= today ? orNone(visitedOn(prisma, date).then((v) => worksOfDay(date, undefined, v))) : null, legsOfDay(date, new Date())]);
   const now = new Date();
   const ahead = date >= today;
   const [car, crew, hungry] = await Promise.all([ahead ? carSheet({ day: date }, now) : null, crewOfDay(date, now), noLunch(date, ways, now)]);
@@ -108,7 +110,7 @@ export default signedIn(async function DayPage({ params }: PageProps<"/calendar/
               const c = x.card;
               return (
               <Fragment key={c.id}>
-              {c.stored === "planned" && (c.status === "next" || c.status === "now") ? <WayLine t={t} way={ways.get(c.id)} to={c.id} day={date} card={c} car={changes.get(c.id)} tool={ahead} clash={clashWords(t, locale, clashes.get(c.id), cards)} /> : null}
+              {c.stored === "planned" && (c.status === "next" || c.status === "now") ? <WayLine t={t} way={ways.get(c.id)} to={c.id} day={date} card={c} car={changes.get(c.id)} tool={ahead} mine={isMine(mine, c.id)} onWay={onWay?.to === c.id ? onWay : null} clash={clashWords(t, locale, clashes.get(c.id), cards)} /> : null}
               <TimelineItem
                 href={`/programmes/${c.id}`}
                 status={c.status}

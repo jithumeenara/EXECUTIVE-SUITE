@@ -116,7 +116,7 @@ export async function lockForLonger(tx: Tx, a: { kind: string; programmeId: stri
   if (!a.programmeId || a.kind === "arrivedYet") return null;
   const me = await tx.programme.findUnique({ where: { id: a.programmeId }, select: { id: true, startsAt: true, kind: true } });
   if (!me) return null;
-  const there = async () => stillAt(await tx.programme.findMany({ where: { ...ON, status: { in: ["planned", "attended"] }, id: { not: me.id }, startsAt: { gte: new Date(now.getTime() - 24 * HOUR), lt: me.startsAt, lte: now } }, select: { id: true, kind: true, startsAt: true, endsAt: true, overAt: true } }), now);
+  const there = async () => stillAt(await tx.programme.findMany({ where: { ...ON, status: { in: ["planned", "attended"] }, id: { not: me.id }, startsAt: { gte: new Date(now.getTime() - 24 * HOUR), lt: me.startsAt, lte: now } }, select: { id: true, kind: true, startsAt: true, endsAt: true, overAt: true, placeId: true, trip: { select: { departedAt: true, arrivedAt: true } } } }), now);
   const at = a.kind === "overYet" ? me : await there();
   // The end of a sitting was typed by the office: it is only asked again later.
   if (!at || isSitting(at.kind)) return null;

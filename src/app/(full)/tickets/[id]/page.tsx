@@ -20,6 +20,7 @@ import { whatsappDigits } from "@/lib/tel";
 import { formatTime, istDateKey, istDayRange, toInputDateTime } from "@/lib/time";
 import type { PersonRole } from "@/lib/trip-rules";
 import { legPage } from "@/server/journeys";
+import { notTheMember } from "@/server/member-people";
 import { callablePeople, rideLinksOf } from "@/server/ride-links";
 
 // One flight or train (update 7): its times, what happened, the ticket, and the vehicle at the other end.
@@ -28,7 +29,7 @@ export default signedIn(async function TicketPage({ params }: PageProps<"/ticket
   const { id } = await params;
   if (!isUuid(id)) notFound();
   const now = new Date();
-  const [t, l, people] = await Promise.all([getDictionary(), legPage(id, now), prisma.person.findMany({ where: { active: true, deletedAt: null }, select: { id: true, name: true, role: true }, orderBy: [{ role: "asc" }, { name: "asc" }] })]);
+  const [t, l, people] = await Promise.all([getDictionary(), legPage(id, now), prisma.person.findMany({ where: { ...(await notTheMember(prisma)), active: true, deletedAt: null }, select: { id: true, name: true, role: true }, orderBy: [{ role: "asc" }, { name: "asc" }] })]);
   if (!l) notFound();
   const w = t.ticket;
   const long = byRailOrAir(l.mode);

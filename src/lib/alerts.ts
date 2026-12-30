@@ -49,13 +49,13 @@ export function recipientsFor(key: AlertKey, saved?: Recipients | null): Recipie
 
 // ---- What is sent (phase 8) ----
 
-/** The alerts, and two reminders that go to one person or the PAs. */
-export const SENT_KINDS = [...ALERT_KEYS, "followUp", "promise"] as const;
+/** The alerts, two reminders that go to one person or the PAs, and the word after "arrived" and "left". */
+export const SENT_KINDS = [...ALERT_KEYS, "followUp", "promise", "greeting"] as const;
 export type SentKind = (typeof SENT_KINDS)[number];
 export const isSentKind = (v: unknown): v is SentKind => typeof v === "string" && (SENT_KINDS as readonly string[]).includes(v);
 
 /** Sent at once; the rest join the one morning message. */
-export const AT_ONCE: ReadonlySet<SentKind> = new Set(["fileStuck", "lastDate", "fundUsed", "leftYet", "arrivedYet", "overYet", "promise", "taskDone", "daySheet", "onTheWay", "runningLate", "journeyNow", "landedYet"]);
+export const AT_ONCE: ReadonlySet<SentKind> = new Set(["fileStuck", "lastDate", "fundUsed", "leftYet", "arrivedYet", "overYet", "promise", "taskDone", "daySheet", "onTheWay", "runningLate", "journeyNow", "landedYet", "greeting"]);
 /** Also sent as the app's own web push. */
 export const PUSHED: ReadonlySet<SentKind> = new Set(["fileStuck", "lastDate", "leftYet", "arrivedYet", "overYet", "runningLate", "journeyNow", "landedYet"]);
 /** About the minute itself: never held by quiet hours, never a line of a list, first in the app. */
@@ -63,7 +63,7 @@ export const ON_THE_SPOT: ReadonlySet<string> = new Set<SentKind>(["leftYet", "a
 /** Not held by quiet hours: the questions above, "running late", and a flight or train that leaves now or has a new time. */
 export const NOW_OR_NEVER: ReadonlySet<string> = new Set<string>([...ON_THE_SPOT, "runningLate", "journeyNow"]);
 /** Messages with a question: only these lose their buttons when it is settled. */
-export const ASKS: ReadonlySet<string> = new Set<string>(["fileStuck", "fileStill", "lastDate", "yearEnd", "workDone", "onTheWay", "journey", ...ON_THE_SPOT]);
+export const ASKS: ReadonlySet<string> = new Set<string>(["fileStuck", "fileStill", "lastDate", "yearEnd", "workDone", "onTheWay", "journey", "followUp", ...ON_THE_SPOT]);
 const MINUTES = { unit: "minutes", values: [5, 10, 15, 20, 30, 60] } as const;
 /** The morning message, and the first time of a day that anything counted in days is sent (IST). */
 export const MORNING = "08:00";
@@ -90,7 +90,13 @@ export interface Clock {
 }
 /** `at`: another time than this minute; "due" = just when they had to be there; "now" = this minute, said after being asked when. */
 export type MarkAt = Clock | "due" | "now";
-export type AlertAnswer = { type: "left"; at?: Clock | "now" } | { type: "arrived"; at?: MarkAt } | { type: "later"; value: number } | { type: "moved"; stageId: string } | { type: "call" } | { type: "pa" } | { type: "no" } | { type: "landed" };
+/** To know, not to answer: the list in the app puts them apart, and "Seen" takes one off it (owner, 27 Dec 2026). */
+const INFO: ReadonlySet<string> = new Set<SentKind>(["runningLate", "fundUsed", "paperEnds", "onTheWay", "lastDate", "yearEnd"]);
+export const isInfo = (kind: string, facts: Record<string, unknown>) => INFO.has(kind) || (kind === "journeyNow" && facts.what === "newTime");
+/** Answered with "Done" by whoever did it: the web check-in, and following up a work. */
+export const asksDone = (kind: string, facts: Record<string, unknown>) => kind === "followUp" || (kind === "journey" && facts.what === "checkin");
+
+export type AlertAnswer = { type: "did" } | { type: "left"; at?: Clock | "now" } | { type: "arrived"; at?: MarkAt } | { type: "later"; value: number } | { type: "moved"; stageId: string } | { type: "call" } | { type: "pa" } | { type: "no" } | { type: "landed" };
 
 /** May this alert be answered like this? */
 export function mayAnswer(kind: SentKind, a: AlertAnswer): boolean {
@@ -106,6 +112,8 @@ export function mayAnswer(kind: SentKind, a: AlertAnswer): boolean {
       return kind === "fileStill";
     case "no":
       return kind === "workDone" || kind === "onTheWay" || kind === "journey";
+    case "did":
+      return kind === "followUp" || kind === "journey";
     case "landed":
       return kind === "landedYet";
     case "later": {

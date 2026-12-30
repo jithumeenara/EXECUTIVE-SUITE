@@ -48,6 +48,33 @@ export function shownStatus(p: Timed, now: Date): Status {
   }
 }
 
+interface Onward {
+  kind: string;
+  startsAt: Date;
+  reachAt?: Date | null;
+  placeId: string | null;
+  trip?: { departedAt: Date | null; arrivedAt: Date | null } | null;
+}
+
+/**
+ * When they left for a later programme, or were there (owner, 27 Dec 2026; UPDATE10): then they are not at this
+ * one any more, though nobody marked "left from there". Only for what is shown; nothing is written, so a mark
+ * taken back takes this back too. Null: still here. A sitting goes on; so does one at the same place, and one
+ * they came to after that mark.
+ */
+export function goneAt(p: Onward, list: readonly Onward[]): Date | null {
+  if (isSitting(p.kind)) return null;
+  const from = fromAt(p);
+  const back = Math.max(p.trip?.departedAt?.getTime() ?? 0, p.trip?.arrivedAt?.getTime() ?? 0);
+  let gone: Date | null = null;
+  for (const q of list) {
+    if (q === p || q.startsAt <= p.startsAt || (p.placeId !== null && q.placeId === p.placeId)) continue;
+    const at = q.trip?.departedAt ?? q.trip?.arrivedAt ?? null;
+    if (at && at >= from && at.getTime() >= back && (!gone || at < gone)) gone = at;
+  }
+  return gone;
+}
+
 /** How long a programme is counted for. Nobody types an end (owner, 25 Dec 2026; DECISIONS 23). */
 export const ASSUMED_MINUTES = 60;
 
@@ -71,6 +98,10 @@ export function assumedEnd(startsAt: Date, reachAt: Date | null): Date {
   return new Date(Math.min(from.getTime() + ASSUMED_MINUTES * 60_000, istDayRange(toInputDateTime(startsAt).slice(0, 10)).end.getTime()));
 }
 
+/** A stop at one of our works takes half an hour (owner, 27 Dec 2026); it counts as a said end. */
+export const VISIT_MINUTES = 30;
+export const visitEnd = (startsAt: Date, reachAt: Date | null): Date => new Date((reachAt && reachAt > startsAt ? reachAt : startsAt).getTime() + VISIT_MINUTES * 60_000);
+
 /** Somebody said its end (a sitting, "40 minutes are enough", "10 minutes more", which is later than the counted one): coming late does not make it longer. */
 export const endKnown = (p: { kind: string; startsAt: Date; reachAt: Date | null; endsAt: Date; endSaid: boolean }): boolean => isSitting(p.kind) || p.endSaid || p.endsAt.getTime() > assumedEnd(p.startsAt, p.reachAt).getTime();
 
@@ -87,8 +118,10 @@ const JUST_OVER_MS = 30 * 60_000;
  * The programme they are still at when somebody asks for more time: going on or just over, the one that ends
  * last. Null: none, also when they have left from a later one.
  */
-export function stillAt<T extends { startsAt: Date; endsAt: Date; overAt: Date | null }>(list: readonly T[], now: Date): T | null {
-  const gone = (p: T) => p.overAt !== null || list.some((x) => x !== p && x.overAt && x.startsAt >= p.startsAt && x.overAt >= p.endsAt);
+export function stillAt<T extends { startsAt: Date; endsAt: Date; overAt: Date | null } & Partial<Onward>>(list: readonly T[], now: Date): T | null {
+  const all = list.flatMap((x) => (x.kind === undefined ? [] : [{ x, o: { ...x, kind: x.kind, placeId: x.placeId ?? null } }]));
+  const left = (p: T) => { const me = all.find((a) => a.x === p); return !!me && goneAt(me.o, all.filter((a) => a !== me).map((a) => a.o)) !== null; };
+  const gone = (p: T) => p.overAt !== null || left(p) || list.some((x) => x !== p && x.overAt && x.startsAt >= p.startsAt && x.overAt >= p.endsAt);
   return list.filter((p) => p.startsAt <= now && p.endsAt.getTime() > now.getTime() - JUST_OVER_MS && !gone(p)).reduce<T | null>((m, p) => (!m || p.endsAt > m.endsAt ? p : m), null);
 }
 

@@ -25,6 +25,7 @@ const FACTS: Record<SentKind, Facts> = {
   journeyNow: { what: "leave", ...LEG, leaveBy: "2026-12-18T02:30:00.000Z", beBy: "2026-12-18T03:30:00.000Z" },
   landedYet: { ...LEG, driver: evil, wait: evil },
   followUp: { work: evil },
+  greeting: { programmeId: ID, gc: "lateLeave", gn: 10, gat: "2026-12-18T05:30:00.000Z", gv: 1, gh: "sir", gw: evil, gwith: "" },
   promise: { text: evil, at: evil, on: "2026-12-10", programmeId: ID, private: false },
   taskDone: { text: evil, by: evil, at: evil, on: "2026-12-10", programmeId: ID, private: false },
   daySheet: { day: "2026-12-18", rows: JSON.stringify([{ start: "10:00", reach: "09:45", leave: "09:00", title: evil, place: evil }, { start: "14:00", reach: null, leave: null, title: null, place: null }]) },
@@ -37,7 +38,7 @@ describe("messages", () => {
     for (const kind of SENT_KINDS)
       it(`${kind} (${locale}): typed text is escaped, no hole is left, buttons fit Telegram`, () => {
         const text = alertText(kind, FACTS[kind], reader({ locale }), today);
-        expect(text.replace(/^<b>[^<]*<\/b>/, "")).not.toMatch(/<(?!\/?b>)|<a|<b>/);
+        expect(text.replace(/<b>[^<]*<\/b>/g, "")).not.toMatch(/</);
         expect(text).not.toMatch(/\{\w+\}|undefined|null|NaN/);
         for (const row of alertButtons(kind, ID, { workId: ID, fundId: ID, facts: FACTS[kind] }, reader({ locale }), "https://app.example"))
           for (const b of row) if ("callback_data" in b) {
@@ -58,7 +59,7 @@ describe("messages", () => {
       for (const f of WHATS) {
         const kind = ["newTime", "leave", "miss"].includes(String(f.what)) ? "journeyNow" : "journey";
         const text = alertText(kind, f, reader({ locale }), today);
-        expect(text.replace(/^<b>[^<]*<\/b>/, "")).not.toMatch(/<(?!\/?b>)|<a|<b>/);
+        expect(text.replace(/<b>[^<]*<\/b>/g, "")).not.toMatch(/</);
         expect(text, String(f.what)).not.toMatch(/\{\w+\}|undefined|null|NaN|Invalid/);
         expect(text.split("\n")[1].length).toBeGreaterThan(5);
         const outside = alertButtons(kind, ID, { workId: null, fundId: null, facts: f }, reader({ locale, outside: true }), "https://app.example");
@@ -72,10 +73,10 @@ describe("messages", () => {
     expect(b.text).toBe("Landed");
     expect(readButton("callback_data" in b ? b.callback_data : "")?.pressed).toEqual({ type: "answer", answer: { type: "landed" } });
     const a = { state: "answered", answer: "landed", value: null, at: new Date("2026-12-18T08:50:00Z"), name: "Anu", facts: {}, unit: "minutes" as const };
-    expect(answeredLine(a, "en")).toBe("Anu: arrived at 2:20 PM");
-    expect(answeredLine({ ...a, answer: "no", facts: { what: "weekend" } }, "en")).toBe("Anu: they stay in Delhi");
-    expect(answeredLine({ ...a, answer: "no", facts: { what: "noRide" } }, "en")).toBe("Anu: not needed");
-    expect(answeredLine({ ...a, answer: "no" }, "en")).toBe("Anu: not now");
+    expect(answeredLine(a, "en")).toBe("✅ Anu: arrived at 2:20 PM");
+    expect(answeredLine({ ...a, answer: "no", facts: { what: "weekend" } }, "en")).toBe("✅ Anu: they stay in Delhi");
+    expect(answeredLine({ ...a, answer: "no", facts: { what: "noRide" } }, "en")).toBe("✅ Anu: not needed");
+    expect(answeredLine({ ...a, answer: "no" }, "en")).toBe("✅ Anu: not now");
   });
 
   it("speaks to the member as Sir or Madam, to others by name", () => {
@@ -97,7 +98,7 @@ describe("messages", () => {
     expect(codes(true)).toContain(":D");
     expect(codes(false)).not.toContain(":D");
     const a = { state: "answered", answer: "arrived", value: null, unit: "minutes" as const, at: new Date("2026-12-18T06:30:00Z"), name: "Anu", facts: { markedAt: "2026-12-18T05:20:00.000Z" } };
-    expect(answeredLine(a, "en")).toBe("Anu: arrived at 10:50 AM");
+    expect(answeredLine(a, "en")).toBe("✅ Anu: arrived at 10:50 AM");
   });
 
   it("a promise that ended: by its work, without one, or not possible with the reason", () => {
@@ -168,7 +169,7 @@ describe("messages", () => {
   it("answers: who, what and until when", () => {
     const base = { state: "answered", at: new Date("2026-12-18T04:30:00Z"), name: "Anu <x>", facts: { until: "2026-12-21", movedTo: "Tender" } };
     const later = { ...base, answer: "later", value: 15, unit: "minutes" as const };
-    expect(answeredLine(later, "en")).toBe("Anu &lt;x&gt;: 15 min more. I will ask again at 10:15 AM.");
+    expect(answeredLine(later, "en")).toBe("✅ Anu &lt;x&gt;: 15 min more. I will ask again at 10:15 AM.");
     expect(answeredLine({ ...base, answer: "later", value: 3, unit: "days" }, "en")).toContain("21/12/2026");
     expect(thanksLine({ ...base, answer: "moved", value: null, unit: "days" }, "en")).toContain("Tender");
     expect(lateLine("leftYet", later, reader({ name: "Biju" }))).toContain("15 min");

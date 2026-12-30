@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { useActionState, useState } from "react";
 import { answerFromApp } from "@/app/(tabs)/answer-actions";
+import { addStop, skipStop } from "@/app/(tabs)/visit-actions";
+import { QuickForm } from "@/components/form";
 import { ALERT_ICONS } from "@/components/ui/icon-map";
 import { Arrow, IconTile } from "@/components/ui/icons";
 import { TimeField } from "@/components/time-field";
@@ -10,16 +12,8 @@ import { Sheet } from "@/components/ui/sheet";
 import { CallLink } from "@/components/ui/contact";
 import { WhenAsk } from "@/components/when-ask";
 import { useT } from "@/i18n/client";
-import { fmt } from "@/i18n/format";
+import { clockWords, fmt } from "@/i18n/format";
 import type { AlertCard } from "@/server/alert-cards";
-
-/** The lines between two empty ones belong together. */
-const blocks = (lines: string[]) =>
-  lines
-    .join("\n")
-    .split(/\n{2,}/)
-    .map((x) => x.split("\n").filter(Boolean))
-    .filter((x) => x.length);
 
 /**
  * The alerts that wait for an answer: "left yet?" and "arrived?" as a card with its buttons, the rest one row
@@ -96,31 +90,38 @@ export function AlertAnswers({ items }: { items: AlertCard[] }) {
         {open ? (
           <div className="alert-sheet">
             <h2>{open.title}</h2>
-            {open.kind === "onTheWay"
-              ? blocks(open.lines).map(([first, ...more], i) => (
-                  <p key={i} className={i ? "is-list" : undefined}>
-                    {i ? <b>{first}</b> : first}
-                    {more.join(" ")}
-                  </p>
-                ))
-              : open.lines.map((l, i) => <p key={i}>{l}</p>)}
+            {open.kind === "onTheWay" ? <p>{open.lines[0]}</p> : open.lines.map((l, i) => <p key={i}>{l}</p>)}
+            {open.visits.map((v) => (
+              <section key={v.id} className="stop-offer" aria-label={v.name}>
+                <h3>{v.name}</h3>
+                {v.at && v.until ? <p>{fmt(t.visit.stop, { from: clockWords(v.at), until: clockWords(v.until) })}</p> : null}
+                {v.after || v.before ? <p className="note">{fmt(v.after && v.before ? t.visit.between : v.after ? t.visit.after : t.visit.before, { after: v.after ?? "", before: v.before ?? "" })}</p> : null}
+                {v.at ? (
+                  <QuickForm action={addStop} values={{ workId: v.id, day: v.day, at: v.at }} className="btn-big btn-pri">
+                    {fmt(t.visit.addAt, { time: clockWords(v.at) })}
+                  </QuickForm>
+                ) : null}
+                <div className="stop-more">
+                  <Link href={`/programmes/new?visit=${v.id}&date=${v.day}`}>{t.visit.otherTime}</Link>
+                  <Link href={`/fund/work/${v.id}`}>{t.visit.open}</Link>
+                  <QuickForm action={skipStop} values={{ workId: v.id, day: v.day }}>
+                    {t.visit.skip}
+                  </QuickForm>
+                </div>
+              </section>
+            ))}
             {answer}
             {open.calls.map((c) => (
               <CallLink key={c.id} phone={c.phone}>
                 {fmt(w.callWho, { name: c.name })}
               </CallLink>
             ))}
-            {open.visits.map((v) => (
-              <Link key={v.href} href={v.href} className="btn-big btn-pri">
-                {v.label}
-              </Link>
-            ))}
-            {open.urgent || !open.link ? null : (
-              <Link href={open.link.href} className={`btn-big ${open.visits.length ? "btn-sec" : "btn-pri"}`}>
+            {open.urgent || !open.link || open.visits.length ? null : (
+              <Link href={open.link.href} className={"btn-big btn-pri"}>
                 {open.link.label}
               </Link>
             )}
-            {open.answers.map((a) => (
+            {open.answers.filter((a) => !(a.type === "no" && open.visits.length === 1)).map((a) => (
               <form key={a.type} action={send}>
                 {hidden(open.id, a.type)}
                 <button type="submit" className={`btn-big ${a === open.answers[0] && open.urgent ? "btn-pri" : "btn-sec"}`} disabled={pending}>

@@ -4,6 +4,11 @@
 
 export const BREAK_KINDS = ["meal", "tea", "rest"] as const;
 export type BreakKind = (typeof BREAK_KINDS)[number];
+/** What a break taken now can be for: "other" has words of its own, shown in the app only. */
+export const BREAK_NOW = [...BREAK_KINDS, "other"] as const;
+export type BreakNow = (typeof BREAK_NOW)[number];
+export const isBreakNow = (v: unknown): v is BreakNow => typeof v === "string" && (BREAK_NOW as readonly string[]).includes(v);
+export const BREAK_WORDS_MAX = 60;
 export const isBreakKind = (v: unknown): v is BreakKind => typeof v === "string" && (BREAK_KINDS as readonly string[]).includes(v);
 /** The buttons; another number can be typed in the app. */
 export const BREAK_LENGTHS = [15, 30, 45, 60] as const;
@@ -20,15 +25,18 @@ export interface Break {
   onWay: boolean;
   taken: number | null;
   until: Date | null;
+  /** What the one they are in, or were in last, is for; null: nobody said. */
+  now?: string | null;
+  words?: string | null;
 }
 const MIN = 60_000;
 /** The columns of a trip a break is read from. */
-export const BREAK = { breakMinutes: true, breakKind: true, breakPlace: true, breakOnWay: true, breakTaken: true, breakUntil: true } as const;
+export const BREAK = { breakMinutes: true, breakKind: true, breakPlace: true, breakOnWay: true, breakTaken: true, breakUntil: true, breakNow: true, breakWords: true } as const;
 
 /** The columns of a trip as a break; null when there is none, or a flight or train is the way. */
-export function breakOf(t: { breakMinutes: number | null; breakKind: string | null; breakPlace?: string | null; breakOnWay: boolean; breakTaken: number | null; breakUntil: Date | null } | null | undefined, byTicket = false): Break | null {
+export function breakOf(t: { breakMinutes: number | null; breakKind: string | null; breakPlace?: string | null; breakOnWay: boolean; breakTaken: number | null; breakUntil: Date | null; breakNow?: string | null; breakWords?: string | null } | null | undefined, byTicket = false): Break | null {
   if (!t || byTicket || (t.breakMinutes === null && t.breakTaken === null)) return null;
-  return { minutes: t.breakMinutes, kind: t.breakKind, place: t.breakPlace ?? null, onWay: t.breakOnWay, taken: t.breakTaken, until: t.breakUntil };
+  return { minutes: t.breakMinutes, kind: t.breakKind, place: t.breakPlace ?? null, onWay: t.breakOnWay, taken: t.breakTaken, until: t.breakUntil, now: t.breakNow ?? null, words: t.breakWords ?? null };
 }
 
 /** When to leave with a planned break on the way: earlier by it, but not before the programme before it ends. */
@@ -52,6 +60,21 @@ export const thereAt = (left: Date, road: number, taken: number | null | undefin
 export function undoBreak(b: Pick<Break, "taken"> | null, last: number | null, now: Date): { taken: number; until: Date } | null {
   const taken = (b?.taken ?? 0) - (last ?? b?.taken ?? 0);
   return taken > 0 ? { taken, until: now } : null;
+}
+
+/** They go on earlier than said: only the minutes they really stopped count, five at least. `last`: the minutes said for this one. */
+export function endBreak(b: Pick<Break, "taken" | "until"> | null, last: number | null, now: Date): { taken: number; last: number; until: Date } | null {
+  if (!b?.taken || !b.until || b.until <= now) return null;
+  const said = last ?? b.taken;
+  const stopped = Math.min(said, Math.max(BREAK_MIN, Math.round((now.getTime() - (b.until.getTime() - said * MIN)) / MIN)));
+  return { taken: b.taken - said + stopped, last: stopped, until: now };
+}
+
+/** When they would be there, and so many minutes after the time to be there, with one more break of `more` minutes from now on. Null: the road is not known. */
+export function thereWith(w: { left: Date; road: number | null; taken: number | null; due: Date }, more: number, now: Date): { at: Date; late: number } | null {
+  if (w.road === null) return null;
+  const at = new Date(Math.max(thereAt(w.left, w.road, (w.taken ?? 0) + more).getTime(), now.getTime() + more * MIN));
+  return { at, late: Math.max(0, Math.floor((at.getTime() - w.due.getTime()) / MIN)) };
 }
 
 /** One more break said on the way: the first takes the place of the planned one, a later one adds. Null: one is still going on. */

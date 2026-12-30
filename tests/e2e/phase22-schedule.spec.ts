@@ -93,7 +93,7 @@ test("settings: the time and the people; then the whole day goes out once, and i
   work([{ do: "jobs", at: at("06:32") }]);
   const mine = texts(CHAT).filter((t) => t.includes("Today's schedule"));
   expect(mine).toHaveLength(1);
-  for (const x of ["10:00 AM", name("first"), "5:00 PM", name("last"), "8:30 PM  Not free"]) expect(mine[0]).toContain(x);
+  for (const x of ["10:00 AM", name("first"), "5:00 PM", name("last"), "8:30 PM · Not free"]) expect(mine[0]).toContain(x);
   expect(mine[0]).not.toContain(name("secret"));
   const his = texts(DRIVER).filter((t) => t.includes("Today's schedule"));
   expect(his).toHaveLength(1);
@@ -130,8 +130,10 @@ test("a work on the way: asked, the time between two programmes offered, and add
   test.setTimeout(400_000);
   await round("08:01");
   const m = sent(CHAT).filter((x) => String(x.text).includes(name("road"))).at(-1)!;
-  expect(String(m.text)).toContain("Shall we stop there?");
-  const add = buttons(m).find((b) => b.text === "Yes, add it to the day")!;
+  expect(String(m.text)).toContain("there is time to stop. Shall we?");
+  // One tap adds it at the time shown; "another time" offers the free times, as before.
+  expect(buttons(m).some((b) => /Add it at /.test(b.text))).toBe(true);
+  const add = buttons(m).find((b) => /:A[0-9a-f]{8}$/.test(b.callback_data ?? ""))!;
   work([{ do: "updates", list: [taps(CHAT, add.callback_data!, m)] }]);
   const offer = sent(CHAT).at(-1)!;
   expect(String(offer.text)).toContain(`after “${name("first")}”, before “${name("last")}”`);
@@ -145,10 +147,10 @@ test("a work on the way: asked, the time between two programmes offered, and add
   expect(made).toHaveLength(1);
   expect(made[0].title).toBe(`Visit: ${name("road")}`);
   expect(made[0].place).toBe(name("junction"));
-  expect(texts(CHAT).at(-1)).toContain("Added to today's programmes");
+  expect(texts(CHAT).at(-1)).toContain("Added to the day's programmes");
   // Nothing is left to ask: the question ends.
   work([{ do: "jobs", at: at("08:05") }]);
-  expect((await row(`SELECT "state" FROM "alerts" WHERE "key" = $1`, [`onTheWay:${day}`]))[0].state).toBe("closed");
+  expect((await row(`SELECT "state" FROM "alerts" WHERE "key" = $1`, [`onTheWay:${day}`]))[0].state).toBe("answered");
 
   // The same in the app, from the day's page, at a time of one's own.
   await row(`DELETE FROM "programmes" WHERE "id" = $1::uuid`, [made[0].id]);

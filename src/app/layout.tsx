@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Anek_Malayalam } from "next/font/google";
+import { INSTALL_SCRIPT } from "@/lib/install";
 import { THEME_SCRIPT } from "@/lib/theme";
 import "./globals.css";
 // Shared parts after the tokens: its @layer blocks join the layers that globals.css declares.
@@ -14,6 +15,7 @@ const anek = Anek_Malayalam({ variable: "--font-ml", subsets: ["malayalam", "lat
 export const metadata: Metadata = {
   title: { default: "Executive Suite", template: "%s · Executive Suite" },
   description: "Programmes, travel and constituency funds for the office.",
+  appleWebApp: { capable: true, title: "Executive Suite", statusBarStyle: "default" },
   robots: { index: false, follow: false },
 };
 
@@ -33,6 +35,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
     <html lang="en" className={anek.variable} suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
+        <script dangerouslySetInnerHTML={{ __html: INSTALL_SCRIPT }} />
       </head>
       <body>{children}</body>
     </html>

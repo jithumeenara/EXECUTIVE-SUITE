@@ -3,12 +3,14 @@
 import { startTransition, useState } from "react";
 import { planBreak, sayBreak } from "@/app/(full)/programmes/car-actions";
 import { ActionForm, Field, QuickForm, TextInput } from "@/components/form";
+import { HereNow } from "@/components/here-now";
 import { Icon } from "@/components/ui/icons";
 import { Sheet } from "@/components/ui/sheet";
 import { useT } from "@/i18n/client";
-import { fmt, minutesText } from "@/i18n/format";
+import { clockWords, fmt, minutesText } from "@/i18n/format";
 import type { ActionState } from "@/lib/action-result";
-import { BREAK_KINDS, BREAK_LENGTHS, BREAK_MAX } from "@/lib/trip-break";
+import { formatTime } from "@/lib/time";
+import { BREAK_KINDS, BREAK_LENGTHS, BREAK_MAX, BREAK_NOW, BREAK_WORDS_MAX, thereWith } from "@/lib/trip-break";
 
 export interface BreakToolProps {
   programmeId: string;
@@ -16,13 +18,13 @@ export interface BreakToolProps {
   version: number;
   title: string;
   plan: { minutes: number; kind: string; place: string | null; onWay: boolean } | null;
-  /** "Left" is marked: what is said now is a break they take. */
-  left: boolean;
-  /** One is going on until then, in words. */
+  /** "Left" is marked: what is said now is a break they take. In ms; `road` in minutes, null when not known. */
+  left: { at: number; road: number | null; taken: number; due: number } | null;
+  /** One is going on: what, and until when, in words. */
   until: string | null;
 }
 
-/** The small cup on the way between two programmes (UPDATE9, B). */
+/** The small cup on the way between two programmes (UPDATE9, B). Asked in this order (owner, 27 Dec 2026): what for, where, how long. */
 export function BreakTool(p: BreakToolProps) {
   const t = useT();
   const w = t.pause;
@@ -32,6 +34,9 @@ export function BreakTool(p: BreakToolProps) {
   const [length, setLength] = useState(String(p.plan?.minutes ?? 30));
   const [kind, setKind] = useState(p.plan?.kind ?? "meal");
   const [when, setWhen] = useState(p.plan && !p.plan.onWay ? "before" : "way");
+  const [forWhat, setForWhat] = useState("tea");
+  // When the sheet was opened: what each length would mean is worked out from there.
+  const [now, setNow] = useState(0);
   const own = !BREAK_LENGTHS.some((n) => String(n) === length);
   const label = fmt(p.plan || p.until ? w.change : w.add, { title: p.title });
   const min = (n: number) => minutesText(n, t.trip) ?? "";
@@ -43,6 +48,8 @@ export function BreakTool(p: BreakToolProps) {
   };
   const id = { programmeId: p.programmeId };
   const show = () => {
+    setNow(Date.now());
+    setForWhat(p.plan?.kind ?? "tea");
     setVersion(p.version);
     setLength(String(p.plan?.minutes ?? 30));
     setKind(p.plan?.kind ?? "meal");
@@ -60,6 +67,11 @@ export function BreakTool(p: BreakToolProps) {
       ))}
     </fieldset>
   );
+  /** "There at about 6:33 PM · 3 min late". */
+  const meant = (minutes: number) => {
+    const r = p.left ? thereWith({ left: new Date(p.left.at), road: p.left.road, taken: p.left.taken, due: new Date(p.left.due) }, minutes, new Date(now)) : null;
+    return r ? { late: r.late > 0, text: `${fmt(w.there, { time: clockWords(formatTime(r.at)) })} · ${r.late ? fmt(w.lateBy, { time: min(r.late) }) : w.inTime}` } : null;
+  };
   const ownField = (
     <Field label={w.own} htmlFor="own">
       <TextInput name="own" inputMode="numeric" pattern="[0-9]*" maxLength={3} defaultValue={own ? length : ""} placeholder={`5 – ${BREAK_MAX}`} autoComplete="off" />
@@ -77,24 +89,41 @@ export function BreakTool(p: BreakToolProps) {
         {!open ? null : p.left ? (
           p.until ? (
             <>
-              <p className="note">{fmt(w.until, { time: p.until })}</p>
-              <QuickForm action={closing(sayBreak)} values={{ ...id, back: "1" }} className="btn-big btn-sec">
+              <p className="note">{p.until}</p>
+              <QuickForm action={closing(sayBreak)} values={{ ...id, go: "1" }} className="btn-big btn-pri">
+                {w.goOn}
+              </QuickForm>
+              <HereNow programmeId={p.programmeId} />
+              <QuickForm action={closing(sayBreak)} values={{ ...id, back: "1" }} className="prog-delete press">
                 {w.back}
               </QuickForm>
             </>
           ) : (
             <>
               <p className="note">{w.nowNote}</p>
-              <div className="cup-now">
-                {BREAK_LENGTHS.map((n) => (
-                  <QuickForm key={n} action={closing(sayBreak)} values={{ ...id, minutes: String(n) }} className="btn-big btn-sec">
-                    {min(n)}
-                  </QuickForm>
-                ))}
-              </div>
-              <ActionForm action={closing(sayBreak)} submit={t.trip.ok} working={t.trip.saving} keep>
+              <ActionForm action={closing(sayBreak)} submit={w.startNow} working={t.trip.saving} keep className="trip-form">
                 <input type="hidden" name="programmeId" value={p.programmeId} />
-                {ownField}
+                {chips(w.what, "kind", forWhat, BREAK_NOW.map((k) => [k, w.kinds[k]]), setForWhat)}
+                {forWhat === "other" ? (
+                  <Field label={w.words} htmlFor="words">
+                    <TextInput name="words" maxLength={BREAK_WORDS_MAX} autoComplete="off" />
+                  </Field>
+                ) : null}
+                <HereNow programmeId={p.programmeId} />
+                <fieldset className="cup-now">
+                  <legend>{w.long}</legend>
+                  {[...BREAK_LENGTHS.map((n) => String(n)), ""].map((n) => {
+                    const m = n ? meant(Number(n)) : null;
+                    return (
+                      <label key={n || "own"} className="cup-length">
+                        <input type="radio" name="minutes" value={n} checked={n ? length === n : own} onChange={() => setLength(n)} />
+                        <b>{n ? min(Number(n)) : w.own}</b>
+                        {m ? <small className={m.late ? "is-late" : undefined}>{m.text}</small> : null}
+                      </label>
+                    );
+                  })}
+                </fieldset>
+                {own ? ownField : null}
               </ActionForm>
             </>
           )
@@ -104,11 +133,11 @@ export function BreakTool(p: BreakToolProps) {
               <input type="hidden" name="programmeId" value={p.programmeId} />
               <input type="hidden" name="version" value={version} />
               {chips(w.what, "kind", kind, BREAK_KINDS.map((k) => [k, w.kinds[k]]), setKind)}
-              {chips(w.long, "minutes", own ? "" : length, [...BREAK_LENGTHS.map((n): [string, string] => [String(n), min(n)]), ["", w.own]], setLength)}
-              {own ? ownField : null}
               <Field label={w.place} htmlFor="place">
                 <TextInput name="place" defaultValue={p.plan?.place ?? ""} maxLength={120} autoComplete="off" />
               </Field>
+              {chips(w.long, "minutes", own ? "" : length, [...BREAK_LENGTHS.map((n): [string, string] => [String(n), min(n)]), ["", w.own]], setLength)}
+              {own ? ownField : null}
               {chips(w.when, "when", when, [["way", w.onWay], ["before", w.before]], setWhen)}
               <p className="note">{w.leaveNote}</p>
             </ActionForm>

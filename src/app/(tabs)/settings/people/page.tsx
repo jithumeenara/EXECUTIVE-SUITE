@@ -26,7 +26,7 @@ export default signedIn(async function PeoplePage({ user }: { user: CurrentUser 
   const today = todayKey();
   const memberPhoto = memberPhotoUrl(await getMember());
   const [people, vehicles, logins] = await Promise.all([
-    prisma.person.findMany({ where: { deletedAt: null }, orderBy: [{ active: "desc" }, { name: "asc" }], select: { id: true, name: true, role: true, active: true, ownStaff: true, designation: true, standIn: true, untilDay: true, licenceUntil: true, inChargeOf: { where: { endedAt: null }, orderBy: { createdAt: "asc" }, select: { kind: true, label: true } }, base: { select: { kind: true, label: true } }, userId: true, photoKey: true, photoAt: true, user: { select: { photoKey: true, photoAt: true, alertLabel: true } } } }),
+    prisma.person.findMany({ where: { deletedAt: null }, orderBy: [{ active: "desc" }, { name: "asc" }], select: { id: true, name: true, role: true, active: true, ownStaff: true, designation: true, standIn: true, untilDay: true, licenceUntil: true, inChargeOf: { where: { endedAt: null }, orderBy: { createdAt: "asc" }, select: { kind: true, label: true } }, base: { select: { kind: true, label: true } }, officeLeader: true, userId: true, photoKey: true, photoAt: true, user: { select: { photoKey: true, photoAt: true, alertLabel: true } } } }),
     prisma.vehicle.findMany({ orderBy: [{ active: "desc" }, { name: "asc" }], select: { id: true, name: true, number: true, active: true, papers: { where: { validUntil: { not: null } }, select: { validUntil: true } }, defaultDriver: { select: { name: true } } } }),
     ga ? prisma.user.findMany({ where: { deletedAt: null, person: null }, orderBy: [{ active: "desc" }, { name: "asc" }], select: { id: true, name: true, username: true, role: true, active: true } }) : [],
   ]);
@@ -50,6 +50,7 @@ export default signedIn(async function PeoplePage({ user }: { user: CurrentUser 
                   <>
                     {p.name}
                     {p.userId ? <span className="tag">{w.hasLogin}</span> : null}
+                    {p.officeLeader ? <span className="tag">{w.officeLeader}</span> : null}
                     {p.active ? <ValidTag w={w} name={w.licenceShort} until={dayOf(p.licenceUntil)} today={today} /> : <span className="tag tag-off">{w.off}</span>}
                   </>
                 }

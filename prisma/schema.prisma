@@ -523,6 +523,10 @@ model Person {
   /// The home or office where they work.
   baseId          String?         @db.Uuid
   base            MemberBase?     @relation("WorksAt", fields: [baseId], references: [id], onDelete: SetNull)
+  /// The member in the list of people: never "going along" (src/server/member-people.ts). Empty: the name says it.
+  isMember        Boolean?
+  /// The one office leader (the Global Admin marks them; partial unique index people_one_office_leader).
+  officeLeader    Boolean         @default(false)
   /// Not used any more: member_bases.inChargeId says who is in charge.
   mainContact     Boolean         @default(false)
   inChargeOf      MemberBase[]    @relation("InCharge")
@@ -665,6 +669,12 @@ model Trip {
   /// Minutes of the break they are in, or were in last.
   breakLast        Int?
   breakUntil         DateTime?
+  /// What that one is for: "meal", "tea", "rest" or "other", with words of its own (in the app only).
+  breakNow           String?      @db.VarChar(10)
+  breakWords         String?      @db.VarChar(60)
+  /// The last place sent from the way with one tap, sealed with FIELD.livePlace. Gone when they are there.
+  hereSealed         String?
+  hereAt             DateTime?
   note               String?
   departedAt         DateTime?
   departedById       String?
@@ -1179,6 +1189,8 @@ model Alert {
   answeredName       String?
   /// "app" or "telegram".
   answeredVia        String?
+  /// Information only, and somebody has seen it: gone from the list in the app, still sent.
+  seenAt             DateTime?
   /// Nobody on the trip answered a question: since then the PAs belong to it (step 9 of update 7).
   toldAt             DateTime?
   createdAt          DateTime        @default(now())

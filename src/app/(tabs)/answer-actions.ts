@@ -7,10 +7,10 @@ import type { AlertAnswer } from "@/lib/alerts";
 import { readClock } from "@/i18n/format";
 import { authorize } from "@/lib/authz";
 import { inApp } from "@/server/alert-settle";
-import { answerAlert } from "@/server/alerts";
+import { answerAlert, seenAlert } from "@/server/alerts";
 import { guardedCars } from "@/server/guarded";
 
-const Input = z.object({ id: z.uuid(), type: z.enum(["left", "arrived", "onTime", "call", "pa", "no", "landed", "later"]), value: z.string().max(5).optional(), clock: z.string().max(20).optional(), at: z.literal("now").optional() });
+const Input = z.object({ id: z.uuid(), type: z.enum(["left", "arrived", "onTime", "call", "pa", "no", "landed", "did", "seen", "later"]), value: z.string().max(5).optional(), clock: z.string().max(20).optional(), at: z.literal("now").optional() });
 
 /** An answer to an alert on ഇന്ന്. Every login may answer; the first answer counts, wherever it came from. */
 export async function answerFromApp(_: ActionState, form: FormData): Promise<ActionResult> {
@@ -19,6 +19,11 @@ export async function answerFromApp(_: ActionState, form: FormData): Promise<Act
     const p = Input.safeParse(Object.fromEntries(form));
     if (!p.success) return refuse("invalid");
     const { id, type } = p.data;
+    if (type === "seen") {
+      const r = await seenAlert(inApp(user), id);
+      revalidatePath("/", "layout");
+      return r === "seen" ? done("saved") : refuse("alertSettled");
+    }
     let answer: AlertAnswer;
     if (type === "later") {
       const value = (p.data.value ?? "").trim();

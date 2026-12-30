@@ -8,12 +8,13 @@ import { prisma } from "@/lib/db";
 import { isUuid } from "@/lib/ids";
 import { maskPhones } from "@/lib/mask-phones";
 import { parseDateKey } from "@/lib/time";
-import { BREAK_MAX, BREAK_MIN, isBreakKind } from "@/lib/trip-break";
+import { BREAK_MAX, BREAK_MIN, BREAK_WORDS_MAX, isBreakKind, isBreakNow } from "@/lib/trip-break";
 import { inApp } from "@/server/alert-settle";
-import { planBreakIn, roadTo, sayBreakIn } from "@/server/breaks";
+import { planBreakIn, roadTo, sayBreakIn, type BreakSaid } from "@/server/breaks";
 import { saveCarIn, stopCarIn } from "@/server/car-choices";
 import { homePoint } from "@/server/day-cars";
 import { guarded, guardedCars } from "@/server/guarded";
+import { shareHereIn } from "@/server/on-way-here";
 
 // The car of a day or a programme, and a break on the way (UPDATE9). Every action: authorize, check, one
 // transaction with the audit line, then revalidate.
@@ -80,18 +81,41 @@ export async function planBreak(_: ActionState, form: FormData): Promise<ActionR
   return result;
 }
 
-/** They stop now, for so many minutes; or that was a mistake (`back`). */
+/** They stop now, for so many minutes; that was a mistake (`back`); or they go on already (`go`). Only for somebody who is with them. */
 export async function sayBreak(_: ActionState, form: FormData): Promise<ActionResult> {
   const result = await guarded(async () => {
     const user = await authorize();
     const id = str(form, "programmeId");
     if (!isUuid(id)) return refuse("invalid");
-    const back = str(form, "back") === "1";
-    const minutes = back ? null : minutesOf(form);
-    if (!back && !minutes) return refuse("breakLength", ["own"]);
+    let act: BreakSaid;
+    if (str(form, "back") === "1") act = "back";
+    else if (str(form, "go") === "1") act = "go";
+    else {
+      const minutes = minutesOf(form);
+      if (!minutes) return refuse("breakLength", ["own"]);
+      const kind = str(form, "kind");
+      if (kind && !isBreakNow(kind)) return refuse("invalid", ["kind"]);
+      const words = str(form, "words").replace(/\s+/g, " ").trim();
+      if (words.length > BREAK_WORDS_MAX) return refuse("invalid", ["words"]);
+      if (maskPhones(words) !== words) return refuse("noPhoneHere", ["words"]);
+      act = { minutes, kind: isBreakNow(kind) ? kind : null, words: words || null };
+    }
     const { road } = await roadTo(id);
-    const r = await prisma.$transaction((tx) => sayBreakIn(tx, inApp(user), id, minutes, road, new Date()));
-    return r.ok ? { ok: true as const, say: r.say ?? (back ? "undone" : "breakOn") } : r;
+    const r = await prisma.$transaction((tx) => sayBreakIn(tx, inApp(user), id, act, road, new Date()));
+    return r.ok ? { ok: true as const, say: r.say ?? ("undone" as const) } : r;
+  });
+  if (result.ok) revalidatePath("/", "layout");
+  return result;
+}
+
+/** Where they are now, sent once from the phone of somebody who is with them. */
+export async function shareHere(_: ActionState, form: FormData): Promise<ActionResult> {
+  const result = await guarded(async () => {
+    const user = await authorize();
+    const id = str(form, "programmeId");
+    const [lat, lng, exact] = ["lat", "lng", "exact"].map((k) => (/^-?\d{1,7}(\.\d{1,20})?$/.test(str(form, k)) ? Number(str(form, k)) : NaN));
+    if (!isUuid(id) || ![lat, lng, exact].every(Number.isFinite) || Math.abs(lat) > 90 || Math.abs(lng) > 180 || exact < 0) return refuse("invalid");
+    return prisma.$transaction((tx) => shareHereIn(tx, inApp(user), id, { lat, lng }, exact, new Date()));
   });
   if (result.ok) revalidatePath("/", "layout");
   return result;

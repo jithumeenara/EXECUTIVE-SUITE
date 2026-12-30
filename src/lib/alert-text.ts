@@ -5,15 +5,17 @@ import { clockWords, dmy, fmt } from "@/i18n/format";
 import type { Locale } from "@/i18n/locale";
 import { QUICK, type AlertAnswer, type SentKind } from "./alerts";
 import type { Facts } from "./alert-due";
+import { asksDone } from "./alerts";
 import { asksOffice } from "./journey-due";
 import { sheetLines, dayTitle, unpackRows } from "./day-sheet";
 import { dayPart } from "./home-view";
 import { maskPhones } from "./mask-phones";
 import { readWayFacts } from "./on-the-way";
 import { rupees } from "./fund-sums";
+import { GREET_CASES, isLateCase, type GreetCase } from "./greeting";
 import type { Honorific } from "./term";
 import { b, esc } from "./tg-html";
-import { BREAK_LENGTHS } from "./trip-break";
+import { BREAK_LENGTHS, BREAK_NOW, type BreakNow } from "./trip-break";
 import { istDateKey, istHour, toInputDateTime } from "./time";
 import { timeOn } from "./when-words";
 
@@ -24,6 +26,10 @@ export interface Reader {
   locale: Locale;
   /** Somebody without a login: no links into the app, and nothing about a private programme. */
   outside: boolean;
+  /** The login's id, else the person's. */
+  id?: string;
+  /** The office leader: spoken to by name. */
+  leader?: boolean;
 }
 
 const HONOR: Record<Locale, Record<Honorific, string>> = { en: { sir: "Sir", madam: "Madam" }, ml: { sir: "സാർ", madam: "മാഡം" } };
@@ -46,6 +52,35 @@ export const daysWords = (n: number, w: AlertWords) => (n === 1 ? w.units.day : 
 export const timeWords = (d: Date) => clockWords(toInputDateTime(d).slice(11, 16));
 
 const date = (v: unknown) => new Date(String(v));
+
+/** One emoji with a meaning at the head of a line, never more. */
+const mark = (emoji: string, text: string) => `${emoji} ${text}`;
+const way = (mode: unknown) => (mode === "train" ? "🚆" : "✈️");
+
+const TITLE_MARKS: Record<SentKind, string> = { fileStuck: "📁", fileStill: "📁", lastDate: "📅", fundUsed: "💰", yearEnd: "💰", workDone: "✅", weekly: "🗓", onTheWay: "🛣", leftYet: "🚗", arrivedYet: "📍", overYet: "📍", taskDone: "✅", daySheet: "🗓", paperEnds: "📄", runningLate: "⏰", journey: "✈️", journeyNow: "✈️", landedYet: "🛬", followUp: "📁", promise: "📌", greeting: "📍" };
+const titleMark = (kind: SentKind, f: Facts) => (kind === "taskDone" && f.how === "cannot" ? "⚠️" : (kind === "journey" || kind === "journeyNow" || kind === "landedYet") && f.mode === "train" ? "🚆" : TITLE_MARKS[kind]);
+
+const GREET_MARK: Record<GreetCase, string> = { early: "🌟", leftOk: "👍", late: "⏰", lateTime: "⏰", lateLeave: "⏰", lateHurry: "⏰", leftLate: "⏰" };
+
+/**
+ * The word after "arrived" or "left" as this person reads it (lines, escaped): the member as sir or madam,
+ * the office leader and the people along by their own name. Null: they read the usual message.
+ */
+export function greetText(f: Facts, r: Reader): string[] | null {
+  const c = GREET_CASES.find((x) => x === f.gc);
+  if (!c) return null;
+  const w = alertWords(r.locale);
+  const g = w.greet;
+  const late = isLateCase(c);
+  const honor: Honorific = f.gh === "madam" ? "madam" : "sir";
+  const pick = (list: readonly string[]) => list[Number(f.gv ?? 0) % list.length];
+  const words = { to: calledAs(r), sir: r.locale === "en" ? honor : HONOR.ml[honor], what: f.gw, n: minutesWords(Number(f.gn ?? 0), w), time: f.gat ? timeWords(date(f.gat)) : "" };
+  if (r.honorific) return [mark(GREET_MARK[c], say(pick(g.member[c]), words))];
+  const along = String(f.gwith ?? "").split(",").includes(r.id ?? "-");
+  if (!r.leader && !(late && along)) return null;
+  const ask = r.leader ? g.askLeader : g.askAlong;
+  return [mark(GREET_MARK[c], say(pick(g.office[c]), words)), ...(late ? [mark(r.leader ? "📞" : "🙏", esc(ask[honor]))] : [])];
+}
 
 /** "Kerala car: Insurance", or "Raju: Driving licence". */
 function paperWords(f: Facts, w: AlertWords): string {
@@ -109,10 +144,12 @@ export function alertTitle(kind: SentKind, f: Facts, r: Pick<Reader, "locale" | 
       const x = legWords(f, w);
       return plain(w.landedYet.title, { ...x, time: timeWords(date(f.arrives)) });
     }
+    case "greeting":
+      return plain(f.gc === "leftOk" || f.gc === "leftLate" ? w.greet.title.left : w.greet.title.arrived, { what: f.gw });
     case "onTheWay": {
       const works = readWayFacts(f);
       const n = works.length + Number(f.more ?? 0);
-      return n === 1 ? plain(w.onTheWay.one, { work: works[0].name }) : plain(w.onTheWay.title, { n });
+      return n === 1 ? plain(w.onTheWay.one, { work: works[0].name, date: dmy(String(f.day)).slice(0, 5) }) : plain(w.onTheWay.title, { n, date: dmy(String(f.day)).slice(0, 5) });
     }
   }
 }
@@ -124,7 +161,7 @@ function alertBody(kind: SentKind, f: Facts, r: Reader, today: string, now: Date
   const hello = w.hello[dayPart(istHour(now))];
   const where = f.officer ? fmt(w.withOfficer, { officer: line(f.officer), stage: line(f.stage) }) : fmt(w.atStage, { stage: line(f.stage) });
   // The programme a promise was made at, when it has a name that may be told.
-  const promisedAt = f.at ? [say(w.promise.at, { at: f.at, date: dmy(String(f.on)) })] : [];
+  const promisedAt = f.at ? [mark("📍", say(w.promise.at, { at: f.at, date: dmy(String(f.on)) }))] : [];
   switch (kind) {
     case "fileStuck":
     case "fileStill":
@@ -142,18 +179,20 @@ function alertBody(kind: SentKind, f: Facts, r: Reader, today: string, now: Date
     case "workDone":
     case "followUp":
       return say(w[kind].body, { to, work: f.work });
+    case "greeting":
+      return "";
     case "promise":
       return [say(w.promise.body, { to, text: f.text }), ...promisedAt].join("\n");
     case "taskDone":
-      return [say(f.how === "cannot" ? w.taskDone.cannot : f.how === "work" ? w.taskDone.work : w.taskDone.body, { to }), ...(f.note ? [say(f.how === "cannot" ? w.taskDone.reason : w.taskDone.did, { note: f.note })] : []), ...promisedAt, say(w.taskDone.by, { by: f.by ?? w.theOffice })].join("\n");
+      return [say(f.how === "cannot" ? w.taskDone.cannot : f.how === "work" ? w.taskDone.work : w.taskDone.body, { to }), ...(f.note ? [mark("📝", say(f.how === "cannot" ? w.taskDone.reason : w.taskDone.did, { note: f.note }))] : []), ...promisedAt, mark("👤", say(w.taskDone.by, { by: f.by ?? w.theOffice }))].join("\n");
     case "weekly":
       return [
         say(w.weekly.body, { to, hello }),
-        say(w.weekly.programmes, { n: f.programmes }),
-        say(w.weekly.waiting, { n: f.waiting }),
-        say(w.weekly.moving, { n: f.moving }),
+        mark("🗓", say(w.weekly.programmes, { n: f.programmes })),
+        mark("📁", say(w.weekly.waiting, { n: f.waiting })),
+        mark("🔨", say(w.weekly.moving, { n: f.moving })),
         // Up to three funds: "fund0" its name, "left0" what is left.
-        ...[0, 1, 2].filter((i) => f[`fund${i}`]).map((i) => (Number(f[`left${i}`]) < 0 ? say(w.weekly.over, { fund: f[`fund${i}`], over: rupees(Number(f[`left${i}`])) }) : say(w.weekly.fund, { fund: f[`fund${i}`], left: rupees(Number(f[`left${i}`])) }))),
+        ...[0, 1, 2].filter((i) => f[`fund${i}`]).map((i) => mark("💰", Number(f[`left${i}`]) < 0 ? say(w.weekly.over, { fund: f[`fund${i}`], over: rupees(Number(f[`left${i}`])) }) : say(w.weekly.fund, { fund: f[`fund${i}`], left: rupees(Number(f[`left${i}`])) }))),
       ].join("\n");
     case "daySheet":
       return [say(w.sheet.body, { to, hello }), "", ...sheetLines(unpackRows(f.rows), r.locale, r.outside)].join("\n");
@@ -164,7 +203,7 @@ function alertBody(kind: SentKind, f: Facts, r: Reader, today: string, now: Date
     }
     case "arrivedYet": {
       const time = timeWords(date(f.startsAt));
-      return [say(w.arrivedYet.body, { to }), f.place && !(f.private && r.outside) ? say(w.leftYet.due, { place: f.place, time }) : say(w.leftYet.dueNoPlace, { time })].join("\n");
+      return [say(w.arrivedYet.body, { to }), mark("📍", f.place && !(f.private && r.outside) ? say(w.leftYet.due, { place: f.place, time }) : say(w.leftYet.dueNoPlace, { time }))].join("\n");
     }
     case "runningLate": {
       const l = w.runningLate;
@@ -175,8 +214,8 @@ function alertBody(kind: SentKind, f: Facts, r: Reader, today: string, now: Date
       // it was left, nor what comes after (DECISIONS 60).
       return [
         r.outside && f.causePrivate ? say("{to},", { to }) : say(l[f.mark as "left" | "arrived" | "over"], words),
-        say(place ? l.there : l.thereNoPlace, words),
-        ...[0, 1].filter((i) => !r.outside && f[`then${i}`]).map((i) => say(l.then, { what: f[`thenPrivate${i}`] ? w.leftYet.private : f[`then${i}`], n: minutesWords(Number(f[`thenLate${i}`]), w) })),
+        mark("📍", say(place ? l.there : l.thereNoPlace, words)),
+        ...[0, 1].filter((i) => !r.outside && f[`then${i}`]).map((i) => mark("➡️", say(l.then, { what: f[`thenPrivate${i}`] ? w.leftYet.private : f[`then${i}`], n: minutesWords(Number(f[`thenLate${i}`]), w) }))),
       ].join("\n");
     }
     case "journey":
@@ -186,35 +225,35 @@ function alertBody(kind: SentKind, f: Facts, r: Reader, today: string, now: Date
       const x = legWords(f, w);
       const what = f.what as JourneyWhat;
       const body = what === "noRide" && f.asked ? j.rideAsked : what === "moved" && f.now ? j.movedDay : what === "miss" ? j.miss[x.mode] : j.body[what];
-      const lines = [say(body, { to, ...x, now: f.now ? dmy(String(f.now)) : "" }), "", say("{way}: {from} → {end}", x), say(j.times, x)];
-      if (kind === "journeyNow" && f.leaveBy && !f.late) lines.push(say(w.leftYet.leave, { time: timeOn(date(f.leaveBy), istDateKey(date(f.departs))) }));
-      else if (what === "leave" && f.beBy) lines.push(say(j.beBy, { from: f.from, time: timeWords(date(f.beBy)) }));
+      const lines = [say(body, { to, ...x, now: f.now ? dmy(String(f.now)) : "" }), "", mark(way(f.mode), say("{way}: {from} → {end}", x)), mark("🕒", say(j.times, x))];
+      if (kind === "journeyNow" && f.leaveBy && !f.late) lines.push(mark("⏰", say(w.leftYet.leave, { time: timeOn(date(f.leaveBy), istDateKey(date(f.departs))) })));
+      else if (what === "leave" && f.beBy) lines.push(mark("⏰", say(j.beBy, { from: f.from, time: timeWords(date(f.beBy)) })));
       return lines.join("\n");
     }
     case "landedYet": {
       const l = w.landedYet;
-      return [say(l[f.mode === "train" ? "train" : "flight"], { to }), ...(f.driver ? [say(l.driver, { driver: f.driver })] : []), ...(f.wait ? [say(l.wait, { wait: f.wait })] : [])].join("\n");
+      return [say(l[f.mode === "train" ? "train" : "flight"], { to }), ...(f.driver ? [mark("🚗", say(l.driver, { driver: f.driver }))] : []), ...(f.wait ? [mark("🅿️", say(l.wait, { wait: f.wait }))] : [])].join("\n");
     }
     case "overYet":
-      return [say(w.overYet.body, { to }), ...(f.place && !(f.private && r.outside) ? [esc(line(f.place))] : [])].join("\n");
+      return [say(w.overYet.body, { to }), ...(f.place && !(f.private && r.outside) ? [mark("📍", esc(line(f.place)))] : [])].join("\n");
     case "leftYet": {
       const time = timeWords(date(f.startsAt));
       const place = f.place && !(f.private && r.outside) ? f.place : null;
-      const lines = [say(w.leftYet.body, { to }), place ? say(w.leftYet.due, { place, time }) : say(w.leftYet.dueNoPlace, { time })];
-      if (f.leg) lines.push(say(w.leftYet.legs[f.leg as "flight"], { time: timeWords(date(f.legAt)) }));
+      const lines = [say(w.leftYet.body, { to }), mark("📍", place ? say(w.leftYet.due, { place, time }) : say(w.leftYet.dueNoPlace, { time }))];
+      if (f.leg) lines.push(mark(way(f.leg), say(w.leftYet.legs[f.leg as "flight"], { time: timeWords(date(f.legAt)) })));
       // Only while it is still true: after that time nobody can arrive on time by leaving "by" it.
-      if (f.leaveBy && !f.late) lines.push(say(w.leftYet.leave, { time: timeOn(date(f.leaveBy), istDateKey(date(f.startsAt))) }));
+      if (f.leaveBy && !f.late) lines.push(mark("⏰", say(w.leftYet.leave, { time: timeOn(date(f.leaveBy), istDateKey(date(f.startsAt))) })));
       return lines.join("\n");
     }
     case "onTheWay": {
       const works = readWayFacts(f);
       const o = w.onTheWay;
       return [
-        say(works.length === 1 ? o.askOne : o.body, { to }),
+        say(works.length === 1 ? o.askOne : o.body, { to, date: dmy(String(f.day)).slice(0, 5) }),
         ...works.flatMap((x, i) => {
           const at = [x.name, x.place && x.place !== x.name ? x.place : null].filter(Boolean).join(", ");
           const about = [rupees(x.amount), x.stage, x.officer, x.spent > 0 ? fmt(o.spent, { spent: rupees(x.spent) }) : null].filter(Boolean).map((v) => line(v, 80)).join(" · ");
-          return ["", `${works.length > 1 ? `${i + 1}. ` : ""}${esc(line(at))} · ${esc(fmt(x.approx ? o.about : o.km, { n: Math.round(x.km) }))}`, esc(about)];
+          return ["", mark("📍", `${works.length > 1 ? `${i + 1}. ` : ""}${esc(line(at))} · ${esc(fmt(x.approx ? o.about : o.km, { n: Math.round(x.km) }))}`), ...(x.at && x.until ? [mark("🕒", esc(fmt(o.stop, { from: clockWords(x.at), until: clockWords(x.until) }))), ...(x.after || x.before ? [mark("↔️", say(x.after && x.before ? w.visit.between : x.after ? w.visit.after : w.visit.before, { after: x.after ?? null, before: x.before ?? null }))] : [])] : []), mark("💰", esc(about))];
         }),
         ...(Number(f.more) > 0 ? ["", say(o.more, { n: f.more })] : []),
       ].join("\n");
@@ -227,7 +266,7 @@ export type Button = { text: string; callback_data: string } | { text: string; u
 /** "a:<delivery id without dashes>:<code>"; 36 bytes and the code. */
 export const buttonData = (deliveryId: string, code: string) => `a:${deliveryId.replaceAll("-", "")}:${code}`;
 
-export type Pressed = { type: "answer"; answer: AlertAnswer } | { type: "other" } | { type: "clock" } | { type: "stages" } | { type: "stage"; id8: string } | { type: "visit"; id8: string; at: string | null } | { type: "back" } | { type: "view" } | { type: "break"; /** null: which one? 0: taken back. */ minutes: number | null } | { type: "onWay" };
+export type Pressed = { type: "answer"; answer: AlertAnswer } | { type: "other" } | { type: "clock" } | { type: "stages" } | { type: "stage"; id8: string } | { type: "skipVisit"; id8: string } | { type: "visit"; id8: string; at: string | null } | { type: "back" } | { type: "view" } | { type: "break"; /** null: what for, or for how long? 0: taken back. */ minutes: number | null; kind: BreakNow | null } | { type: "go" } | { type: "onWay" };
 
 /** Reads a button; null for anything that is not one of ours. */
 export function readButton(data: unknown): { deliveryId: string; pressed: Pressed } | null {
@@ -240,11 +279,14 @@ export function readButton(data: unknown): { deliveryId: string; pressed: Presse
   if (code === "S" && value?.length === 8) return { deliveryId, pressed: { type: "stage", id8: value } };
   // A visit to a work: which one, and once a time is chosen, that time.
   if (code === "A" && value?.length === 8) return { deliveryId, pressed: { type: "visit", id8: value, at: null } };
+  if (code === "I" && value?.length === 8) return { deliveryId, pressed: { type: "skipVisit", id8: value } };
   if (code === "Y" && value && /^[0-9a-f]{8}([01]\d|2[0-3])[0-5]\d$/.test(value)) return { deliveryId, pressed: { type: "visit", id8: value.slice(0, 8), at: `${value.slice(8, 10)}:${value.slice(10)}` } };
   // Tapped late and asked when it was: on time (that time), or now.
   if ((code === "E" || code === "G") && value && /^([01]\d|2[0-3])[0-5]\d$/.test(value)) return answer({ type: code === "E" ? "left" : "arrived", at: { clock: `${value.slice(0, 2)}:${value.slice(2)}` } });
   // A break on the way, on the message that says they have left.
-  if (code === "Q" && (!value || /^(0|\d{2,3})$/.test(value))) return { deliveryId, pressed: { type: "break", minutes: value ? Number(value) : null } };
+  if (code === "Q" && value === "e") return { deliveryId, pressed: { type: "go" } };
+  const q = code === "Q" ? /^([a-d])?(0|\d{2,3})?$/.exec(value ?? "") : null;
+  if (q && !(q[1] && q[2] === "0")) return { deliveryId, pressed: { type: "break", minutes: q[2] ? Number(q[2]) : null, kind: q[1] ? BREAK_NOW["abcd".indexOf(q[1])] : null } };
   if (value) return null;
   if (code === "Z") return { deliveryId, pressed: { type: "onWay" } };
   if (code === "W") return answer({ type: "left", at: "now" });
@@ -257,6 +299,7 @@ export function readButton(data: unknown): { deliveryId: string; pressed: Presse
   if (code === "P") return answer({ type: "pa" });
   if (code === "N") return answer({ type: "no" });
   if (code === "H") return answer({ type: "landed" });
+  if (code === "J") return answer({ type: "did" });
   if (code === "O") return { deliveryId, pressed: { type: "other" } };
   if (code === "F") return { deliveryId, pressed: { type: "stages" } };
   if (code === "B") return { deliveryId, pressed: { type: "back" } };
@@ -285,13 +328,16 @@ export function onWayButtons(deliveryId: string, pause: number | null, locale: L
   const n = (v: number) => minutesWords(v, alertWords(locale));
   return [
     [{ text: w.arrived, callback_data: buttonData(deliveryId, "R") }],
-    ...(pause === null ? [] : [[pause ? { text: fmt(w.pauseBack, { n: n(pause) }), callback_data: buttonData(deliveryId, "Q0") } : { text: w.pause, callback_data: buttonData(deliveryId, "Q") }]]),
+    ...(pause === null ? [] : pause ? [[{ text: w.goOn, callback_data: buttonData(deliveryId, "Qe") }], [{ text: fmt(w.pauseBack, { n: n(pause) }), callback_data: buttonData(deliveryId, "Q0") }]] : [[{ text: w.pause, callback_data: buttonData(deliveryId, "Q") }]]),
   ];
 }
-/** For how long do they stop? */
-export function breakButtons(deliveryId: string, locale: Locale): Button[][] {
+/** What do they stop for, and then: for how long? */
+export function breakButtons(deliveryId: string, kind: BreakNow | null, locale: Locale): Button[][] {
   const w = alertWords(locale);
-  const b = BREAK_LENGTHS.map((v): Button => ({ text: minutesWords(v, w), callback_data: buttonData(deliveryId, `Q${v}`) }));
+  const code = (k: BreakNow) => "abcd"[BREAK_NOW.indexOf(k)];
+  const b = kind
+    ? BREAK_LENGTHS.map((v): Button => ({ text: minutesWords(v, w), callback_data: buttonData(deliveryId, `Q${code(kind)}${v}`) }))
+    : BREAK_NOW.map((k): Button => ({ text: w.breakKinds[k], callback_data: buttonData(deliveryId, `Q${code(k)}`) }));
   return [b.slice(0, 2), b.slice(2), [{ text: `← ${w.buttons.back}`, callback_data: buttonData(deliveryId, "Z") }]];
 }
 
@@ -321,7 +367,7 @@ export function alertButtons(kind: SentKind, deliveryId: string, s: Subject, r: 
   if (kind === "paperEnds") rows.push(go(w.buttons.papers, paperPath((s.facts ?? {}) as Facts)));
   if (kind === "fileStuck") rows.push([btn(w.buttons.moved, "F")]);
   if (kind === "fileStill") rows.push([btn(w.buttons.call, "C"), btn(w.buttons.pa, "P")], [btn(w.buttons.moved, "F")]);
-  if (kind === "lastDate" || kind === "followUp") rows.push(go(w.buttons.work, `/fund/work/${s.workId}`));
+  if (kind === "lastDate" || kind === "followUp") rows.push([...go(w.buttons.work, `/fund/work/${s.workId}`), ...(kind === "followUp" ? [btn(w.buttons.did, "J")] : [])]);
   if (kind === "fundUsed") rows.push(go(w.buttons.fund, `/fund?fund=${s.fundId}`));
   if (kind === "yearEnd") rows.push(go(w.buttons.addWork, `/fund/work/new?fund=${s.fundId}`));
   if (kind === "workDone") rows.push([...go(w.buttons.addProgramme, `/programmes/new?work=${s.workId}`), btn(w.buttons.no, "N")]);
@@ -329,18 +375,29 @@ export function alertButtons(kind: SentKind, deliveryId: string, s: Subject, r: 
   if (kind === "onTheWay") {
     const works = readWayFacts((s.facts ?? {}) as Facts);
     // Adding a programme needs a login.
-    if (!r.outside) rows.push(...works.map((x, i): Button[] => [btn(works.length === 1 ? w.buttons.visit : line(fmt(w.buttons.visitOf, { n: i + 1, work: x.name }), 60), `A${x.id.replaceAll("-", "").slice(-8)}`)]), [btn(w.buttons.noVisit, "N")]);
+    if (!r.outside)
+      for (const [i, x] of works.entries()) {
+        const id8 = x.id.replaceAll("-", "").slice(-8);
+        const one = works.length === 1;
+        // The time that fits best is one tap away; another time or day; or not this one.
+        rows.push(
+          [x.at ? btn(line(fmt(one ? w.buttons.visitAt : w.buttons.visitOfAt, { n: i + 1, work: x.name, time: clockWords(x.at) }), 60), `Y${id8}${x.at.replace(":", "")}`) : btn(one ? w.buttons.visit : line(fmt(w.buttons.visitOf, { n: i + 1, work: x.name }), 60), `A${id8}`)],
+          [...(x.at ? [btn(w.buttons.visitOther, `A${id8}`)] : []), one ? btn(w.buttons.noVisit, "N") : btn(fmt(w.buttons.skipOf, { n: i + 1 }), `I${id8}`)],
+        );
+      }
     rows.push(works.length === 1 ? go(w.buttons.work, `/fund/work/${works[0].id}`) : go(w.buttons.works, `/calendar/${String((s.facts as Facts | undefined)?.day ?? "")}`));
   }
   if (kind === "promise" || kind === "taskDone") {
     const at = (s.facts as Facts | undefined)?.programmeId;
     rows.push([...(at ? go(w.buttons.programme, `/programmes/${String(at)}`) : []), ...go(w.buttons.todo, "/todo")]);
   }
+  // A way to the person there: the programme's page has the Call buttons. Never a number here.
+  if (kind === "greeting" && r.leader) rows.push(go(w.buttons.programme, `/programmes/${String((s.facts as Facts | undefined)?.programmeId ?? "")}`));
   if (kind === "runningLate") rows.push(go(w.buttons.programme, `/programmes/${String((s.facts as Facts | undefined)?.programmeId ?? "")}`));
   if (kind === "journey" || kind === "journeyNow") {
     const f = (s.facts ?? {}) as Facts;
     // Only the office decides that nothing is needed.
-    rows.push([...go(w.journey.links[journeyLink(f)], journeyPath(f)), ...(kind === "journey" && asksOffice(f) && !r.outside ? [btn(noLabel(f, w), "N")] : [])]);
+    rows.push([...go(w.journey.links[journeyLink(f)], journeyPath(f)), ...(kind === "journey" && asksOffice(f) && !r.outside ? [btn(noLabel(f, w), "N")] : []), ...(asksDone(kind, f) && !r.outside ? [btn(w.buttons.did, "J")] : [])]);
   }
   if (kind === "landedYet") rows.push([btn(w.landedYet.button[(s.facts as Facts | undefined)?.mode === "train" ? "train" : "flight"], "H")]);
   if (kind === "daySheet") rows.push(go(w.buttons.day, `/calendar/${String((s.facts as Facts | undefined)?.day ?? "")}`));
@@ -364,14 +421,18 @@ export function visitAsk(deliveryId: string, work: { id: string; name: string },
   const id8 = work.id.replaceAll("-", "").slice(-8);
   const where = (s: { after: string | null; before: string | null }) => say(s.after && s.before ? w.visit.between : s.after ? w.visit.after : w.visit.before, { after: s.after, before: s.before });
   return {
-    text: [b(line(work.name)), say(slots.length ? w.visit.ask : w.visit.noRoom, { to: calledAs(r) }), ...(slots.length ? ["", ...slots.map((s) => `${b(clockWords(s.at))}  ${where(s)}`)] : [])].join("\n"),
+    text: [b(line(work.name)), say(slots.length ? w.visit.ask : w.visit.noRoom, { to: calledAs(r) }), ...(slots.length ? ["", ...slots.map((s) => `🕒 ${b(clockWords(s.at))}  ${where(s)}`)] : [])].join("\n"),
     buttons: [...slots.map((s): Button[] => [{ text: clockWords(s.at), callback_data: buttonData(deliveryId, `Y${id8}${s.at.replace(":", "")}`) }]), link(w.visit.other, app, `/programmes/new?visit=${work.id}&date=${day}`)].filter((x) => x.length > 0),
   };
 }
 
 /** `now`: the greeting goes by the time of day. */
 export function alertText(kind: SentKind, f: Facts, r: Reader, today: string, now = new Date()): string {
-  return kind === "weekly" ? alertBody(kind, f, r, today, now) : `${b(alertTitle(kind, f, r))}\n${alertBody(kind, f, r, today, now)}`;
+  if (kind === "weekly") return alertBody(kind, f, r, today, now);
+  // A greeting is said as it is, also where it takes the place of "running late".
+  const greet = kind === "runningLate" || kind === "greeting" ? greetText(f, r) : null;
+  if (greet) return greet.join("\n");
+  return `${titleMark(kind, f)} ${b(alertTitle(kind, f, r))}\n${alertBody(kind, f, r, today, now)}`.trimEnd();
 }
 
 /** One message for several alerts (mostly in the morning): the week first, then a numbered line and button each. */
@@ -416,13 +477,13 @@ const keyOf = (a: Answered) =>
 /** Under the message once somebody answered: who, and what. */
 export function answeredLine(a: Answered, locale: Locale): string {
   const w = alertWords(locale);
-  return a.state === "answered" && a.answer ? say(w.answered[keyOf(a)], answerValues(a, locale)) : w.answered.closed;
+  return a.state === "answered" && a.answer ? mark("✅", say(w.answered[keyOf(a)], answerValues(a, locale))) : w.answered.closed;
 }
 
 /** What the person who answered reads. */
-export const thanksLine = (a: Answered, locale: Locale): string => say(alertWords(locale).thanks[keyOf(a)], answerValues(a, locale));
+export const thanksLine = (a: Answered, locale: Locale): string => mark("✅", say(alertWords(locale).thanks[keyOf(a)], answerValues(a, locale)));
 
 /** "Late by 15 minutes" told to the others as a message of its own. */
 /** Above a question that comes again; `pa`: to a PA, because nobody on the trip answered. */
 export const noAnswerLine = (pa: boolean, locale: Locale) => alertWords(locale)[pa ? "noAnswerPa" : "noAnswer"];
-export const lateLine = (kind: SentKind, a: Answered, r: Reader): string => say(alertWords(r.locale)[kind === "arrivedYet" ? "lateArrive" : kind === "landedYet" ? "lateLand" : kind === "overYet" ? "lateOver" : "late"], { to: calledAs(r), ...answerValues(a, r.locale) });
+export const lateLine = (kind: SentKind, a: Answered, r: Reader): string => "⏰ " + say(alertWords(r.locale)[kind === "arrivedYet" ? "lateArrive" : kind === "landedYet" ? "lateLand" : kind === "overYet" ? "lateOver" : "late"], { to: calledAs(r), ...answerValues(a, r.locale) });

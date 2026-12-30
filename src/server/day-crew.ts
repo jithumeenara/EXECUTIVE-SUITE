@@ -6,6 +6,7 @@ import { prisma } from "@/lib/db";
 import { actorOf, type CurrentUser } from "@/lib/current-user";
 import { istDateKey, istDayRange } from "@/lib/time";
 import { audit } from "@/server/audit";
+import { membersAmong } from "@/server/member-people";
 
 // Who goes along carries on through the day (DECISIONS 34). They are written on each trip, so every page,
 // alert and message goes on reading the trip itself. Never past the day, never on a trip that has left or a
@@ -59,7 +60,10 @@ export async function inheritCrew(tx: Tx, by: CurrentUser, p: { id: string; titl
 }
 
 /** These go along, and nobody else. The caller holds the lock on the programme (or has just made it). */
-export async function writePeople(tx: Tx, userId: string, programmeId: string, people: readonly string[]) {
+export async function writePeople(tx: Tx, userId: string, programmeId: string, chosen: readonly string[]) {
+  // The member is not somebody who goes along.
+  const self = await membersAmong(tx, chosen);
+  const people = chosen.filter((x) => !self.has(x));
   const { id } = await tx.trip.upsert({ where: { programmeId }, create: { programmeId, createdById: userId, updatedById: userId }, update: { updatedById: userId, version: { increment: 1 } }, select: { id: true } });
   await tx.tripPerson.deleteMany({ where: { tripId: id, personId: { notIn: [...people] } } });
   if (people.length) await tx.tripPerson.createMany({ data: people.map((personId) => ({ tripId: id, personId })), skipDuplicates: true });
@@ -78,8 +82,9 @@ export async function crewOfDay(day: string, now: Date) {
     select: { id: true, endsAt: true, trip: { select: { ...CAR, people: { orderBy: { createdAt: "asc" }, select: { personId: true, person: { select: { name: true } } } } } } },
   });
   if (!rows.length) return null;
+  const self = await membersAmong(prisma, rows.flatMap((r) => r.trip?.people.map((x) => x.personId) ?? []));
   const at = rows.find((r) => r.endsAt > now) ?? rows[rows.length - 1];
   const cars = rows.map((r) => ({ id: r.id, private: false, car: carView(r.trip, r.id) }));
-  const names = namesOfDay(rows.flatMap((r, i) => (r.trip ? [cars[i].car, ...(cars[i].car.there ? [cars[i].car.there!] : [])].map((c) => ({ driver: c.driver, vehicle: c.car, people: r.trip!.people.map((x) => x.person.name) })) : [])));
+  const names = namesOfDay(rows.flatMap((r, i) => (r.trip ? [cars[i].car, ...(cars[i].car.there ? [cars[i].car.there!] : [])].map((c) => ({ driver: c.driver, vehicle: c.car, people: r.trip!.people.filter((x) => !self.has(x.personId)).map((x) => x.person.name) })) : [])));
   return { programmeId: at.id, over: at.endsAt <= now, cars, ...names };
 }

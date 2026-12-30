@@ -268,6 +268,11 @@ export interface WayFact {
   spent: number;
   stage: string | null;
   officer: string | null;
+  /** Where a stop fits: "HH:MM" from and until, after and before which programme. */
+  at?: string | null;
+  until?: string | null;
+  after?: string | null;
+  before?: string | null;
 }
 
 /** The flat facts an alert keeps (Json of the alert row): the works as `w0`…`w4` with their name, place, km and money. */
@@ -285,6 +290,10 @@ export function wayFacts(day: string, works: readonly WayFact[], more: number): 
     f[`x${i}`] = w.spent;
     f[`s${i}`] = w.stage;
     f[`o${i}`] = w.officer;
+    f[`f${i}`] = w.at ?? null;
+    f[`u${i}`] = w.until ?? null;
+    f[`b${i}`] = w.after ?? null;
+    f[`c${i}`] = w.before ?? null;
   });
   return f;
 }
@@ -296,7 +305,10 @@ export function readWayFacts(f: WayFacts): WayFact[] {
   for (let i = 0; i < MESSAGE_LIMIT; i++) {
     const id = words(f[`w${i}`]);
     if (!id) break;
-    out.push({ id, name: String(f[`n${i}`] ?? ""), place: words(f[`p${i}`]), km: Number(f[`k${i}`] ?? 0), approx: f[`a${i}`] === true, amount: Number(f[`m${i}`] ?? 0), spent: Number(f[`x${i}`] ?? 0), stage: words(f[`s${i}`]), officer: words(f[`o${i}`]) });
+    out.push({ id, name: String(f[`n${i}`] ?? ""), place: words(f[`p${i}`]), km: Number(f[`k${i}`] ?? 0), approx: f[`a${i}`] === true, amount: Number(f[`m${i}`] ?? 0), spent: Number(f[`x${i}`] ?? 0), stage: words(f[`s${i}`]), officer: words(f[`o${i}`]), at: words(f[`f${i}`]), until: words(f[`u${i}`]), after: words(f[`b${i}`]), before: words(f[`c${i}`]) });
   }
   return out;
 }
+
+/** A place typed as numbers from a map says nothing to people: only its name is shown. */
+export const placeWords = (place: string | null): string | null => (place && /^\s*-?\d{1,3}(\.\d+)?\s*[,\s]\s*-?\d{1,3}(\.\d+)?\s*$/.test(place) ? null : place);

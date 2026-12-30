@@ -1,4 +1,5 @@
 import { Suspense, type ReactNode } from "react";
+import { InstallBar } from "@/components/install-app";
 import { MainNav } from "@/components/shell/main-nav";
 import { SwipeTabs } from "@/components/shell/swipe-tabs";
 import { TapOrigin } from "@/components/shell/tap-origin";
@@ -32,7 +33,10 @@ async function Shell({ children, full }: { children: ReactNode; full: boolean })
       <div lang={locale} className={full ? "with-nav is-full" : "with-nav"}>
         <TapOrigin />
         <SwipeTabs />
-        <main className="page-frame">{children}</main>
+        <main className="page-frame">
+          {full ? null : <InstallBar />}
+          {children}
+        </main>
         <MainNav
           home={user ? await homeViewOf(user.id) : undefined}
           brand={

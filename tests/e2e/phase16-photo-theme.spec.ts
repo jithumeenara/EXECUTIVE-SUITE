@@ -128,11 +128,14 @@ test("Settings: the theme for this browser, and sign out", async ({ browser }) =
   clean();
 });
 
+// Three days later it would be a programme of "today" for other tests.
+test.afterAll(() => query(`DELETE FROM "programmes" WHERE "title" ~ '^(E2E )?Trace [a-z0-9]{1,8}$'`));
+
 test("another login finds no trace of the Global Admin", async ({ browser }) => {
   test.setTimeout(300_000);
   const boss = (await one<{ id: string; name: string; username: string }>(`SELECT "id", "name", "username" FROM "user" WHERE "username" = $1`, [login("ga").username]))!;
   // What they did: a programme, a work's stage and a link for an organiser.
-  const programme = String((await one(`INSERT INTO "programmes" ("id","title","startsAt","endsAt","updatedAt") VALUES (uuidv7(), $1, now() + interval '3 days', now() + interval '3 days 1 hour', now()) RETURNING "id"`, [`Trace ${tag}`]))!.id);
+  const programme = String((await one(`INSERT INTO "programmes" ("id","title","startsAt","endsAt","updatedAt") VALUES (uuidv7(), $1, now() + interval '3 days', now() + interval '3 days 1 hour', now()) RETURNING "id"`, [`E2E Trace ${tag}`]))!.id);
   await query(`INSERT INTO "audit_logs" ("id","actorKind","actorId","actorName","channel","action","entityType","entityId","summary") VALUES (uuidv7(), 'user', $1, $2, 'app', 'programme.update', 'programme', $3, 'x')`, [boss.id, boss.name, programme]);
   const work = await one<{ id: string }>(`UPDATE "work_moves" SET "byId" = $1, "byName" = $2 WHERE "id" = (SELECT m."id" FROM "work_moves" m JOIN "works" w ON w."id" = m."workId" WHERE w."removedAt" IS NULL LIMIT 1) RETURNING "workId" AS id`, [boss.id, boss.name]);
   const withLogin = await one<{ id: string }>(`SELECT p."id" FROM "people" p WHERE p."userId" IS NOT NULL AND p."deletedAt" IS NULL LIMIT 1`);

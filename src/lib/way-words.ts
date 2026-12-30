@@ -1,6 +1,9 @@
 import type { Dictionary } from "@/i18n/dictionaries/en";
-import { fmt, minutesText } from "@/i18n/format";
+import { clockWords, fmt, minutesText } from "@/i18n/format";
+import { formatTime } from "@/lib/time";
 import type { Break } from "@/lib/trip-break";
+import { timeOn } from "@/lib/when-words";
+import type { OnWay } from "@/server/on-way-here";
 
 type From = "programme" | "place" | "home" | "office" | "away";
 
@@ -21,6 +24,19 @@ export function pauseWords(t: Dictionary, b: Break | null): string | null {
   const kind = w.kinds[b.kind as keyof typeof w.kinds] ?? w.kinds.rest;
   const line = fmt(b.place ? w.lineAt : w.line, { kind, time: minutesText(b.minutes ?? 0, t.trip), place: b.place ?? "" });
   return b.onWay ? line : fmt(w.lineBefore, { line });
+}
+
+/** What the break they are in is for: "Tea break", or the words somebody wrote. */
+export const breakName = (t: Dictionary, b: Pick<Break, "now" | "words">): string => (b.now === "other" && b.words ? b.words : (t.pause.nowKinds[b.now as keyof typeof t.pause.nowKinds] ?? t.pause.nowKinds.other));
+
+/** "Tea break, until 6:18 PM", while they are in one. */
+export const breakOn = (t: Dictionary, b: Break, day: string): string => fmt(t.pause.whatUntil, { what: breakName(t, b), time: timeOn(b.until!, day) });
+
+/** "About 12 km left (14 min) · seen at 6:12 PM". */
+export function leftWords(t: Dictionary, w: OnWay): string | null {
+  if (!w.left) return null;
+  const far = w.left.km < 1 ? t.pause.leftSoon : `${fmt(t.pause.left, { km: w.left.km })} (${minutesText(w.left.minutes, t.trip)})`;
+  return `${far} · ${fmt(t.pause.seenAt, { time: clockWords(formatTime(w.seenAt)) })}`;
 }
 
 /** "9 km · about 20 min", or null when it is not known. */

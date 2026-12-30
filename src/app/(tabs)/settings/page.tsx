@@ -17,6 +17,7 @@ import { todayKey } from "@/lib/time";
 import { homeViewOf } from "@/server/home-view";
 import { getMember } from "@/server/member";
 import { getBases } from "@/server/stays";
+import { InstallRow } from "@/components/install-app";
 import { SignOutButton } from "./sign-out-button";
 import { HomePicker } from "./home-picker";
 import { ThemePicker } from "./theme-picker";
@@ -143,6 +144,7 @@ export default signedIn(async function SettingsPage({ user, searchParams }: Page
         <SectionTitle>{t.dash.openWith}</SectionTitle>
         <HomePicker now={await homeViewOf(user.id)} />
         <Note>{t.dash.openWithNote}</Note>
+        <InstallRow />
         <div className="set-out">
           <ListBox spaced>
             <SignOutButton />

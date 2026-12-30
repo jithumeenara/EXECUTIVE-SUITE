@@ -1,6 +1,6 @@
 import { randomInt } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
-import { login, noConsoleErrors, putBot, query, signedInPage } from "./helpers";
+import { goesAlong, login, noConsoleErrors, putBot, query, signedInPage } from "./helpers";
 import { buttons, clearSent, sent, taps, work } from "./telegram";
 
 // The owner's wishes of 27 Dec 2026 (docs/rebuild/UPDATE9.md): the usual car is there by itself, another one
@@ -331,6 +331,10 @@ test("a break nobody planned: on Telegram and in the app; “arrived?” waits; 
     work([{ do: "updates", list: [taps(STRANGER, press(said, "☕ A break").replace(/:Q$/, ":Q30"), asked), taps(DRIVER, press(said, "☕ A break").replace(/:Q$/, ":Q999"), asked)] }]);
     expect((await rows()).n).toBeNull();
     work([{ do: "updates", list: [taps(DRIVER, press(said, "☕ A break"), asked)] }]);
+    // What for, and then how long (owner, 27 Dec 2026: update 10).
+    const what = buttons(sent(DRIVER, "editMessageReplyMarkup").at(-1)!);
+    expect(what.map((x) => x.text)).toEqual(["🍛 Meal", "☕ Tea", "🛋 Rest", "Something else", "← Back"]);
+    work([{ do: "updates", list: [taps(DRIVER, press(what, "☕ Tea"), asked)] }]);
     const ask = buttons(sent(DRIVER, "editMessageReplyMarkup").at(-1)!);
     expect(ask.map((x) => x.text)).toEqual(["15 min", "30 min", "45 min", expect.stringMatching(/^(60 min|1 h)/), "← Back"]);
     // Twice at once: one break.
@@ -345,12 +349,17 @@ test("a break nobody planned: on Telegram and in the app; “arrived?” waits; 
     if (arrive) expect(arrive.sendFrom.getTime()).toBeGreaterThanOrEqual((t.d as Date).getTime() + 59 * 60_000);
 
     // The app shows it, and takes it back.
+    // The office sees the break and has no cup of its own; somebody going along has it (owner, 27 Dec 2026).
     const page = await signedInPage(browser, "one");
     const clean = noConsoleErrors(page);
     await page.goto("/?tab=day");
     const way = line(page, p).filter({ visible: true });
-    await expect(way.locator(".tl-pause")).toContainText("On a break until");
-    await way.getByRole("button", { name: /break before/ }).click();
+    const cup = way.getByRole("button", { name: /break before/ });
+    await expect(way.locator(".tl-pause")).toContainText("Tea break, until");
+    await expect(cup).toHaveCount(0);
+    await goesAlong("one", p);
+    await page.reload();
+    await cup.click();
     const sheet = page.getByRole("dialog", { name: "They stop for a break" });
     await sheet.getByRole("button", { name: "Take back" }).dblclick();
     await expect(sheet).toBeHidden();
@@ -358,23 +367,41 @@ test("a break nobody planned: on Telegram and in the app; “arrived?” waits; 
     // Telegram still shows the old button: nothing is on any more, and the message is right again.
     work([{ do: "updates", list: [taps(DRIVER, press(buttons(sent(DRIVER, "editMessageReplyMarkup").at(-1)!), /take back$/), asked)] }]);
     expect(buttons(sent(DRIVER, "editMessageReplyMarkup").at(-1)!).map((x) => x.text)).toEqual(["Arrived now", "☕ A break"]);
-    // Said in the app: 15 minutes.
-    await way.getByRole("button", { name: /break before/ }).click();
-    await sheet.getByRole("button", { name: "15 min" }).dblclick();
+    // Said in the app: 15 minutes, with when they would be there.
+    const length = (x: string) => sheet.locator(".cup-length").filter({ hasText: new RegExp(`^${x}`) });
+    const start = sheet.getByRole("button", { name: "Start the break" });
+    await cup.click();
+    await expect(length("15 min")).toContainText(/There at about .* · in time/);
+    await length("15 min").click();
+    await start.dblclick();
     await expect(sheet).toBeHidden();
     t = await rows();
     expect(t.n).toBe(15);
     // That one is over; another one said by mistake is taken back: the first stays counted.
     await row(`UPDATE "trips" SET "breakUntil" = (now() AT TIME ZONE 'UTC') - interval '1 minute' WHERE "programmeId" = $1::uuid`, [p]);
     await page.reload();
-    await way.getByRole("button", { name: /break before/ }).click();
-    await sheet.getByRole("button", { name: "30 min" }).dblclick();
+    await cup.click();
+    await length("30 min").click();
+    await start.dblclick();
     await expect(sheet).toBeHidden();
     expect((await rows()).n).toBe(45);
-    await way.getByRole("button", { name: /break before/ }).click();
+    // Moving again after 10 of the 30: 15 + 10 are kept.
+    await row(`UPDATE "trips" SET "breakUntil" = (now() AT TIME ZONE 'UTC') + interval '20 minutes' WHERE "programmeId" = $1::uuid`, [p]);
+    await page.reload();
+    await cup.click();
+    await sheet.getByRole("button", { name: "We are moving again" }).dblclick();
+    await expect(sheet).toBeHidden();
+    await expect.poll(async () => (await rows()).n).toBe(25);
+    await expect(way.locator(".tl-pause")).not.toContainText("until");
+    // One said by mistake is taken back: the 25 before it stay counted.
+    await cup.click();
+    await length("45 min").click();
+    await start.dblclick();
+    await expect(sheet).toBeHidden();
+    await cup.click();
     await sheet.getByRole("button", { name: "Take back" }).dblclick();
     await expect(sheet).toBeHidden();
-    expect((await rows()).n).toBe(15);
+    expect((await rows()).n).toBe(25);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     clean();
   } finally {

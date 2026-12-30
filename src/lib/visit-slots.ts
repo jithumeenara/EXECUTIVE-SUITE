@@ -1,7 +1,7 @@
 // Where a visit to a work fits into a day (owner, 25 Dec 2026): after which programme and before
 // which. Pure. It only suggests: a person adds it, and no programme is ever moved. Beside a private
 // programme, one without a place on the map, or a flight, nothing is suggested: the time there is not known.
-import { ASSUMED_MINUTES } from "./programme-rules";
+import { VISIT_MINUTES } from "./programme-rules";
 import { minutesForKm, roadKmBetween, type Point } from "./travel-estimate";
 
 export interface Stop {
@@ -15,10 +15,14 @@ export interface Stop {
   /** A flight or train on the way there, or away from it. */
   legBefore: boolean;
   legAfter: boolean;
+  /** A break planned on the way there, in minutes. */
+  pause?: number;
 }
 
 export interface Slot {
   start: Date;
+  /** They have to go on by then. */
+  until: Date;
   after: string | null;
   before: string | null;
   /** The extra minutes on the road. */
@@ -49,7 +53,7 @@ export interface SlotInput {
 /** The best places in the day first: the least extra travel, then the earlier one. */
 export function visitSlots({ work, stops, from, now, opens, closes, buffer, limit = 3 }: SlotInput): Slot[] {
   const out: Slot[] = [];
-  const stay = ASSUMED_MINUTES * MIN;
+  const stay = VISIT_MINUTES * MIN;
   for (let i = 0; i <= stops.length; i++) {
     const a = i > 0 ? stops[i - 1] : null;
     const b = i < stops.length ? stops[i] : null;
@@ -60,12 +64,12 @@ export function visitSlots({ work, stops, from, now, opens, closes, buffer, limi
     const there = start ? minutes(start, work) : 0;
     const on = b ? minutes(work, b.point!) : 0;
     const earliest = up(Math.max(opens.getTime(), Math.max(now.getTime(), a ? a.until.getTime() : 0) + there * MIN));
-    const latest = down(b ? b.due.getTime() - (buffer + on) * MIN - stay : closes.getTime() - stay);
+    const latest = down(b ? b.due.getTime() - (buffer + on + (b.pause ?? 0)) * MIN - stay : closes.getTime() - stay);
     if (earliest > latest) continue;
     // Before the first programme the day is not made longer than needed; else as soon as the way allows.
     const at = a ? earliest : latest;
     const direct = start && b ? minutes(start, b.point!) : 0;
-    out.push({ start: new Date(at), after: a?.title ?? null, before: b?.title ?? null, extra: Math.max(0, there + on - direct) });
+    out.push({ start: new Date(at), until: new Date(latest + stay), after: a?.title ?? null, before: b?.title ?? null, extra: Math.max(0, there + on - direct) });
   }
   return out.sort((x, y) => x.extra - y.extra || x.start.getTime() - y.start.getTime()).slice(0, limit);
 }

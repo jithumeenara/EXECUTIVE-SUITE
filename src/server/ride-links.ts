@@ -1,4 +1,5 @@
 import "server-only";
+import { notTheMember } from "@/server/member-people";
 import { createHash, randomBytes } from "node:crypto";
 import { done, refuse, type ActionResult } from "@/lib/action-result";
 import { actorOf, type CurrentUser } from "@/lib/current-user";
@@ -87,7 +88,7 @@ export async function rideLinksOf(leg: { id: string; arrivesAt: Date; cancelledA
 }
 
 /** People a driver may call: in the list, with a phone. Names only: the phone is not sent to this form. */
-export const callablePeople = () => prisma.person.findMany({ where: { active: true, deletedAt: null, phoneSealed: { not: null } }, select: { id: true, name: true, role: true }, orderBy: [{ role: "asc" }, { name: "asc" }] });
+export const callablePeople = async () => prisma.person.findMany({ where: { ...(await notTheMember(prisma)), active: true, deletedAt: null, phoneSealed: { not: null } }, select: { id: true, name: true, role: true }, orderBy: [{ role: "asc" }, { name: "asc" }] });
 
 export interface RidePage {
   state: RideLinkState;

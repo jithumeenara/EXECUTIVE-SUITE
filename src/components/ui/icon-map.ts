@@ -8,6 +8,7 @@ export const kindIcon = (kind: string): IconName => (isAppKind(kind) ? KIND_ICON
 
 export const ALERT_ICONS: Record<SentKind, IconName> = {
   fileStuck: "reports",
+  greeting: "clock",
   fileStill: "hourglass",
   lastDate: "calendar",
   fundUsed: "fund",

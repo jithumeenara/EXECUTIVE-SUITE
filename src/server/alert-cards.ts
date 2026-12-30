@@ -1,10 +1,9 @@
 import "server-only";
 import { alertWords } from "@/i18n/alert-messages";
-import { fmt } from "@/i18n/format";
 import type { Locale } from "@/i18n/locale";
 import { alertText, alertTitle, daysWords, minutesWords, paperPath, timeWords, journeyLink, journeyPath, noLabel, type Reader } from "@/lib/alert-text";
 import type { Facts } from "@/lib/alert-due";
-import { ON_THE_SPOT, QUICK, type SentKind } from "@/lib/alerts";
+import { asksDone, isInfo, ON_THE_SPOT, QUICK, type SentKind } from "@/lib/alerts";
 import { readWayFacts } from "@/lib/on-the-way";
 import { asksOffice } from "@/lib/journey-due";
 import { prisma } from "@/lib/db";
@@ -24,17 +23,19 @@ export interface AlertCard {
   /** Where the work, fund or programme is. */
   link: { href: string; label: string } | null;
   /** The answers besides a later time. */
-  answers: { type: "left" | "arrived" | "onTime" | "call" | "pa" | "no" | "landed"; label: string }[];
+  answers: { type: "left" | "arrived" | "onTime" | "call" | "pa" | "no" | "landed" | "did" | "seen"; label: string }[];
   /** A time of one's own can be given for this. */
   clock: "left" | "arrived" | null;
   /** Not asked yet: when it will be ("9:50 AM"). */
   asksAt: string | null;
+  /** To know only: under "Good to know", and not counted as waiting. */
+  info: boolean;
   /** About this minute: a card of its own, first. */
   urgent: boolean;
   /** Who has the file now, to call at once: only in the app, never in Telegram. */
   calls: { id: string; name: string; phone: string }[];
   /** Works on the way: a stop at each can be added to the day. */
-  visits: { href: string; label: string }[];
+  visits: { id: string; day: string; name: string; at: string | null; until: string | null; after: string | null; before: string | null }[];
   later: { unit: "minutes" | "days"; values: { n: number; label: string }[] } | null;
 }
 
@@ -44,7 +45,7 @@ const one = (f: Facts) => {
   return works.length === 1 ? works[0].id : null;
 };
 
-export async function alertCards(now: Date, reader: Reader): Promise<AlertCard[]> {
+export async function alertCards(now: Date, reader: Reader, seen: string): Promise<AlertCard[]> {
   const w = alertWords(reader.locale as Locale);
   const today = istDateKey(now);
   const open = await openAlerts(now);
@@ -88,8 +89,8 @@ export async function alertCards(now: Date, reader: Reader): Promise<AlertCard[]
       id: a.id,
       kind: a.kind,
       title: alertTitle(a.kind, a.facts, reader),
-      // The first line is the title again.
-      lines: plainOf(alertText(a.kind, a.facts, reader, today)).split("\n").slice(1),
+      // The first line is the title again. The card keeps the usual words, without the greeting.
+      lines: plainOf(alertText(a.kind, { ...a.facts, gc: null }, reader, today)).split("\n").slice(1),
       link,
       answers: [
         ...(a.kind === "leftYet" || a.kind === "overYet" ? [{ type: "left" as const, label: w.buttons.left }] : []),
@@ -100,11 +101,14 @@ export async function alertCards(now: Date, reader: Reader): Promise<AlertCard[]
         ...(a.kind === "journey" && asksOffice(a.facts) ? [{ type: "no" as const, label: noLabel(a.facts, w) }] : []),
         ...(a.kind === "landedYet" ? [{ type: "landed" as const, label: w.landedYet.button[a.facts.mode === "train" ? "train" : "flight"] }] : []),
         ...(a.kind === "onTheWay" ? [{ type: "no" as const, label: w.buttons.noVisit }] : []),
+        ...(asksDone(a.kind, a.facts) ? [{ type: "did" as const, label: w.buttons.did }] : []),
+        ...(isInfo(a.kind, a.facts) && a.kind !== "onTheWay" ? [{ type: "seen" as const, label: seen }] : []),
       ],
-      visits: a.kind === "onTheWay" ? readWayFacts(a.facts).map((x, i, all) => ({ href: `/programmes/new?visit=${x.id}&date=${String(a.facts.day)}`, label: all.length === 1 ? w.buttons.visit : fmt(w.buttons.visitOf, { n: i + 1, work: x.name }) })) : [],
+      visits: a.kind === "onTheWay" ? readWayFacts(a.facts).map((x) => ({ id: x.id, day: String(a.facts.day), name: x.name, at: x.at ?? null, until: x.until ?? null, after: x.after ?? null, before: x.before ?? null })) : [],
       clock: a.kind === "arrivedYet" ? "arrived" : a.kind === "leftYet" || a.kind === "overYet" ? "left" : null,
       calls: file ? (holders.get(String(a.facts.moveId)) ?? []) : [],
       asksAt: waits ? timeWords(a.sendFrom) : null,
+      info: isInfo(a.kind, a.facts),
       urgent: ON_THE_SPOT.has(a.kind),
       later: quick && !waits ? { unit: quick.unit, values: quick.values.map((n) => ({ n, label: quick.unit === "minutes" ? minutesWords(n, w) : daysWords(n, w) })) } : null,
     };

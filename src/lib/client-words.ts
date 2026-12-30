@@ -10,8 +10,8 @@ const PARTS = ["system", "history", "logins", "alertsPage", "privacy"] as const;
 const WORDS = {
   settings: ["gaOnly", "gaNote", "adminNote", "alerts", "alertsCount", "history", "historyNote", "privacy", "privacyNote"],
   security: ["twoStep", "twoStepNote", "twoStepIsOn", "setUp", "scan", "qr", "orType", "spare", "turnOn", "turnOff", "codeOrSpare", "guessed"],
-  refusals: ["notGa", "twoStepOn", "twoStepOff", "botOk", "botNoWorker", "botElsewhere", "monthsAsk", "lookShort"],
-  people: ["needsLogin", "needsLoginHint", "otherLogins", "deleteHintLogin", "offNoteLogin"],
+  refusals: ["notGa", "twoStepOn", "twoStepOff", "botOk", "botNoWorker", "botElsewhere", "monthsAsk", "lookShort", "leaderReplace"],
+  people: ["needsLogin", "needsLoginHint", "otherLogins", "deleteHintLogin", "offNoteLogin", "officeLeaderHint", "leaderReplace"],
 } as const;
 
 const without = (o: object, keys: readonly string[]) => Object.fromEntries(Object.entries(o).filter(([k]) => !keys.includes(k)));

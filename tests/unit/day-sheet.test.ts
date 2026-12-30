@@ -22,14 +22,14 @@ describe("what is asked for", () => {
 describe("the schedule in words", () => {
   it("a private programme has no name; without a login nothing of it is said", () => {
     const rows = [row(), row({ start: "14:00", title: null, place: null })];
-    expect(dayText(TODAY, rows, "en", false)).toContain("2:00 PM  Not free");
+    expect(dayText(TODAY, rows, "en", false)).toContain("🔒 2:00 PM · Not free");
     expect(dayText(TODAY, rows, "en", true)).not.toContain("2:00 PM");
     expect(sheetLines([row({ title: null })], "en", true)).toEqual(["Nothing is on the schedule."]);
   });
   it("says when to be there and when to leave", () => {
     const text = dayText(TODAY, [row({ reach: "09:45", leave: "08:30" })], "en", false);
     expect(text).toContain("25/12/2026, Friday");
-    expect(text).toContain("be there by 9:45 AM · leave by 8:30 AM");
+    expect(text).toContain("⏱ be there by 9:45 AM\n🚗 leave by 8:30 AM");
   });
   it("a day with very many stays one message Telegram takes", () => {
     const rows = Array.from({ length: 60 }, () => row({ title: "x".repeat(200), place: "y".repeat(200), reach: "09:00", leave: "08:00" }));

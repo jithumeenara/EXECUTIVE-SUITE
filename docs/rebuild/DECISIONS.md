@@ -586,3 +586,19 @@ These add to `REBUILD.md`. Where they differ, this file wins.
     it never makes a clash or anybody late. One really taken, said with the same cup after "left" or on Telegram
     ("Break" under "left", then the minutes), moves "arrived?" and counts for "running late". "Take back" takes only
     the last one; those taken before it stay counted. Less than 30 free minutes between 12:30 and 2:30 is one quiet line on the day's page.
+108. **Who may say a break now and send the place (owner, 27 Dec 2026; UPDATE10, A).** The driver and the people going along on
+    that trip, and the member. No office login, whatever its role; everybody sees it. Planning a break ahead stays with the office.
+109. **The place at a tap.** Sent once with the break, or as live location in Telegram. Sealed, never in the history, at most
+    15 minutes old. "About 12 km left" is worked out from the known road, never by Google. It never marks "arrived" by itself.
+    From two hours before a private programme (or when they leave for it) until an hour after it nobody's place is shown.
+110. **Works on the way (UPDATE10, B).** Only where 30 minutes fit between two programmes; told at six the evening before
+    (this replaces eight in the morning, which stays for a day filled in later). Added with one tap or left out for that day.
+111. **The answers list (UPDATE10, C).** Only what needs an answer is counted. A new time is "Good to know" with "Seen"; the
+    web check-in is answered with "Done"; an early "arrived?" is not counted before its time.
+112. **The member never goes along with themself.** The person marked as the member, or with the member's exact name, is not offered.
+113. **A word after left and arrived (UPDATE10, D).** From 5 minutes early or late, two minutes after the mark, never for a
+    private programme, never twice for one mark. The member is "sir" or "madam"; the office leader is called by name.
+114. **One office leader (UPDATE10, E).** Chosen and replaced only by the Global Admin; others see the mark without being told who
+    may change it. The choice of who is in charge of a home or office is unchanged.
+115. **Telegram layout.** Emojis at the start of lines, bold title, a dashed line between programmes. Still no phone numbers,
+    ticket numbers or notes.

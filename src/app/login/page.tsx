@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
+import { InstallBar } from "@/components/install-app";
 import { LanguageToggle } from "@/components/shell/language-toggle";
 import { getCurrentUser } from "@/lib/authz";
 import { getDictionary } from "@/i18n/server";
@@ -41,6 +42,7 @@ async function Login() {
           <LanguageToggle />
         </div>
         <LoginForm />
+        <InstallBar />
       </section>
     </>
   );

@@ -18,14 +18,14 @@ import { stagesAhead } from "@/lib/stage-list";
 import { esc } from "@/lib/tg-html";
 import { istDateKey } from "@/lib/time";
 import { BREAK_LENGTHS } from "@/lib/trip-break";
-import { onTheRoad, roadTo, sayBreakIn } from "@/server/breaks";
+import { onTheRoad, roadTo, sayBreakIn, thereNow } from "@/server/breaks";
 import type { Doer } from "@/server/alert-settle";
 import { endPlace, keepPlace } from "@/server/live-places";
 import { appUrl, showAnswers } from "@/server/alert-send";
 import { answerAlert, answeredOf, factsOf, readerOf, recipientsOf, type AnswerResult } from "@/server/alerts";
 import { sheetOfDay, sheetOfMonth } from "@/server/day-sheet";
 import { markTripIn, whenAsked } from "@/server/trip-marks";
-import { addVisit, visitTimes, visitWork, type VisitWork } from "@/server/visits";
+import { addVisit, skipVisit, visitTimes, visitWork, type VisitWork } from "@/server/visits";
 import { stageData } from "@/server/works";
 import { telegramCall } from "./api";
 import { rememberMessage, writeTo } from "./chat";
@@ -314,25 +314,27 @@ async function tapped(q: Tap, owner: Owner, chatId: string, locale: Locale, toke
     return r.ok ? (r.already ? w.settled : esc(fmt(w.thanks.arrived, { time: typeof given === "object" ? clockWords(given.clock) : timeWords(now) }))) : w.tooLate;
   }
   // A break on the way, on the same message.
-  if (kind === "leftYet" && d.alert.state === "answered" && (b.pressed.type === "break" || b.pressed.type === "onWay")) {
+  if (kind === "leftYet" && d.alert.state === "answered" && (b.pressed.type === "break" || b.pressed.type === "go" || b.pressed.type === "onWay")) {
     const p = await prisma.programme.findUnique({ where: { id: d.alert.programmeId! }, select: { id: true, startsAt: true, reachAt: true } });
     if (!p || truthOf(d.alert.key) !== leftYetKey(p.id, dueAt(p))) return w.settled;
     const show = (rows: unknown) => telegramCall("editMessageReplyMarkup", { chat_id: chatId, message_id: q.message.message_id, reply_markup: { inline_keyboard: rows } }, { token }).catch(() => undefined);
     const minutes = b.pressed.type === "break" ? b.pressed.minutes : 0;
     const now = new Date();
-    if (minutes === null && (await onTheRoad(p.id, now))?.pause === 0) {
-      await show(breakButtons(d.id, locale));
-      return w.breakAsk;
+    if (b.pressed.type === "break" && minutes === null && (await onTheRoad(p.id, owner, now))?.pause === 0) {
+      await show(breakButtons(d.id, b.pressed.kind, locale));
+      return b.pressed.kind ? w.breakAsk : w.breakWhat;
     }
     let said: string | null = null;
-    if (b.pressed.type === "break" && minutes !== null) {
+    if (b.pressed.type !== "onWay" && minutes !== null) {
+      const act = b.pressed.type === "go" ? ("go" as const) : minutes ? { minutes, kind: b.pressed.kind, words: null } : ("back" as const);
       if (minutes && !BREAK_LENGTHS.some((n) => n === minutes)) return w.notYours;
       const { road } = await roadTo(p.id);
-      const r = await prisma.$transaction((tx) => sayBreakIn(tx, doerOf(owner), p.id, minutes || null, road, now));
-      said = !r.ok ? w.tooLate : r.already ? w.settled : minutes ? fmt(w.breakOn, { n: minutesWords(minutes, w) }) : w.breakBack;
+      const r = await prisma.$transaction((tx) => sayBreakIn(tx, doerOf(owner), p.id, act, road, now));
+      const there = r.ok && !r.already && minutes ? await thereNow(p.id, dueAt(p)) : null;
+      said = !r.ok ? (r.say === "notWithThem" ? w.notWithThem : w.tooLate) : r.already ? w.settled : minutes ? [fmt(w.breakOn, { n: minutesWords(minutes, w) }), there && fmt(there.late ? w.thereLate : w.there, { time: timeWords(there.at), n: minutesWords(there.late, w) })].filter(Boolean).join("\n") : act === "go" ? w.breakOver : w.breakBack;
     }
     // What is true now, also when somebody else said it.
-    const on = await onTheRoad(p.id, now);
+    const on = await onTheRoad(p.id, owner, now);
     await show(on ? onWayButtons(d.id, on.pause, locale) : []);
     return said ?? (on ? null : w.settled);
   }
@@ -353,6 +355,18 @@ async function tapped(q: Tap, owner: Owner, chatId: string, locale: Locale, toke
   if (b.pressed.type === "visit") {
     if (kind !== "onTheWay" || !owner.user) return w.notYours;
     return visit(b.pressed, d.id, String(factsOf(d.alert.facts).day ?? ""), readWayFacts(factsOf(d.alert.facts)).map((x) => x.id), owner.user, reader, chatId, token);
+  }
+  if (b.pressed.type === "skipVisit") {
+    if (kind !== "onTheWay" || !owner.user) return w.notYours;
+    const f = factsOf(d.alert.facts);
+    const id8 = b.pressed.id8;
+    const works = readWayFacts(f).filter((x) => x.id.replaceAll("-", "").endsWith(id8));
+    if (works.length !== 1) return w.settled;
+    await skipVisit(doerOf(owner), works[0].id, String(f.day));
+    const now = await prisma.alert.findUnique({ where: { id: d.alertId }, select: { state: true, facts: true, workId: true, fundId: true } });
+    if (now?.state !== "open") await showAnswers(token, d.alertId);
+    else await telegramCall("editMessageText", { chat_id: chatId, message_id: q.message.message_id, text: alertText(kind, factsOf(now.facts), reader, istDateKey(new Date())), link_preview_options: { is_disabled: true }, reply_markup: { inline_keyboard: alertButtons(kind, d.id, now, reader, appUrl()) } }, { token }).catch(() => undefined);
+    return w.visit.skipped;
   }
   let answer: AlertAnswer;
   switch (b.pressed.type) {
@@ -398,13 +412,14 @@ async function tapped(q: Tap, owner: Owner, chatId: string, locale: Locale, toke
       break;
     }
     case "break":
+    case "go":
     case "onWay":
       return w.settled;
     case "answer":
       answer = b.pressed.answer;
   }
-  // "Not needed" about a ticket is the office's word; somebody without a login does not even see it.
-  if (kind === "journey" && !owner.user) return w.notYours;
+  // "Not needed" about a ticket or a stop is the office's word; somebody without a login does not even see it.
+  if ((kind === "journey" || kind === "onTheWay") && !owner.user) return w.notYours;
   const r = await answerAlert(doerOf(owner), d.alertId, answer);
   if (!r.ok && r.why === "when") {
     // Tapped late: the same message asks when it was.
@@ -429,7 +444,7 @@ async function visit(p: { id8: string; at: string | null }, deliveryId: string, 
   }
   const u = await prisma.user.findFirst({ where: { id: user.id, active: true }, select: { id: true, name: true, username: true, role: true, locale: true } });
   if (!u || !isRole(u.role)) return w.notYours;
-  const r = await addVisit({ ...u, username: u.username ?? "", role: u.role }, work, day, p.at);
+  const r = await addVisit({ ...u, username: u.username ?? "", role: u.role }, work, day, p.at, "telegram");
   if (!r.ok) return w.visit[r.why];
   await say(esc(fmt(w.visit.added, { work: maskPhones(work.name), time: timeWords(at(day, p.at)) })), appUrl().startsWith("https://") ? [[{ text: w.buttons.programme, url: `${appUrl()}/programmes/${r.id}` }]] : []);
   return null;

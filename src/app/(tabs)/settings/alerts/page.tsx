@@ -1,3 +1,4 @@
+import { notTheMember } from "@/server/member-people";
 import { signedIn } from "@/components/page-boundary";
 import { ALERT_ICONS } from "@/components/ui/icon-map";
 import { IconTile } from "@/components/ui/icons";
@@ -25,7 +26,7 @@ export default signedIn(async function AlertsPage() {
   // A login that is the member's or a PA's is chosen by the two switches; everybody else one by one.
   const [time, others] = await Promise.all([
     sheetTime(),
-    prisma.person.findMany({ where: { active: true, OR: [{ userId: null }, { user: { alertLabel: "none", active: true } }] }, orderBy: { name: "asc" }, select: { id: true, name: true, daySheet: true } }),
+    prisma.person.findMany({ where: { AND: [await notTheMember(prisma), { active: true, OR: [{ userId: null }, { user: { alertLabel: "none", active: true } }] }] }, orderBy: { name: "asc" }, select: { id: true, name: true, daySheet: true } }),
   ]);
   const limits = LIMIT_KEYS.map((key) => ({ key, value: saved.find((s) => s.key === `alerts.${key}`)?.value ?? "", usual: usualLimit(key, member?.post ?? "MLA") }));
   return (

@@ -4,26 +4,35 @@ import { refuse, type ActionResult } from "@/lib/action-result";
 import { prisma } from "@/lib/db";
 import { dueAt } from "@/lib/programme-rules";
 import { istDateKey } from "@/lib/time";
-import { breakOf, breakShort, takeBreak, thereAt, undoBreak, type BreakKind } from "@/lib/trip-break";
+import { breakOf, breakShort, endBreak, takeBreak, thereAt, thereWith, undoBreak, type BreakKind, type BreakNow } from "@/lib/trip-break";
 import { MARK_UNTIL_HOURS } from "@/lib/trip-rules";
-import { loginId, putOffArrived, type Doer } from "@/server/alert-settle";
+import { loginId, personId, putOffArrived, type Doer } from "@/server/alert-settle";
 import { audit } from "@/server/audit";
 import { dayWays } from "@/server/day-ways";
 import { dayAnalysis } from "@/server/programme-plan";
 import { liveProgramme, lockedProgramme } from "@/server/trip-marks";
+import { isWithThem, type Who } from "@/server/with-them";
 
 // A break on the way to a programme (UPDATE9, B): planned in the app, or said on the way in the app and on
 // Telegram. The one place that writes trips.break*.
 
 type Tx = Prisma.TransactionClient;
 type Said = ActionResult & { already?: boolean };
-const TRIP = { select: { id: true, version: true, departedAt: true, arrivedAt: true, breakMinutes: true, breakKind: true, breakPlace: true, breakOnWay: true, breakTaken: true, breakLast: true, breakUntil: true, legs: { select: { departsAt: true } } } } as const;
+/** A break that starts now, the one going on taken back (a mistake), or "we go on" before its time. */
+export type BreakSaid = { minutes: number; kind: BreakNow | null; words: string | null } | "back" | "go";
+const TRIP = { select: { id: true, version: true, departedAt: true, arrivedAt: true, breakMinutes: true, breakKind: true, breakPlace: true, breakOnWay: true, breakTaken: true, breakLast: true, breakUntil: true, breakNow: true, breakWords: true, legs: { select: { departsAt: true } } } } as const;
 
-/** Left and not there yet: the minutes of the break they are in now (0: none), or null where none can be said. */
-export async function onTheRoad(programmeId: string, now = new Date()): Promise<{ pause: number | null } | null> {
+/** Left and not there yet: the minutes of the break they are in now (0: none), or null where `who` cannot say one. */
+export async function onTheRoad(programmeId: string, who: Who, now = new Date()): Promise<{ pause: number | null } | null> {
   const p = await prisma.programme.findUnique({ where: { id: programmeId }, select: { startsAt: true, reachAt: true, trip: TRIP } });
   if (!p?.trip?.departedAt || p.trip.arrivedAt) return null;
-  return { pause: byTicket(p.trip, dueAt(p)) ? null : p.trip.breakUntil && p.trip.breakUntil > now ? (p.trip.breakLast ?? p.trip.breakTaken) : 0 };
+  return { pause: byTicket(p.trip, dueAt(p)) || !(await isWithThem(prisma, who, programmeId)) ? null : p.trip.breakUntil && p.trip.breakUntil > now ? (p.trip.breakLast ?? p.trip.breakTaken) : 0 };
+}
+
+/** With what is said by now: when they would be there. Null: not on the way, or the road is not known. */
+export async function thereNow(programmeId: string, due: Date): Promise<{ at: Date; late: number } | null> {
+  const [t, { road }] = await Promise.all([prisma.trip.findUnique({ where: { programmeId }, select: { departedAt: true, breakTaken: true } }), roadTo(programmeId)]);
+  return t?.departedAt ? thereWith({ left: t.departedAt, road: road || null, taken: t.breakTaken, due }, 0, new Date()) : null;
 }
 
 /** The road there in minutes, read before the change is saved; 0 when it is not known. */
@@ -62,23 +71,28 @@ export async function planBreakIn(tx: Tx, d: Doer, id: string, version: string, 
   return { r: said, short: short() };
 }
 
-/** A break said on the way (`minutes`), or that one taken back (null). `already`: said before, nothing changed. */
-export async function sayBreakIn(tx: Tx, d: Doer, id: string, minutes: number | null, road: number, now: Date): Promise<Said> {
+/** What somebody who is with them says on the way. `already`: said before, nothing changed. */
+export async function sayBreakIn(tx: Tx, d: Doer, id: string, act: BreakSaid, road: number, now: Date): Promise<Said> {
   const p = await lockedProgramme(tx, id);
   if (!p) return refuse("gone");
   if (!liveProgramme(p)) return refuse("tripNotLive");
   const trip = await tx.trip.findUnique({ where: { programmeId: id }, ...TRIP });
   if (!trip?.departedAt || trip.arrivedAt || now.getTime() > p.endsAt.getTime() + MARK_UNTIL_HOURS * 3_600_000) return refuse("breakTooLate");
   if (byTicket(trip, dueAt(p))) return refuse("breakByTicket");
+  if (!(await isWithThem(tx, { userId: loginId(d), personId: personId(d) }, id))) return refuse("notWithThem");
+  const said = typeof act === "object" ? act : null;
   const b = breakOf(trip);
   const on = !!b?.until && b.until > now;
   // The one they are in counts once: a second tap, or a second phone.
-  if (minutes !== null ? on : !on) return { ok: true, already: true };
-  const next = minutes === null ? undoBreak(b, trip.breakLast, now) : takeBreak(b, minutes, now);
-  if (minutes !== null && !next) return refuse("breakLong");
-  await tx.trip.update({ where: { id: trip.id }, data: { breakTaken: next?.taken ?? null, breakLast: next && minutes, breakUntil: next?.until ?? null, updatedById: loginId(d), version: { increment: 1 } } });
+  if (said ? on : !on) return { ok: true, already: true, say: said ? "breakOnAlready" : undefined };
+  const ended = act === "go" ? endBreak(b, trip.breakLast, now) : null;
+  const next = said ? takeBreak(b, said.minutes, now) : (ended ?? undoBreak(b, trip.breakLast, now));
+  if (said && !next) return refuse("breakLong");
+  // Taken back: what the one before it was for is not known any more.
+  const what = said ? { breakNow: said.kind, breakWords: said.kind === "other" ? said.words : null } : ended ? {} : { breakNow: null, breakWords: null };
+  await tx.trip.update({ where: { id: trip.id }, data: { breakTaken: next?.taken ?? null, breakLast: said ? said.minutes : (ended?.last ?? null), breakUntil: next?.until ?? null, ...what, updatedById: loginId(d), version: { increment: 1 } } });
   const due = dueAt(p).getTime();
-  await putOffArrived(tx, p, new Date(Math.max(due, thereAt(trip.departedAt, road, next?.taken).getTime(), next?.until.getTime() ?? 0)), d, minutes ?? 0, now);
-  await audit(tx, d.actor, d.via, { action: minutes === null ? "trip.breakBack" : "trip.breakOn", entityType: "programme", entityId: id, summary: minutes === null ? `Break on the way to ${p.title} taken back` : `Break on the way to ${p.title}: ${minutes} min`, before: { paused: trip.breakTaken }, after: { paused: next?.taken ?? null } });
-  return { ok: true, say: minutes === null ? "undone" : "breakOn" };
+  await putOffArrived(tx, p, new Date(Math.max(due, thereAt(trip.departedAt, road, next?.taken).getTime(), next?.until.getTime() ?? 0)), d, said?.minutes ?? 0, now);
+  await audit(tx, d.actor, d.via, { action: said ? "trip.breakOn" : ended ? "trip.breakEnd" : "trip.breakBack", entityType: "programme", entityId: id, summary: said ? `Break on the way to ${p.title}: ${said.minutes} min` : ended ? `Break on the way to ${p.title} is over: ${ended.last} min` : `Break on the way to ${p.title} taken back`, before: { paused: trip.breakTaken }, after: { paused: next?.taken ?? null } });
+  return { ok: true, say: said ? "breakOn" : ended ? "breakOver" : "undone" };
 }
