@@ -7,11 +7,11 @@ import { getDictionary } from "@/i18n/server";
 import { prisma } from "@/lib/db";
 import "@/app/fund-settings.css";
 
-// Officers who hold files. Every office login; never deleted, only switched off.
+// Officers who hold files. Every office login.
 export default signedIn(async function OfficersPage() {
   const t = await getDictionary();
   const f = t.fundSet;
-  const officers = await prisma.officer.findMany({ orderBy: [{ active: "desc" }, { name: "asc" }], select: { id: true, name: true, designation: true, office: true, active: true } });
+  const officers = await prisma.officer.findMany({ where: { removedAt: null }, orderBy: [{ active: "desc" }, { name: "asc" }], select: { id: true, name: true, designation: true, office: true, active: true } });
   return (
     <>
       <PageHeader title={f.officers} leading={<BackLink href="/settings?tab=funds" label={t.common.back} />} />

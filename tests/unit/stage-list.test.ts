@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { categoryStages, planMode, stagesAhead, workStages, type StageRow } from "@/lib/stage-list";
+import { categoryStages, makeRoom, planMode, slotsBefore, stagesAhead, workStages, type StageRow } from "@/lib/stage-list";
 
 const s = (id: string, position: number, mark: string | null = null, usual = true): StageRow => ({ id, name: id, position, mark, usual });
 const all = [s("rec", 0, "recommend"), s("est", 1), s("tender", 2), s("medical", 3, null, false), s("done", 4, "finished"), s("bill", 5, "billPassed")];
@@ -43,5 +43,30 @@ describe("stages still to come", () => {
   });
   it("a current stage no longer in the list: by its place in Settings", () => {
     expect(ids(stagesAhead(list, "medical", new Set(["medical"]), 3))).toEqual(["done", "bill"]);
+  });
+});
+
+describe("a new stage from a work's page", () => {
+  /** What the list is once it stands there, for all works and for one. */
+  const put = (rows: StageRow[], before: string | null, usual: boolean) => {
+    const { at, moved } = makeRoom(rows, before);
+    const now = rows.map((r) => ({ ...r, position: moved.find((m) => m.id === r.id)?.position ?? r.position }));
+    return ids(workStages([...now, s("new", at, null, usual)], [], usual ? [] : [{ stageId: "new", mode: "added" }]));
+  };
+  it("stands right before the chosen one, or at the end", () => {
+    for (const usual of [true, false]) {
+      expect(put(all, "tender", usual)).toEqual(["rec", "est", "new", "tender", "done", "bill"]);
+      expect(put(all, "rec", usual)).toEqual(["new", "rec", "est", "tender", "done", "bill"]);
+      expect(put(all, null, usual)).toEqual(["rec", "est", "tender", "done", "bill", "new"]);
+    }
+  });
+  it("also when two stages have the same number", () => {
+    const same = [s("a", 0), s("b", 0), s("c", 0)];
+    expect(put(same, "b", true)).toEqual(["a", "new", "b", "c"]);
+  });
+  it("a category's own order: only the places where it really comes out", () => {
+    const list = categoryStages(all, ["rec", "tender", "est", "done", "bill"]);
+    expect(ids(slotsBefore(list, list))).toEqual(["rec", "tender", "done", "bill"]);
+    expect(ids(slotsBefore(categoryStages(all, []), categoryStages(all, [])))).toEqual(["rec", "est", "tender", "done", "bill"]);
   });
 });

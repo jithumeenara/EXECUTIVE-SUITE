@@ -21,6 +21,7 @@ import { BREAK_LENGTHS } from "@/lib/trip-break";
 import { onTheRoad, roadTo, sayBreakIn, thereNow } from "@/server/breaks";
 import type { Doer } from "@/server/alert-settle";
 import { endPlace, keepPlace } from "@/server/live-places";
+import { factsFor } from "@/server/private";
 import { appUrl, showAnswers } from "@/server/alert-send";
 import { answerAlert, answeredOf, factsOf, readerOf, recipientsOf, type AnswerResult } from "@/server/alerts";
 import { sheetOfDay, sheetOfMonth } from "@/server/day-sheet";
@@ -294,6 +295,7 @@ async function tapped(q: Tap, owner: Owner, chatId: string, locale: Locale, toke
   if (!d || !isSentKind(d.alert.kind)) return w.notYours;
   const kind = d.alert.kind;
   const reader = await readerOf(owner);
+  const seenFacts = () => factsFor(factsOf(d.alert.facts), d.alert.programmeId, owner);
   // "Arrived" on the message that says they have left.
   if (kind === "leftYet" && d.alert.state === "answered" && b.pressed.type === "answer" && b.pressed.answer.type === "arrived" && b.pressed.answer.at !== "due") {
     const p = await prisma.programme.findUnique({ where: { id: d.alert.programmeId! }, select: { id: true, startsAt: true, reachAt: true } });
@@ -374,7 +376,7 @@ async function tapped(q: Tap, owner: Owner, chatId: string, locale: Locale, toke
       // From the morning message: its own message with the buttons, now the one that is kept right.
       const { message_id } = await telegramCall<{ message_id: number }>(
         "sendMessage",
-        { chat_id: chatId, text: alertText(kind, factsOf(d.alert.facts), reader, istDateKey(new Date())), link_preview_options: { is_disabled: true }, reply_markup: { inline_keyboard: alertButtons(kind, d.id, d.alert, reader, appUrl()) } },
+        { chat_id: chatId, text: alertText(kind, await seenFacts(), reader, istDateKey(new Date())), link_preview_options: { is_disabled: true }, reply_markup: { inline_keyboard: alertButtons(kind, d.id, { ...d.alert, facts: await seenFacts() }, reader, appUrl()) } },
         { token },
       );
       // The list it stood in is no longer known by this alert: it goes with the others.
@@ -402,7 +404,7 @@ async function tapped(q: Tap, owner: Owner, chatId: string, locale: Locale, toke
       await keyboard(stageButtons(d.id, await stages(), locale));
       return w.whichStage;
     case "back":
-      await keyboard(alertButtons(kind, d.id, d.alert, reader, appUrl()));
+      await keyboard(alertButtons(kind, d.id, { ...d.alert, facts: await seenFacts() }, reader, appUrl()));
       return null;
     case "stage": {
       const id8 = b.pressed.id8;

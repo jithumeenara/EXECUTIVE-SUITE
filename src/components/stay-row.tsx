@@ -26,7 +26,7 @@ export interface StayProps {
   choices: { value: string; kind: BaseKind; label: string }[];
 }
 
-const ICON: Record<StayKind, IconName> = { home: "home", office: "office", away: "bed" };
+const ICON: Record<StayKind, IconName> = { home: "home", office: "office", away: "bed", private: "lock" };
 
 function KindChoice({ value, choices, onChange }: { value: string; choices: StayProps["choices"]; onChange: (k: string) => void }) {
   const w = useT().stay;
@@ -34,7 +34,7 @@ function KindChoice({ value, choices, onChange }: { value: string; choices: Stay
   return (
     <fieldset className="kind-chips" aria-invalid={bad || undefined}>
       <legend>{w.where}</legend>
-      {[...choices, { value: "away", kind: "away" as const, label: "" }].map((c) => (
+      {[...choices, { value: "away", kind: "away" as const, label: "" }, { value: "private", kind: "private" as const, label: "" }].map((c) => (
         <label key={c.value} className="kind-chip">
           <input type="radio" name="kind" value={c.value} checked={value === c.value} onChange={() => onChange(c.value)} />
           {c.label || w.kinds[c.kind]}
@@ -59,11 +59,12 @@ export function StayRow({ stay, as, tools }: { stay: StayProps; as: "stay" | "st
   return (
     <>
       <div className="stay-row">
-        <IconTile name={stay.onTheWay !== null ? "train" : ICON[stay.kind]} tone={stay.kind === "away" ? "violet" : "blue"} />
+        <IconTile name={stay.onTheWay !== null ? "train" : ICON[stay.kind]} tone={stay.kind === "away" || stay.kind === "private" ? "violet" : "blue"} />
         <span>
           <small>{title}</small>
           <b>{label}</b>
           {stay.note ? <small>{stay.note}</small> : null}
+          {stay.kind === "private" && as === "start" ? <small>{w.startUnknown}</small> : null}
           {stay.noPosition && stay.onTheWay === null ? stay.kind === "away" ? <small className="stay-warn">{w.noPosition}</small> : <Link href="/settings/bases">{fmt(w.fillIn, { place: label })}</Link> : null}
         </span>
         <button
@@ -103,6 +104,7 @@ export function StayRow({ stay, as, tools }: { stay: StayProps; as: "stay" | "st
                 </Field>
               </>
             ) : null}
+            {kind === "private" ? <p className="note">{w.privateHint}</p> : null}
             <Field label={w.until} htmlFor="stay-until">
               <TextInput id="stay-until" name="until" type="date" defaultValue={stay.night} min={stay.night} required />
             </Field>

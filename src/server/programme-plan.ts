@@ -297,12 +297,14 @@ export async function clashCheck(db: Db, c: Candidate, locale: Locale, opts: { o
   const lines = new Set<string>();
   let enough: ClashCheck["enough"] = null;
   for (const day of await daysWith(db, c, opts.others, opts.said, opts.without)) {
-    const secret = new Set([...day.programmes, ...(day.entry ? [day.entry.from] : [])].filter((p) => p.kind === "private").map((p) => p.title));
+    const covered = [...day.programmes, ...(day.entry ? [day.entry.from] : [])].filter((p) => p.kind === "private");
+    const hidden = new Set(covered.map((p) => p.id));
+    const secret = new Set(covered.map((p) => p.title));
     const name = (t: string | undefined) => (t !== undefined && secret.has(t) ? busy : t);
     for (const i of day.issues) {
       if (i.severity !== "critical" || !i.programmeIds.includes(c.id) || (opts.far === false && i.facts.far)) continue;
-      // How far a private one is away is not said.
-      if (i.facts.far && [i.facts.a, i.facts.b].some((x) => x !== undefined && secret.has(x)) && c.kind !== "private") {
+      // With another private one no hours and no distance: together with a place that is known they would tell where that one is.
+      if (i.programmeIds.some((id) => id !== c.id && hidden.has(id))) {
         lines.add(dictionaryFor(locale).gapMark.tight);
         continue;
       }
@@ -311,7 +313,7 @@ export async function clashCheck(db: Db, c: Candidate, locale: Locale, opts: { o
       const from = day.entry && i.programmeIds.includes(day.entry.from.id) && !i.facts.far ? day.entry.from : null;
       lines.add(from && from.kind !== "private" ? fmt(words.clashAfter, { line, title: from.title, day: dmy(istDateKey(from.start)) }) : line);
     }
-    for (const x of clashesOf(day).values()) if (!enough && x.ask && x.fromId && x.leaveAt && x.leaveAt > (opts.now ?? new Date()) && (x.toId === c.id || x.fromId === c.id)) enough = { ...x, fromId: x.fromId, leaveAt: x.leaveAt, names: [x.from?.title ?? "", day.programmes.find((p) => p.id === x.toId)?.title ?? ""] };
+    for (const x of clashesOf(day).values()) if (!enough && x.ask && x.fromId && x.leaveAt && x.leaveAt > (opts.now ?? new Date()) && (x.toId === c.id || x.fromId === c.id) && ![x.fromId, x.toId].some((id) => id !== c.id && hidden.has(id))) enough = { ...x, fromId: x.fromId, leaveAt: x.leaveAt, names: [x.from?.title ?? "", day.programmes.find((p) => p.id === x.toId)?.title ?? ""] };
   }
   return { lines: [...lines], enough };
 }

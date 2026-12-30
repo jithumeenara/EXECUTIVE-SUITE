@@ -15,6 +15,7 @@ import { saveCarIn, stopCarIn } from "@/server/car-choices";
 import { homePoint } from "@/server/day-cars";
 import { guarded, guardedCars } from "@/server/guarded";
 import { shareHereIn } from "@/server/on-way-here";
+import { mustSee } from "@/server/private";
 
 // The car of a day or a programme, and a break on the way (UPDATE9). Every action: authorize, check, one
 // transaction with the audit line, then revalidate.
@@ -30,6 +31,7 @@ export async function saveCar(_: ActionState, form: FormData): Promise<ActionRes
     const user = await authorize();
     const [programmeId, day] = [str(form, "programmeId"), str(form, "day")];
     if (programmeId ? !isUuid(programmeId) : !parseDateKey(day)) return refuse("invalid");
+    if (programmeId) await mustSee(user, programmeId);
     const c = checkCar({ kind: str(form, "kind"), driver: str(form, "driver"), vehicle: str(form, "vehicle"), words: str(form, "words") });
     if (!c.ok) return refuse(c.say, c.fields);
     const until = programmeId || str(form, "span") !== "until" ? null : checkUntil(day, str(form, "until"));
@@ -46,6 +48,8 @@ export async function stopCar(_: ActionState, form: FormData): Promise<ActionRes
     const user = await authorize();
     const [id, day] = [str(form, "id"), str(form, "day")];
     if (!isUuid(id) || !parseDateKey(day)) return refuse("invalid");
+    const its = (await prisma.carChoice.findUnique({ where: { id }, select: { programmeId: true } }))?.programmeId;
+    if (its) await mustSee(user, its);
     return prisma.$transaction((tx) => stopCarIn(tx, user, id, day, new Date()));
   });
   if (result.ok) revalidatePath("/", "layout");
@@ -65,6 +69,7 @@ export async function planBreak(_: ActionState, form: FormData): Promise<ActionR
     const user = await authorize();
     const id = str(form, "programmeId");
     if (!isUuid(id)) return refuse("invalid");
+    await mustSee(user, id);
     const off = str(form, "off") === "1";
     const minutes = minutesOf(form);
     const kind = str(form, "kind");
@@ -87,6 +92,7 @@ export async function sayBreak(_: ActionState, form: FormData): Promise<ActionRe
     const user = await authorize();
     const id = str(form, "programmeId");
     if (!isUuid(id)) return refuse("invalid");
+    await mustSee(user, id);
     let act: BreakSaid;
     if (str(form, "back") === "1") act = "back";
     else if (str(form, "go") === "1") act = "go";
@@ -115,6 +121,7 @@ export async function shareHere(_: ActionState, form: FormData): Promise<ActionR
     const id = str(form, "programmeId");
     const [lat, lng, exact] = ["lat", "lng", "exact"].map((k) => (/^-?\d{1,7}(\.\d{1,20})?$/.test(str(form, k)) ? Number(str(form, k)) : NaN));
     if (!isUuid(id) || ![lat, lng, exact].every(Number.isFinite) || Math.abs(lat) > 90 || Math.abs(lng) > 180 || exact < 0) return refuse("invalid");
+    await mustSee(user, id);
     return prisma.$transaction((tx) => shareHereIn(tx, inApp(user), id, { lat, lng }, exact, new Date()));
   });
   if (result.ok) revalidatePath("/", "layout");

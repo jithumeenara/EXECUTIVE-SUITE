@@ -31,19 +31,21 @@ export async function onTheRoad(programmeId: string, who: Who, now = new Date())
 
 /** With what is said by now: when they would be there. Null: not on the way, or the road is not known. */
 export async function thereNow(programmeId: string, due: Date): Promise<{ at: Date; late: number } | null> {
-  const [t, { road }] = await Promise.all([prisma.trip.findUnique({ where: { programmeId }, select: { departedAt: true, breakTaken: true } }), roadTo(programmeId)]);
-  return t?.departedAt ? thereWith({ left: t.departedAt, road: road || null, taken: t.breakTaken, due }, 0, new Date()) : null;
+  const [t, { road, secret }] = await Promise.all([prisma.trip.findUnique({ where: { programmeId }, select: { departedAt: true, breakTaken: true } }), roadTo(programmeId)]);
+  return t?.departedAt && !secret ? thereWith({ left: t.departedAt, road: road || null, taken: t.breakTaken, due }, 0, new Date()) : null;
 }
 
-/** The road there in minutes, read before the change is saved; 0 when it is not known. */
-export async function roadTo(programmeId: string): Promise<{ road: number; free: number | null }> {
+/** The road there in minutes, read before the change is saved; 0 when it is not known. `secret`: from a private programme, so nothing worked out with it is said. */
+export async function roadTo(programmeId: string): Promise<{ road: number; free: number | null; secret: boolean }> {
   const p = await prisma.programme.findUnique({ where: { id: programmeId }, select: { startsAt: true } });
-  if (!p) return { road: 0, free: null };
+  if (!p) return { road: 0, free: null, secret: false };
   // The first programme of a day has nobody before it: what the day's line says.
   const day = istDateKey(p.startsAt);
-  const gap = (await dayAnalysis(prisma, day)).gaps.find((g) => g.toId === programmeId);
+  const plan = await dayAnalysis(prisma, day);
+  const gap = plan.gaps.find((g) => g.toId === programmeId);
+  const secret = !!gap && gap.estimate?.source !== "own" && plan.programmes.find((x) => x.id === gap.fromId)?.kind === "private";
   const road = gap ? gap.travelMinutes : ((await dayWays(day)).get(programmeId)?.minutes ?? null);
-  return { road: road ?? 0, free: gap && road !== null ? gap.availableMinutes : null };
+  return { road: secret ? 0 : (road ?? 0), free: gap && road !== null && !secret ? gap.availableMinutes : null, secret };
 }
 
 const byTicket = (trip: { legs: { departsAt: Date }[] } | null, due: Date) => !!trip?.legs.some((l) => l.departsAt < due);

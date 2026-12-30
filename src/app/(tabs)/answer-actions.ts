@@ -9,6 +9,7 @@ import { authorize } from "@/lib/authz";
 import { inApp } from "@/server/alert-settle";
 import { answerAlert, seenAlert } from "@/server/alerts";
 import { guardedCars } from "@/server/guarded";
+import { mustSeeAlert } from "@/server/private";
 
 const Input = z.object({ id: z.uuid(), type: z.enum(["left", "arrived", "onTime", "call", "pa", "no", "landed", "did", "seen", "later"]), value: z.string().max(5).optional(), clock: z.string().max(20).optional(), at: z.literal("now").optional() });
 
@@ -19,6 +20,7 @@ export async function answerFromApp(_: ActionState, form: FormData): Promise<Act
     const p = Input.safeParse(Object.fromEntries(form));
     if (!p.success) return refuse("invalid");
     const { id, type } = p.data;
+    await mustSeeAlert(user, id);
     if (type === "seen") {
       const r = await seenAlert(inApp(user), id);
       revalidatePath("/", "layout");

@@ -19,10 +19,11 @@ import { NO_BREAK, attendIn } from "@/server/trip-marks";
 import { audit } from "@/server/audit";
 import { prepareUpload, removeStoredFile, storeFile, UploadRejected, type PreparedFile } from "@/server/files";
 import { inheritCrew } from "@/server/day-crew";
+import { eyesOf, mayOpen, mustSee, mustSeeTodo, viewersFollow } from "@/server/private";
 import { loosenLegs } from "@/server/journeys";
 import { kindByName, kindRows } from "@/server/kinds";
 import { cleanText } from "@/lib/fund-input";
-import { ASSEMBLY, isSitting, KIND_NAME_MAX, NEW_KIND, PARLIAMENT, toChoose } from "@/lib/kinds";
+import { ASSEMBLY, isSitting, KIND_NAME_MAX, NEW_KIND, PARLIAMENT, PRIVATE, toChoose } from "@/lib/kinds";
 import { guardedCars } from "@/server/guarded";
 import { closePromise, PROMISE_NOTE_MAX, tickPromise } from "@/server/promises";
 import { readNamedPlace, placeRow } from "@/server/places";
@@ -69,6 +70,9 @@ export async function saveProgramme(_: ActionState, form: FormData): Promise<Act
     const id = str(form, "id");
     const editing = id !== "";
     if (editing && !isUuid(id)) return refuse("gone");
+    if (editing) await mustSee(user, id);
+    // Only whoever chooses who sees it may open it to everybody. The version below catches a change meanwhile.
+    if (editing && v.kind !== PRIVATE && (await prisma.programme.findUnique({ where: { id }, select: { kind: true } }))?.kind === PRIVATE && !(await mayOpen(user, id))) return refuse("notAllowed");
     const asInvitation = !editing && str(form, "mode") === "invitation";
     const invitedBy = str(form, "invitedBy").trim().replace(/\s+/g, " ").slice(0, 200) || null;
     const anyway = str(form, "anyway") === "1";
@@ -107,7 +111,7 @@ export async function saveProgramme(_: ActionState, form: FormData): Promise<Act
       if (!newKind && !toChoose(rows, cur?.kind).includes(v.kind)) return refuse("kindFirst", ["kind"]);
       if (cur && file.file && cur._count.files >= ATTACHMENTS_PER_PROGRAMME) return refuse("fileRefused", ["file"]);
 
-      const placeId = keepPlace ? cur!.placeId : await placeRow(tx, place.found, user.id, v.kind === "private");
+      const placeId = keepPlace ? cur!.placeId : await placeRow(tx, place.found, user.id, v.kind === PRIVATE ? await eyesOf(user.id) : null);
 
       if (!editing) {
         // The same title at the same time, just added by this person: the first tap counts.
@@ -207,12 +211,14 @@ export async function saveProgramme(_: ActionState, form: FormData): Promise<Act
           await tx.trip.updateMany({ where: { programmeId: cur.id, breakMinutes: { not: null } }, data: { breakMinutes: null, breakKind: null, breakPlace: null, breakOnWay: true, version: { increment: 1 } } });
         }
         rowId = cur.id;
+        await viewersFollow(tx, user, cur.id, cur.kind, v.kind);
         const what = [...diff.changed.map(String), ...(placeMoved ? ["position of the place"] : []), ...(phoneChanged ? ["phone"] : []), ...(descChanged && !diff.changed.includes("description") ? ["description"] : []), ...(file.file ? ["file added"] : [])];
         await audit(tx, actorOf(user), "app", {
           action: "programme.update",
           entityType: "programme",
           entityId: cur.id,
           summary: `Programme changed: ${v.title} (${what.join(", ")})${anyway ? ", saved despite a clash" : ""}`,
+          secret: cur.kind === "private",
           before: { ...diff.before, ...(again ? { over: cur.overAt!.toISOString() } : {}), ...(unmark ? { left: unmark.departedAt?.toISOString() ?? null, arrived: unmark.arrivedAt?.toISOString() ?? null } : {}) } as never,
           // Never the number itself, only that it changed.
           after: { ...diff.after, ...(again ? { over: null } : {}), ...(unmark ? { left: null, arrived: null } : {}), ...(placeMoved ? { position: "changed" } : {}), ...(phoneChanged ? { phone: "changed" } : {}), ...(descChanged ? { description: v.description ? "…" : null } : {}), ...(file.file ? { file: "added" } : {}) } as never,
@@ -225,6 +231,7 @@ export async function saveProgramme(_: ActionState, form: FormData): Promise<Act
           select: { id: true },
         });
         rowId = row.id;
+        await viewersFollow(tx, user, row.id, null, v.kind);
         if (!asInvitation) await inheritCrew(tx, user, { id: row.id, title: v.title, kind: v.kind, startsAt: v.startsAt });
         await audit(tx, actorOf(user), "app", {
           action: asInvitation ? "invitation.create" : "programme.create",
@@ -264,6 +271,7 @@ export async function markProgramme(_: ActionState, form: FormData): Promise<Act
     const id = str(form, "id");
     const choice = MARKS[str(form, "mark")];
     if (!isUuid(id) || !choice) return refuse("invalid");
+    await mustSee(user, id);
     return prisma.$transaction(async (tx) => {
       const rows = await tx.$queryRaw<{ id: string }[]>`SELECT "id" FROM "programmes" WHERE "id" = ${id}::uuid FOR UPDATE`;
       if (!rows[0]) return refuse("gone");
@@ -299,6 +307,7 @@ export async function postponeProgramme(_: ActionState, form: FormData): Promise
     const id = str(form, "id");
     const day = str(form, "day");
     if (!isUuid(id)) return refuse("invalid");
+    await mustSee(user, id);
     if (!parseDateKey(day)) return refuse("dateMissing", ["day"]);
     const anyway = str(form, "anyway") === "1";
     const locale = await getLocale();
@@ -343,6 +352,8 @@ export async function postponeProgramme(_: ActionState, form: FormData): Promise
         },
         select: { id: true },
       });
+      const viewers = await tx.programmeViewer.findMany({ where: { programmeId: p.id }, select: { userId: true, personId: true, addedById: true } });
+      if (viewers.length) await tx.programmeViewer.createMany({ data: viewers.map((x) => ({ ...x, programmeId: fresh.id })) });
       // The invitation letter moves with it; the old day links to the new one.
       if (p.files.length > 0) await tx.programmeFile.updateMany({ where: { programmeId: p.id }, data: { programmeId: fresh.id } });
       // So do the promises that are still open.
@@ -388,6 +399,7 @@ export async function acceptInvitation(_: ActionState, form: FormData): Promise<
     const user = await authorize();
     const id = str(form, "id");
     if (!isUuid(id)) return refuse("invalid");
+    await mustSee(user, id);
     const anyway = str(form, "anyway") === "1";
     const locale = await getLocale();
     return prisma.$transaction(async (tx) => {
@@ -425,6 +437,7 @@ export async function declineInvitation(_: ActionState, form: FormData): Promise
     const user = await authorize();
     const id = str(form, "id");
     if (!isUuid(id)) return refuse("invalid");
+    await mustSee(user, id);
     const reply = str(form, "reply").trim().slice(0, 2000) || null;
     return prisma.$transaction(async (tx) => {
       const rows = await tx.$queryRaw<{ id: string }[]>`SELECT "id" FROM "programmes" WHERE "id" = ${id}::uuid FOR UPDATE`;
@@ -455,6 +468,7 @@ export async function addTodo(_: ActionState, form: FormData): Promise<ActionRes
     const user = await authorize();
     const programmeId = str(form, "programmeId");
     if (!isUuid(programmeId)) return refuse("invalid");
+    await mustSee(user, programmeId);
     const text = str(form, "text").trim().replace(/\s+/g, " ").slice(0, 500);
     if (!text) return refuse("todoMissing", ["text"]);
     const due = str(form, "dueOn");
@@ -481,6 +495,7 @@ export async function setTodoDone(_: ActionState, form: FormData): Promise<Actio
     const id = str(form, "id");
     const done = str(form, "done");
     if (!isUuid(id) || (done !== "1" && done !== "0")) return refuse("invalid");
+    await mustSeeTodo(user, id);
     return prisma.$transaction((tx) => tickPromise(tx, user, id, done === "1"));
   });
   if (result.ok) revalidatePath("/", "layout");
@@ -494,6 +509,7 @@ export async function closeTodo(_: ActionState, form: FormData): Promise<ActionR
     const id = str(form, "id");
     const how = str(form, "how");
     if (!isUuid(id) || (how !== "done" && how !== "cannot")) return refuse("invalid");
+    await mustSeeTodo(user, id);
     const note = str(form, "note").trim().replace(/\s+/g, " ").slice(0, PROMISE_NOTE_MAX);
     if (!note) return refuse(how === "done" ? "todoWhat" : "todoWhy", ["note"]);
     return prisma.$transaction((tx) => closePromise(tx, user, id, how, note));
@@ -508,6 +524,7 @@ export async function deleteTodo(_: ActionState, form: FormData): Promise<Action
     const user = await authorize();
     const id = str(form, "id");
     if (!isUuid(id)) return refuse("gone");
+    await mustSeeTodo(user, id);
     return prisma.$transaction(async (tx) => {
       const rows = await tx.$queryRaw<{ id: string }[]>`SELECT "id" FROM "todos" WHERE "id" = ${id}::uuid FOR UPDATE`;
       if (!rows[0]) return { ok: true as const, say: "deleted" as const };
@@ -521,6 +538,7 @@ export async function deleteTodo(_: ActionState, form: FormData): Promise<Action
         entityType: "todo",
         entityId: id,
         summary: `Deleted from To do: ${d.text}`,
+        secret: d.programme?.kind === "private",
         before: { text: d.text, dueOn: d.dueOn?.toISOString().slice(0, 10) ?? null, done: d.doneAt !== null, how: d.outcome, words: d.outcomeNote, programme: d.programme?.title ?? null },
       });
       return { ok: true as const, say: "deleted" as const };
@@ -531,7 +549,7 @@ export async function deleteTodo(_: ActionState, form: FormData): Promise<Action
 }
 
 /**
- * Deletes a programme (or invitation) after the person confirmed it. Its promises stay on To do,
+ * Deletes a programme (or invitation) after the person confirmed it. Its promises stay on To do (not a private one's),
  * a programme postponed from it keeps its own day, and the audit line keeps what it was. A second
  * tap, or a stale page, deletes nothing.
  */
@@ -542,12 +560,13 @@ export async function deleteProgramme(_: ActionState, form: FormData): Promise<A
     const user = await authorize();
     const id = str(form, "id");
     if (!isUuid(id)) return refuse("gone");
+    await mustSee(user, id);
     return prisma.$transaction(async (tx) => {
       const rows = await tx.$queryRaw<{ id: string }[]>`SELECT "id" FROM "programmes" WHERE "id" = ${id}::uuid FOR UPDATE`;
       if (!rows[0]) return refuse("gone");
       const p = await tx.programme.findUniqueOrThrow({
         where: { id },
-        select: { title: true, startsAt: true, reachAt: true, endsAt: true, status: true, invitation: true, kind: true, version: true, files: { select: { storageKey: true } }, _count: { select: { todos: true } } },
+        select: { title: true, startsAt: true, reachAt: true, endsAt: true, status: true, invitation: true, kind: true, version: true, files: { select: { storageKey: true } }, todos: { select: { id: true } }, cancelledLegs: { select: { id: true } }, trip: { select: { legs: { select: { id: true } } } } },
       });
       if (String(p.version) !== str(form, "version")) return refuse("stale");
       keys = p.files.map((f) => f.storageKey);
@@ -555,6 +574,8 @@ export async function deleteProgramme(_: ActionState, form: FormData): Promise<A
       if (p.kind === "private") await tx.$executeRaw`UPDATE "alerts" SET "programmeId" = ${id}::uuid WHERE "programmeId" IS NULL AND "todoId" IN (SELECT "id" FROM "todos" WHERE "programmeId" = ${id}::uuid)`;
       // A ticket that is still ahead does not go with it: it moves to the next day it suits, or stands alone.
       keys.push(...(await loosenLegs(tx, id, { gone: true, now: new Date() })));
+      // Its promises would tell about it on To do: those of a private one go with it.
+      if (p.kind === "private") await tx.todo.deleteMany({ where: { programmeId: id } });
       await tx.programme.delete({ where: { id } });
       const date = istDateKey(p.startsAt);
       await audit(tx, actorOf(user), "app", {
@@ -562,7 +583,9 @@ export async function deleteProgramme(_: ActionState, form: FormData): Promise<A
         entityType: "programme",
         entityId: id,
         summary: `Programme deleted: ${p.title} (${date})`,
-        before: { title: p.title, startsAt: p.startsAt.toISOString(), reachAt: p.reachAt?.toISOString() ?? null, endsAt: p.endsAt.toISOString(), status: p.status, invitation: p.invitation, kind: p.kind, files: keys.length, promises: p._count.todos },
+        secret: p.kind === "private",
+        before: { title: p.title, startsAt: p.startsAt.toISOString(), reachAt: p.reachAt?.toISOString() ?? null, endsAt: p.endsAt.toISOString(), status: p.status, invitation: p.invitation, kind: p.kind, files: keys.length, promises: p.todos.length },
+        covers: [...p.todos, ...p.cancelledLegs, ...(p.trip?.legs ?? [])].map((x) => x.id),
       });
       goTo = onSchedule(p) ? `/calendar/${date}` : "/programmes?f=invitations";
       return { ok: true as const, say: "deleted" as const };

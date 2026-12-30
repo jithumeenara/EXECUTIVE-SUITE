@@ -32,7 +32,7 @@ const ownPlace = async (tx: Tx, f: Found, userId: string) =>
   (await tx.place.create({ data: { name: f.name, latitude: f.latitude, longitude: f.longitude, googlePlaceId: f.googlePlaceId, address: f.address, updatedById: userId }, select: { id: true } })).id;
 
 /** An address that is not used any more does not stay behind, nor its point in the roads kept from Google. */
-async function dropPlace(tx: Tx, id: string) {
+export async function dropPlace(tx: Tx, id: string) {
   const p = await tx.place.findUnique({ where: { id }, select: { latitude: true, longitude: true } });
   const { count } = await tx.place.deleteMany({ where: { id, base: { is: null }, programmes: { none: {} }, tripsFrom: { none: {} }, nights: { none: {} } } });
   if (!count || !p || p.latitude === null || p.longitude === null) return;

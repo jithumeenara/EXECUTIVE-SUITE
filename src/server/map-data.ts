@@ -9,7 +9,7 @@ import { browserKey, mapCallsLeft, mapsSwitchedOff } from "@/server/google-maps"
 
 export async function mapPlaces(now: Date): Promise<MapPlace[]> {
   const [rows, programmes, works] = await Promise.all([
-    prisma.place.findMany({ where: { programmes: { some: { kind: { not: "private" } } } }, select: { id: true, name: true, latitude: true, longitude: true, updatedAt: true }, orderBy: { createdAt: "asc" }, take: 5000 }),
+    prisma.place.findMany({ where: { removedAt: null, programmes: { some: { kind: { not: "private" } } } }, select: { id: true, name: true, latitude: true, longitude: true, updatedAt: true }, orderBy: { createdAt: "asc" }, take: 5000 }),
     prisma.programme.findMany({
       where: {
         placeId: { not: null },

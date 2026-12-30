@@ -10,6 +10,7 @@ import { onSchedule } from "@/lib/programme-rules";
 import { istDateKey } from "@/lib/time";
 import { countAgainIn, stayUntil } from "@/server/enough";
 import { guarded } from "@/server/guarded";
+import { mustSee } from "@/server/private";
 import { dayAnalysis } from "@/server/programme-plan";
 
 const str = (form: FormData, k: string) => {
@@ -24,6 +25,8 @@ export async function sayEnough(_: ActionState, form: FormData): Promise<ActionR
     const from = str(form, "from");
     const to = str(form, "to");
     if (!isUuid(from) || !isUuid(to) || from === to) return refuse("invalid");
+    await mustSee(user, from);
+    await mustSee(user, to);
     return prisma.$transaction(async (tx) => {
       const next = await tx.programme.findUnique({ where: { id: to }, select: { title: true, startsAt: true, invitation: true } });
       if (!next || !onSchedule(next)) return refuse("gone");
@@ -43,6 +46,7 @@ export async function countAgain(_: ActionState, form: FormData): Promise<Action
     const user = await authorize();
     const id = str(form, "id");
     if (!isUuid(id)) return refuse("invalid");
+    await mustSee(user, id);
     return prisma.$transaction((tx) => countAgainIn(tx, user, id));
   });
   if (r.ok) revalidatePath("/", "layout");

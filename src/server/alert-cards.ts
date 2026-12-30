@@ -11,7 +11,9 @@ import { FIELD, openField } from "@/lib/field-crypto";
 import { officersOf } from "@/lib/officers";
 import { plainOf } from "@/lib/tg-html";
 import { istDateKey } from "@/lib/time";
+import type { CurrentUser } from "@/lib/current-user";
 import { openAlerts } from "@/server/alerts";
+import { alertFor, factsFor } from "@/server/private";
 
 // The open alerts as ഇന്ന് shows them: the same words as in Telegram, and the same answers.
 
@@ -45,10 +47,13 @@ const one = (f: Facts) => {
   return works.length === 1 ? works[0].id : null;
 };
 
-export async function alertCards(now: Date, reader: Reader, seen: string): Promise<AlertCard[]> {
+export async function alertCards(now: Date, reader: Reader, seen: string, user: CurrentUser): Promise<AlertCard[]> {
   const w = alertWords(reader.locale as Locale);
   const today = istDateKey(now);
-  const open = await openAlerts(now);
+  const all = await openAlerts(now);
+  // One of a private programme only for those who see it, or who were asked themselves.
+  const mine = await Promise.all(all.map((a) => alertFor(user, a)));
+  const open = await Promise.all(all.filter((_, i) => mine[i]).map(async (a) => ({ ...a, facts: await factsFor(a.facts, a.programmeId, { userId: user.id, personId: null }) })));
   const moves = open.flatMap((a) => (a.kind === "fileStuck" || a.kind === "fileStill") && a.facts.moveId ? [String(a.facts.moveId)] : []);
   const who = { select: { id: true, name: true, phoneSealed: true } } as const;
   const holders = new Map(
@@ -67,6 +72,8 @@ export async function alertCards(now: Date, reader: Reader, seen: string): Promi
     const link =
       a.kind === "journey" || a.kind === "journeyNow" || a.kind === "landedYet"
         ? { href: journeyPath(a.facts), label: w.journey.links[journeyLink(a.facts)] }
+        : a.facts.private && !a.facts.seen
+        ? null
         : ON_THE_SPOT.has(a.kind) || a.kind === "runningLate"
         ? { href: `/programmes/${a.programmeId}`, label: ON_THE_SPOT.has(a.kind) ? "" : w.buttons.programme }
         : a.kind === "workDone"

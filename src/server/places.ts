@@ -2,6 +2,7 @@ import "server-only";
 import { sameText } from "@/lib/people";
 import type { Prisma } from "@/generated/prisma/client";
 import { coordsFromPlainText, keptLink, namedSpot, parseMapsLink, placeNameFromMapsText } from "@/lib/maps-link";
+import { NO_EYES, type Eyes } from "@/lib/private";
 import { allowLookup, coordinatesFromMapsLink } from "@/server/maps-link";
 
 // The place of a programme, from what was typed: a name, a Google Maps link or coordinates.
@@ -75,23 +76,28 @@ export interface Found {
  * Only a place somebody of the office wrote is taken again. One an organiser sent in (updatedById
  * null) may have a wrong position: it stays with their invitation until the office edits it on the map.
  */
-const OURS = { updatedById: { not: null } };
+const OURS = { updatedById: { not: null }, /** Deleted on the map (DECISIONS 129): the same name is a new place. */ removedAt: null };
 /** And one known from something that is not private: a private programme's place name must not appear on another one. */
 const NOT_SECRET = { OR: [{ programmes: { some: { kind: { not: "private" } } } }, { tripsFrom: { some: { programme: { kind: { not: "private" } } } } }] };
 
 /** The homes and offices are rows of their own: a programme never shares them, or the address would travel with it. */
 const NOT_HOME = { base: { is: null } };
-/** A room booked for a night is not taken for a private programme either, unless it is known already. */
-const NOT_A_STAY = { OR: [{ nights: { none: {} } }, ...NOT_SECRET.OR] };
+/** A private one also shares the places of other private programmes this login sees; of the rest it takes nothing over, for that would tell of them. */
+const mineToo = (eyes: Eyes) => {
+  const seen = eyes.whole ? {} : { id: { in: [...eyes.ids] } };
+  return { OR: [...NOT_SECRET.OR, { programmes: { some: seen } }, { tripsFrom: { some: { programme: seen } } }] };
+};
 
 /**
  * The place row for what was found: the same Google place, the same pin, or the same name.
- * `forPrivate`: the programme is private itself, so it may share a private place.
+ * `forPrivate`: the programme is private itself (what its maker sees, `eyesOf`), so it may share the place of another private one this login sees.
  */
-export async function placeRow(tx: Tx, found: Found | null, userId: string | null, forPrivate = false): Promise<string | null> {
+export async function placeRow(tx: Tx, found: Found | null, userId: string | null, forPrivate: Eyes | null = null): Promise<string | null> {
   if (!found) return null;
   const { typed, ...data } = found;
-  const open = { ...OURS, ...NOT_HOME, ...(forPrivate ? NOT_A_STAY : NOT_SECRET) };
+  const eyes = forPrivate ?? NO_EYES;
+  const seen = [...eyes.ids];
+  const open = { ...OURS, ...NOT_HOME, ...(forPrivate ? mineToo(forPrivate) : NOT_SECRET) };
   // The link belongs to the place: another link is another place, and one without gets it (from the office).
   const fill = userId !== null && !forPrivate;
   const sameLink = found.link ? { AND: [{ OR: [{ link: found.link }, ...(fill ? [{ link: null }] : [])] }] } : {};
@@ -117,10 +123,10 @@ export async function placeRow(tx: Tx, found: Found | null, userId: string | nul
     if (same) return same.id;
   } else {
     const rows = await tx.$queryRaw<{ id: string }[]>`SELECT "id" FROM "places" WHERE lower("name") = lower(${found.name})
-      AND "updatedById" IS NOT NULL
+      AND "updatedById" IS NOT NULL AND "removedAt" IS NULL
       AND NOT EXISTS (SELECT 1 FROM "member_bases" b WHERE b."placeId" = "places"."id")
-      AND ((${forPrivate} AND NOT EXISTS (SELECT 1 FROM "night_stays" n WHERE n."placeId" = "places"."id")) OR EXISTS (SELECT 1 FROM "programmes" g WHERE g."placeId" = "places"."id" AND g."kind" <> 'private')
-        OR EXISTS (SELECT 1 FROM "trips" t JOIN "programmes" g ON g."id" = t."programmeId" WHERE t."fromPlaceId" = "places"."id" AND g."kind" <> 'private'))
+      AND (EXISTS (SELECT 1 FROM "programmes" g WHERE g."placeId" = "places"."id" AND (g."kind" <> 'private' OR ${eyes.whole} OR g."id" = ANY(${seen}::uuid[])))
+        OR EXISTS (SELECT 1 FROM "trips" t JOIN "programmes" g ON g."id" = t."programmeId" WHERE t."fromPlaceId" = "places"."id" AND (g."kind" <> 'private' OR ${eyes.whole} OR g."id" = ANY(${seen}::uuid[]))))
       ORDER BY ("latitude" IS NULL), ("link" IS NULL), "createdAt" LIMIT 1`;
     if (rows[0]) return rows[0].id;
   }

@@ -6,10 +6,11 @@ import { prisma } from "@/lib/db";
 import { runAlertJobs } from "@/server/alert-jobs";
 import { showAnswers } from "@/server/alert-send";
 import { refreshAlerts } from "@/server/alerts";
+import { roadTo } from "@/server/breaks";
 import { botToken, getUpdates } from "@/server/telegram/api";
 import { handleUpdate } from "@/server/telegram/bot";
 
-type Step = { do: "refresh" | "jobs"; at?: string } | { do: "answers" } | { do: "poll" } | { do: "updates"; list: unknown[]; together?: boolean };
+type Step = { do: "refresh" | "jobs"; at?: string } | { do: "answers" } | { do: "poll" } | { do: "road"; id: string } | { do: "updates"; list: unknown[]; together?: boolean };
 
 async function main() {
   if (!process.env.E2E_TELEGRAM_DIR || !/\/executive_suite_mp2_e2e$/.test(process.env.DATABASE_URL ?? "")) throw new Error("only for the e2e test database");
@@ -18,6 +19,7 @@ async function main() {
   for (const s of JSON.parse(process.env.E2E_STEPS ?? "[]") as Step[]) {
     if (s.do === "refresh") out.push(await refreshAlerts(s.at ? new Date(s.at) : new Date()));
     if (s.do === "jobs") out.push(await runAlertJobs(token, s.at ? new Date(s.at) : new Date()));
+    if (s.do === "road") out.push(await roadTo(s.id));
     if (s.do === "answers") out.push(await showAnswers(token!));
     if (s.do === "poll") out.push({ got: (await getUpdates(token!, 0, 0)).length });
     if (s.do === "updates") {

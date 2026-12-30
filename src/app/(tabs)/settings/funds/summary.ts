@@ -19,6 +19,7 @@ export function earlierTotal(e: EarlierRow | null, cats: { earlier: { all: bigin
 
 export async function fundList(fy: number) {
   const funds = await prisma.fund.findMany({
+    where: { removedAt: null },
     orderBy: [{ active: "desc" }, { position: "asc" }, { name: "asc" }],
     select: {
       id: true,

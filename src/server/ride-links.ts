@@ -60,6 +60,9 @@ export async function makeRideLink(input: { id: string; legId: string; purpose: 
   });
 }
 
+/** The flight or train a link is for; "" when there is no such link. */
+export const legOfLink = async (id: string): Promise<string> => (isUuid(id) ? ((await prisma.rideLink.findUnique({ where: { id }, select: { legId: true } }))?.legId ?? "") : "");
+
 export async function endRideLink(id: string, user: CurrentUser): Promise<ActionResult> {
   if (!isUuid(id)) return refuse("gone");
   return prisma.$transaction(async (tx) => {

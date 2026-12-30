@@ -224,11 +224,17 @@ test("left yet?: later tells the others, a double press and a second person do n
 test("a private programme: only “a programme” in the message", async () => {
   test.setTimeout(200_000);
   const p = await programme(`E2E Secret ${tag}`, 10, await driverId());
-  await row(`UPDATE "programmes" SET "kind" = 'private' WHERE "id" = $1::uuid`, [p]);
+  const hide = `Hideaway ${tag}`;
+  await row(`INSERT INTO "places" ("id","name","updatedAt") VALUES (gen_random_uuid(), $1, now())`, [hide]);
+  await row(`UPDATE "programmes" SET "kind" = 'private', "placeId" = (SELECT "id" FROM "places" WHERE "name" = $2) WHERE "id" = $1::uuid`, [p, hide]);
+  // One of the three was chosen to see it (DECISIONS 127): only they are told where.
+  await row(`INSERT INTO "programme_viewers" ("id","programmeId","userId") VALUES (gen_random_uuid(), $1::uuid, $2)`, [p, await user("one")]);
   clearSent();
   await send("programmeId", p);
   expect(sent()).toHaveLength(3);
   expect(JSON.stringify(sent())).not.toContain("Secret");
+  expect(JSON.stringify(sent(ONE))).toContain(hide);
+  for (const other of [TWO, DRIVER]) expect(JSON.stringify(sent(other))).not.toContain(hide);
   await row(`UPDATE "programmes" SET "status" = 'cancelled' WHERE "id" = $1::uuid`, [p]);
   // Called off: the alert closes by itself and its buttons go.
   work([{ do: "jobs" }]);

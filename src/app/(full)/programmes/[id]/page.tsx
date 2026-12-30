@@ -14,6 +14,7 @@ import { getDictionary } from "@/i18n/server";
 import { clockWords, dmy, fmt, minutesText } from "@/i18n/format";
 import { formatBytes } from "@/lib/attachment-rules";
 import { StayRow } from "@/components/stay-row";
+import { WhoSees } from "@/components/who-sees";
 import { stayOf, stayProps } from "@/server/stays";
 import { CallLink, WhatsAppLink } from "@/components/ui/contact";
 import { placeHref } from "@/lib/maps-link";
@@ -24,6 +25,8 @@ import { timeOn } from "@/lib/when-words";
 import type { CurrentUser } from "@/lib/authz";
 import { nameFor } from "@/server/hidden-admin";
 import { getMember } from "@/server/member";
+import { hides } from "@/lib/private";
+import { eyesOf, seesIt, viewersOf } from "@/server/private";
 import { programmeFull } from "@/server/programmes";
 import { sessionViews } from "@/server/sessions";
 import { SessionEdit } from "@/components/sitting";
@@ -56,9 +59,11 @@ export default signedIn(async function ProgrammePage({ params, searchParams, use
   const [{ id }, { tab, times }] = await Promise.all([params, searchParams]);
   if (!isUuid(id)) notFound();
   const now = new Date();
-  const p = await programmeFull(id, now);
+  const eyes = await eyesOf(user.id);
+  const p = await programmeFull(id, now, eyes);
   if (!p) notFound();
   const shown = await nameFor(user);
+  const sees = p.kind === "private" ? await viewersOf(user, p.id) : null;
   const [stay, t, member, trip, near] = await Promise.all([p.onSchedule ? stayOf(p.date) : null, getDictionary(), getMember(), p.onSchedule ? tripView(p.id, now) : null, p.stored === "planned" && p.date >= todayKey() ? orNone(worksNearPlace(p)) : null]);
   // A day of the house: its whole session can be changed from here.
   const house = member ? houseOf(member.post) : null;
@@ -111,6 +116,10 @@ export default signedIn(async function ProgrammePage({ params, searchParams, use
         return { size, from, head, card: there ? `${card}. ${fmt(t.car.there, { who: there })}` : card, along, pause: pauseWords(t, trip.pause), short: trip.short > 0 ? fmt(t.pause.short, { time: minutesText(trip.short, tw) }) : null };
       })()
     : null;
+  // Whoever drives to a private one is told where only when they are chosen.
+  const driver = sees ? (trip?.driver ?? null) : null;
+  const driverSees = driver ? await seesIt(prisma, p.id, { userId: null, personId: driver.id }) : true;
+  const busy = (trip?.driverBusy ?? []).filter((x) => !hides(eyes, x));
   const car = trip ? await carSheet({ programmeId: p.id }, now) : null;
   const delay = trip ? (await dayDelays(p.date, now)).get(p.id) : undefined;
   const odd = trip ? oddTrip({ ...trip, legs: trip.legs.length > 0 }) : null;
@@ -260,7 +269,7 @@ export default signedIn(async function ProgrammePage({ params, searchParams, use
                 <p className={`trip-warn ${trip.gap === "conflict" ? "is-red" : ""}`}>{fmt(trip.gap === "conflict" ? tw.clash : tw.tight, { title: trip.fromTitle ?? tw.privateOne })}</p>
               ) : null}
               {!delay && trip.lateMinutes > 0 && !trip.arrivedAt ? <p className="trip-warn">{fmt(tw.late, { time: minutesText(trip.lateMinutes, tw) })}</p> : null}
-              {trip.driver && trip.driverBusy.length ? <p className="trip-warn is-red">{fmt(tw.busy, { driver: trip.driver.name, title: trip.driverBusy.map((x) => x ?? tw.privateOne).join(", ") })}</p> : null}
+              {trip.driver && busy.length ? <p className="trip-warn is-red">{fmt(tw.busy, { driver: trip.driver.name, title: busy.map((x) => x.title).join(", ") })}</p> : null}
               {trip.troubles.map((x) => (
                 <p key={`${x.why}${x.name}${x.paper?.kind ?? ""}${x.paper?.label ?? ""}`} className="trip-warn is-red">
                   {troubleText(t, x)}
@@ -356,7 +365,7 @@ export default signedIn(async function ProgrammePage({ params, searchParams, use
             <Link href={`/programmes/${p.id}/edit`} className="icon-btn press" aria-label={w.editLink} title={w.editLink}>
               <Icon name="edit" />
             </Link>
-            <DeleteSheet id={p.id} version={p.version} title={p.title} promises={p.todos.length > 0} tickets={ticketLines(trip?.legs ?? [], t)} />
+            <DeleteSheet id={p.id} version={p.version} title={p.title} promises={p.todos.length > 0} secret={p.kind === "private"} tickets={ticketLines(trip?.legs ?? [], t)} />
           </>
         }
       />
@@ -378,7 +387,8 @@ export default signedIn(async function ProgrammePage({ params, searchParams, use
             {delay ? <DayMark note={lateNote(t, p.id, delay)} title={p.title} /> : null}
             {odd ? <DayMark note={oddNote(t, p.id, odd)} title={p.title} /> : null}
           </div>
-          {p.kind === "private" ? <p className="note">{w.privateNote}</p> : null}
+          {sees ? <WhoSees programmeId={p.id} data={sees} /> : null}
+          {sees && driver && !driverSees ? <p className="note">{fmt(tw.driverUnseen, { driver: driver.name })}</p> : null}
           {trip && travel && car ? (
             <div className="car-chips">
               <CarTool data={car} text={travel.card} />

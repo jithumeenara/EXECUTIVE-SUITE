@@ -3,29 +3,34 @@ import { notFound } from "next/navigation";
 import { signedIn } from "@/components/page-boundary";
 import { BackLink, PageBody, PageHeader } from "@/components/ui/page";
 import { getDictionary } from "@/i18n/server";
+import type { CurrentUser } from "@/lib/authz";
 import { prisma } from "@/lib/db";
+import { mayOpen, maySee } from "@/server/private";
 import { FIELD, openField } from "@/lib/field-crypto";
 import { isUuid } from "@/lib/ids";
 import { linkValue } from "@/lib/maps-link";
-import { notSittings, toChoose } from "@/lib/kinds";
+import { notSittings, PRIVATE, toChoose } from "@/lib/kinds";
 import { kindRows } from "@/server/kinds";
 import { toInputDateTime } from "@/lib/time";
 import { ProgrammeForm } from "../../programme-form";
 
-export default signedIn(async function EditProgramme({ params }: PageProps<"/programmes/[id]/edit">) {
+export default signedIn(async function EditProgramme({ params, user }: PageProps<"/programmes/[id]/edit"> & { user: CurrentUser }) {
   await io();
   const { id } = await params;
   if (!isUuid(id)) notFound();
   const t = await getDictionary();
   const p = await prisma.programme.findUnique({ where: { id }, include: { place: { select: { name: true, link: true, latitude: true, longitude: true } }, files: { select: { fileName: true }, orderBy: { createdAt: "asc" } } } });
-  if (!p) notFound();
+  if (!p || !(await maySee(user, p))) notFound();
   const s = toInputDateTime(p.startsAt);
+  // Private stays private for whoever may not open it to everybody.
+  const locked = p.kind === PRIVATE && !(await mayOpen(user, p.id));
   return (
     <>
       <PageHeader title={t.prog.edit} leading={<BackLink href={`/programmes/${p.id}`} label={t.prog.letterClose} close />} />
       <PageBody>
         <ProgrammeForm
-          kinds={notSittings(toChoose(await kindRows(), p.kind))}
+          kinds={locked ? [PRIVATE] : notSittings(toChoose(await kindRows(), p.kind))}
+          locked={locked}
           values={{
             id: p.id,
             version: p.version,

@@ -3,9 +3,9 @@ import { sameText } from "@/lib/people";
 import { done, refuse, type ActionResult } from "@/lib/action-result";
 import { actorOf, type CurrentUser } from "@/lib/current-user";
 import { prisma } from "@/lib/db";
-import { amountOf, cleanText, dayOf, esakshiOf, extraDaysOf } from "@/lib/fund-input";
+import { amountOf, cleanText, dayOf, esakshiOf, extraDaysOf, isUnique } from "@/lib/fund-input";
 import { fyOf, rupees, termYears } from "@/lib/fund-sums";
-import { categoryStages, planMode, workStages } from "@/lib/stage-list";
+import { categoryStages, makeRoom, planMode, slotsBefore, workStages } from "@/lib/stage-list";
 import { MOVE_OFFICERS, officerNames, type OfficerPicks } from "@/lib/officers";
 import { todayKey } from "@/lib/time";
 import { limitDay } from "@/lib/work-rules";
@@ -99,9 +99,11 @@ export async function saveWork(by: CurrentUser, input: WorkInput): Promise<{ r: 
   const found = place?.ok ? place.found : null;
 
   return prisma.$transaction(async (tx) => {
-    const [cat] = await tx.$queryRaw<{ name: string; fundName: string; active: boolean }[]>`
-      SELECT c."name", f."name" AS "fundName", f."active" FROM "fund_categories" c JOIN "funds" f ON f."id" = c."fundId" WHERE c."id" = ${input.categoryId as string}::uuid FOR SHARE OF c`;
-    if (!cat || !cat.active) return { r: refuse("categoryMissing", ["categoryId"]) };
+    const [cat] = await tx.$queryRaw<{ name: string; fundName: string }[]>`
+      SELECT c."name", f."name" AS "fundName" FROM "fund_categories" c JOIN "funds" f ON f."id" = c."fundId" WHERE c."id" = ${input.categoryId as string}::uuid FOR SHARE OF c`;
+    // Read again: while the category was waited for, its fund may have been switched off or deleted.
+    const fund = cat && (await tx.fund.count({ where: { active: true, removedAt: null, categories: { some: { id: input.categoryId as string } } } }));
+    if (!cat || !fund) return { r: refuse("categoryMissing", ["categoryId"]) };
     if (responsibleId) {
       const [p] = await tx.$queryRaw<{ id: string }[]>`SELECT "id" FROM "people" WHERE "id" = ${responsibleId}::uuid AND "active" FOR SHARE`;
       if (!p) return { r: refuse("tripChoiceGone", ["responsibleId"]) };
@@ -260,20 +262,41 @@ export interface StagePlanInput {
   amount: unknown;
   /** Given only by the sheet that shows the officers. */
   officers?: OfficerPicks;
+  /** A stage typed here for the first time, in place of `stageId`. */
+  fresh?: NewStage;
+}
+
+export interface NewStage {
+  name: string;
+  days: number;
+  /** The stage it stands before; "" = at the end. */
+  before: string;
+  /** For every work, else for this one alone. */
+  all: boolean;
 }
 
 /** One work's own word on a stage: add or skip it, an expected date, an amount (an instalment). */
 export async function saveStagePlan(by: CurrentUser, input: StagePlanInput): Promise<ActionResult> {
   if (input.use !== "1" && input.use !== "0") return refuse("invalid");
   const use = input.use === "1";
+  if (input.fresh && !use) return refuse("invalid");
   const expectedOn = input.expectedOn ? dayOf(input.expectedOn) : null;
   if (input.expectedOn && !expectedOn) return refuse("invalid", ["expectedOn"]);
   const amount = amountOf(input.amount);
   if (amount === "bad") return refuse("badAmount", ["amount"]);
-  return prisma.$transaction(async (tx) => {
+  const fresh = input.fresh;
+  const run = async (tx: Tx): Promise<ActionResult> => {
+    // A new stage for all works also goes into the categories' own lists: they are held before the work, as in saveWork.
+    if (fresh) await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('work-stages'))`;
+    const lists = fresh?.all ? await tx.$queryRaw<{ id: string }[]>`SELECT "id" FROM "fund_categories" c WHERE EXISTS (SELECT 1 FROM "fund_category_stages" x WHERE x."categoryId" = c."id") ORDER BY "id" FOR UPDATE` : [];
     const [w] = await tx.$queryRaw<{ name: string; categoryId: string; version: number; removedAt: Date | null }[]>`SELECT "name", "categoryId", "version", "removedAt" FROM "works" WHERE "id" = ${input.workId}::uuid FOR UPDATE`;
     if (!w || w.removedAt) return refuse("gone");
     if (String(w.version) !== String(input.version)) return refuse("stale");
+    if (fresh) {
+      const made = await newStage(tx, by, w.categoryId, input.workId, fresh, lists.map((c) => c.id));
+      if (typeof made !== "string") return made;
+      input = { ...input, stageId: made };
+    }
     const [s] = await tx.$queryRaw<{ name: string; mark: string | null }[]>`SELECT "name", "mark" FROM "work_stages" WHERE "id" = ${input.stageId}::uuid AND "active" FOR SHARE`;
     if (!s) return refuse("tripChoiceGone", ["stageId"]);
     if (!use && s.mark) return refuse("stageMarked");
@@ -307,8 +330,50 @@ export async function saveStagePlan(by: CurrentUser, input: StagePlanInput): Pro
       before: cur || wasOfficers.length ? { ...say(cur?.mode ?? null, cur?.expectedOn ? dayKey(cur.expectedOn) : null, cur?.amount == null ? null : Number(cur.amount)), officer: wasOfficers.map((o) => o.officer.name).join(", ") || null } : undefined,
       after: { stage: s.name, ...say(mode, day, sum), ...(input.officers || !use ? { officer: picked.list.map((o) => o.name).join(", ") || null } : {}) },
     });
-    return done("saved");
-  });
+    return done(fresh ? "stageAdded" : "saved");
+  };
+  try {
+    return await prisma.$transaction(async (tx) => {
+      const r = await run(tx);
+      // A refusal after the new stage was written takes it back too.
+      if (fresh && !r.ok) throw new Refusal(r);
+      return r;
+    });
+  } catch (err) {
+    if (err instanceof Refusal) return err.answer;
+    if (fresh && isUnique(err)) return refuse("stageNameTaken", ["newStage"]);
+    throw err;
+  }
+}
+
+class Refusal extends Error {
+  constructor(readonly answer: ActionResult) {
+    super("refused");
+  }
+}
+
+/** Makes the stage typed on a work's page, in its place. Its id, or the refusal. */
+async function newStage(tx: Tx, by: CurrentUser, categoryId: string, workId: string, f: NewStage, ownLists: string[]): Promise<string | ActionResult> {
+  const d = await stageData(tx, categoryId, workId);
+  const before = f.before || null;
+  // The stage it was to stand before is not in the list any more, or in another order.
+  if (before && !slotsBefore(d.list, d.list.filter((s) => s.id === before)).length) return refuse("stale", ["before"]);
+  const { at, moved } = makeRoom(await tx.workStage.findMany({ select: STAGE }), before);
+  for (const m of moved) await tx.workStage.update({ where: { id: m.id }, data: { position: m.position } });
+  const s = await tx.workStage.create({ data: { name: f.name, alertDays: f.days, usual: f.all, position: at, createdById: by.id, updatedById: by.id }, select: STAGE });
+  for (const id of ownLists) {
+    const own = await tx.fundCategoryStage.findMany({ where: { categoryId: id }, orderBy: { position: "asc" }, select: { stageId: true, stage: { select: { position: true } } } });
+    // One that is not in this list: by the order of all stages.
+    const there = own.findIndex((x) => x.stageId === before);
+    const i = there >= 0 || !before ? there : own.findIndex((x) => x.stage.position > at);
+    const ids = own.map((x) => x.stageId);
+    ids.splice(i < 0 ? ids.length : i, 0, s.id);
+    await tx.fundCategoryStage.deleteMany({ where: { categoryId: id } });
+    await tx.fundCategoryStage.createMany({ data: ids.map((stageId, position) => ({ categoryId: id, stageId, position })) });
+    await tx.fundCategory.update({ where: { id }, data: { version: { increment: 1 }, updatedById: by.id } });
+  }
+  await audit(tx, actorOf(by), "app", { action: "stage.create", entityType: "work_stage", entityId: s.id, summary: `Stage added${f.all ? " for all works" : " for one work"}: ${f.name}`, after: { name: f.name, alertDays: f.days, usual: f.all } });
+  return s.id;
 }
 
 /** Adds days to the hold the page showed. `shown` is the number of added days the page showed. */

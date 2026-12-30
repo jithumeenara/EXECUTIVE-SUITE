@@ -9,8 +9,9 @@ import { tripTroubles, type TripTrouble } from "@/lib/trip-troubles";
 import { legJourneys, markFrom, MARK_UNTIL_HOURS, nextStep, overlaps, type PersonRole, type TripStep } from "@/lib/trip-rules";
 import { breakOf, breakShort, leaveWithBreak, type Break } from "@/lib/trip-break";
 import { CAR, carView, type TripCarView } from "@/lib/car-words";
+import { openTo, type Eyes } from "@/lib/private";
 import { dueAt, fromAt } from "@/lib/programme-rules";
-import type { BaseKind, StayKind } from "@/lib/stay-rules";
+import type { BaseKind, StartKind } from "@/lib/stay-rules";
 import { visitOf } from "@/server/journeys";
 import { membersAmong, notTheMember } from "@/server/member-people";
 import { getBases, startOf } from "@/server/stays";
@@ -52,7 +53,7 @@ export interface TripView {
   fromPrivate: boolean;
   fromPlace: string | null;
   /** Where the night before was spent (the first of its day), when that place is known. */
-  start: { kind: StayKind; name: string | null; baseId: string | null } | null;
+  start: { kind: StartKind; name: string | null; baseId: string | null } | null;
   /** The answer to "where does the day start": the night's place ("stay"), the id of a home or office, or another place ("other"). */
   startChoice: string;
   /** The homes and offices that can be chosen; `label` "" = just that word. */
@@ -68,6 +69,8 @@ export interface TripView {
   ownKm: number | null;
   ownMinutes: number | null;
   leaveBy: Date | null;
+  /** The same also after a private one, where it is not said: only for the time a question is sent. */
+  askLeave: Date | null;
   /** Too far by car and no flight or train yet: no time to leave is said. */
   far: boolean;
   /** From the programme before it: "tight" or "conflict" are said quietly under the travel. */
@@ -93,8 +96,8 @@ export interface TripView {
   step: TripStep | null;
   /** Left / Arrived may be marked now (from 12 h before the start to 12 h after the end). */
   markable: boolean;
-  /** The chosen driver is on another trip at the same time (null: of a private programme). */
-  driverBusy: (string | null)[];
+  /** The other trips the chosen driver is on at the same time. One of a private programme is told only to those who see it. */
+  driverBusy: { id: string; kind: string; title: string }[];
   /** Somebody switched off, a licence or a vehicle's paper that is over by that day; none once it is over. */
   troubles: TripTrouble[];
   /** Flight / train / car legs, in time order (no ticket or phone here). */
@@ -181,7 +184,7 @@ export async function tripView(programmeId: string, now: Date): Promise<TripView
   const pause = breakOf(t, legTimes.legsReach !== null || !!gap?.journeyId);
   const ended = gap ? (day.programmes.find((x) => x.id === gap.fromId)?.officialEnd ?? null) : null;
   // Is the driver on another trip at the same time (from leaving until that programme ends)?
-  const driverBusy: (string | null)[] = [];
+  const driverBusy: TripView["driverBusy"] = [];
   if (t?.driverId) {
     const { start, end } = istDayRange(dateKey);
     const others = await prisma.trip.findMany({
@@ -192,7 +195,7 @@ export async function tripView(programmeId: string, now: Date): Promise<TripView
     const mine = span(p.id, due, p.endsAt, leaveBy);
     for (const o of others) {
       const g = day.gaps.find((x) => x.toId === o.programme.id);
-      if (overlaps(mine, span(o.programme.id, dueAt(o.programme), o.programme.endsAt, g?.leaveBy ?? null))) driverBusy.push(o.programme.kind === "private" ? null : o.programme.title);
+      if (overlaps(mine, span(o.programme.id, dueAt(o.programme), o.programme.endsAt, g?.leaveBy ?? null))) driverBusy.push({ id: o.programme.id, kind: o.programme.kind, title: o.programme.title });
     }
   }
 
@@ -213,13 +216,15 @@ export async function tripView(programmeId: string, now: Date): Promise<TripView
     own,
     ownKm: typed?.ownKm ?? null,
     ownMinutes: typed?.ownMinutes ?? null,
-    leaveBy: leaveWithBreak(leaveBy, pause, ended),
+    leaveBy: fromPrivate && !own ? null : leaveWithBreak(leaveBy, pause, ended),
+    askLeave: leaveWithBreak(leaveBy, pause, ended),
     pause,
     short: gap && !fromPrivate ? breakShort(pause, gap.availableMinutes, gap.travelMinutes) : 0,
     car: carView(t, p.id),
     far: far && !(t?.legs ?? []).some((l) => l.departsAt < due),
     gap: gap?.status ?? null,
-    lateMinutes: day.forecast[p.id]?.lateMinutes ?? 0,
+    // Late because of a private one, or through one: how late is not said.
+    lateMinutes: day.programmes.some((x) => x.kind === "private" && x.id !== p.id && x.start <= p.startsAt) ? 0 : (day.forecast[p.id]?.lateMinutes ?? 0),
     driver: t?.driver ? { id: t.driver.id, name: t.driver.name, role: t.driver.role as PersonRole } : null,
     vehicle: t?.vehicle ? { id: t.vehicle.id, name: t.vehicle.name, number: t.vehicle.number } : null,
     people: (t?.people ?? []).filter((x) => !self.has(x.personId)).map((x) => ({ id: x.person.id, name: x.person.name, role: x.person.role as PersonRole })),
@@ -283,24 +288,24 @@ async function legsThere(legs: TimedLeg[], from: { programmeId: string } | { pla
 
 /** The page of a programme's flights and trains: the programme, and for a day in Parliament the whole stay. */
 export async function tripPage(programmeId: string) {
-  const [p, visit] = await Promise.all([prisma.programme.findUnique({ where: { id: programmeId }, select: { id: true, title: true, startsAt: true, endsAt: true, status: true, invitation: true } }), visitOf(programmeId)]);
+  const [p, visit] = await Promise.all([prisma.programme.findUnique({ where: { id: programmeId }, select: { id: true, kind: true, title: true, startsAt: true, endsAt: true, status: true, invitation: true } }), visitOf(programmeId)]);
   if (!p) return null;
   const { status, invitation, ...rest } = p;
   return { ...rest, live: (invitation === null || invitation === "accepted") && status !== "cancelled" && status !== "postponed", visit };
 }
 
-/** The next trips somebody is on: drives, goes along or picks up. The title of a private one is not said. */
-export async function comingTrips(personId: string, now: Date, take = 20) {
+/** The next trips somebody is on: drives, goes along or picks up. A private one is left out for whoever does not see it. */
+export async function comingTrips(personId: string, now: Date, eyes: Eyes, take = 20) {
   const mine = { OR: [{ driverId: personId }, { people: { some: { personId } } }, { legs: { some: { pickupPersonId: personId } } }] };
   const rows = await prisma.trip.findMany({
-    where: { ...mine, arrivedAt: null, programme: { endsAt: { gt: now }, status: LIVE, OR: SCHEDULED } },
+    where: { ...mine, arrivedAt: null, programme: { AND: [openTo(eyes)], endsAt: { gt: now }, status: LIVE, OR: SCHEDULED } },
     select: { driverId: true, people: { where: { personId }, select: { personId: true } }, legs: { where: { pickupPersonId: personId }, select: { id: true } }, programme: { select: { id: true, title: true, kind: true, startsAt: true } } },
     orderBy: { programme: { startsAt: "asc" } },
     take,
   });
   return rows.map((r) => ({
     id: r.programme.id,
-    title: r.programme.kind === "private" ? null : r.programme.title,
+    title: r.programme.title,
     date: istDateKey(r.programme.startsAt),
     as: [...(r.driverId === personId ? ["driver" as const] : []), ...(r.people.length ? ["along" as const] : []), ...(r.legs.length ? ["pickup" as const] : [])],
   }));

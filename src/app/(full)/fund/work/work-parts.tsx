@@ -7,6 +7,7 @@ import { OfficersField } from "@/components/officers-field";
 import { Sheet } from "@/components/ui/sheet";
 import { useT } from "@/i18n/client";
 import { fmt } from "@/i18n/format";
+import { NEW_STAGE } from "@/lib/stage-list";
 import { deleteWork, submitDays, submitMove, submitStagePlan } from "./actions";
 
 type Option = { id: string; name: string };
@@ -192,6 +193,7 @@ export function StagePlanner({
   ahead,
   done,
   addable,
+  slots,
   skipped,
   officers,
   plannedText,
@@ -204,24 +206,29 @@ export function StagePlanner({
   /** Stages the file has been at that have a date or an amount. */
   done: PlanStage[];
   addable: Option[];
+  /** The coming stages a new one can be put before. */
+  slots: Option[];
   skipped: Option[];
   officers: Option[];
   plannedText: string;
   overText: string;
 }) {
-  const w = useT().work;
+  const t = useT();
+  const w = t.work;
   const [pick, setPick] = useState<{ kind: "plan"; id: string } | { kind: "add" } | null>(null);
   // A new form each time the sheet opens, so an old answer is not shown again.
   const [round, setRound] = useState(0);
   const [addId, setAddId] = useState("");
   const open = (p: NonNullable<typeof pick>) => {
     setRound((n) => n + 1);
-    if (p.kind === "add") setAddId(addable[0]?.id ?? "");
+    if (p.kind === "add") setAddId(addable[0]?.id ?? NEW_STAGE);
     setPick(p);
   };
   const planned = pick?.kind === "plan" ? ([...ahead, ...done].find((s) => s.id === pick.id) ?? null) : null;
   // The sheet closes by itself when its stage is gone (skipped, or added to the list).
-  const shown = pick?.kind === "add" ? addable.length > 0 : !!planned;
+  const shown = pick?.kind === "add" || !!planned;
+  // The one that was chosen may have been added meanwhile.
+  const adding = addId === NEW_STAGE || addable.some((s) => s.id === addId) ? addId : (addable[0]?.id ?? NEW_STAGE);
   const close = () => setPick(null);
   const title = pick?.kind === "add" ? w.addStage : (planned?.name ?? w.planStage);
   return (
@@ -242,11 +249,9 @@ export function StagePlanner({
           </div>
         ))}
       </div>
-      {addable.length ? (
-        <button type="button" className="work-quiet press" onClick={() => open({ kind: "add" })}>
-          {w.addStage}
-        </button>
-      ) : null}
+      <button type="button" className="work-quiet press" onClick={() => open({ kind: "add" })}>
+        {w.addStage}
+      </button>
       {skipped.length ? (
         <div className="work-skipped">
           <small>{w.skipped}</small>
@@ -288,15 +293,47 @@ export function StagePlanner({
               <input type="hidden" name="use" value="1" />
               {pick?.kind === "add" ? (
                 <>
-                  <Field label={w.stage} htmlFor="plan-stage" hint={w.addStageHint}>
-                    <select id="plan-stage" name="stageId" value={addable.some((s) => s.id === addId) ? addId : (addable[0]?.id ?? "")} onChange={(e) => setAddId(e.target.value)} required>
+                  <Field label={w.stage} htmlFor="plan-stage" hint={adding === NEW_STAGE ? undefined : w.addStageHint}>
+                    <select id="plan-stage" name="stageId" value={adding} onChange={(e) => setAddId(e.target.value)} required>
                       {addable.map((s) => (
                         <option key={s.id} value={s.id}>
                           {s.name}
                         </option>
                       ))}
+                      <option value={NEW_STAGE}>{w.newStage}</option>
                     </select>
                   </Field>
+                  {adding === NEW_STAGE ? (
+                    <>
+                      <Field label={w.newStageName} htmlFor="newStage">
+                        <TextInput name="newStage" maxLength={120} autoComplete="off" required />
+                      </Field>
+                      <Field label={w.goes} htmlFor="before">
+                        <select id="before" name="before" defaultValue={slots[0]?.id ?? ""}>
+                          {slots.map((s) => (
+                            <option key={s.id} value={s.id}>
+                              {fmt(w.goesBefore, { name: s.name })}
+                            </option>
+                          ))}
+                          <option value="">{w.goesLast}</option>
+                        </select>
+                      </Field>
+                      <fieldset className="kind-chips">
+                        <legend>{w.scope}</legend>
+                        <label className="kind-chip">
+                          <input type="radio" name="scope" value="one" defaultChecked />
+                          {w.scopeOne}
+                        </label>
+                        <label className="kind-chip">
+                          <input type="radio" name="scope" value="all" />
+                          {w.scopeAll}
+                        </label>
+                      </fieldset>
+                      <Field label={t.fundSet.alertDays} htmlFor="alertDays">
+                        <TextInput name="alertDays" inputMode="numeric" autoComplete="off" maxLength={3} defaultValue="6" required />
+                      </Field>
+                    </>
+                  ) : null}
                 </>
               ) : (
                 <input type="hidden" name="stageId" value={planned?.id ?? ""} />

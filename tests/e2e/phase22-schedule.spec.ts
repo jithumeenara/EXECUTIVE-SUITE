@@ -93,7 +93,7 @@ test("settings: the time and the people; then the whole day goes out once, and i
   work([{ do: "jobs", at: at("06:32") }]);
   const mine = texts(CHAT).filter((t) => t.includes("Today's schedule"));
   expect(mine).toHaveLength(1);
-  for (const x of ["10:00 AM", name("first"), "5:00 PM", name("last"), "8:30 PM · Not free"]) expect(mine[0]).toContain(x);
+  for (const x of ["10:00 AM", name("first"), "5:00 PM", name("last"), "8:30 PM · Private programme"]) expect(mine[0]).toContain(x);
   expect(mine[0]).not.toContain(name("secret"));
   const his = texts(DRIVER).filter((t) => t.includes("Today's schedule"));
   expect(his).toHaveLength(1);

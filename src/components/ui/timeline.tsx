@@ -26,7 +26,8 @@ export function TimelineItem({
   span,
   mark,
 }: {
-  href: string;
+  /** Without one (a private programme of somebody else) the row opens nothing. */
+  href?: string;
   status: Status;
   /** "6:00" (12-hour clock) */
   time: string;
@@ -43,9 +44,8 @@ export function TimelineItem({
   /** A moving picture over the end of the card (late, or a time that looks wrong). */
   mark?: ReactNode;
 }) {
-  return (
+  const inside = (
     <>
-    <Link href={href} data-span={span?.join("-")} className={`tl-item ${statusClass(status)}`} aria-label={`${part} ${time}, ${title}, ${place}, ${statusText}`}>
       <time>
         {time}
         <small>{part}</small>
@@ -68,9 +68,20 @@ export function TimelineItem({
             </span>
           </span>
         </span>
-        <Arrow />
+        {href ? <Arrow /> : null}
       </span>
-    </Link>
+    </>
+  );
+  const row = { "data-span": span?.join("-"), className: `tl-item ${statusClass(status)}` };
+  return (
+    <>
+    {href ? (
+      <Link href={href as "/"} {...row} aria-label={[`${part} ${time}`, title, place, statusText].filter(Boolean).join(", ")}>
+        {inside}
+      </Link>
+    ) : (
+      <div {...row}>{inside}</div>
+    )}
     {mark ? <div className="tl-marks">{mark}</div> : null}
     </>
   );

@@ -2,9 +2,12 @@
 // somewhere on the night of the 24th starts there on the 25th.
 import { addDaysKey, parseDateKey } from "@/lib/time";
 
-export const STAY_KINDS = ["home", "office", "away"] as const;
+export const STAY_KINDS = ["home", "office", "away", "private"] as const;
 export type StayKind = (typeof STAY_KINDS)[number];
-export type BaseKind = Exclude<StayKind, "away">;
+/** "private": nobody is told where, and no place is kept (DECISIONS 128). */
+export type BaseKind = Exclude<StayKind, "away" | "private">;
+/** Where a day can be said to start: never from a private night. */
+export type StartKind = Exclude<StayKind, "private">;
 export const isBaseKind = (v: unknown): v is BaseKind => v === "home" || v === "office";
 /** Homes and offices together, at most, and how long the name of one may be. */
 export const MAX_BASES = 12;

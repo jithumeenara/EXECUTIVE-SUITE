@@ -17,7 +17,8 @@ export interface ClashWords {
   todo: string;
   /** What it was worked out from. */
   why: string[];
-  href: string;
+  /** The page of the later one; none for a private programme the reader may not open. */
+  href?: string;
   /** Too far by car: the page where a flight or train is added. */
   ticket?: string;
   /** "40 minutes are enough": the question, its button, what it sends, and where the next one's time is changed. */
@@ -79,7 +80,7 @@ export function ClashMark({ words }: { words: ClashWords }) {
               <button type="button" className={`btn-big ${words.ticket || more ? "btn-sec" : "btn-pri"}`} data-first onClick={() => setOpen(false)}>
                 {t.common.ok}
               </button>
-              {more ? null : (
+              {more || !words.href ? null : (
                 <Link href={words.href as "/"} className="btn-big btn-sec">
                   {w.see}
                 </Link>

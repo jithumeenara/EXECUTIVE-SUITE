@@ -56,8 +56,12 @@ test("a promise: where it was made, asked before it is ticked, told on Telegram 
   await expect(link).toContainText(`E2E Meet ${tag} books`);
   await expect(link).toContainText(dmy(ist(-3)));
   await expect(link).toHaveAttribute("href", `/programmes/${a.p}`);
-  // Private: the name stays hidden here, as everywhere in the lists.
-  await expect(page.locator(".todo-list li").filter({ hasText: say("secret") })).not.toContainText("E2E Meet");
+  // Private: not there at all for whoever does not see the programme (DECISIONS 127).
+  await expect(page.locator(".todo-list li").filter({ hasText: say("secret") })).toHaveCount(0);
+  // Chosen for it, they see it.
+  await row(`INSERT INTO "programme_viewers" ("id","programmeId","userId") SELECT gen_random_uuid(), $1::uuid, "id" FROM "user" WHERE "username" = ANY($2)`, [b.p, [login("one").username, login("two").username]]);
+  await page.reload();
+  await expect(page.locator(".todo-list li").filter({ hasText: say("secret") })).toBeVisible();
 
   // It asks what was done; Cancel, Escape and OK without words change nothing.
   const ask = page.getByRole("alertdialog", { name: "What was done?" });
@@ -302,7 +306,9 @@ test("a work made from a promise: chosen once, linked both ways, its stage on To
     await p.getByRole("button", { name: "Take from To do" }).click();
     const sheet = p.locator("dialog[open]");
     await sheet.getByRole("searchbox").fill(tag);
-    await expect(sheet.locator(".list-row").filter({ hasText: say("hush") })).not.toContainText("E2E Meet");
+    await expect(sheet.locator(".list-row").filter({ hasText: say(x) })).toBeVisible();
+    // That of a private programme is not offered to whoever does not see it.
+    await expect(sheet.locator(".list-row").filter({ hasText: say("hush") })).toHaveCount(0);
     await sheet.locator(".list-row").filter({ hasText: say(x) }).click();
     await expect(p.getByLabel("Name of the work")).toHaveValue(say(x));
     await p.getByLabel("Amount (₹)").fill("1,00,000");

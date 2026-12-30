@@ -634,3 +634,25 @@ These add to `REBUILD.md`. Where they differ, this file wins.
     "no" and 30 days after the journey.
 126. **A link from "Add programme" (owner, 30 Dec 2026).** An icon at the top opens the organiser link in a popup; what was
     typed stays.
+127. **Private programmes (owner, 30 Dec 2026; UPDATE13).** Everybody else sees "Private programme" and the time, nothing
+    more, and cannot open it: pages, search, history, alerts, Telegram, day sheet, files, tickets, reports and the
+    personal-data search alike. The MP or MLA always sees it whole and chooses who else does; while they have no login,
+    whoever sees it chooses. Whoever makes a programme private sees it until taken off. A driver who was not chosen is told
+    the time only, and the page says so. This is the exception to "every login sees everything".
+128. **A private night (owner, 30 Dec 2026).** No place, home, office or note is asked for or kept, and a place typed for that
+    night before is deleted when nothing else uses it. The next day says that its start is not known and shows no way from
+    there.
+129. **Deleting funds, officers and places (owner, 30 Dec 2026).** Never used: gone. Used: off every list for good, the old
+    record keeps the name. A used fund's money no longer counts on the fund page, the dashboard and the profile, and the
+    question says so; its name can be used again. An officer's phone number is deleted with them. A place taken off the
+    map stays with its programmes; typed again, it is a new place. Every office login may, as for adding.
+130. **A new stage from a work's page (owner, 30 Dec 2026).** Name, where it goes among the stages still to come, the days
+    before the alert, and whether it is for this work only or for all. For all works it also goes into the categories'
+    own lists. It carries no mark; marks are given in Settings.
+131. **What must not give a private programme away (security review, 30 Dec 2026).** After a private programme no time to
+    leave, no lateness and no arrival time is said, only that the time is little (the office's own typed figures may
+    stand). A clash with one says that there is too little time, without figures. Its driver's page and "also driving
+    then" leave it out for whoever does not see it. A private programme never takes over the place of one its maker does
+    not see. Only whoever chooses who sees it may make it open to everybody. No "running late" message is sent for a
+    private one, nor carried on through it. "Left yet?" still comes in good time; that its hour hints at the road is
+    accepted, for asked later it would be of no use.

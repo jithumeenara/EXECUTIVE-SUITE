@@ -17,7 +17,7 @@ export default signedIn(async function EarlierPage({ params }: PageProps<"/setti
   const { id } = await params;
   if (!z.string().uuid().safeParse(id).success) notFound();
   const fund = await prisma.fund.findUnique({
-    where: { id },
+    where: { id, removedAt: null },
     select: {
       name: true,
       span: true,

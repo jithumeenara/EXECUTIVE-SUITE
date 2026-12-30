@@ -2,6 +2,7 @@ import "server-only";
 import { prisma } from "@/lib/db";
 import { FIELD, openField } from "@/lib/field-crypto";
 import { lookFor, PHONE_MONTHS, phonesBefore, samePhone, type PersonalRow } from "@/lib/privacy";
+import { openTo, type Eyes } from "@/lib/private";
 import { parseRideAnswer } from "@/lib/ride-link";
 import { istDateKey } from "@/lib/time";
 import { appAudit } from "@/server/audit";
@@ -49,8 +50,11 @@ export async function forgetPhones(now: Date): Promise<number> {
 
 const MOST = 200;
 
+/** Journeys of private programmes only for those who see them. */
+const legFor = (eyes: Eyes) => ({ OR: [{ tripId: null, OR: [{ cancelledForId: null }, { cancelledFor: openTo(eyes) }] }, { trip: { programme: openTo(eyes) } }] });
+
 /** Everything kept under this name or phone number, with the page where it is put right. */
-export async function findPersonal(typed: string): Promise<{ rows: PersonalRow[]; more: boolean } | null> {
+export async function findPersonal(typed: string, eyes: Eyes): Promise<{ rows: PersonalRow[]; more: boolean } | null> {
   const look = lookFor(typed);
   if (!look) return null;
   const phone = "phone" in look ? look.phone : null;
@@ -58,16 +62,16 @@ export async function findPersonal(typed: string): Promise<{ rows: PersonalRow[]
   const has = (col: string, sealed: string) => (phone ? { [sealed]: { not: null } } : { [col]: { contains: (look as { name: string }).name, mode: "insensitive" as const } });
   const take = phone ? undefined : MOST + 1;
   const [programmes, invited, legs, people, officers, logins, promises, reasons, sentIn] = await Promise.all([
-    prisma.programme.findMany({ where: has("contactName", "contactPhoneSealed"), select: { id: true, title: true, startsAt: true, contactName: true, contactPhoneSealed: true }, orderBy: { startsAt: "desc" }, take }),
-    phone ? [] : prisma.programme.findMany({ where: has("invitedBy", ""), select: { id: true, title: true, startsAt: true, invitedBy: true }, orderBy: { startsAt: "desc" }, take }),
-    prisma.tripLeg.findMany({ where: { OR: [has("pickupName", "pickupPhoneSealed"), has("rideArranger", "rideArrangerPhoneSealed")] }, select: { id: true, mode: true, fromText: true, toText: true, departsAt: true, pickupName: true, pickupPhoneSealed: true, rideArranger: true, rideArrangerPhoneSealed: true, trip: { select: { programme: { select: { id: true, title: true, startsAt: true } } } } }, take }),
+    prisma.programme.findMany({ where: { AND: [has("contactName", "contactPhoneSealed"), openTo(eyes)] }, select: { id: true, title: true, startsAt: true, contactName: true, contactPhoneSealed: true }, orderBy: { startsAt: "desc" }, take }),
+    phone ? [] : prisma.programme.findMany({ where: { AND: [has("invitedBy", ""), openTo(eyes)] }, select: { id: true, title: true, startsAt: true, invitedBy: true }, orderBy: { startsAt: "desc" }, take }),
+    prisma.tripLeg.findMany({ where: { AND: [{ OR: [has("pickupName", "pickupPhoneSealed"), has("rideArranger", "rideArrangerPhoneSealed")] }, legFor(eyes)] }, select: { id: true, mode: true, fromText: true, toText: true, departsAt: true, pickupName: true, pickupPhoneSealed: true, rideArranger: true, rideArrangerPhoneSealed: true, trip: { select: { programme: { select: { id: true, title: true, startsAt: true } } } } }, take }),
     prisma.person.findMany({ where: { deletedAt: null, ...has("name", "phoneSealed") }, select: { id: true, name: true, phoneSealed: true, designation: true }, take }),
     prisma.officer.findMany({ where: has("name", "phoneSealed"), select: { id: true, name: true, phoneSealed: true, designation: true, office: true }, take }),
     phone ? [] : prisma.user.findMany({ where: { OR: [{ name: { contains: (look as { name: string }).name, mode: "insensitive" } }, { username: { contains: (look as { name: string }).name, mode: "insensitive" } }] }, select: { id: true, name: true, username: true, person: { select: { id: true } } }, take }),
-    phone ? [] : prisma.todo.findMany({ where: { OR: [has("text", ""), has("outcomeNote", "")] }, select: { id: true, text: true, programme: { select: { id: true, title: true, startsAt: true } } }, orderBy: { createdAt: "desc" }, take }),
-    phone ? [] : prisma.trip.findMany({ where: has("timesReason", ""), select: { timesReason: true, programme: { select: { id: true, title: true, startsAt: true } } }, orderBy: { updatedAt: "desc" }, take }),
+    phone ? [] : prisma.todo.findMany({ where: { AND: [{ OR: [has("text", ""), has("outcomeNote", "")] }, { OR: [{ programmeId: null }, { programme: openTo(eyes) }] }] }, select: { id: true, text: true, programme: { select: { id: true, title: true, startsAt: true } } }, orderBy: { createdAt: "desc" }, take }),
+    phone ? [] : prisma.trip.findMany({ where: { AND: [has("timesReason", ""), { programme: openTo(eyes) }] }, select: { timesReason: true, programme: { select: { id: true, title: true, startsAt: true } } }, orderBy: { updatedAt: "desc" }, take }),
     // Sent in through a link and not answered yet: name and phone are both locked, so all are opened.
-    prisma.rideLink.findMany({ where: { answerSealed: { not: null } }, select: { answerSealed: true, leg: { select: { id: true, fromText: true, toText: true, departsAt: true } } }, orderBy: { usedAt: "desc" }, take: 500 }),
+    prisma.rideLink.findMany({ where: { answerSealed: { not: null }, leg: legFor(eyes) }, select: { answerSealed: true, leg: { select: { id: true, fromText: true, toText: true, departsAt: true } } }, orderBy: { usedAt: "desc" }, take: 500 }),
   ]);
   const all: PersonalRow[] = [
     ...people.map((p) => ({ where: "person" as const, name: p.name, phone: openField(p.phoneSealed, FIELD.personPhone), about: p.designation, day: null, href: `/settings/people/${p.id}` })),

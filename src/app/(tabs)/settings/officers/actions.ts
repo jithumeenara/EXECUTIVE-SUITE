@@ -6,7 +6,7 @@ import { z } from "zod";
 import { refuse, type ActionResult, type ActionState } from "@/lib/action-result";
 import { authorize } from "@/lib/authz";
 import { guarded } from "@/server/guarded";
-import { saveOfficer, switchOfficer } from "@/server/work-setup";
+import { removeOfficer, saveOfficer, switchOfficer } from "@/server/work-setup";
 
 // Settings → Officers: every office login. The phone is sealed on the server.
 
@@ -39,4 +39,17 @@ export async function toggleOfficer(_: ActionState, form: FormData): Promise<Act
     revalidatePath("/", "layout");
     return r;
   });
+}
+
+export async function deleteOfficer(_: ActionState, form: FormData): Promise<ActionResult> {
+  const r = await guarded(async () => {
+    const user = await authorize();
+    const id = Uuid.safeParse(form.get("id"));
+    if (!id.success) return refuse("invalid");
+    const out = await removeOfficer(user, id.data, str(form, "version"));
+    if (out.ok) revalidatePath("/", "layout");
+    return out;
+  });
+  if (r.ok) redirect("/settings/officers");
+  return r;
 }

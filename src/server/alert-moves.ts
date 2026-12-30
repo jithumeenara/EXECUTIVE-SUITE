@@ -49,7 +49,8 @@ export async function dueMoves(now: Date, lead: number): Promise<Due[]> {
         startsAt: p.startsAt,
         reachAt: p.reachAt,
         endsAt: p.endsAt,
-        leaveBy: t.leaveBy,
+        leaveBy: t.askLeave,
+        leaveHidden: !t.leaveBy,
         noTravel: t.minutes === 0,
         // Who got on the flight or train there has left.
         departed: !!t.departedAt || !!p.trip?.legs.some((l) => l.departsAt < due),

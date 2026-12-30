@@ -7,7 +7,7 @@ import { sittingDays } from "@/server/parliament";
 import { nightFrom } from "@/lib/journey-rules";
 import { stationOf } from "@/lib/stations";
 import { baseRegion, LEG_ON, legState, programmeRegion } from "@/server/where";
-import { isBaseKind, isStayKind, nightBefore, type BaseKind, type StayKind } from "@/lib/stay-rules";
+import { isBaseKind, isStayKind, nightBefore, type BaseKind, type StartKind, type StayKind } from "@/lib/stay-rules";
 
 // The member's homes and offices (one or more of each, DECISIONS 47), and where they sleep a night
 // (DECISIONS 28). The first trip of a day starts where the night before was spent, unless the trip
@@ -125,15 +125,16 @@ export async function stayOf(night: string): Promise<StayView | null> {
   }
   if (said?.on === "way") return { night, kind: "away", name: null, base: null, place: ticket!.arrival, note: null, usual: true, onTheWay: true, noPosition: ticket!.arrival?.latitude == null, version: "", bases };
   const kind: StayKind = row && isStayKind(row.kind) ? row.kind : usual.kind;
+  if (kind === "private") return { night, kind, name: null, base: null, place: null, note: null, usual: false, onTheWay: false, noPosition: false, version: row?.updatedAt.toISOString() ?? "", bases };
   const base = kind === "away" ? null : row ? baseOf(bases, kind, row.baseId) : usual.base;
   const at = kind === "away" ? (row?.place ?? null) : (base?.place ?? null);
   return { night, kind, name: kind === "away" ? (at?.name ?? null) : base?.label || null, base, place: at, note: row?.note ?? null, usual: !row, onTheWay: false, noPosition: at === null || at.latitude === null || at.longitude === null, version: row?.updatedAt.toISOString() ?? "", bases };
 }
 
-/** Where the day `day` starts, or null when that place is not known. */
-export async function startOf(day: string): Promise<{ kind: StayKind; name: string | null; base: Base | null; place: PlaceRow } | null> {
+/** Where the day `day` starts, or null when that place is not known or private. */
+export async function startOf(day: string): Promise<{ kind: StartKind; name: string | null; base: Base | null; place: PlaceRow } | null> {
   const s = await stayOf(nightBefore(day));
-  return s?.place ? { kind: s.kind, name: s.name, base: s.base, place: s.place } : null;
+  return s?.place && s.kind !== "private" ? { kind: s.kind, name: s.name, base: s.base, place: s.place } : null;
 }
 
 /** What the browser needs of a stay: never the position, and of a home or office only the name the office gave it, not the address. */

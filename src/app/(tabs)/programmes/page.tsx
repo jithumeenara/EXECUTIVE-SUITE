@@ -9,7 +9,9 @@ import { DateHead, Timeline, TimelineItem } from "@/components/ui/timeline";
 import { getDictionary } from "@/i18n/server";
 import { clock12, clockWords, halfDay, dmy, fmt } from "@/i18n/format";
 import { weekday } from "@/lib/calendar";
-import { cardStatusText, placeLine } from "@/lib/card-words";
+import { cardHref, cardStatusText, cardTitle, placeLine } from "@/lib/card-words";
+import type { CurrentUser } from "@/lib/authz";
+import { eyesOf } from "@/server/private";
 import { todayKey } from "@/lib/time";
 import { getMember } from "@/server/member";
 import { countOpenInvitations, countToMark, LIST_FILTERS, listCards, openInvitations, type ListFilter } from "@/server/programmes";
@@ -17,7 +19,7 @@ import { DeclineSheet, InviteAccept } from "@/app/(full)/programmes/programme-pa
 
 // പരിപാടികൾ (app-03, app-04, app-11): search, status chips, cards grouped by date. Invitations
 // come as cards to accept or decline.
-export default signedIn(async function ProgrammesPage({ searchParams }: PageProps<"/programmes">) {
+export default signedIn(async function ProgrammesPage({ searchParams, user }: PageProps<"/programmes"> & { user: CurrentUser }) {
   await io();
   const sp = await searchParams;
   const t = await getDictionary();
@@ -26,7 +28,8 @@ export default signedIn(async function ProgrammesPage({ searchParams }: PageProp
   const today = todayKey();
   const f: ListFilter = LIST_FILTERS.includes(sp.f as ListFilter) ? (sp.f as ListFilter) : "upcoming";
   const q = typeof sp.q === "string" ? sp.q.trim().slice(0, 100) : "";
-  const [invCount, askCount] = await Promise.all([countOpenInvitations(), countToMark(now)]);
+  const eyes = await eyesOf(user.id);
+  const [invCount, askCount] = await Promise.all([countOpenInvitations(eyes), countToMark(now, eyes)]);
   const link = (k: string) => `/programmes?f=${k}${q ? `&q=${encodeURIComponent(q)}` : ""}`;
   const chips = [
     { key: "upcoming", label: w.upcoming, dot: "next" as const },
@@ -50,7 +53,7 @@ export default signedIn(async function ProgrammesPage({ searchParams }: PageProp
 
   const clock = (hhmm: string) => clockWords(hhmm);
   if (f === "invitations" && !q) {
-    const [list, member] = await Promise.all([openInvitations(now), getMember()]);
+    const [list, member] = await Promise.all([openInvitations(now, eyes), getMember()]);
     return (
       <>
         {header}
@@ -99,7 +102,7 @@ export default signedIn(async function ProgrammesPage({ searchParams }: PageProp
     );
   }
 
-  const rows = await listCards(f, q, now);
+  const rows = await listCards(f, q, now, eyes);
   const days = [...new Set(rows.map((r) => r.date))];
   return (
     <>
@@ -116,11 +119,11 @@ export default signedIn(async function ProgrammesPage({ searchParams }: PageProp
                   <TimelineItem
                     key={r.id}
                     flat
-                    href={`/programmes/${r.id}`}
+                    href={cardHref(r)}
                     status={r.invitation === "open" ? "next" : r.invitation === "declined" ? "no" : r.status}
                     time={clock12(r.start)}
                     part={halfDay(r.start)}
-                    title={r.kind === "private" ? t.prog.privateBusy : r.title}
+                    title={cardTitle(t, r)}
                     place={placeLine(t, r, clock)}
                     statusText={r.invitation === "open" ? t.prog.invitation : r.invitation === "declined" ? t.prog.declined : cardStatusText(t, r)}
                   />

@@ -14,20 +14,20 @@ export function enoughWords(t: Dictionary, locale: Locale, c: { leaveAt: Date; t
 }
 
 /** The words of the red "!" before a programme. With a private one on either side only that there is too little time: no hours, for they would tell when and how far off it is (DECISIONS 31). */
-export function clashWords(t: Dictionary, locale: Locale, c: DayClash | undefined, list: readonly { id: string; title: string; kind: string }[], now = new Date()): ClashWords | null {
+export function clashWords(t: Dictionary, locale: Locale, c: DayClash | undefined, list: readonly { id: string; title: string; kind: string; hidden: boolean }[], now = new Date()): ClashWords | null {
   if (!c) return null;
   const w = t.gapMark;
   // The one before may be on another day than the list.
-  const of = (id: string | null) => list.find((x) => x.id === id) ?? (id === c.fromId ? (c.from ?? undefined) : undefined);
+  const of = (id: string | null) => list.find((x) => x.id === id) ?? (id === c.fromId && c.from ? { ...c.from, hidden: c.from.kind === "private" } : undefined);
   const nameOf = (id: string | null) => {
     const p = of(id);
-    return !p ? w.other : p.kind === "private" ? t.prog.privateBusy : p.title;
+    return !p ? w.other : p.hidden ? t.prog.privateBusy : p.title;
   };
   const a = nameOf(c.fromId);
   const b = nameOf(c.toId);
   const secret = [c.fromId, c.toId].some((id) => id !== null && (of(id)?.kind ?? "private") === "private");
   const href = `/programmes/${c.toId}`;
-  if (secret) return { label: fmt(w.open, { b }), late: w.tight, todo: w.look, why: [], href };
+  if (secret) return { label: fmt(w.open, { b }), late: w.tight, todo: w.look, why: [], href: of(c.toId)?.hidden === false ? href : undefined };
   const at = (d: Date) => timeOn(d, istDateKey(c.due));
   const ask = c.ask && c.fromId && c.leaveAt && c.leaveAt > now ? { ...enoughWords(t, locale, { ...c, leaveAt: c.leaveAt }, a, b), change: `${href}/edit`, values: { from: c.fromId, to: c.toId, until: c.leaveAt.toISOString() } } : undefined;
   return {

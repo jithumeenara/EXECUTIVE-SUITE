@@ -19,15 +19,19 @@ import { byRailOrAir } from "@/lib/journey-rules";
 import { whatsappDigits } from "@/lib/tel";
 import { formatTime, istDateKey, istDayRange, toInputDateTime } from "@/lib/time";
 import type { PersonRole } from "@/lib/trip-rules";
+import type { CurrentUser } from "@/lib/authz";
 import { carToStation, legPage } from "@/server/journeys";
+import { maySee, programmeOfLeg } from "@/server/private";
 import { notTheMember } from "@/server/member-people";
 import { callablePeople, rideLinksOf } from "@/server/ride-links";
 
 // One flight or train (update 7): its times, what happened, the ticket, and the vehicle at the other end.
-export default signedIn(async function TicketPage({ params }: PageProps<"/tickets/[id]">) {
+export default signedIn(async function TicketPage({ params, user }: PageProps<"/tickets/[id]"> & { user: CurrentUser }) {
   await io();
   const { id } = await params;
   if (!isUuid(id)) notFound();
+  const its = await programmeOfLeg(id);
+  if (!(await maySee(user, its))) notFound();
   const now = new Date();
   const [t, l, people] = await Promise.all([getDictionary(), legPage(id, now), prisma.person.findMany({ where: { ...(await notTheMember(prisma)), active: true, deletedAt: null }, select: { id: true, name: true, role: true }, orderBy: [{ role: "asc" }, { name: "asc" }] })]);
   if (!l) notFound();
@@ -207,7 +211,7 @@ export default signedIn(async function TicketPage({ params }: PageProps<"/ticket
           <div className="tk-links">
             {l.programme ? (
               <Link href={`/programmes/${l.programme.id}`} className="tk-link press">
-                {fmt(w.toProgramme, { title: l.programme.title ?? t.prog.privateBusy })}
+                {fmt(w.toProgramme, { title: its!.title })}
               </Link>
             ) : (
               <p className="note">{w.alone}</p>

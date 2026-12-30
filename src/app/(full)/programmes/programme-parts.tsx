@@ -216,7 +216,7 @@ export function TodoAdd({ programmeId }: { programmeId: string }) {
 }
 
 /** "Delete this programme": the bin in the header opens a sheet asking once more. */
-export function DeleteSheet({ id, version, title, promises, tickets }: { id: string; version: number; title: string; promises: boolean; tickets: string[] }) {
+export function DeleteSheet({ id, version, title, promises, secret, tickets }: { id: string; version: number; title: string; promises: boolean; /** A private one takes its promises with it. */ secret: boolean; tickets: string[] }) {
   const w = useT().prog;
   const [open, setOpen] = useState(false);
   return (
@@ -227,7 +227,7 @@ export function DeleteSheet({ id, version, title, promises, tickets }: { id: str
       <Sheet open={open} onClose={() => setOpen(false)} label={w.delete}>
         <h2 className="sheet-title">{fmt(w.deleteTitle, { title })}</h2>
         <p className="note">{w.deleteHint}</p>
-        {promises ? <p className="note">{w.deletePromises}</p> : null}
+        {promises ? <p className="note">{secret ? w.deletePromisesToo : w.deletePromises}</p> : null}
         {tickets.length ? (
           <p className="trip-warn is-red">
             {w.deleteTickets} {tickets.join(" · ")}

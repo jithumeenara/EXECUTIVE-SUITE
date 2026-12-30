@@ -102,6 +102,7 @@ model User {
   telegramCode      TelegramCode?
   pushBrowsers      PushSubscription[]
   alertDeliveries   AlertDelivery[]
+  seesPrivate       ProgrammeViewer[]
 
   @@map("user")
 }
@@ -273,7 +274,7 @@ model MemberBase {
 }
 
 /// Where the member sleeps a night when it is not as usual: the next day starts there. "home",
-/// "office" or "away" (then the place). src/lib/stay-rules.ts.
+/// "office", "away" (then the place) or "private" (nothing else is kept). src/lib/stay-rules.ts.
 model NightStay {
   night     DateTime    @id @db.Date
   kind      String
@@ -347,6 +348,8 @@ model Place {
   createdAt     DateTime    @default(now())
   updatedAt     DateTime    @updatedAt
   updatedById   String?
+  /// Taken off the list: not offered any more, old programmes keep it.
+  removedAt     DateTime?
   programmes    Programme[]
   tripsFrom     Trip[]
   legsFrom      TripLeg[]   @relation("LegFrom")
@@ -430,12 +433,34 @@ model Programme {
   carChoices         CarChoice[]
   cancelledLegs      TripLeg[]
   organiserLink      OrganiserLink?
+  /// Who sees a private one besides the MP or MLA.
+  viewers            ProgrammeViewer[]
 
   @@index([startsAt])
   @@index([status])
   @@index([invitation])
   @@index([workId])
   @@map("programmes")
+}
+
+/// Somebody who sees one private programme whole (src/server/private.ts): a login or a person of the
+/// list, never both (programme_viewers_who_check). The MP or MLA always does, without a row.
+model ProgrammeViewer {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  programmeId String    @db.Uuid
+  programme   Programme @relation(fields: [programmeId], references: [id], onDelete: Cascade)
+  userId      String?
+  user        User?     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  personId    String?   @db.Uuid
+  person      Person?   @relation(fields: [personId], references: [id], onDelete: Cascade)
+  addedById   String?
+  addedAt     DateTime  @default(now())
+
+  @@unique([programmeId, userId])
+  @@unique([programmeId, personId])
+  @@index([userId])
+  @@index([personId])
+  @@map("programme_viewers")
 }
 
 /// A one-time link an organiser fills a programme in with, without a login (src/server/organiser-links.ts).
@@ -566,6 +591,7 @@ model Person {
   vehicles        Vehicle[]
   carChoices      CarChoice[]
   works           Work[]
+  seesPrivate     ProgrammeViewer[]
 
   @@index([active, role])
   @@map("people")
@@ -877,6 +903,8 @@ model Fund {
   /// Free text, such as the limits for work outside the area.
   note          String?
   active        Boolean        @default(true)
+  /// Deleted after being used: switched off for good, old works keep the name.
+  removedAt     DateTime?
   version       Int            @default(1)
   createdById   String?
   updatedById   String?
@@ -1061,6 +1089,8 @@ model Officer {
   moves       WorkMove[]
   onMoves     WorkMoveOfficer[]
   onStages    WorkStageOfficer[]
+  /// Deleted after being used: old files keep the name.
+  removedAt   DateTime?
 
   @@map("officers")
 }

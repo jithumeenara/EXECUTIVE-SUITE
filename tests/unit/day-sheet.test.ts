@@ -22,7 +22,7 @@ describe("what is asked for", () => {
 describe("the schedule in words", () => {
   it("a private programme has no name; without a login nothing of it is said", () => {
     const rows = [row(), row({ start: "14:00", title: null, place: null })];
-    expect(dayText(TODAY, rows, "en", false)).toContain("🔒 2:00 PM · Not free");
+    expect(dayText(TODAY, rows, "en", false)).toContain("🔒 2:00 PM · Private programme");
     expect(dayText(TODAY, rows, "en", true)).not.toContain("2:00 PM");
     expect(sheetLines([row({ title: null })], "en", true)).toEqual(["Nothing is on the schedule."]);
   });

@@ -11,6 +11,7 @@ import { toInputDateTime } from "@/lib/time";
 import { getMember } from "@/server/member";
 import type { CurrentUser } from "@/lib/authz";
 import { nameFor } from "@/server/hidden-admin";
+import { eyesOf } from "@/server/private";
 import { kindName, notSittings, PRIVATE, toChoose } from "@/lib/kinds";
 import { kindRows } from "@/server/kinds";
 import { recentLinks, type LinkRow } from "@/server/organiser-links";
@@ -21,7 +22,7 @@ import { LinkForm } from "./link-form";
 export default signedIn(async function OrganiserLinks({ user }: { user: CurrentUser }) {
   const shown = await nameFor(user);
   await io();
-  const [t, links, member, kinds] = await Promise.all([getDictionary(), recentLinks(new Date()), getMember(), kindRows()]);
+  const [t, links, member, kinds] = await Promise.all([getDictionary(), eyesOf(user.id).then((eyes) => recentLinks(new Date(), eyes)), getMember(), kindRows()]);
   const w = t.organiser;
   const at = (d: Date) => {
     const [day, time] = toInputDateTime(d).split("T");

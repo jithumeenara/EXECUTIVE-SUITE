@@ -7,13 +7,15 @@ import { dmy } from "@/i18n/format";
 import { getDictionary } from "@/i18n/server";
 import { todayKey } from "@/lib/time";
 import { getMember } from "@/server/member";
+import type { CurrentUser } from "@/lib/authz";
+import { eyesOf } from "@/server/private";
 import { todosForWork } from "@/server/programmes";
 import { workFormData } from "../form-data";
 import { WorkForm } from "../work-form";
 import "@/app/fund.css";
 
 // Add a work (fund-03). Opened from the fund page (?fund=) or a category page (?category=).
-export default signedIn(async function NewWorkPage({ searchParams }: PageProps<"/fund/work/new">) {
+export default signedIn(async function NewWorkPage({ searchParams, user }: PageProps<"/fund/work/new"> & { user: CurrentUser }) {
   await io();
   const t = await getDictionary();
   const w = t.work;
@@ -45,11 +47,11 @@ export default signedIn(async function NewWorkPage({ searchParams }: PageProps<"
       </>
     );
   }
-  const [d, open] = await Promise.all([workFormData(member, today), todosForWork()]);
+  const [d, open] = await Promise.all([workFormData(member, today), eyesOf(user.id).then(todosForWork)]);
   // Opened from a promise: back to where it was made.
   const from = open.find((x) => x.id === sp.todo);
   if (from) head = header((from.programme ? `/programmes/${from.programme.id}` : "/todo") as Route);
-  const todos = open.map((x) => ({ id: x.id, text: x.text, at: x.programme ? `${x.programme.kind === "private" ? t.prog.privateBusy : x.programme.title} · ${dmy(x.programme.date)}` : "" }));
+  const todos = open.map((x) => ({ id: x.id, text: x.text, at: x.programme ? `${x.programme.title} · ${dmy(x.programme.date)}` : "" }));
   if (d.categories.length === 0) {
     return (
       <>

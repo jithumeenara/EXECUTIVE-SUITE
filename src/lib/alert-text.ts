@@ -53,6 +53,9 @@ export const timeWords = (d: Date) => clockWords(toInputDateTime(d).slice(11, 16
 
 const date = (v: unknown) => new Date(String(v));
 
+/** Of a private programme, and not shown to be for this reader (`factsFor` in server/private.ts): no place and no way to it. */
+const covered = (f: Facts) => !!f.private && f.seen !== true;
+
 /** One emoji with a meaning at the head of a line, never more. */
 const mark = (emoji: string, text: string) => `${emoji} ${text}`;
 const way = (mode: unknown) => (mode === "train" ? "🚆" : "✈️");
@@ -203,12 +206,12 @@ function alertBody(kind: SentKind, f: Facts, r: Reader, today: string, now: Date
     }
     case "arrivedYet": {
       const time = timeWords(date(f.startsAt));
-      return [say(w.arrivedYet.body, { to }), mark("📍", f.place && !(f.private && r.outside) ? say(w.leftYet.due, { place: f.place, time }) : say(w.leftYet.dueNoPlace, { time }))].join("\n");
+      return [say(w.arrivedYet.body, { to }), mark("📍", f.place && !covered(f) ? say(w.leftYet.due, { place: f.place, time }) : say(w.leftYet.dueNoPlace, { time }))].join("\n");
     }
     case "runningLate": {
       const l = w.runningLate;
       const time = (v: unknown) => timeWords(date(v));
-      const place = f.place && !(f.private && r.outside) ? f.place : null;
+      const place = f.place && !covered(f) ? f.place : null;
       const words = { to, at: time(f.markAt), place, time: time(f.expected), due: time(f.startsAt) };
       // Somebody without a login is told about their own programme only: not when a private one before
       // it was left, nor what comes after (DECISIONS 60).
@@ -235,10 +238,10 @@ function alertBody(kind: SentKind, f: Facts, r: Reader, today: string, now: Date
       return [say(l[f.mode === "train" ? "train" : "flight"], { to }), ...(f.driver ? [mark("🚗", say(l.driver, { driver: f.driver }))] : []), ...(f.wait ? [mark("🅿️", say(l.wait, { wait: f.wait }))] : [])].join("\n");
     }
     case "overYet":
-      return [say(w.overYet.body, { to }), ...(f.place && !(f.private && r.outside) ? [mark("📍", esc(line(f.place)))] : [])].join("\n");
+      return [say(w.overYet.body, { to }), ...(f.place && !covered(f) ? [mark("📍", esc(line(f.place)))] : [])].join("\n");
     case "leftYet": {
       const time = timeWords(date(f.startsAt));
-      const place = f.place && !(f.private && r.outside) ? f.place : null;
+      const place = f.place && !covered(f) ? f.place : null;
       const lines = [say(w.leftYet.body, { to }), mark("📍", place ? say(w.leftYet.due, { place, time }) : say(w.leftYet.dueNoPlace, { time }))];
       if (f.leg) lines.push(mark(way(f.leg), say(w.leftYet.legs[f.leg as "flight"], { time: timeWords(date(f.legAt)) })));
       // Only while it is still true: after that time nobody can arrive on time by leaving "by" it.
@@ -393,7 +396,7 @@ export function alertButtons(kind: SentKind, deliveryId: string, s: Subject, r: 
   }
   // A way to the person there: the programme's page has the Call buttons. Never a number here.
   if (kind === "greeting" && r.leader) rows.push(go(w.buttons.programme, `/programmes/${String((s.facts as Facts | undefined)?.programmeId ?? "")}`));
-  if (kind === "runningLate") rows.push(go(w.buttons.programme, `/programmes/${String((s.facts as Facts | undefined)?.programmeId ?? "")}`));
+  if (kind === "runningLate" && !covered((s.facts ?? {}) as Facts)) rows.push(go(w.buttons.programme, `/programmes/${String((s.facts as Facts | undefined)?.programmeId ?? "")}`));
   if (kind === "journey" || kind === "journeyNow") {
     const f = (s.facts ?? {}) as Facts;
     // Only the office decides that nothing is needed.

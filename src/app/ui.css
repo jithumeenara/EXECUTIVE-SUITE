@@ -366,7 +366,8 @@
     border-radius: 16px;
     padding: 12px 14px;
   }
-  .tint-card > a {
+  .tint-card > a,
+  .tint-card > .tint-in {
     display: grid;
     grid-template-columns: minmax(0, 1fr) 18px;
     gap: 8px;
@@ -2128,7 +2129,8 @@
   }
 
   /* The card for now or next. */
-  .tint-card.has-icon > a {
+  .tint-card.has-icon > a,
+  .tint-card.has-icon > .tint-in {
     grid-template-columns: 46px minmax(0, 1fr) 18px;
     gap: 12px;
     align-items: start;
@@ -2449,6 +2451,33 @@
   }
 
   /* Where the day starts and where the night is spent. */
+  /* Who sees a private programme. */
+  .who-sees {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    min-height: 48px;
+    margin-top: 10px;
+    padding: 8px 12px;
+    border-radius: 12px;
+    background: var(--soft);
+    text-align: start;
+  }
+  .who-sees > span {
+    flex: 1;
+    min-width: 0;
+  }
+  .who-sees small {
+    display: block;
+    font-size: 13px;
+    color: var(--mute);
+  }
+  .who-sees b {
+    display: block;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+  }
   .stay-row {
     display: flex;
     align-items: center;

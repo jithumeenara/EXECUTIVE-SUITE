@@ -11,7 +11,7 @@ import { audit } from "@/server/audit";
 import { createOfficer } from "@/server/officer-picks";
 
 // Stages and officers (REBUILD.md 6.6, DECISIONS.md 2): every office login. An officer is switched
-// off, never deleted; a stage can be removed only while nothing uses it, so old moves keep names. Each of the five marks the rules count from
+// off or deleted (old files keep the name); a stage can be removed only while nothing uses it, so old moves keep names. Each of the five marks the rules count from
 // stays on some stage once it is given: it can move to another stage, never be dropped.
 
 type Tx = Parameters<Parameters<typeof prisma.$transaction>[0]>[0];
@@ -193,7 +193,7 @@ export async function saveOfficer(by: CurrentUser, input: OfficerInput): Promise
       await createOfficer(tx, by, { name, designation, office, phone });
       return done("officerAdded");
     }
-    const [cur] = await tx.$queryRaw<{ name: string; designation: string | null; office: string | null; version: number }[]>`SELECT "name", "designation", "office", "version" FROM "officers" WHERE "id" = ${input.id}::uuid FOR UPDATE`;
+    const [cur] = await tx.$queryRaw<{ name: string; designation: string | null; office: string | null; version: number }[]>`SELECT "name", "designation", "office", "version" FROM "officers" WHERE "id" = ${input.id}::uuid AND "removedAt" IS NULL FOR UPDATE`;
     if (!cur) return refuse("gone");
     if (String(cur.version) !== String(input.version)) return refuse("stale");
     const phoneChanged = phone !== (typeof input.phoneWas === "string" ? input.phoneWas : "");
@@ -217,11 +217,30 @@ export async function saveOfficer(by: CurrentUser, input: OfficerInput): Promise
 
 export async function switchOfficer(by: CurrentUser, id: string, active: boolean): Promise<ActionResult> {
   return prisma.$transaction(async (tx) => {
-    const [cur] = await tx.$queryRaw<{ name: string; active: boolean }[]>`SELECT "name", "active" FROM "officers" WHERE "id" = ${id}::uuid FOR UPDATE`;
+    const [cur] = await tx.$queryRaw<{ name: string; active: boolean }[]>`SELECT "name", "active" FROM "officers" WHERE "id" = ${id}::uuid AND "removedAt" IS NULL FOR UPDATE`;
     if (!cur) return refuse("gone");
     if (cur.active === active) return done(active ? "switchedOn" : "switchedOff");
     await tx.officer.update({ where: { id }, data: { active, version: { increment: 1 }, updatedById: by.id } });
     await audit(tx, actorOf(by), "app", { action: active ? "officer.on" : "officer.off", entityType: "officer", entityId: id, summary: `Officer ${active ? "switched on" : "switched off"}: ${cur.name}`, before: { active: cur.active }, after: { active } });
     return done(active ? "switchedOn" : "switchedOff");
+  });
+}
+
+/** File moves this officer is named on. */
+export const officerUses = (id: string, db: Tx | typeof prisma = prisma) => db.workMove.count({ where: { OR: [{ officerId: id }, { officers: { some: { officerId: id } } }] } });
+
+/** Deletes an officer (DECISIONS 129). Never had a file: gone. Else off the list for good: the old moves keep the name, the phone number is not kept. */
+export async function removeOfficer(by: CurrentUser, id: string, version: unknown): Promise<ActionResult> {
+  return prisma.$transaction(async (tx) => {
+    const [cur] = await tx.$queryRaw<{ name: string; version: number }[]>`SELECT "name", "version" FROM "officers" WHERE "id" = ${id}::uuid AND "removedAt" IS NULL FOR UPDATE`;
+    if (!cur) return done("deleted");
+    if (String(cur.version) !== String(version)) return refuse("stale");
+    // Chosen for a stage still to come: they are not any more.
+    await tx.workStageOfficer.deleteMany({ where: { officerId: id } });
+    const used = (await officerUses(id, tx)) > 0;
+    if (used) await tx.officer.update({ where: { id }, data: { active: false, removedAt: new Date(), phoneSealed: null, version: { increment: 1 }, updatedById: by.id } });
+    else await tx.officer.delete({ where: { id } });
+    await audit(tx, actorOf(by), "app", { action: "officer.remove", entityType: "officer", entityId: id, summary: `Officer deleted: ${cur.name}${used ? ", old files keep the name" : ""}`, before: { name: cur.name } });
+    return done("deleted");
   });
 }

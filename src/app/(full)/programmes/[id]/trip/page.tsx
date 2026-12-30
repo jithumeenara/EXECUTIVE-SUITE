@@ -13,16 +13,18 @@ import { addDaysKey, formatTime, istDateKey } from "@/lib/time";
 import { isLegMode } from "@/lib/trip-rules";
 import { carsAtHome } from "@/server/day-cars";
 import { legsOfProgrammes, type LegPage } from "@/server/journeys";
+import type { CurrentUser } from "@/lib/authz";
+import { maySee } from "@/server/private";
 import { tripPage } from "@/server/trips";
 
 // The flights and trains of a programme, the way there and the way back; for days in Parliament those of
 // the whole stay stand together, so the way home of the last day is seen from the first one too.
-export default signedIn(async function TripPage({ params, searchParams }: PageProps<"/programmes/[id]/trip">) {
+export default signedIn(async function TripPage({ params, searchParams, user }: PageProps<"/programmes/[id]/trip"> & { user: CurrentUser }) {
   await io();
   const [{ id }, sp] = await Promise.all([params, searchParams]);
   if (!isUuid(id)) notFound();
   const p = await tripPage(id);
-  if (!p) notFound();
+  if (!p || !(await maySee(user, p))) notFound();
   const now = new Date();
   const [t, legs] = await Promise.all([getDictionary(), legsOfProgrammes(p.visit ? p.visit.ids : [p.id], now)]);
   const w = t.ticket;

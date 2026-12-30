@@ -17,6 +17,7 @@ import { removeStoredFile, storeFile, type PreparedFile } from "@/server/files";
 import { guardedCars } from "@/server/guarded";
 import { cancelLegIn, endLinks, filesOfLeg, LEG_FILES, legEntity, legName, lockedLeg, markLegIn, retimeLegIn, uncancelLegIn, unmarkLegIn } from "@/server/journeys";
 import { placeRow, readNamedPlace, type Found } from "@/server/places";
+import { eyesOf, mustSee, mustSeeLeg } from "@/server/private";
 import { liveProgramme, lockedProgramme } from "@/server/trip-marks";
 import { prepared } from "@/server/uploads";
 
@@ -46,6 +47,7 @@ export async function saveTicket(_: ActionState, form: FormData): Promise<Action
       const programmeId = str(form, "programmeId");
       const legId = str(form, "legId");
       if (legId ? !isUuid(legId) : !isUuid(programmeId)) return refuse("invalid");
+      await (legId ? mustSeeLeg(user, legId) : mustSee(user, programmeId));
       const departs = when(form, "departs");
       const arrives = when(form, "arrives");
       const input = { mode: str(form, "mode"), from: str(form, "from"), to: str(form, "to"), carrier: str(form, "carrier"), ticket: str(form, "ticket"), note: str(form, "note") };
@@ -91,7 +93,7 @@ export async function saveTicket(_: ActionState, form: FormData): Promise<Action
         if (position === null || (trip && trip.legs.length >= MAX_LEGS)) return refuse("tooManyLegs");
 
         const place = async (end: "from" | "to", now: string, was?: string) => {
-          if (places[end]) return { [`${end}PlaceId`]: await placeRow(tx, places[end]!, user.id, p?.kind === "private") };
+          if (places[end]) return { [`${end}PlaceId`]: await placeRow(tx, places[end]!, user.id, p?.kind === "private" ? await eyesOf(user.id) : null) };
           // Another name is another place; the old position does not stay with it.
           return cur && now === was ? {} : { [`${end}PlaceId`]: null };
         };
@@ -149,6 +151,7 @@ const change = (form: FormData, fn: (tx: Tx, id: string, version: string, d: Ret
     const user = await authorize();
     const id = str(form, "id");
     if (!isUuid(id)) return refuse("invalid");
+    await mustSeeLeg(user, id);
     return prisma.$transaction((tx) => fn(tx, id, str(form, "version"), inApp(user), new Date()));
   });
 

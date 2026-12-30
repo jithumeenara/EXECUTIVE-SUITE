@@ -3,7 +3,7 @@
 import { kindName as nameOfKind } from "@/lib/kinds";
 import Link from "next/link";
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
-import { ActionForm, Field, TextInput } from "@/components/form";
+import { ActionForm, AskForm, Field, TextInput } from "@/components/form";
 import { HereButton } from "@/components/here-button";
 import { Arrow, Icon } from "@/components/ui/icons";
 import { Sheet } from "@/components/ui/sheet";
@@ -13,7 +13,7 @@ import { dmy, fmt } from "@/i18n/format";
 import type { Dictionary } from "@/i18n/dictionaries/en";
 import { googleName, googleWhy } from "@/lib/map-problem";
 import { FIRST_FILTER, pinsOf, shownPlaces, visits, yearsOf, type MapFilter, type MapPlace } from "@/lib/map-places";
-import { savePlace } from "./actions";
+import { deletePlace, savePlace } from "./actions";
 
 type Problem = "noKey" | "off" | "limit" | "google";
 const MONTHS = Array.from({ length: 12 }, (_, i) => String(i + 1).padStart(2, "0"));
@@ -276,7 +276,8 @@ function PlaceList({ places, problem, detail, onOpen, onEdit }: { places: MapPla
 }
 
 function EditPlace({ place }: { place: MapPlace }) {
-  const w = useT().map;
+  const t = useT();
+  const w = t.map;
   return (
     <>
       <h2>{w.editPlace}</h2>
@@ -291,6 +292,9 @@ function EditPlace({ place }: { place: MapPlace }) {
           </HereButton>
         </Field>
       </ActionForm>
+      <AskForm action={deletePlace} values={{ rows: JSON.stringify(place.rows) }} ask={t.ask.delete} about={`${place.name}: ${w.placeDelAbout}`} className="prog-delete press">
+        <Icon name="remove" /> {w.placeDel}
+      </AskForm>
     </>
   );
 }

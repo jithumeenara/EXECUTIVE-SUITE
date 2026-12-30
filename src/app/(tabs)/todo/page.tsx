@@ -6,6 +6,8 @@ import { Icon } from "@/components/ui/icons";
 import { BackLink, Empty, Note, PageBody, PageHeader, SectionTitle } from "@/components/ui/page";
 import { getDictionary } from "@/i18n/server";
 import { dmy, fmt } from "@/i18n/format";
+import type { CurrentUser } from "@/lib/authz";
+import { eyesOf } from "@/server/private";
 import { todayKey } from "@/lib/time";
 import { doneTodos, openTodos, type TodoRow } from "@/server/programmes";
 import type { Dictionary } from "@/i18n/dictionaries/en";
@@ -17,7 +19,7 @@ const dueWords = (t: Dictionary, d: TodoRow, today: string) => (!d.dueOn ? null 
 
 /** The programme it was promised at; a tap opens it. */
 function PromisedAt({ t, p }: { t: Dictionary; p: NonNullable<TodoRow["programme"]> }) {
-  const title = p.kind === "private" ? t.prog.privateBusy : p.title;
+  const title = p.title;
   return (
     <Link href={`/programmes/${p.id}`} className="todo-at press" aria-label={`${fmt(t.todo.at, { title })}, ${dmy(p.date)}. ${t.todo.more}`}>
       <Icon name={kindIcon(p.kind)} />
@@ -35,11 +37,11 @@ function PromisedAt({ t, p }: { t: Dictionary; p: NonNullable<TodoRow["programme
 
 // ചെയ്യാനുള്ളവ (app-13): promises still open, the late ones marked; closed ones stay a while below. Only
 // something that belongs to no programme any more is simply ticked.
-export default signedIn(async function TodoPage() {
+export default signedIn(async function TodoPage({ user }: { user: CurrentUser }) {
   await io();
   const t = await getDictionary();
   const today = todayKey();
-  const [open, done] = await Promise.all([openTodos(), doneTodos(new Date())]);
+  const [open, done] = await eyesOf(user.id).then((eyes) => Promise.all([openTodos(eyes), doneTodos(new Date(), eyes)]));
   const list = (rows: TodoRow[]) => (
     <ul className="todo-list">
       {rows.map((d) => {

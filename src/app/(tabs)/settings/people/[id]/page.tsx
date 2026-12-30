@@ -15,6 +15,7 @@ import { todayKey } from "@/lib/time";
 import { ListBox, ListRow } from "@/components/ui/list-box";
 import { mayAddLogins } from "@/lib/current-user";
 import { officesFor } from "../offices";
+import { eyesOf } from "@/server/private";
 import { comingTrips } from "@/server/trips";
 import Link from "next/link";
 import { dmy } from "@/i18n/format";
@@ -43,7 +44,7 @@ export default signedIn(async function PersonPage({ params, user }: PageProps<"/
   const mayEnd = !mine && (ga || !p.userId);
   const t = await getDictionary();
   const w = t.people;
-  const coming = await comingTrips(p.id, new Date());
+  const coming = await comingTrips(p.id, new Date(), await eyesOf(user.id));
   const bases = await officesFor(t, ga);
   const until = p.untilDay?.toISOString().slice(0, 10) ?? "";
   return (
@@ -61,7 +62,7 @@ export default signedIn(async function PersonPage({ params, user }: PageProps<"/
               {coming.map((c) => (
                 <Link key={c.id} href={`/programmes/${c.id}?tab=travel`} className="list-row press">
                   <span>
-                    {c.title ?? t.trip.privateOne}
+                    {c.title}
                     <small>
                       {dmy(c.date)} · {c.as.map((x) => w.comingAs[x]).join(", ")}
                     </small>

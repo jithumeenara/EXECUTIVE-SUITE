@@ -10,11 +10,16 @@ export function cardStatusText(t: Dictionary, c: ProgrammeCard): string {
   return t.status[c.status];
 }
 
+/** What a card is called: a private one the reader may not see has only the word for it. */
+export const cardTitle = (t: Dictionary, c: Pick<ProgrammeCard, "hidden" | "title">) => (c.hidden ? t.prog.privateBusy : c.title);
+/** Its page; none for a covered one. */
+export const cardHref = (c: Pick<ProgrammeCard, "hidden" | "id">) => (c.hidden ? undefined : `/programmes/${c.id}`);
+
 /** It takes the member's time: planned or attended, not called off, moved or missed. */
 export const holds = (c: Pick<ProgrammeCard, "stored">) => c.stored === "planned" || c.stored === "attended";
 
-/** Under the name in a list: the place, and the time asked for when it is not the start and still ahead. Nothing of a private one. */
-export function placeLine(t: Dictionary, c: Pick<ProgrammeCard, "kind" | "place" | "reach" | "until" | "status">, clock: (hhmm: string) => string): string {
-  if (c.kind === "private") return "";
+/** Under the name in a list: the place, and the time asked for when it is not the start and still ahead. Nothing of a covered one. */
+export function placeLine(t: Dictionary, c: Pick<ProgrammeCard, "hidden" | "place" | "reach" | "until" | "status">, clock: (hhmm: string) => string): string {
+  if (c.hidden) return "";
   return [c.until ? fmt(t.prog.untilTime, { time: clock(c.until) }) : null, c.place, c.reach && c.status === "next" ? fmt(t.prog.reachAt, { time: clock(c.reach) }) : null].filter(Boolean).join(" · ");
 }

@@ -13,6 +13,8 @@ import { statusClass } from "@/components/ui/status";
 import { dmy, fmt } from "@/i18n/format";
 import { getDictionary } from "@/i18n/server";
 import type { CurrentUser } from "@/lib/authz";
+import { openTo } from "@/lib/private";
+import { eyesOf } from "@/server/private";
 import { nameFor } from "@/server/hidden-admin";
 import { prisma } from "@/lib/db";
 import { CallLink } from "@/components/ui/contact";
@@ -20,7 +22,7 @@ import { FIELD, openField } from "@/lib/field-crypto";
 import { amountForInput } from "@/lib/fund-input";
 import { officersOf } from "@/lib/officers";
 import { fyLabel, rupees } from "@/lib/fund-sums";
-import { stagesAhead } from "@/lib/stage-list";
+import { slotsBefore, stagesAhead } from "@/lib/stage-list";
 import { showsDelhi } from "@/lib/term";
 import { istDateKey, todayKey } from "@/lib/time";
 import { holdOf, inElection, isClosed } from "@/lib/work-rules";
@@ -44,6 +46,7 @@ export default signedIn(async function WorkPage({ params, searchParams, user }: 
   if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
   const t = await getDictionary();
   const w = t.work;
+  const eyes = await eyesOf(user.id);
   const [work, officers, election, member] = await Promise.all([
     prisma.work.findUnique({
       where: { id },
@@ -65,7 +68,7 @@ export default signedIn(async function WorkPage({ params, searchParams, user }: 
         removedAt: true,
         files: { orderBy: { createdAt: "desc" }, select: { id: true, fileName: true, contentType: true, sizeBytes: true, createdAt: true } },
         responsible: { select: { name: true } },
-        todos: { orderBy: { createdAt: "asc" }, take: 5, select: { id: true, text: true, programme: { select: { id: true, title: true, kind: true, startsAt: true } } } },
+        todos: { where: { OR: [{ programmeId: null }, { programme: openTo(eyes) }] }, orderBy: { createdAt: "asc" }, take: 5, select: { id: true, text: true, programme: { select: { id: true, title: true, kind: true, startsAt: true } } } },
         category: { select: { id: true, name: true } },
         officers: { orderBy: { position: "asc" }, select: { stageId: true, officer: { select: { id: true, name: true, designation: true, active: true } } } },
         moves: {
@@ -156,6 +159,7 @@ export default signedIn(async function WorkPage({ params, searchParams, user }: 
             ahead={planStages}
             done={donePlans}
             addable={addable}
+            slots={slotsBefore(d.list, ahead).map((s) => ({ id: s.id, name: s.name }))}
             skipped={skipped}
             officers={officers.map((o) => ({ id: o.id, name: officerLabel(o) }))}
             plannedText={plannedText}
@@ -190,7 +194,7 @@ export default signedIn(async function WorkPage({ params, searchParams, user }: 
                 href={x.programme ? `/programmes/${x.programme.id}?tab=promises` : "/todo"}
                 icon="todo"
                 title={x.text}
-                note={x.programme ? `${fmt(t.todo.at, { title: x.programme.kind === "private" ? t.prog.privateBusy : x.programme.title })}, ${dmy(istDateKey(x.programme.startsAt))}` : w.fromTodoMade}
+                note={x.programme ? `${fmt(t.todo.at, { title: x.programme.title })}, ${dmy(istDateKey(x.programme.startsAt))}` : w.fromTodoMade}
               />
             ))}
             <div className="list-row">

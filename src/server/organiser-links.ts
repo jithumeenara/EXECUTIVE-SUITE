@@ -11,6 +11,7 @@ import { checkProgramme } from "@/lib/programme-rules";
 import { appAudit, audit } from "@/server/audit";
 import { isSitting, PRIVATE, toChoose } from "@/lib/kinds";
 import { kindRows } from "@/server/kinds";
+import { hides, type Eyes } from "@/lib/private";
 import { placeRow, readNamedPlace } from "@/server/places";
 
 // The one-time link for an organiser (DECISIONS 20). The token is the only key: 24 random bytes, kept
@@ -63,18 +64,19 @@ export interface LinkRow {
   state: LinkState;
   expiresAt: Date;
   usedAt: Date | null;
+  /** null too when it was made private since, for somebody who may not see it. */
   programme: { id: string; title: string } | null;
 }
 
 /** The links of the last seven days, newest first. */
-export async function recentLinks(now: Date): Promise<LinkRow[]> {
+export async function recentLinks(now: Date, eyes: Eyes): Promise<LinkRow[]> {
   const rows = await prisma.organiserLink.findMany({
     where: { createdAt: { gt: new Date(now.getTime() - 7 * DAY) } },
     orderBy: { createdAt: "desc" },
     take: 30,
-    select: { id: true, kind: true, forWhom: true, expiresAt: true, usedAt: true, endedAt: true, createdById: true, createdBy: { select: { name: true } }, programme: { select: { id: true, title: true } } },
+    select: { id: true, kind: true, forWhom: true, expiresAt: true, usedAt: true, endedAt: true, createdById: true, createdBy: { select: { name: true } }, programme: { select: { id: true, title: true, kind: true } } },
   });
-  return rows.map((r) => ({ id: r.id, kind: r.kind, forWhom: r.forWhom, byId: r.createdById, by: r.createdBy?.name ?? null, state: linkState(r, now), expiresAt: r.expiresAt, usedAt: r.usedAt, programme: r.programme }));
+  return rows.map((r) => ({ id: r.id, kind: r.kind, forWhom: r.forWhom, byId: r.createdById, by: r.createdBy?.name ?? null, state: linkState(r, now), expiresAt: r.expiresAt, usedAt: r.usedAt, programme: r.programme && !hides(eyes, r.programme) ? { id: r.programme.id, title: r.programme.title } : null }));
 }
 
 /** What the organiser's page needs. An unknown token reads as "over": nobody learns which ones exist. */

@@ -12,7 +12,7 @@ import { BASE_LABEL_MAX, isBaseKind, isStayKind, nightsOf, type StayKind } from 
 import { addDaysKey, todayKey } from "@/lib/time";
 import { audit } from "@/server/audit";
 import { sittingDays } from "@/server/parliament";
-import { endBase, saveBase } from "@/server/bases";
+import { dropPlace, endBase, saveBase } from "@/server/bases";
 import { guardedCars } from "@/server/guarded";
 import { placeRow, readPlace } from "@/server/places";
 
@@ -67,10 +67,12 @@ export async function saveStay(_: ActionState, form: FormData): Promise<ActionRe
   const r = await guardedCars(async () => {
     const user = await authorize();
     const night = text(form, "night", 10);
-    // The id of a home or office, or the kind alone ("away", or a home or office not filled in yet).
+    // The id of a home or office, or the kind alone ("away", "private", or a home or office not filled in yet).
     const choice = text(form, "kind", 40);
     if (!isStayKind(choice) && !isUuid(choice)) return refuse("stayMissing", ["kind"]);
     const away = choice === "away";
+    // Private: whatever was typed about the place is neither read nor kept.
+    const hidden = choice === "private";
     const nights = nightsOf(night, text(form, "until", 10) || night, todayKey());
     if (!nights) return refuse("stayDatesWrong", ["until"]);
     const typed = text(form, "place");
@@ -85,7 +87,7 @@ export async function saveStay(_: ActionState, form: FormData): Promise<ActionRe
       if (!member) return refuse("memberFirst");
       const base = isUuid(choice) ? await tx.memberBase.findUnique({ where: { id: choice }, select: { id: true, kind: true, endedAt: true } }) : null;
       if (isUuid(choice) && !base) return refuse("stale");
-      if (!away && !base && (await tx.memberBase.count({ where: { kind: choice, endedAt: null } }))) return refuse("stale");
+      if (!away && !hidden && !base && (await tx.memberBase.count({ where: { kind: choice, endedAt: null } }))) return refuse("stale");
       const kind = (base?.kind ?? choice) as StayKind;
       const baseId = base?.id ?? null;
       const days = nights.map((n) => new Date(`${n}T00:00:00Z`));
@@ -110,6 +112,7 @@ export async function saveStay(_: ActionState, form: FormData): Promise<ActionRe
       const placeId = away ? (keep ? cur!.placeId : await placeRow(tx, found.found, user.id)) : null;
       const data = { kind, baseId, placeId, note, byId: user.id, updatedAt: new Date() };
       for (const d of days) await tx.nightStay.upsert({ where: { night: d }, create: { night: d, ...data }, update: data });
+      if (hidden) for (const old of new Set(rows.flatMap((x) => x.placeId ?? []))) await dropPlace(tx, old);
       await audit(tx, actorOf(user), "app", { action: "stay.save", entityType: "stay", entityId: night, summary: `Stay for the ${range}: ${away ? "away" : kind}`, before, after: { kind, nights: nights.length } });
       return done("saved");
     });

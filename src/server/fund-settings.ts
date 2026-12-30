@@ -2,6 +2,7 @@ import "server-only";
 import { done, refuse, type ActionResult } from "@/lib/action-result";
 import { actorOf, type CurrentUser } from "@/lib/current-user";
 import { prisma } from "@/lib/db";
+import type { Prisma } from "@/generated/prisma/client";
 import { amountOf, cleanText, dayOf, isUnique } from "@/lib/fund-input";
 import { earlierProblem, fyOf, periodLabel, periodStarts, rupees, spanOf, termYears, type Earlier, type Span } from "@/lib/fund-sums";
 import { todayKey } from "@/lib/time";
@@ -9,8 +10,8 @@ import { daysBetween } from "@/lib/work-rules";
 import { audit } from "@/server/audit";
 import { getMember } from "@/server/member";
 
-// Settings → Funds (REBUILD.md 6.0–6.3, 6.4b): every office login. A fund is never deleted, only
-// switched off. Amounts are typed by the office, never filled in by the app. Each save posts the
+// Settings → Funds (REBUILD.md 6.0–6.3, 6.4b): every office login. A fund can be
+// switched off, or deleted (removeFund). Amounts are typed by the office, never filled in by the app. Each save posts the
 // version it showed: a record somebody else changed meanwhile is refused.
 
 type Json = Record<string, string | number | boolean | null | Record<string, string | null>>;
@@ -100,7 +101,7 @@ export async function saveFund(by: CurrentUser, input: FundInput): Promise<{ r: 
         return { r: done("fundAdded"), id: f.id };
       }
       const [cur] = await tx.$queryRaw<{ name: string; note: string | null; span: number; spanFrom: number | null; termLimit: bigint | null; carryForward: boolean; overTakesNext: boolean; openingFy: number | null; openingAmount: bigint | null; version: number }[]>`
-        SELECT "name", "note", "span", "spanFrom", "termLimit", "carryForward", "overTakesNext", "openingFy", "openingAmount", "version" FROM "funds" WHERE "id" = ${input.id}::uuid FOR UPDATE`;
+        SELECT "name", "note", "span", "spanFrom", "termLimit", "carryForward", "overTakesNext", "openingFy", "openingAmount", "version" FROM "funds" WHERE "id" = ${input.id}::uuid AND "removedAt" IS NULL FOR UPDATE`;
       if (!cur) return { r: refuse("gone") };
       if (String(cur.version) !== String(input.version)) return { r: refuse("stale") };
       const oldYears = await tx.fundYear.findMany({ where: { fundId: input.id }, select: { fy: true, amount: true } });
@@ -167,12 +168,43 @@ export async function saveFund(by: CurrentUser, input: FundInput): Promise<{ r: 
 
 export async function switchFund(by: CurrentUser, id: string, active: boolean): Promise<ActionResult> {
   return prisma.$transaction(async (tx) => {
-    const [cur] = await tx.$queryRaw<{ name: string; active: boolean }[]>`SELECT "name", "active" FROM "funds" WHERE "id" = ${id}::uuid FOR UPDATE`;
+    const [cur] = await tx.$queryRaw<{ name: string; active: boolean }[]>`SELECT "name", "active" FROM "funds" WHERE "id" = ${id}::uuid AND "removedAt" IS NULL FOR UPDATE`;
     if (!cur) return refuse("gone");
     if (cur.active === active) return done(active ? "switchedOn" : "switchedOff");
     await tx.fund.update({ where: { id }, data: { active, version: { increment: 1 }, updatedById: by.id } });
     await audit(tx, actorOf(by), "app", { action: active ? "fund.on" : "fund.off", entityType: "fund", entityId: id, summary: `Fund ${active ? "switched on" : "switched off"}: ${cur.name}`, before: { active: cur.active }, after: { active } });
     return done(active ? "switchedOn" : "switchedOff");
+  });
+}
+
+/** What still speaks of a fund: its works (those taken off too), and money typed as spent before the app. */
+export async function fundUses(id: string, db: Prisma.TransactionClient = prisma): Promise<{ works: number; money: boolean }> {
+  const [works, whole, parts] = await Promise.all([
+    db.work.count({ where: { category: { fundId: id } } }),
+    db.fundEarlier.count({ where: { fundId: id, OR: [{ totalAll: { gt: 0 } }, { unknownAll: { gt: 0 } }] } }),
+    db.fundEarlierCategory.count({ where: { category: { fundId: id }, all: { gt: 0 } } }),
+  ]);
+  return { works, money: whole + parts > 0 };
+}
+
+/** Deletes a fund (DECISIONS 129). Never used: gone with its categories. Used: off every list for good, its works and figures stay. */
+export async function removeFund(by: CurrentUser, id: string, version: unknown): Promise<ActionResult> {
+  return prisma.$transaction(async (tx) => {
+    const [cur] = await tx.$queryRaw<{ name: string; version: number }[]>`SELECT "name", "version" FROM "funds" WHERE "id" = ${id}::uuid AND "removedAt" IS NULL FOR UPDATE`;
+    if (!cur) return done("deleted");
+    if (String(cur.version) !== String(version)) return refuse("stale");
+    // A work being added holds its category: it is waited for, and then counted.
+    await tx.$queryRaw`SELECT "id" FROM "fund_categories" WHERE "fundId" = ${id}::uuid ORDER BY "id" FOR UPDATE`;
+    const uses = await fundUses(id, tx);
+    const used = uses.works > 0 || uses.money;
+    if (used) await tx.fund.update({ where: { id }, data: { active: false, removedAt: new Date(), version: { increment: 1 }, updatedById: by.id } });
+    else {
+      await tx.fundEarlierCategory.deleteMany({ where: { category: { fundId: id } } });
+      await tx.fundCategory.deleteMany({ where: { fundId: id } });
+      await tx.fund.delete({ where: { id } });
+    }
+    await audit(tx, actorOf(by), "app", { action: "fund.remove", entityType: "fund", entityId: id, summary: `Fund deleted: ${cur.name}${used ? `, its ${uses.works} works stay` : ""}`, before: { name: cur.name } });
+    return done("deleted");
   });
 }
 
@@ -211,7 +243,7 @@ export async function saveEarlier(by: CurrentUser, input: EarlierInput): Promise
   }
   const fy = fyOf(todayKey());
   return prisma.$transaction(async (tx) => {
-    const [fund] = await tx.$queryRaw<{ name: string; span: number }[]>`SELECT "name", "span" FROM "funds" WHERE "id" = ${input.fundId}::uuid FOR UPDATE`;
+    const [fund] = await tx.$queryRaw<{ name: string; span: number }[]>`SELECT "name", "span" FROM "funds" WHERE "id" = ${input.fundId}::uuid AND "removedAt" IS NULL FOR UPDATE`;
     if (!fund) return refuse("gone");
     // "This period" meant another length of time when the page was opened.
     if (String(fund.span) !== String(input.span)) return refuse("stale");
@@ -314,7 +346,7 @@ export async function saveCategory(by: CurrentUser, input: CategoryInput): Promi
   }
   try {
     return await prisma.$transaction(async (tx) => {
-      const [fund] = await tx.$queryRaw<{ name: string }[]>`SELECT "name" FROM "funds" WHERE "id" = ${input.fundId}::uuid FOR UPDATE`;
+      const [fund] = await tx.$queryRaw<{ name: string }[]>`SELECT "name" FROM "funds" WHERE "id" = ${input.fundId}::uuid AND "removedAt" IS NULL FOR UPDATE`;
       if (!fund) return refuse("gone");
       const now = { name, amount: money(amount), period, from, to };
       if (!input.id) {

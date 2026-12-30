@@ -3,6 +3,7 @@ import { getCurrentUser } from "@/lib/authz";
 import { prisma } from "@/lib/db";
 import { isUuid } from "@/lib/ids";
 import { readStoredFile } from "@/server/files";
+import { maySee, programmeOfLeg } from "@/server/private";
 
 // A programme's invitation letter or photo, only after sign-in. Served with its own type, never
 // guessed by the browser, in a sandbox, and never cached. A PDF is always a download (the page draws
@@ -29,8 +30,11 @@ export async function GET(req: Request, ctx: RouteContext<"/api/files/[id]">) {
   if (!isUuid(id)) return NOT_FOUND();
   // A programme's file, a document of a work that has not been taken off, a paper of a vehicle, or a ticket.
   const select = { fileName: true, contentType: true, storageKey: true } as const;
+  const own = await prisma.programmeFile.findUnique({ where: { id }, select: { ...select, programme: { select: { id: true, kind: true } } } });
+  // Of a private programme only for those who see it; to the others it is not there.
+  if (!(await maySee(user, own?.programme ?? (await programmeOfLeg(id))))) return NOT_FOUND();
   const f =
-    (await prisma.programmeFile.findUnique({ where: { id }, select })) ??
+    own ??
     (await prisma.workFile.findFirst({ where: { id, work: { removedAt: null } }, select })) ??
     (await vehiclePaper(id)) ??
     (await ticketFile(id));

@@ -4,7 +4,7 @@ import { clashesOf, type DayClash } from "@/lib/day-clash";
 import { prisma } from "@/lib/db";
 import { dueAt } from "@/lib/programme-rules";
 import { pairKey, routePair } from "@/lib/road-route";
-import type { StayKind } from "@/lib/stay-rules";
+import type { StartKind } from "@/lib/stay-rules";
 import { FAR_ROAD_MIN } from "@/lib/conflicts";
 import { roadKey, sameRoad } from "@/lib/trip-rules";
 import { BREAK, breakOf, breakShort, leaveWithBreak, type Break } from "@/lib/trip-break";
@@ -18,8 +18,9 @@ import { getBases, startOf } from "@/server/stays";
 
 export interface Way {
   /** From another programme (`name` = its title, null = a private one), a place, or a home or office (`name` = the one given to it). */
-  from: "programme" | "place" | StayKind;
+  from: "programme" | "place" | StartKind;
   name: string | null;
+  /** Not said after a private one: it would tell how far away that was (DECISIONS 131). */
   leaveBy: Date | null;
   minutes: number | null;
   km: number | null;
@@ -94,7 +95,7 @@ async function waysOf(date: string, day: DayAnalysis): Promise<Map<string, Way>>
       const a = day.programmes.find((x) => x.id === gap.fromId);
       const said = a?.endSaid && !secret && gap.status !== "conflict" ? { id: a.id, title: a.title, until: a.officialEnd, minutes: Math.round((a.officialEnd.getTime() - (a.begins ?? a.start).getTime()) / 60_000) } : null;
       const pause = breakOf(r.trip);
-      out.set(p.id, { version: r.trip?.version ?? 0, pause, short: secret ? 0 : breakShort(pause, gap.availableMinutes, gap.travelMinutes), from: "programme", name: secret ? null : before.title, gone: secret ? null : before.overAt, leaveBy: leaveWithBreak(gap.leaveBy, pause, a?.officialEnd ?? null), minutes: secret ? null : gap.travelMinutes, km: secret ? null : (gap.estimate?.roadKm ?? null), own: gap.estimate?.source === "own", far: !secret && gap.far, said });
+      out.set(p.id, { version: r.trip?.version ?? 0, pause, short: secret ? 0 : breakShort(pause, gap.availableMinutes, gap.travelMinutes), from: "programme", name: secret ? null : before.title, gone: secret ? null : before.overAt, leaveBy: secret && gap.estimate?.source !== "own" ? null : leaveWithBreak(gap.leaveBy, pause, a?.officialEnd ?? null), minutes: secret ? null : gap.travelMinutes, km: secret ? null : (gap.estimate?.roadKm ?? null), own: gap.estimate?.source === "own", far: !secret && gap.far, said });
       continue;
     }
     const at = r.trip?.fromPlace ?? start?.place;

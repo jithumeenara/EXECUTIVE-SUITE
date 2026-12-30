@@ -14,6 +14,7 @@ import { audit } from "@/server/audit";
 import { carryCrew, writePeople } from "@/server/day-crew";
 import { guarded } from "@/server/guarded";
 import { placeRow, readPlace } from "@/server/places";
+import { eyesOf, mustSee } from "@/server/private";
 import { programmeBefore } from "@/server/programme-plan";
 import { startOf } from "@/server/stays";
 import { attendIn, liveProgramme, lockedProgramme, markTripIn, NO_BREAK, setTimesIn, whenAsked } from "@/server/trip-marks";
@@ -34,6 +35,7 @@ export async function saveTrip(_: ActionState, form: FormData): Promise<ActionRe
     const user = await authorize();
     const id = str(form, "programmeId");
     if (!isUuid(id)) return refuse("invalid");
+    await mustSee(user, id);
     const c = checkTrip({ km: str(form, "km"), minutes: str(form, "minutes"), from: str(form, "from") });
     if (!c.ok) return refuse(c.say, c.fields);
     const v = c.value;
@@ -65,7 +67,7 @@ export async function saveTrip(_: ActionState, form: FormData): Promise<ActionRe
         const [b] = await tx.$queryRaw<{ placeId: string; ended: boolean }[]>`SELECT "placeId", "endedAt" IS NOT NULL AS "ended" FROM "member_bases" WHERE "id" = ${start}::uuid FOR SHARE`;
         if (!b || (b.ended && b.placeId !== trip?.fromPlaceId)) return refuse("startNotSet");
         fromPlaceId = b.placeId;
-      } else if (fromChanged) fromPlaceId = await placeRow(tx, place.found, user.id);
+      } else if (fromChanged) fromPlaceId = await placeRow(tx, place.found, user.id, p.kind === "private" ? await eyesOf(user.id) : null);
 
       // The road these km and minutes are for: another programme put before it later has its own.
       let ownRoad: string | null = null;
@@ -99,6 +101,7 @@ export async function saveAlong(_: ActionState, form: FormData): Promise<ActionR
     const user = await authorize();
     const id = str(form, "programmeId");
     if (!isUuid(id)) return refuse("invalid");
+    await mustSee(user, id);
     const c = checkTrip({ people: form.getAll("people").map(String) });
     if (!c.ok) return refuse(c.say, c.fields);
     const { people } = c.value;
@@ -136,6 +139,7 @@ export async function markTrip(_: ActionState, form: FormData): Promise<ActionRe
     const id = str(form, "programmeId");
     const shown = str(form, "step") as TripStep;
     if (!isUuid(id) || (shown !== "left" && shown !== "arrived")) return refuse("invalid");
+    await mustSee(user, id);
     // Tapped late it is asked when it was: on time, now, or a time of one's own.
     const given = form.has("clock") ? readClock(str(form, "clock").slice(0, 20)) : null;
     if (form.has("clock") && !given) return refuse("timeWrong", ["clock"]);
@@ -158,6 +162,7 @@ export async function saveTripTimes(_: ActionState, form: FormData): Promise<Act
     const user = await authorize();
     const id = str(form, "programmeId");
     if (!isUuid(id)) return refuse("invalid");
+    await mustSee(user, id);
     return prisma.$transaction((tx) => setTimesIn(tx, inApp(user), id, str(form, "version"), { left: str(form, "left"), arrived: str(form, "arrived"), over: str(form, "over"), overWas: str(form, "overWas") }));
   });
   if (result.ok) revalidatePath("/", "layout");
@@ -171,6 +176,7 @@ export async function keepOddTimes(_: ActionState, form: FormData): Promise<Acti
     const id = str(form, "programmeId");
     const reason = str(form, "reason").replace(/\s+/g, " ").trim();
     if (!isUuid(id)) return refuse("invalid");
+    await mustSee(user, id);
     if (!reason) return refuse("reasonWhy", ["reason"]);
     if (reason.length > 300) return refuse("invalid", ["reason"]);
     return prisma.$transaction(async (tx) => {
@@ -196,6 +202,7 @@ export async function undoTripMark(_: ActionState, form: FormData): Promise<Acti
     const id = str(form, "programmeId");
     const what = str(form, "what");
     if (!isUuid(id) || (what !== "left" && what !== "arrived")) return refuse("invalid");
+    await mustSee(user, id);
     return prisma.$transaction(async (tx) => {
       const p = await lockedProgramme(tx, id);
       if (!p) return refuse("gone");

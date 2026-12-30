@@ -6,6 +6,7 @@ import { prisma } from "@/lib/db";
 import { istDateKey } from "@/lib/time";
 import { appUrl, refusedChat } from "@/server/alert-send";
 import { factsOf, readerOf, recipientsOf } from "@/server/alerts";
+import { factsFor } from "@/server/private";
 import { getSetting } from "@/server/system-settings";
 import { chatGone, telegramCall, telegramDown, telegramSlow } from "@/server/telegram/api";
 
@@ -54,9 +55,10 @@ export async function askUnanswered(token: string | null, now: Date): Promise<{ 
       const reader = await readerOf(d);
       const kind = a.kind as SentKind;
       const pa = d.user?.alertLabel === "pa" && !!a.toldAt;
-      const text = `${noAnswerLine(pa, reader.locale)}\n\n${alertText(kind, factsOf(a.facts), reader, istDateKey(now))}`;
+      const facts = await factsFor(factsOf(a.facts), a.programmeId, d);
+      const text = `${noAnswerLine(pa, reader.locale)}\n\n${alertText(kind, facts, reader, istDateKey(now))}`;
       try {
-        const { message_id } = await telegramCall<{ message_id: number }>("sendMessage", { chat_id: chatId, text, link_preview_options: { is_disabled: true }, reply_markup: { inline_keyboard: alertButtons(kind, d.id, a, reader, appUrl()) } }, { token });
+        const { message_id } = await telegramCall<{ message_id: number }>("sendMessage", { chat_id: chatId, text, link_preview_options: { is_disabled: true }, reply_markup: { inline_keyboard: alertButtons(kind, d.id, { ...a, facts }, reader, appUrl()) } }, { token });
         // Answered in this moment: "open" lets showAnswers put this one right too.
         await prisma.alertDelivery.update({ where: { id: d.id }, data: { messageId: message_id, shownState: "open" } });
         again++;

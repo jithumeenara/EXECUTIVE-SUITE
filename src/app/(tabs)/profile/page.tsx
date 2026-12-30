@@ -14,16 +14,19 @@ import { UploadSheet } from "@/components/upload-sheet";
 import { dmy, fmt, spanText } from "@/i18n/format";
 import { getDictionary } from "@/i18n/server";
 import { fyEnd, fyLabel, fyOf, fyStart, rupees } from "@/lib/fund-sums";
+import type { CurrentUser } from "@/lib/current-user";
 import { prisma } from "@/lib/db";
+import { hides } from "@/lib/private";
 import { asksState, houseOf, termLeft } from "@/lib/term";
 import { istDateKey, istDayRange, todayKey } from "@/lib/time";
 import { allFundsTotals, type FundTotals } from "@/server/funds";
 import { getMember } from "@/server/member";
+import { eyesOf } from "@/server/private";
 import { submitMemberPhoto } from "./actions";
 
 // പ്രൊഫൈൽ (app-09, app-10; DECISIONS 9): every office login sees it, and may change the member's
 // photo (REBUILD.md 14). Without a photo the large round slot shows the initials.
-export default signedIn(async function ProfilePage({ searchParams }: PageProps<"/profile">) {
+export default signedIn(async function ProfilePage({ user, searchParams }: PageProps<"/profile"> & { user: CurrentUser }) {
   await io();
   const t = await getDictionary();
   const p = t.profile;
@@ -56,6 +59,7 @@ export default signedIn(async function ProfilePage({ searchParams }: PageProps<"
   const to = rawTo < today ? rawTo : today;
   const started = from <= to;
 
+  const eyes = await eyesOf(user.id);
   const [rows, latest, totals] = await Promise.all([
     started
       ? prisma.programme.findMany({
@@ -207,12 +211,20 @@ export default signedIn(async function ProfilePage({ searchParams }: PageProps<"
             <>
               <SectionTitle icon="history" action={<Link href="/programmes?f=done">{p.all}</Link>}>{p.latest}</SectionTitle>
               <ListBox>
-                {latest.map((r) => (
-                  <Link key={r.id} href={`/programmes/${r.id}`} className="profile-latest-row">
-                    <small>{dmy(istDateKey(r.startsAt)).slice(0, 5)}</small>
-                    <span>{r.kind === "private" ? t.prog.privateBusy : r.title}</span>
-                  </Link>
-                ))}
+                {latest.map((r) => {
+                  const day = <small>{dmy(istDateKey(r.startsAt)).slice(0, 5)}</small>;
+                  return hides(eyes, r) ? (
+                    <div key={r.id} className="profile-latest-row">
+                      {day}
+                      <span>{t.prog.privateBusy}</span>
+                    </div>
+                  ) : (
+                    <Link key={r.id} href={`/programmes/${r.id}`} className="profile-latest-row">
+                      {day}
+                      <span>{r.title}</span>
+                    </Link>
+                  );
+                })}
               </ListBox>
             </>
           ) : null}

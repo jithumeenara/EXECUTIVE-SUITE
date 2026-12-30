@@ -10,6 +10,7 @@ import { prisma } from "@/lib/db";
 import { PHONE_MONTHS, type PersonalRow } from "@/lib/privacy";
 import { audit } from "@/server/audit";
 import { guarded } from "@/server/guarded";
+import { eyesOf } from "@/server/private";
 import { CONTACT, findPersonal, MONTHS, phonesOlderThan } from "@/server/privacy";
 
 // Personal data (Global Admin only, checked here). A name or phone number is only ever posted: it
@@ -70,7 +71,7 @@ export async function findPerson(_: FindState, form: FormData): Promise<FindStat
     const user = await authorize("system");
     const who = form.get("who");
     if (typeof who !== "string" || who.length > 120) return refuse("invalid", ["who"]);
-    found = await findPersonal(who);
+    found = await findPersonal(who, await eyesOf(user.id));
     if (!found) return refuse("lookShort", ["who"]);
     const n = found.rows.length;
     // That somebody was looked up, never who.

@@ -21,15 +21,15 @@ export function NowCard({
   icon?: IconName;
   /** On now: a ring spreads from the icon. */
   live?: boolean;
-  href: string;
+  /** None for a private programme the reader may not open. */
+  href?: string;
   kicker: ReactNode;
   title: ReactNode;
   lines?: ReactNode;
   actions?: ReactNode;
 }) {
-  return (
-    <div className={`tint-card ${statusClass(status)}${icon ? " has-icon" : ""}`}>
-      <Link href={href} className="press">
+  const inside = (
+    <>
         {icon ? (
           <i className={`tint-ic${live ? " is-live" : ""}`} aria-hidden="true">
             <Icon name={icon} />
@@ -40,8 +40,18 @@ export function NowCard({
           <b>{title}</b>
           {lines}
         </span>
-        <Arrow />
-      </Link>
+        {href ? <Arrow /> : null}
+    </>
+  );
+  return (
+    <div className={`tint-card ${statusClass(status)}${icon ? " has-icon" : ""}`}>
+      {href ? (
+        <Link href={href as "/"} className="press">
+          {inside}
+        </Link>
+      ) : (
+        <div className="tint-in">{inside}</div>
+      )}
       {actions ? <div className="card-actions">{actions}</div> : null}
     </div>
   );

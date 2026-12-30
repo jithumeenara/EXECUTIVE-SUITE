@@ -63,7 +63,7 @@ test("a red mark only between two that do not fit; a tap says how late and when 
   const asked = await add("asked", "10:15", "10:45", near);
   await query(`UPDATE "programmes" SET "invitation" = 'open' WHERE "id" = $1::uuid`, [asked]);
   await page.goto(`/programmes/${asked}`);
-  await expect(page.locator(".prog-invite-clash:visible").first()).toContainText("Not free");
+  await expect(page.locator(".prog-invite-clash:visible").first()).toContainText("Private programme");
   await expect(page.locator(".prog-invite:visible")).not.toContainText(name("first"));
   await query(`DELETE FROM "programmes" WHERE "id" = $1::uuid`, [asked]);
 

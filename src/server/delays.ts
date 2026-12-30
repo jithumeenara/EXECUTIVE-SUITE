@@ -37,10 +37,14 @@ async function todays(now: Date) {
   const views = new Map(await Promise.all(rows.map(async (r) => [r.id, r.trip?.arrivedAt ? null : await tripView(r.id, now)] as const)));
   // The first one after twelve: from the programme just before it, not from where that day starts.
   const minutesTo = async (r: (typeof rows)[number]) => {
+    // How late they reach a private one tells how far away it is (DECISIONS 131).
+    if (r.kind === "private") return null;
     const v = views.get(r.id);
     if (!v || v.own || !v.first) return v?.minutes ?? null;
     const near = dueAt(r).getTime() - CLOSE;
     const before = rows.filter((x) => x.startsAt < r.startsAt && istDateKey(x.startsAt) !== istDateKey(r.startsAt) && (x.overAt ?? x.endsAt).getTime() > near).at(-1);
+    // From a private one the minutes would tell where it was.
+    if (before?.kind === "private") return null;
     return before ? (await firstWay(before.place, r.place, dueAt(r), null)).minutes : v.minutes;
   };
   const minutes = new Map(await Promise.all(rows.map(async (r) => [r.id, await minutesTo(r)] as const)));

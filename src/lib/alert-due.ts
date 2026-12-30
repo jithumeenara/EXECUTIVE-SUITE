@@ -165,6 +165,8 @@ export interface DueTrip {
   endsAt: Date;
   /** When to leave; null = travel time not known. */
   leaveBy: Date | null;
+  /** The time to leave is not told (after a private programme): it only says when to ask. */
+  leaveHidden?: boolean;
   /** Nothing to travel (the same place as the one before). */
   noTravel: boolean;
   departed: boolean;
@@ -232,7 +234,7 @@ export function dueForTrip(t: DueTrip, now: Date, leadMinutes: number): Due | nu
     key: leftYetKey(t.programmeId, due),
     kind: "leftYet",
     programmeId: t.programmeId,
-    facts: { title: t.title, private: t.private, place: t.place, startsAt: due.toISOString(), leaveBy: (t.leg ? t.leg.leaveBy : t.leaveBy)?.toISOString() ?? null, leg: t.leg ? (t.leg.mode === "flight" || t.leg.mode === "train" ? t.leg.mode : "other") : null, legAt: t.leg?.departsAt.toISOString() ?? null },
+    facts: { title: t.title, private: t.private, place: t.place, startsAt: due.toISOString(), leaveBy: (t.leg ? t.leg.leaveBy : t.leaveHidden ? null : t.leaveBy)?.toISOString() ?? null, leg: t.leg ? (t.leg.mode === "flight" || t.leg.mode === "train" ? t.leg.mode : "other") : null, legAt: t.leg?.departsAt.toISOString() ?? null },
     sendFrom: new Date(ask),
     expiresAt: t.endsAt,
     // Once they should be there nobody is asked for the first time.

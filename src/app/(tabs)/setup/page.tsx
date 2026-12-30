@@ -19,9 +19,9 @@ export default signedIn(async function SetupPage() {
   const [member, fund, categories, stages, officers, works, earlier] = await Promise.all([
     getMember(),
     prisma.fund.findFirst({ where: { active: true }, orderBy: [{ position: "asc" }, { name: "asc" }], select: { id: true, _count: { select: { years: true } } } }),
-    prisma.fundCategory.count(),
+    prisma.fundCategory.count({ where: { fund: { removedAt: null } } }),
     prisma.workStage.count(),
-    prisma.officer.count(),
+    prisma.officer.count({ where: { removedAt: null } }),
     prisma.work.count({ where: { removedAt: null } }),
     prisma.fundEarlier.count({ where: { mode: { not: "none" } } }),
   ]);

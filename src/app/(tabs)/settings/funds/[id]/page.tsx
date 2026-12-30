@@ -8,7 +8,11 @@ import { fmt } from "@/i18n/format";
 import { getDictionary } from "@/i18n/server";
 import { prisma } from "@/lib/db";
 import { rupees, spanOf, termYears } from "@/lib/fund-sums";
+import { fundUses } from "@/server/fund-settings";
 import { getMember } from "@/server/member";
+import { AskForm } from "@/components/form";
+import { Icon } from "@/components/ui/icons";
+import { deleteFund } from "../actions";
 import { FundForm, FundSwitch } from "../forms";
 import { plain } from "../money";
 import { earlierTotal } from "../summary";
@@ -21,10 +25,11 @@ export default signedIn(async function FundPage({ params }: PageProps<"/settings
     where: { id },
     include: { years: true, earlier: true, categories: { select: { earlier: { select: { all: true } } } } },
   });
-  if (!fund) notFound();
+  if (!fund || fund.removedAt) notFound();
   const t = await getDictionary();
   const f = t.fundSet;
   const member = await getMember();
+  const uses = await fundUses(id);
   const earlier = earlierTotal(fund.earlier, fund.categories);
   const mode = fund.earlier?.mode;
   const earlierNote = !fund.earlier || mode === "none" || (mode !== "total" && mode !== "byCategory") ? f.earlierNone : `${f.modes[mode]} · ${rupees(earlier)}`;
@@ -73,6 +78,9 @@ export default signedIn(async function FundPage({ params }: PageProps<"/settings
         <div className="mt-[12px] form-card">
           <FundSwitch id={fund.id} active={fund.active} />
         </div>
+        <AskForm action={deleteFund} values={{ id: fund.id, version: String(fund.version) }} ask={t.ask.delete} about={`${fund.name}: ${uses.works > 0 || uses.money ? fmt(f.fundDelUsed, { n: uses.works }) : f.fundDelNew}`} className="prog-delete press">
+          <Icon name="remove" /> {f.fundDel}
+        </AskForm>
       </PageBody>
     </>
   );

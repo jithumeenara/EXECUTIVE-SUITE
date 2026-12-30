@@ -8,7 +8,7 @@ import { HereButton } from "@/components/here-button";
 import { useT } from "@/i18n/client";
 import { ATTACHMENT_ACCEPT } from "@/lib/attachment-rules";
 import { QuietCheck } from "@/components/sitting";
-import { isSitting, KIND_NAME_MAX, kindName, NEW_KIND } from "@/lib/kinds";
+import { isSitting, KIND_NAME_MAX, kindName, NEW_KIND, PRIVATE } from "@/lib/kinds";
 import { saveProgramme } from "./actions";
 
 export interface FormValues {
@@ -33,7 +33,7 @@ export interface FormValues {
 }
 
 /** The office's own types, and one typed here for the first time. */
-function Kinds({ value, kinds }: { value: string; kinds: string[] }) {
+function Kinds({ value, kinds, locked }: { value: string; kinds: string[]; locked: boolean }) {
   const t = useT();
   const bad = useInvalid("kind");
   const [now, setNow] = useState(value);
@@ -46,15 +46,18 @@ function Kinds({ value, kinds }: { value: string; kinds: string[] }) {
           {kindName(t, k)}
         </label>
       ))}
-      <label className="kind-chip">
-        <input type="radio" name="kind" value={NEW_KIND} checked={now === NEW_KIND} onChange={() => setNow(NEW_KIND)} />
-        + {t.kindSet.add}
-      </label>
+      {locked ? null : (
+        <label className="kind-chip">
+          <input type="radio" name="kind" value={NEW_KIND} checked={now === NEW_KIND} onChange={() => setNow(NEW_KIND)} />
+          + {t.kindSet.add}
+        </label>
+      )}
       {now === NEW_KIND ? (
         <div className="kind-new">
           <TextInput name="newKind" aria-label={t.kindSet.name} placeholder={t.kindSet.name} maxLength={KIND_NAME_MAX} autoComplete="off" autoFocus required />
         </div>
       ) : null}
+      {now === PRIVATE ? <p className="field-hint">{t.prog.privateNote}</p> : null}
     </fieldset>
   );
 }
@@ -67,7 +70,7 @@ function Description({ value }: { value: string }) {
 const send = withFile(saveProgramme);
 
 /** The programme form (cal-07): kind, name, date, official start and the asked time, place, contact, description, file. */
-export function ProgrammeForm({ values, kinds, invitation = false, workId }: { values: FormValues; kinds: string[]; invitation?: boolean; /** A stop at this work of ours. */ workId?: string }) {
+export function ProgrammeForm({ values, kinds, invitation = false, locked = false, workId }: { values: FormValues; kinds: string[]; /** Private, and not theirs to open to everybody: the type stays. */ locked?: boolean; invitation?: boolean; /** A stop at this work of ours. */ workId?: string }) {
   const t = useT();
   const w = t.prog;
   const editing = !!values.id;
@@ -92,7 +95,7 @@ export function ProgrammeForm({ values, kinds, invitation = false, workId }: { v
       ) : null}
       {invitation ? <input type="hidden" name="mode" value="invitation" /> : null}
       {workId ? <input type="hidden" name="workId" value={workId} /> : null}
-      {sitting ? <input type="hidden" name="kind" value={values.kind} /> : <Kinds value={values.kind} kinds={kinds} />}
+      {sitting ? <input type="hidden" name="kind" value={values.kind} /> : <Kinds value={values.kind} kinds={kinds} locked={locked} />}
       <Field label={w.title} htmlFor="title">
         <TextInput name="title" defaultValue={values.title} autoComplete="off" maxLength={200} required />
       </Field>

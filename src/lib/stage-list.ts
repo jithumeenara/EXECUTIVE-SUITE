@@ -5,6 +5,9 @@
 // - A stage that carries one of the five marks is always in the list, because the sums and the
 //   alerts count from it: it can neither be left out by a category nor skipped by a work.
 
+/** The choice "a new stage" on a work's own page. */
+export const NEW_STAGE = "new";
+
 export interface StageRow {
   id: string;
   name: string;
@@ -57,4 +60,23 @@ export function stagesAhead<T extends StageRow>(list: readonly T[], currentId: s
   const rest = i >= 0 ? list.slice(i + 1) : currentId ? list.filter((s) => s.position > currentPosition) : list;
   const behind = list.filter((s) => added.has(s.id) && !rest.includes(s));
   return [...behind, ...rest].filter((s) => !visited.has(s.id));
+}
+
+const byOrder = (a: StageRow, b: StageRow) => a.position - b.position || a.name.localeCompare(b.name);
+
+/** The stages a new one can be put right before: a category's own order may differ from the order of
+ * all stages, and before some of them the new one would come out somewhere else. */
+export function slotsBefore<T extends StageRow>(list: readonly T[], ahead: readonly T[]): T[] {
+  return ahead.filter((x) => {
+    const i = list.findIndex((s) => s.id === x.id);
+    return i >= 0 && list.slice(0, i).every((s) => byOrder(s, x) < 0);
+  });
+}
+
+/** Every stage's new position once one is put before `before` (null: at the end). `at` is the new one's. */
+export function makeRoom(all: readonly StageRow[], before: string | null): { at: number; moved: { id: string; position: number }[] } {
+  const order = [...all].sort(byOrder);
+  const i = before ? order.findIndex((s) => s.id === before) : order.length;
+  const at = i < 0 ? order.length : i;
+  return { at, moved: order.map((s, k) => ({ id: s.id, position: k < at ? k : k + 1, was: s.position })).filter((s) => s.position !== s.was).map(({ id, position }) => ({ id, position })) };
 }

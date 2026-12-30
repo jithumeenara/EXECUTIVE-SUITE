@@ -7,7 +7,7 @@ import { refuse, type ActionResult, type ActionState } from "@/lib/action-result
 import { authorize } from "@/lib/authz";
 import { guarded } from "@/server/guarded";
 import { saveCategoryStages } from "@/server/work-setup";
-import { addElection, moveCategory, removeCategory, removeElection, saveCategory, saveEarlier, saveFund, switchFund } from "@/server/fund-settings";
+import { addElection, moveCategory, removeCategory, removeElection, removeFund, saveCategory, saveEarlier, saveFund, switchFund } from "@/server/fund-settings";
 
 // Settings → Funds, categories, money spent before the app, election period: every office login
 // (authorize() with no power). Every input is checked again in src/server/fund-settings.ts.
@@ -61,6 +61,17 @@ export async function toggleFund(_: ActionState, form: FormData): Promise<Action
     if (!okId(id) || (on !== "1" && on !== "0")) return refuse("invalid");
     return after(await switchFund(user, id, on === "1"));
   });
+}
+
+export async function deleteFund(_: ActionState, form: FormData): Promise<ActionResult> {
+  const r = await guarded(async () => {
+    const user = await authorize();
+    const id = str(form, "id");
+    if (!okId(id)) return refuse("invalid");
+    return after(await removeFund(user, id, str(form, "version")));
+  });
+  if (r.ok) redirect("/settings/funds");
+  return r;
 }
 
 export async function submitEarlier(_: ActionState, form: FormData): Promise<ActionResult> {

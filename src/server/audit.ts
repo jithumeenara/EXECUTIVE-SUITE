@@ -1,5 +1,6 @@
 import "server-only";
 import type { Prisma } from "@/generated/prisma/client";
+import { PRIVATE } from "@/lib/kinds";
 import { maskDeep, maskPhones } from "@/lib/mask-phones";
 
 // Who did what (REBUILD.md section 2). Every change writes one entry inside its own transaction.
@@ -21,9 +22,28 @@ export interface AuditEntry {
   before?: Prisma.InputJsonValue;
   /** For an edit: the new values of what changed. */
   after?: Prisma.InputJsonValue;
+  /** It is, or was until now, about a private programme that cannot be looked up any more. */
+  secret?: boolean;
+  /** Of a private programme that is deleted: its promises and tickets, whose older lines stay covered too. */
+  covers?: string[];
 }
 
-export async function audit(tx: Tx, actor: Actor, channel: Channel, entry: AuditEntry) {
+const KIND = { select: { kind: true } } as const;
+/** A private programme, or a promise or ticket of one: the history says only that something was done. */
+async function isSecret(tx: Tx, e: AuditEntry): Promise<boolean> {
+  if (e.secret) return true;
+  if (!e.entityId) return false;
+  const where = { id: e.entityId };
+  if (e.entityType === "programme") return (await tx.programme.findUnique({ where, ...KIND }))?.kind === PRIVATE;
+  if (e.entityType === "todo") return (await tx.todo.findUnique({ where, select: { programme: KIND } }))?.programme?.kind === PRIVATE;
+  if (e.entityType !== "ticket") return false;
+  const l = await tx.tripLeg.findUnique({ where, select: { trip: { select: { programme: KIND } }, cancelledFor: KIND } });
+  return (l?.trip?.programme ?? l?.cancelledFor)?.kind === PRIVATE;
+}
+
+export async function audit(tx: Tx, actor: Actor, channel: Channel, given: AuditEntry) {
+  // "kind" on a deleted one lets its older lines stay covered (coveredHistory).
+  const entry = (await isSecret(tx, given)) ? { ...given, summary: `Private programme (${given.action})`, before: given.action === "programme.delete" ? { kind: PRIVATE, covers: given.covers ?? [] } : undefined, after: undefined } : given;
   await tx.auditLog.create({
     data: {
       actorKind: actor.kind,

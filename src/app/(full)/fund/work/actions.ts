@@ -5,10 +5,13 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { refuse, type ActionResult, type ActionState } from "@/lib/action-result";
 import { authorize } from "@/lib/authz";
+import { alertDaysOf, cleanText } from "@/lib/fund-input";
 import { officerPicks } from "@/lib/officers";
+import { NEW_STAGE } from "@/lib/stage-list";
 import { guarded } from "@/server/guarded";
+import { mustSeeTodo } from "@/server/private";
 import { addWorkFile } from "@/server/uploads";
-import { addHoldDays, moveFile, removeWork, saveStagePlan, saveWork } from "@/server/works";
+import { addHoldDays, moveFile, removeWork, saveStagePlan, saveWork, type NewStage } from "@/server/works";
 
 // Works: every office login. Every input is checked again in src/server/works.ts.
 
@@ -27,6 +30,7 @@ export async function submitWork(_: ActionState, form: FormData): Promise<Action
     const id = str(form, "id");
     const ids = [id, str(form, "categoryId"), str(form, "stageId"), str(form, "responsibleId"), str(form, "todoId")];
     if (!ids.every(idOrEmpty)) return refuse("invalid");
+    await mustSeeTodo(user, str(form, "todoId"));
     const out = await saveWork(user, {
       id: id || undefined,
       version: str(form, "version"),
@@ -75,8 +79,19 @@ export async function submitStagePlan(_: ActionState, form: FormData): Promise<A
     const workId = str(form, "workId");
     const stageId = str(form, "stageId");
     if (!okId(workId)) return refuse("invalid");
-    if (!okId(stageId)) return refuse("tripChoiceGone", ["stageId"]);
-    const r = await saveStagePlan(user, { workId, version: str(form, "version"), stageId, use: str(form, "use"), expectedOn: str(form, "expectedOn"), amount: str(form, "amount"), officers: str(form, "officersShown") ? officerPicks(form) : undefined });
+    let fresh: NewStage | undefined;
+    if (stageId === NEW_STAGE) {
+      const name = cleanText(str(form, "newStage"), 120);
+      if (!name) return refuse("nameMissing", ["newStage"]);
+      if (name.length > 120) return refuse("invalid", ["newStage"]);
+      const days = alertDaysOf(str(form, "alertDays"));
+      if (days === null) return refuse("daysWrong", ["alertDays"]);
+      const before = str(form, "before");
+      const scope = str(form, "scope");
+      if ((before && !okId(before)) || (scope !== "one" && scope !== "all")) return refuse("invalid");
+      fresh = { name, days, before, all: scope === "all" };
+    } else if (!okId(stageId)) return refuse("tripChoiceGone", ["stageId"]);
+    const r = await saveStagePlan(user, { fresh, workId, version: str(form, "version"), stageId, use: str(form, "use"), expectedOn: str(form, "expectedOn"), amount: str(form, "amount"), officers: str(form, "officersShown") ? officerPicks(form) : undefined });
     if (r.ok) revalidatePath("/", "layout");
     return r;
   });

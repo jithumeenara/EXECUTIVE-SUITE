@@ -9,6 +9,7 @@ import { prisma } from "@/lib/db";
 import { heldUntil } from "@/lib/quiet-hours";
 import { istDateKey } from "@/lib/time";
 import { memberInSitting } from "@/server/parliament";
+import { factsFor } from "@/server/private";
 import { answeredOf, factsOf, readerOf, recipientsOf } from "@/server/alerts";
 import { writeTo } from "@/server/telegram/chat";
 import { chatGone, telegramCall, telegramDown, TelegramError, telegramSlow } from "@/server/telegram/api";
@@ -33,6 +34,8 @@ export const appUrl = () => (process.env.BETTER_AUTH_URL ?? "http://localhost:30
 const PERSON = { select: { id: true, name: true, locale: true, active: true, telegramLink: { select: { id: true, chatId: true, refusedAt: true } } } } as const;
 const USER = { select: { id: true, name: true, locale: true, active: true, alertLabel: true, quietFrom: true, quietUntil: true, telegramLink: { select: { id: true, chatId: true, refusedAt: true } } } } as const;
 
+const whoOf = (r: { user: { id: string } | null; person: { id: string } | null }) => ({ userId: r.user?.id ?? null, personId: r.person?.id ?? null });
+
 const OWN: ReadonlySet<string> = new Set<string>([...NOW_OR_NEVER, "daySheet", "onTheWay", "greeting"]);
 /** Leaving first, then the day's schedule, the question about the works after it. */
 const rank = (kind: string) => (NOW_OR_NEVER.has(kind) ? 0 : kind === "daySheet" ? 1 : kind === "onTheWay" ? 3 : 2);
@@ -54,7 +57,7 @@ export async function sendAlerts(token: string, now = new Date()): Promise<{ sen
       AND: [{ OR: [{ claimedAt: null }, { claimedAt: { lt: new Date(now.getTime() - CLAIM_MS) } }] }, { OR: [{ user: { active: true, telegramLink: { refusedAt: null } } }, { person: { active: true, telegramLink: { refusedAt: null } } }] }],
       alert: { kind, state: "open", sendFrom: { lte: now }, expiresAt: { gt: now } },
     },
-    select: { id: true, attempts: true, claimedAt: true, user: USER, person: PERSON, alert: { select: { id: true, kind: true, workId: true, fundId: true, facts: true, sendFrom: true, expiresAt: true, toldAt: true } } },
+    select: { id: true, attempts: true, claimedAt: true, user: USER, person: PERSON, alert: { select: { id: true, kind: true, programmeId: true, workId: true, fundId: true, facts: true, sendFrom: true, expiresAt: true, toldAt: true } } },
     orderBy: { sendFrom: "asc" },
     take: 300,
   });
@@ -96,11 +99,11 @@ export async function sendAlerts(token: string, now = new Date()): Promise<{ sen
       }
       const mine = group.filter((r) => ids.includes(r.id));
       if (!mine.length) continue;
-      const items = mine.map((r) => ({ deliveryId: r.id, kind: r.alert.kind as SentKind, facts: factsOf(r.alert.facts) }));
+      const items = await Promise.all(mine.map(async (r) => ({ deliveryId: r.id, kind: r.alert.kind as SentKind, facts: await factsFor(factsOf(r.alert.facts), r.alert.programmeId, whoOf(r)) })));
       const one = items.length === 1 ? items[0] : null;
       // A PA who did not get the question before is told why it comes now.
       const late = one && mine[0].alert.toldAt && mine[0].user?.alertLabel === "pa" ? `${noAnswerLine(true, reader.locale)}\n\n` : "";
-      const m = one ? { text: late + alertText(one.kind, one.facts, reader, today, now), buttons: alertButtons(one.kind, one.deliveryId, mine[0].alert, reader, appUrl()) } : morningMessage(items, reader, today, now);
+      const m = one ? { text: late + alertText(one.kind, one.facts, reader, today, now), buttons: alertButtons(one.kind, one.deliveryId, { ...mine[0].alert, facts: one.facts }, reader, appUrl()) } : morningMessage(items, reader, today, now);
       try {
         const { message_id } = await send(token, chatId, m.text, m.buttons);
         await prisma.alertDelivery.updateMany({ where: { id: { in: ids } }, data: { chatId, messageId: message_id, sentAt: new Date(), problem: null, shownState: one ? "open" : "list" } });
@@ -164,7 +167,7 @@ export async function showAnswers(token: string, alertId?: string): Promise<numb
     const a = await answeredOf(r.alert);
     const kind = r.alert.kind as SentKind;
     const own = a.state === "answered" && ((!!r.userId && r.userId === r.alert.answeredById) || (!!r.personId && r.personId === r.alert.answeredByPersonId));
-    const text = `${alertText(kind, a.facts, reader, istDateKey(r.sentAt ?? new Date()))}\n\n${own ? thanksLine(a, reader.locale) : answeredLine(a, reader.locale)}`;
+    const text = `${alertText(kind, await factsFor(a.facts, r.alert.programmeId, r), reader, istDateKey(r.sentAt ?? new Date()))}\n\n${own ? thanksLine(a, reader.locale) : answeredLine(a, reader.locale)}`;
     try {
       // They have left: "arrived" can be said on the same message.
       const there = kind === "leftYet" && a.answer === "left" && a.state === "answered" ? await onTheRoad(r.alert.programmeId!, r) : null;

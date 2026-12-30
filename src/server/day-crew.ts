@@ -34,7 +34,7 @@ export async function carryCrew(tx: Tx, by: CurrentUser, p: { id: string; title:
     const next = carried(old, was, now);
     if (!next) continue;
     await writePeople(tx, by.id, id, next);
-    await audit(tx, actorOf(by), "app", { action: "trip.carry", entityType: "programme", entityId: id, summary: `Travel of ${q.title} follows ${p.title}`, before: { people: old ?? [] }, after: { people: next } });
+    await audit(tx, actorOf(by), "app", { action: "trip.carry", entityType: "programme", entityId: id, summary: `Travel of ${q.title} follows the one before it`, before: { people: old ?? [] }, after: { people: next } });
     changed++;
   }
   return changed;
@@ -45,7 +45,7 @@ export async function inheritCrew(tx: Tx, by: CurrentUser, p: { id: string; titl
   if (p.kind === "private") return;
   if (await tx.trip.findUnique({ where: { programmeId: p.id }, select: { id: true } })) return;
   const { start, end } = istDayRange(istDateKey(p.startsAt));
-  const near = (startsAt: object, order: "asc" | "desc") => tx.programme.findFirst({ where: { id: { not: p.id }, startsAt, ...LIVE }, orderBy: [{ startsAt: order }, { id: order }], select: { title: true, trip: TRIP } });
+  const near = (startsAt: object, order: "asc" | "desc") => tx.programme.findFirst({ where: { id: { not: p.id }, startsAt, ...LIVE }, orderBy: [{ startsAt: order }, { id: order }], select: { trip: TRIP } });
   const from = (await near({ gte: start, lte: p.startsAt }, "desc")) ?? (await near({ gt: p.startsAt, lt: end }, "asc"));
   if (!from?.trip) return;
   // Whoever was switched off meanwhile is not taken over.
@@ -56,7 +56,7 @@ export async function inheritCrew(tx: Tx, by: CurrentUser, p: { id: string; titl
   const next = ids.filter((x) => on.has(x));
   if (!next.length) return;
   await writePeople(tx, by.id, p.id, next);
-  await audit(tx, actorOf(by), "app", { action: "trip.carry", entityType: "programme", entityId: p.id, summary: `Travel of ${p.title} follows ${from.title}`, after: { people: next } });
+  await audit(tx, actorOf(by), "app", { action: "trip.carry", entityType: "programme", entityId: p.id, summary: `Travel of ${p.title} follows the day`, after: { people: next } });
 }
 
 /** These go along, and nobody else. The caller holds the lock on the programme (or has just made it). */

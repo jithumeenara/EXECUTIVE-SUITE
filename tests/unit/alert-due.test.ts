@@ -68,6 +68,11 @@ describe("left yet?", () => {
     expect(when("10:50", { arrived: true })).toBeNull();
     expect(when("10:50", { noTravel: true })).toBeNull();
   });
+  it("after a private programme it is asked at the same time, but the time to leave is not told", () => {
+    expect(when("10:44", { leaveHidden: true })).toBeNull();
+    expect(when("10:45", { leaveHidden: true })?.facts).toMatchObject({ leaveBy: null });
+    expect(when("10:45")?.facts.leaveBy).toBe(at(today, "11:00").toISOString());
+  });
   it("becomes \"arrived?\" at the time to be there, for an hour", () => {
     expect(when("11:59")?.kind).toBe("leftYet");
     expect(when("12:00")).toMatchObject({ kind: "arrivedYet", fresh: true, sendFrom: at(today, "12:00"), facts: { onTime: true } });

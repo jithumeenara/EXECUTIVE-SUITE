@@ -42,7 +42,8 @@ import { stateName } from "@/lib/state-names";
 import { houseOf } from "@/lib/term";
 import { sessionViews } from "@/server/sessions";
 import { clashWords } from "@/lib/clash-words";
-import { cardStatusText, holds, placeLine } from "@/lib/card-words";
+import { cardHref, cardStatusText, cardTitle, holds, placeLine } from "@/lib/card-words";
+import { eyesOf } from "@/server/private";
 
 // The full-screen day (cal-04): back to the calendar, the day before and after, the day's line.
 export default signedIn(async function DayPage({ params, user }: PageProps<"/calendar/[date]"> & { user: CurrentUser }) {
@@ -53,7 +54,7 @@ export default signedIn(async function DayPage({ params, user }: PageProps<"/cal
   const clock = (hhmm: string) => clockWords(hhmm);
   const w = t.calendar;
   const today = todayKey();
-  const [{ ways, clashes, notes, mine, onWay }, startStay, stay, cards, states, member, way, legs] = await Promise.all([getDictionary().then((d) => dayLineNow(date, new Date(), d, user.id)), stayOf(nightBefore(date)), stayOf(date), cardsOfDay(date, new Date()), dayStates(date, date), getMember(), date >= today ? orNone(visitedOn(prisma, date).then((v) => worksOfDay(date, undefined, v))) : null, legsOfDay(date, new Date())]);
+  const [{ ways, clashes, notes, mine, onWay }, startStay, stay, cards, states, member, way, legs] = await Promise.all([getDictionary().then((d) => dayLineNow(date, new Date(), d, user.id)), stayOf(nightBefore(date)), stayOf(date), eyesOf(user.id).then((eyes) => cardsOfDay(date, new Date(), eyes)), dayStates(date, date), getMember(), date >= today ? orNone(visitedOn(prisma, date).then((v) => worksOfDay(date, undefined, v))) : null, legsOfDay(date, new Date())]);
   const now = new Date();
   const ahead = date >= today;
   const [car, crew, hungry] = await Promise.all([ahead ? carSheet({ day: date }, now) : null, crewOfDay(date, now), noLunch(date, ways, now)]);
@@ -112,15 +113,15 @@ export default signedIn(async function DayPage({ params, user }: PageProps<"/cal
               <Fragment key={c.id}>
               {c.stored === "planned" && (c.status === "next" || c.status === "now") ? <WayLine t={t} way={ways.get(c.id)} to={c.id} day={date} card={c} car={changes.get(c.id)} tool={ahead} mine={isMine(mine, c.id)} onWay={onWay?.to === c.id ? onWay : null} clash={clashWords(t, locale, clashes.get(c.id), cards)} /> : null}
               <TimelineItem
-                href={`/programmes/${c.id}`}
+                href={cardHref(c)}
                 status={c.status}
                 span={date === today && holds(c) ? c.span : undefined}
                 time={clock12(c.start)}
                 part={halfDay(c.start)}
-                title={c.kind === "private" ? t.prog.privateBusy : c.title}
+                title={cardTitle(t, c)}
                 place={placeLine(t, c, clock)}
                 statusText={cardStatusText(t, c)}
-                mark={notes.has(c.id) ? <DayMark note={notes.get(c.id)!} title={c.kind === "private" ? t.prog.privateBusy : c.title} /> : null}
+                mark={!c.hidden && notes.has(c.id) ? <DayMark note={notes.get(c.id)!} title={cardTitle(t, c)} /> : null}
               />
               </Fragment>
               );

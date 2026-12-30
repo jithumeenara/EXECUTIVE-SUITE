@@ -27,6 +27,7 @@ import { membersAmong } from "@/server/member-people";
 import { isLateCase } from "@/lib/greeting";
 import { dueDaySheet } from "@/server/day-sheet";
 import { dueOnTheWay, peopleOnTheWay } from "@/server/on-the-way";
+import { loginsSeeing } from "@/server/private";
 import { getSetting } from "@/server/system-settings";
 import { markOverIn, markTripIn, whenAsked } from "@/server/trip-marks";
 import { addHoldDaysIn, moveFileIn } from "@/server/works";
@@ -207,6 +208,12 @@ interface AlertRow {
   toldAt?: Date | null;
 }
 
+/** The private programme a promise belongs to; "gone" when it was one that cannot be looked up any more. */
+async function privateOf(db: Tx, a: AlertRow): Promise<string | "gone" | null> {
+  const p = a.todoId ? (await db.todo.findUnique({ where: { id: a.todoId }, select: { programme: { select: { id: true, kind: true } } } }))?.programme : null;
+  return p ? (p.kind === "private" ? p.id : null) : factsOf(a.facts).private ? "gone" : null;
+}
+
 /** Who gets this alert, as the Global Admin chose; somebody on the trip who has a login counts once. */
 export async function recipientsOf(db: Tx, a: AlertRow): Promise<Recipient[]> {
   if (!isSentKind(a.kind)) return [];
@@ -246,7 +253,14 @@ export async function recipientsOf(db: Tx, a: AlertRow): Promise<Recipient[]> {
     }
     return [...out.values()];
   }
-  if (a.kind === "promise") for (const u of pas) add({ userId: u.id });
+  // About a promise of a private programme only those who see it are told; none of the PAs: the MP or MLA.
+  const secret = a.kind === "promise" || a.kind === "taskDone" ? await privateOf(db, a) : null;
+  if (secret === "gone") return [];
+  const seeing = secret ? new Set(await loginsSeeing(db, secret)) : null;
+  if (a.kind === "promise") {
+    const to = pas.filter((u) => !seeing || seeing.has(u.id));
+    for (const u of to.length || !seeing ? to : logins.filter((x) => x.alertLabel === "executive")) add({ userId: u.id });
+  }
   if (a.kind === "followUp") {
     const w = a.workId ? await db.work.findUnique({ where: { id: a.workId }, select: { responsibleId: true } }) : null;
     if (w?.responsibleId) for (const p of await people({ id: w.responsibleId })) addPerson(p);
@@ -308,7 +322,7 @@ export async function recipientsOf(db: Tx, a: AlertRow): Promise<Recipient[]> {
   // is told to logins only.
   if (a.kind === "taskDone") {
     const p = a.todoId ? (await db.todo.findUnique({ where: { id: a.todoId }, select: { programme: { select: { kind: true } } } }))?.programme : null;
-    if (!p || p.kind === "private") return [...out.values()].filter((r) => r.userId);
+    if (!p || seeing) return [...out.values()].filter((r) => r.userId && (!seeing || seeing.has(r.userId)));
   }
   return [...out.values()];
 }
@@ -464,7 +478,7 @@ export async function seenAlert(d: Doer, id: string, now = new Date()): Promise<
   });
 }
 
-/** The open alerts for ഇന്ന് (every login sees the same). "Arrived?" stands there as soon as they have left: they may be early. */
+/** The open alerts for ഇന്ന് (every login sees the same, but for those of a private programme: alert-cards.ts). "Arrived?" stands there as soon as they have left: they may be early. */
 export async function openAlerts(now: Date) {
   const rows = await prisma.alert.findMany({ where: { state: "open", seenAt: null, expiresAt: { gt: now }, kind: { notIn: ["weekly", "promise", "taskDone", "daySheet", "greeting"] }, OR: [{ sendFrom: { lte: now } }, { kind: "arrivedYet" }] }, orderBy: { sendFrom: "asc" }, take: 30, select: { id: true, kind: true, programmeId: true, workId: true, fundId: true, sendFrom: true, facts: true } });
   // A paper is on this list in its last week only; until then Telegram has said it.

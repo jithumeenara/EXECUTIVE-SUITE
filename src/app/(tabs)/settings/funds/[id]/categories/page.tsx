@@ -17,7 +17,7 @@ export default signedIn(async function CategoriesPage({ params }: PageProps<"/se
   const { id } = await params;
   if (!z.string().uuid().safeParse(id).success) notFound();
   const fund = await prisma.fund.findUnique({
-    where: { id },
+    where: { id, removedAt: null },
     select: { name: true, span: true, categories: { orderBy: [{ position: "asc" }, { name: "asc" }], select: { id: true, name: true, amount: true, period: true, periodFrom: true, periodTo: true } } },
   });
   if (!fund) notFound();

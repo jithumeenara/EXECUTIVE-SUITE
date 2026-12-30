@@ -16,7 +16,9 @@ import { getDictionary, getLocale } from "@/i18n/server";
 import { clock12, clockWords, dmy, fmt, halfDay } from "@/i18n/format";
 import { addMonths, dayDots, isMonth, monthGrid, monthOf, weekDays, weekStart, weekday } from "@/lib/calendar";
 import { clashWords } from "@/lib/clash-words";
-import { cardStatusText, placeLine } from "@/lib/card-words";
+import { cardHref, cardStatusText, cardTitle, placeLine } from "@/lib/card-words";
+import type { CurrentUser } from "@/lib/authz";
+import { eyesOf } from "@/server/private";
 import { type Spot } from "@/lib/day-states";
 import { stateName } from "@/lib/state-names";
 import { houseOf } from "@/lib/term";
@@ -33,7 +35,7 @@ const AROUND = 14;
 
 // കലണ്ടർ (cal-01 month, cal-03 week). The week opens on its Sunday and moves date by date with a
 // sideways scroll (DayStrip), so ?w= is any date: the first of the seven shown. In the month a tap on a date shows its schedule below (?d=, MonthBoard).
-export default signedIn(async function CalendarPage({ searchParams }: PageProps<"/calendar">) {
+export default signedIn(async function CalendarPage({ searchParams, user }: PageProps<"/calendar"> & { user: CurrentUser }) {
   await io();
   const q = await searchParams;
   const [t, locale] = await Promise.all([getDictionary(), getLocale()]);
@@ -47,7 +49,7 @@ export default signedIn(async function CalendarPage({ searchParams }: PageProps<
   const days = view === "m" ? monthGrid(month).flat().filter((d): d is string => d !== null) : Array.from({ length: 7 + 2 * AROUND }, (_, i) => addDaysKey(askedWeek, i - AROUND));
   const from = istDayRange(days[0]).start;
   const to = istDayRange(days[days.length - 1]).end;
-  const [cards, states, member] = await Promise.all([cardsBetween(from, to, now), dayStates(days[0], days[days.length - 1]), getMember()]);
+  const [cards, states, member] = await Promise.all([eyesOf(user.id).then((eyes) => cardsBetween(from, to, now, eyes)), dayStates(days[0], days[days.length - 1]), getMember()]);
   const clashes = view === "m" ? await clashesOfDays(prisma, days) : new Map<string, never>();
   // The house's session a day belongs to: it can be changed as a whole from there.
   const house = member ? houseOf(member.post) : null;
@@ -98,7 +100,7 @@ export default signedIn(async function CalendarPage({ searchParams }: PageProps<
           {list.map((c) => (
             <Fragment key={c.id}>
               {c.stored === "planned" && (c.status === "next" || c.status === "now") ? <WayLine t={t} way={undefined} to={c.id} day={key} clash={clashWords(t, locale, clashes.get(c.id), list)} /> : null}
-              <TimelineItem href={`/programmes/${c.id}`} status={c.status} time={clock12(c.start)} part={halfDay(c.start)} title={c.kind === "private" ? t.prog.privateBusy : c.title} place={placeLine(t, c, clockWords)} statusText={cardStatusText(t, c)} />
+              <TimelineItem href={cardHref(c)} status={c.status} time={clock12(c.start)} part={halfDay(c.start)} title={cardTitle(t, c)} place={placeLine(t, c, clockWords)} statusText={cardStatusText(t, c)} />
             </Fragment>
           ))}
         </Timeline>
@@ -205,17 +207,21 @@ export default signedIn(async function CalendarPage({ searchParams }: PageProps<
                       <span className="wk-count">{countText(list.length)}</span>
                     </h2>
                     <div className="wk-list">
-                      {list.slice(0, MORE_AFTER).map((c) => (
-                        <Link key={c.id} href={`/programmes/${c.id}`} className={`wk-item ${statusClass(c.status)}`}>
+                      {list.slice(0, MORE_AFTER).map((c) => {
+                        const row = (
+                          <>
                           <time>
                             {clock12(c.start)}
                             <small>{halfDay(c.start)}</small>
                           </time>
-                          <span className={c.status === "no" || c.status === "put" ? "is-off" : undefined}>{c.kind === "private" ? t.prog.privateBusy : c.title}</span>
+                          <span className={c.status === "no" || c.status === "put" ? "is-off" : undefined}>{cardTitle(t, c)}</span>
                           <StatusIcon status={c.status} />
-                          <Arrow />
-                        </Link>
-                      ))}
+                          {c.hidden ? null : <Arrow />}
+                          </>
+                        );
+                        const cls = `wk-item ${statusClass(c.status)}`;
+                        return c.hidden ? <div key={c.id} className={cls}>{row}</div> : <Link key={c.id} href={`/programmes/${c.id}`} className={cls}>{row}</Link>;
+                      })}
                       {list.length > MORE_AFTER ? (
                         <Link href={`/calendar/${k}`} className="wk-more">
                           {fmt(w.more, { n: list.length - MORE_AFTER })}

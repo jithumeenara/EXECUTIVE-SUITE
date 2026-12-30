@@ -5,6 +5,10 @@ import { BackLink, Note, PageBody, PageHeader, SectionTitle } from "@/components
 import { getDictionary } from "@/i18n/server";
 import { prisma } from "@/lib/db";
 import { FIELD, openField } from "@/lib/field-crypto";
+import { AskForm } from "@/components/form";
+import { Icon } from "@/components/ui/icons";
+import { officerUses } from "@/server/work-setup";
+import { deleteOfficer } from "../actions";
 import { OfficerForm, OfficerSwitch } from "../forms";
 import "@/app/fund-settings.css";
 
@@ -12,7 +16,8 @@ export default signedIn(async function OfficerPage({ params }: PageProps<"/setti
   const { id } = await params;
   if (!z.string().uuid().safeParse(id).success) notFound();
   const o = await prisma.officer.findUnique({ where: { id } });
-  if (!o) notFound();
+  if (!o || o.removedAt) notFound();
+  const used = (await officerUses(id)) > 0;
   const t = await getDictionary();
   const f = t.fundSet;
   return (
@@ -26,6 +31,9 @@ export default signedIn(async function OfficerPage({ params }: PageProps<"/setti
         <div className="mt-[12px] form-card">
           <OfficerSwitch id={o.id} active={o.active} />
         </div>
+        <AskForm action={deleteOfficer} values={{ id: o.id, version: String(o.version) }} ask={t.ask.delete} about={`${o.name}: ${used ? f.officerDelUsed : f.officerDelNew}`} className="prog-delete press">
+          <Icon name="remove" /> {f.officerDel}
+        </AskForm>
       </PageBody>
     </>
   );
