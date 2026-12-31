@@ -403,4 +403,68 @@
       background: var(--soft);
     }
   }
+
+  /* ---- With Chemban (DECISIONS 133 to 140). Everything below stands under [data-mascot] or
+     [data-stage]: without it the dashboard above is untouched. ---- */
+  .dash[data-mascot] > :nth-child(n + 5) { animation-delay: 240ms; }
+  /* With the mascot: greeting and time in one row, the date below, then the picture. */
+  .dash-hero[data-stage] {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 2px 12px;
+    padding: 14px 12px 12px;
+    background: var(--soft);
+  }
+  .dash-hero[data-stage] .dash-greet {
+    padding-left: 4px;
+  }
+  .dash-hero[data-stage] .dash-greet h2 {
+    font-size: 17px;
+    overflow-wrap: anywhere;
+  }
+  .dash-hero[data-stage] .dash-clock {
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 0;
+    margin: 0 4px 8px 0;
+  }
+  .dash-hero[data-stage] .dash-clock time {
+    font-size: 24px;
+    line-height: 1.15;
+  }
+  .dash-hero[data-stage] .dash-clock b,
+  .dash-hero[data-stage] .dash-clock small {
+    font-size: 13px;
+  }
+  .dash-hero[data-stage] .dash-clock > span {
+    font-size: 13px;
+  }
+  .dash-hero[data-stage] > .mascot,
+  .dash-hero[data-stage] > .dash-today {
+    grid-column: 1 / -1;
+  }
+  .dash-hero[data-stage] > .dash-today {
+    margin-top: 8px;
+    background: var(--bg);
+  }
+  @media (min-width: 1024px) {
+    /* The mascot on the left, what comes next on the right. */
+    .dash[data-mascot] {
+      gap: 22px 28px;
+    }
+    .dash[data-mascot] .dash-hero {
+      grid-column: auto;
+      padding: 14px 12px 12px;
+      margin-bottom: 0;
+    }
+    .dash[data-mascot] .dash-greet h2 {
+      font-size: 20px;
+    }
+    .dash[data-mascot] .dash-clock time {
+      font-size: 28px;
+    }
+    .dash[data-mascot] .dash-with {
+      grid-column: auto;
+    }
+  }
 }

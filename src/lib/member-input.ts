@@ -1,7 +1,8 @@
 // Checks the member form (Settings → Member and term). Pure; the Server Action uses it.
 import type { Dictionary } from "@/i18n/dictionaries/en";
+import { ownHonorific } from "@/lib/honorific";
 import { cleanPersonName } from "@/lib/people";
-import { POSTS, isHonorific, parseDay, termSpan, type Honorific, type Post } from "@/lib/term";
+import { HONORIFICS, POSTS, parseDay, termSpan, type Honorific, type Post } from "@/lib/term";
 
 type Say = keyof Dictionary["refusals"];
 
@@ -15,7 +16,7 @@ export interface MemberValue {
   to: string;
 }
 
-export type MemberCheck = { ok: true; value: MemberValue } | { ok: false; say: Say; fields: (keyof MemberValue)[] };
+export type MemberCheck = { ok: true; value: MemberValue } | { ok: false; say: Say; fields: (keyof MemberValue | "honorificMl")[] };
 
 const text = (v: unknown, max: number) => (typeof v === "string" ? v.trim().replace(/\s+/g, " ").slice(0, max) : "");
 
@@ -27,8 +28,11 @@ export function checkMember(input: Record<string, unknown>): MemberCheck {
   if (!name) return { ok: false, say: "nameMissing", fields: ["name"] };
   const post = input.post;
   if (typeof post !== "string" || !(POSTS as readonly string[]).includes(post)) return { ok: false, say: "invalid", fields: ["post"] };
-  const honorific = input.honorific;
-  if (!isHonorific(honorific)) return { ok: false, say: "invalid", fields: ["honorific"] };
+  const own = input.honorific === "own" ? ownHonorific(text(input.honorificMl, 60), text(input.honorificEn, 60)) : null;
+  if (input.honorific === "own" && !own) return { ok: false, say: "honorificWord", fields: ["honorificMl"] };
+  // The office's own word comes from its two fields, never as a whole.
+  const honorific = own ?? HONORIFICS.find((h) => h === input.honorific);
+  if (!honorific) return { ok: false, say: "invalid", fields: ["honorific"] };
   const seat = text(input.seat, 120);
   if (!seat) return { ok: false, say: "seatMissing", fields: ["seat"] };
   const from = text(input.from, 10);

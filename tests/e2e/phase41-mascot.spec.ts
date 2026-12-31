@@ -1,0 +1,256 @@
+import { expect, request, test, type Page } from "@playwright/test";
+import { actionIds, login, noConsoleErrors, query, signedInPage } from "./helpers";
+
+// The mascot on the dashboard (owner, 30 Dec 2026): it does and says what is marked, each login
+// switches it on or off for itself, and only the Global Admin decides who may have it.
+test.describe.configure({ mode: "serial" });
+
+const MARK = "E2E T41 ";
+const user = (who: "ga" | "one" | "two") => login(who).username;
+const row = <T extends Record<string, unknown>>(sql: string, p: unknown[] = []) => query<T>(sql, p);
+const state = async (who: "ga" | "one" | "two") => (await row<{ mascot: boolean; mascotAllowed: boolean; homeView: string }>(`SELECT "mascot", "mascotAllowed", "homeView" FROM "user" WHERE "username" = $1`, [user(who)]))[0];
+const stage = (page: Page) => page.locator(".mascot:visible");
+const fits = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
+const add = async (x: string, from: number, to: number, kind = "official") =>
+  (await row<{ id: string }>(`INSERT INTO "programmes" ("id","title","kind","startsAt","endsAt","updatedAt") VALUES (gen_random_uuid(), $1, $4, (now() AT TIME ZONE 'UTC') + $2 * interval '1 minute', (now() AT TIME ZONE 'UTC') + $3 * interval '1 minute', now()) RETURNING "id"`, [MARK + x, from, to, kind]))[0].id;
+
+let others: { id: string; status: string }[] = [];
+let legs: { id: string }[] = [];
+const TODAY = (c: string) => `${c} + interval '330 minutes' >= date_trunc('day', (now() AT TIME ZONE 'UTC') + interval '330 minutes') AND ${c} + interval '330 minutes' < date_trunc('day', (now() AT TIME ZONE 'UTC') + interval '330 minutes') + interval '1 day'`;
+
+test.beforeAll(async () => {
+  // Nothing else of today; the rows are put back.
+  others = await row(`SELECT "id", "status" FROM "programmes" WHERE "status" IN ('planned', 'attended') AND ${TODAY(`"startsAt"`)}`);
+  await row(`UPDATE "programmes" SET "status" = 'cancelled' WHERE "id" = ANY($1::uuid[])`, [others.map((o) => o.id)]);
+  legs = await row(`UPDATE "trip_legs" SET "cancelledAt" = now() WHERE "cancelledAt" IS NULL AND (${TODAY(`"departsAt"`)} OR ${TODAY(`"arrivesAt"`)} OR "departsAt" BETWEEN (now() AT TIME ZONE 'UTC') AND (now() AT TIME ZONE 'UTC') + interval '1 day') RETURNING "id"`);
+  await row(`UPDATE "user" SET "homeView" = 'dashboard', "mascot" = true, "mascotAllowed" = true WHERE "username" = ANY($1)`, [[user("ga"), user("one"), user("two")]]);
+});
+test.afterAll(async () => {
+  await row(`DELETE FROM "programmes" WHERE "title" LIKE $1`, [`${MARK}%`]);
+  for (const o of others) await row(`UPDATE "programmes" SET "status" = $2 WHERE "id" = $1::uuid`, [o.id, o.status]);
+  await row(`UPDATE "trip_legs" SET "cancelledAt" = NULL WHERE "id" = ANY($1::uuid[])`, [legs.map((l) => l.id)]);
+  await row(`UPDATE "user" SET "homeView" = 'today', "mascot" = true, "mascotAllowed" = true WHERE "username" = ANY($1)`, [[user("ga"), user("one"), user("two")]]);
+});
+const clear = () => row(`DELETE FROM "programmes" WHERE "title" LIKE $1`, [`${MARK}%`]);
+
+test("it does what is marked: on now, on the way, a break, a quiet visit; and it answers a tap", async ({ browser }) => {
+  test.setTimeout(240_000);
+  const page = await signedInPage(browser, "one");
+  const clean = noConsoleErrors(page);
+  await page.setViewportSize({ width: 360, height: 800 });
+
+  const p = await add("Library day", -2, 40);
+  await page.goto("/");
+  await expect(stage(page)).toHaveAttribute("data-scene", "conf");
+  await expect(stage(page).locator(".sr-only")).toContainText(`On now: “${MARK}Library day”`);
+  await expect(stage(page).locator(".mascot-art svg")).toHaveCount(1);
+  expect(await fits(page)).toBe(true);
+  // A tap: an answer in the bubble, and it is written word by word.
+  await stage(page).getByRole("button", { name: "Chemban" }).click();
+  await expect(stage(page).locator(".mascot-say")).toHaveText("Lal Salam!");
+  await stage(page).getByRole("button", { name: "Chemban" }).click();
+  await expect(stage(page).locator(".mascot-say")).toHaveText("Greetings!");
+
+  // On the way, with a break.
+  await row(`UPDATE "programmes" SET "startsAt" = (now() AT TIME ZONE 'UTC') + interval '20 minutes', "endsAt" = (now() AT TIME ZONE 'UTC') + interval '50 minutes' WHERE "id" = $1::uuid`, [p]);
+  await row(`INSERT INTO "trips" ("id","programmeId","departedAt","ownMinutes","updatedAt") VALUES (gen_random_uuid(), $1::uuid, now() AT TIME ZONE 'UTC', 10, now())`, [p]);
+  await page.goto("/");
+  await expect(stage(page)).toHaveAttribute("data-scene", "drive");
+  await expect(stage(page).locator(".sr-only")).toContainText("Right on time!");
+  await row(`UPDATE "trips" SET "ownMinutes" = 60 WHERE "programmeId" = $1::uuid`, [p]);
+  await page.goto("/");
+  await expect(stage(page).locator(".sr-only")).toContainText(/\d+ min late!/);
+  await row(`UPDATE "trips" SET "breakTaken" = 15, "breakUntil" = (now() AT TIME ZONE 'UTC') + interval '15 minutes', "breakNow" = 'tea' WHERE "programmeId" = $1::uuid`, [p]);
+  await page.goto("/");
+  await expect(stage(page)).toHaveAttribute("data-scene", "tea");
+
+  // A death: no jokes, nothing to tap.
+  await clear();
+  await add("Condolence visit", -2, 30);
+  await page.goto("/");
+  await expect(stage(page)).toHaveAttribute("data-scene", "calm");
+  await expect(stage(page).getByRole("button", { name: "Chemban" })).toHaveCount(0);
+
+  // A private one the reader may not see: no word and no picture of it.
+  await clear();
+  await add("Secret dinner", -2, 30, "private");
+  await page.goto("/");
+  await expect(stage(page)).toHaveAttribute("data-scene", "office");
+  expect(await page.content()).not.toContain("Secret dinner");
+
+  for (const [w, h] of [[820, 1180], [1280, 800]]) {
+    await page.setViewportSize({ width: w, height: h });
+    await page.goto("/");
+    await expect(stage(page).locator(".mascot-art svg")).toHaveCount(1);
+    expect(await fits(page), String(w)).toBe(true);
+  }
+  // "Reduce motion": it stands still and still tells everything.
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/");
+  await expect(stage(page).locator(".mascot-art svg")).toHaveCount(1);
+  expect(await page.evaluate(() => document.getAnimations().filter((a) => a.playState === "running").length)).toBe(0);
+  clean();
+  await clear();
+});
+
+test("it speaks to each one of what is theirs to do, and calls the member by the office's own word", async ({ browser }) => {
+  test.setTimeout(240_000);
+  const member = (await row<{ name: string; honorific: string }>(`SELECT "name", "honorific" FROM "member" WHERE "id" = 1`))[0];
+  const one = (await row<{ id: string; name: string; alertLabel: string }>(`SELECT "id", "name", "alertLabel" FROM "user" WHERE "username" = $1`, [user("one")]))[0];
+  const taken = await row<{ id: string }>(`SELECT "id" FROM "people" WHERE "userId" = $1`, [one.id]);
+  let person = "";
+  let leg = "";
+  try {
+    await row(`UPDATE "people" SET "userId" = NULL WHERE "userId" = $1`, [one.id]);
+    person = (await row<{ id: string }>(`INSERT INTO "people" ("id","name","role","userId","updatedAt") VALUES (gen_random_uuid(), $1, 'driver', $2, now()) RETURNING "id"`, [`${MARK}Chithu`, one.id]))[0].id;
+    const page = await signedInPage(browser, "one");
+    const clean = noConsoleErrors(page);
+    // The word, typed in the form of the member.
+    await page.goto("/settings/member");
+    await page.getByLabel("How messages address them").selectOption("own");
+    await page.getByLabel("In Malayalam").fill("<b>");
+    await page.getByRole("button", { name: "Save", exact: true }).first().click();
+    await expect(page.locator(".form-answer.is-error:visible")).toContainText("letters only");
+    await page.getByLabel("In Malayalam").fill("സഖാവ്");
+    await page.getByLabel("In English").fill("Comrade");
+    await page.getByRole("button", { name: "Save", exact: true }).first().click();
+    await expect.poll(async () => (await row(`SELECT "honorific" FROM "member" WHERE "id" = 1`))[0].honorific).toBe("own:സഖാവ്|Comrade");
+    await page.goto("/settings/member");
+    await expect(page.getByLabel("In English")).toHaveValue("Comrade");
+
+    // Late to leave, read by the driver of the trip, by who goes along, and by somebody at a desk.
+    await row(`UPDATE "member" SET "name" = 'K. Manoj Kumar' WHERE "id" = 1`);
+    await row(`UPDATE "people" SET "name" = 'Chithu ${MARK.trim()}' WHERE "id" = $1::uuid`, [person]);
+    const p = await add("Library day", 30, 90);
+    await row(`INSERT INTO "trips" ("id","programmeId","driverId","ownMinutes","updatedAt") VALUES (gen_random_uuid(), $1::uuid, $2::uuid, 45, now())`, [p, person]);
+    const said = stage(page).locator(".sr-only");
+    await page.goto("/");
+    await expect(stage(page)).toHaveAttribute("data-scene", "late");
+    await expect(said).toContainText(/Hello Chithu! Comrade Manoj is \d+ min late to leave!/);
+    await expect(said).toContainText(`“${MARK}Library day”`);
+    await expect(said).toContainText("Bring the car round and remind Comrade!");
+    await row(`UPDATE "trips" SET "driverId" = NULL WHERE "programmeId" = $1::uuid`, [p]);
+    await row(`INSERT INTO "trip_people" ("tripId","personId") SELECT "id", $2::uuid FROM "trips" WHERE "programmeId" = $1::uuid`, [p, person]);
+    await page.goto("/");
+    await expect(said).toContainText("Remind Comrade, and let us go!");
+    await row(`DELETE FROM "trip_people" WHERE "personId" = $1::uuid`, [person]);
+    await row(`UPDATE "people" SET "role" = 'staff' WHERE "id" = $1::uuid`, [person]);
+    await page.goto("/");
+    await expect(said).toContainText("Call Comrade and remind them.");
+    // The member's own login: spoken to, not about.
+    await row(`UPDATE "user" SET "alertLabel" = 'executive' WHERE "id" = $1`, [one.id]);
+    await page.goto("/");
+    await expect(said).toContainText("Comrade, we were to leave at");
+    await expect(said).not.toContainText("Manoj");
+    await row(`UPDATE "user" SET "alertLabel" = $2 WHERE "id" = $1`, [one.id, one.alertLabel]);
+
+    // A flight: the places of the ticket, for each their own part.
+    await clear();
+    const q = await add("Review", 300, 360);
+    await row(`INSERT INTO "trips" ("id","programmeId","updatedAt") VALUES (gen_random_uuid(), $1::uuid, now())`, [q]);
+    leg = (await row<{ id: string }>(`INSERT INTO "trip_legs" ("id","tripId","position","mode","fromText","toText","departsAt","arrivesAt","boardedAt","updatedAt") SELECT gen_random_uuid(), "id", 1, 'flight', 'Kochi', 'Delhi', (now() AT TIME ZONE 'UTC') - interval '30 minutes', (now() AT TIME ZONE 'UTC') + interval '90 minutes', (now() AT TIME ZONE 'UTC') - interval '35 minutes', now() FROM "trips" WHERE "programmeId" = $1::uuid RETURNING "id"`, [q]))[0].id;
+    await page.goto("/");
+    await expect(stage(page)).toHaveAttribute("data-scene", "fly");
+    await expect(said).toContainText("Comrade Manoj is on the flight. Kochi → Delhi Comrade reaches Delhi at");
+    await row(`UPDATE "trip_legs" SET "pickupPersonId" = $2::uuid WHERE "id" = $1::uuid`, [leg, person]);
+    await page.goto("/");
+    await expect(said).toContainText("You fetch Comrade in Delhi.");
+
+    // Nothing today: a joke, and it asks after them.
+    await row(`DELETE FROM "trip_legs" WHERE "id" = $1::uuid`, [leg]);
+    await clear();
+    await page.goto("/");
+    await expect(said).toContainText(/No programme today|Good night/);
+    clean();
+  } finally {
+    if (leg) await row(`DELETE FROM "trip_legs" WHERE "id" = $1::uuid`, [leg]);
+    await clear();
+    if (person) await row(`DELETE FROM "people" WHERE "id" = $1::uuid`, [person]);
+    for (const x of taken) await row(`UPDATE "people" SET "userId" = $2 WHERE "id" = $1::uuid`, [x.id, one.id]);
+    await row(`UPDATE "user" SET "alertLabel" = $2 WHERE "id" = $1`, [one.id, one.alertLabel]);
+    await row(`UPDATE "member" SET "name" = $1, "honorific" = $2 WHERE "id" = 1`, [member.name, member.honorific]);
+  }
+});
+
+test("each login hides it for itself; nobody else's changes", async ({ browser }) => {
+  test.setTimeout(120_000);
+  const page = await signedInPage(browser, "one");
+  const clean = noConsoleErrors(page);
+  await page.goto("/settings");
+  const pick = page.getByRole("group", { name: "Chemban on the dashboard" });
+  await expect(pick.getByRole("button", { name: "Show" })).toHaveAttribute("aria-pressed", "true");
+  await pick.getByRole("button", { name: "Hide" }).click();
+  await expect(pick.getByRole("button", { name: "Hide" })).toHaveAttribute("aria-pressed", "true");
+  expect([(await state("one")).mascot, (await state("two")).mascot]).toEqual([false, true]);
+  await page.goto("/");
+  await expect(page.locator(".dash-hero:visible")).toBeVisible();
+  await expect(page.locator(".mascot")).toHaveCount(0);
+  // Without it the dashboard is the one of before: the sky, and everything in its old order.
+  await expect(page.locator(".dash-sky:visible")).toHaveCount(1);
+  await expect(page.locator(".dash[data-mascot]")).toHaveCount(0);
+  const order = (within: string) => page.locator(within).evaluate((el) => [...el.querySelectorAll("h2, h3")].map((h) => h.textContent));
+  // "Your account" (update 12) stands there while something of the login is still to do, as it always did.
+  expect((await order(".dash:visible .dash-now")).filter((h) => h !== "Your account")).toEqual(["The next seven days"]);
+  expect(await order(".dash:visible .dash-money")).toHaveLength(3);
+  clean();
+});
+
+test("the Global Admin decides who may have it; an office login neither sees nor changes that", async ({ browser, baseURL }) => {
+  test.setTimeout(180_000);
+  await row(`UPDATE "user" SET "mascot" = true WHERE "username" = $1`, [user("one")]);
+  const name = async (who: "one" | "two") => (await row<{ name: string }>(`SELECT "name" FROM "user" WHERE "username" = $1`, [user(who)]))[0].name;
+  const ga = await signedInPage(browser, "ga");
+  const clean = noConsoleErrors(ga);
+  await ga.goto("/settings/mascot");
+  const tick = async (who: "one" | "two") => ga.locator(`input[name="login"][value="${(await row<{ id: string }>(`SELECT "id" FROM "user" WHERE "username" = $1`, [user(who)]))[0].id}"]`);
+  await (await tick("two")).uncheck();
+  const [req] = await Promise.all([ga.waitForRequest((q) => q.method() === "POST" && !!q.headers()["next-action"]), ga.getByRole("button", { name: "Save", exact: true }).click()]);
+  await expect(ga.getByText("Saved.")).toBeVisible();
+  expect([(await state("one")).mascotAllowed, (await state("two")).mascotAllowed]).toEqual([true, false]);
+  const log = await row<{ summary: string }>(`SELECT "summary" FROM "audit_logs" WHERE "action" = 'mascot.logins' ORDER BY "createdAt" DESC LIMIT 2`);
+  expect(log[0].summary).toBe(`${await name("two")}: mascot on the dashboard: no`);
+  expect(log[1]?.summary ?? "").not.toContain(await name("one"));
+  clean();
+
+  // Not allowed: no mascot, no choice under Settings, and no hint of one.
+  const two = await signedInPage(browser, "two");
+  await two.goto("/");
+  await expect(two.locator(".dash-hero:visible")).toBeVisible();
+  await expect(two.locator(".mascot")).toHaveCount(0);
+  await two.goto("/settings");
+  await expect(two.getByRole("group", { name: "Open the app with" })).toBeVisible();
+  await expect(two.getByRole("group", { name: "Chemban on the dashboard" })).toHaveCount(0);
+  await two.goto("/settings/mascot");
+  await expect(two.locator('input[name="login"]')).toHaveCount(0);
+  expect(await two.content()).not.toContain("Who has Chemban");
+  await two.goto("/settings?tab=admin");
+  await expect(two.getByRole("link", { name: /Who has Chemban/ })).toHaveCount(0);
+
+  // The action itself refuses an office login, whatever it sends.
+  const id = (await row<{ id: string }>(`SELECT "id" FROM "user" WHERE "username" = $1`, [user("two")]))[0].id;
+  const sent = req.postDataBuffer()!.toString("latin1");
+  const form = /name="0"\r\n\r\n([\s\S]*?)\r\n--/.exec(sent)![1];
+  const prefix = /name="([^"]*)shown"/.exec(sent)![1];
+  const ids = actionIds(process.env.NEXT_DIST_DIR ?? ".next-e2e");
+  const post = async (page: Page | null, action: string, fields: Record<string, string> | null, root: string) => {
+    expect(ids.has(action), action).toBe(true);
+    const body = fields ? new FormData() : null;
+    for (const [k, v] of Object.entries(fields ?? {})) body!.append(prefix + k, v);
+    body?.append("0", root);
+    const ctx = page ? page.context().request : await request.newContext({ baseURL: baseURL! });
+    const headers = { "next-action": ids.get(action)!, origin: baseURL!, accept: "text/x-component" };
+    const r = await ctx.post("/settings", body ? { headers, multipart: body, maxRedirects: 0 } : { headers: { ...headers, "content-type": "text/plain;charset=UTF-8" }, data: root, maxRedirects: 0 });
+    // Nobody signed in: saveMascot ends with "session ended", as saveHomeView does.
+    if (page) expect(r.status(), action).toBeLessThan(500);
+    else expect(r.ok() && /"ok":true|:true\s*$/m.test(await r.text()), action).toBe(false);
+    return r.text();
+  };
+  for (const who of [two, null]) {
+    expect(await post(who, "saveMascotLogins", { shown: `${id}:0`, login: id }, form)).not.toMatch(/"ok":true/);
+    // Not theirs to switch on, and nobody signed in may switch anything.
+    await post(who, "saveMascot", null, "[true]");
+  }
+  await post(await signedInPage(browser, "one"), "saveMascot", null, '["x"]');
+  expect((await state("one")).mascot).toBe(true);
+  expect((await state("two")).mascotAllowed).toBe(false);
+});

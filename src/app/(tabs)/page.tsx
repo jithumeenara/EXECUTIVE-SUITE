@@ -7,7 +7,7 @@ import { DayMark } from "@/components/ui/day-mark";
 import { RefreshAt } from "@/components/refresh-at";
 import { WithNow } from "@/components/with-now";
 import { thereAt } from "@/lib/trip-break";
-import { breakOn, leftWords } from "@/lib/way-words";
+import { breakName, breakOn, leftWords } from "@/lib/way-words";
 import { dayLineNow } from "@/server/delays";
 import { onWayTo } from "@/server/on-way-here";
 import { withThemNow } from "@/server/with-now";
@@ -44,9 +44,10 @@ import { eyesOf } from "@/server/private";
 import { calledAs } from "@/lib/alert-text";
 import { prisma } from "@/lib/db";
 import { homeHref, homeTab } from "@/lib/home-view";
+import { isSolemn, legToTell, mascotView, type MascotFacts, type MascotView } from "@/lib/mascot";
 import { durationText } from "@/lib/issue-text";
 import { placeHref } from "@/lib/maps-link";
-import { addDaysKey, formatTime, todayKey } from "@/lib/time";
+import { addDaysKey, formatTime, istHour, todayKey } from "@/lib/time";
 import { markProgramme } from "@/app/(full)/programmes/actions";
 import { alertCards } from "@/server/alert-cards";
 import { dashboardFigures } from "@/server/dashboard";
@@ -57,7 +58,8 @@ import { carSheet } from "@/server/car-choices";
 import { crewOfDay } from "@/server/day-crew";
 import { alongSheet } from "@/server/trips";
 import { placesNow } from "@/server/live-places";
-import { legsOfDay, rideNow } from "@/server/journeys";
+import { legsOfDay, rideNow, type DayLeg } from "@/server/journeys";
+import { mascotOf, mascotWho } from "@/server/mascot";
 import { getMember } from "@/server/member";
 import { dayAnalysis } from "@/server/programme-plan";
 import { cardsOfDay, countOpenInvitations, dueTodos, listCards, programmeFull, type ProgrammeCard } from "@/server/programmes";
@@ -91,7 +93,17 @@ export default signedIn(async function TodayPage({ searchParams, user }: PagePro
   ]);
   const figures = tab === "dashboard" ? await dashboardFigures({ from: member.from, to: member.to }, today, now) : null;
   // The flight or train that comes first, on the dashboard too.
-  const ahead = figures ? (await legsOfDay(today, now)).find((l) => l.state !== "off" && l.state !== "landed" && !l.forNothing) : undefined;
+  const legs = figures ? (await legsOfDay(today, now)).filter((l) => l.state !== "off" && l.state !== "landed" && !l.forNothing) : [];
+  const ahead = legs[0];
+  const state = figures ? await nextNow({ list, today, now, eyes }) : null;
+  let mascot: MascotView | null = null;
+  if (figures && (await mascotOf(user.id)).on) {
+    // In the evening the flight of the early morning counts too.
+    const early = legs.length || istHour(now) < 18 ? [] : (await legsOfDay(addDaysKey(today, 1), now)).filter((l) => l.state === "ahead" && !l.forNothing && l.departsAt.getTime() - now.getTime() < EARLY_MS);
+    const leg = legToTell(legs.length ? legs : early);
+    const who = await mascotWho({ user: { id: user.id, name: me.name, isMember: me.alertLabel === "executive" }, member, locale, next: state && !state.next.hidden ? state.next : null, legId: leg?.id ?? null, now });
+    mascot = mascotView(mascotFacts({ s: state, list, tomorrow, leg, goesTo: who.goesTo, today, now, t }), who, t);
+  }
   const waiting = asks.length + invites + due.length + alerts.filter((a) => !a.info && !a.asksAt).length;
   const info = alerts.filter((a) => a.info);
   const withThem = figures ? await withThemNow(now) : null;
@@ -121,7 +133,7 @@ export default signedIn(async function TodayPage({ searchParams, user }: PagePro
       <PageBody>
         {others.length ? <OtherDevices list={others} /> : null}
         {figures ? (
-          <Dashboard safety={<SafetyCard t={t} userId={user.id} />} withNow={withThem ? <WithNow t={t} who={withThem} /> : null} t={t} name={calledAs(reader)} now={now} list={list} next={await nextCard({ t, locale, list, today, now, eyes })} leg={ahead ? <ListBox small className="dash-leg"><LegLine t={t} leg={ahead} /></ListBox> : null} urgent={alerts.filter((a) => a.urgent)} waiting={waiting} figures={figures} dayHref={tabs.day.href} answersHref={tabs.answers.href} />
+          <Dashboard safety={<SafetyCard t={t} userId={user.id} />} withNow={withThem ? <WithNow t={t} who={withThem} /> : null} t={t} name={calledAs(reader)} now={now} list={list} next={nextCard({ s: state, t, locale, today, now })} mascot={mascot} leg={ahead ? <ListBox small className="dash-leg"><LegLine t={t} leg={ahead} /></ListBox> : null} urgent={alerts.filter((a) => a.urgent)} waiting={waiting} figures={figures} dayHref={tabs.day.href} answersHref={tabs.answers.href} />
         ) : (
         <div className="split">
           <section data-tab-off={tab !== "day" || undefined}>
@@ -187,6 +199,8 @@ export default signedIn(async function TodayPage({ searchParams, user }: PagePro
   );
 });
 
+/** A flight or train so soon after an evening is told that evening. */
+const EARLY_MS = 10 * 3_600_000;
 /** So many are shown at once; the rest open with one tap. */
 const ASKS_SHOWN = 5;
 
@@ -212,14 +226,13 @@ function AskRow({ t, p, today }: { t: Dictionary; p: ProgrammeCard; today: strin
 
 const hm = (d: Date) => new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(d);
 
-/** The card for the programme on now, or the next one today; null when nothing is left. */
-async function nextCard({ t, locale, list, today, now, eyes }: { eyes: Eyes; t: Dictionary; locale: Locale; list: ProgrammeCard[]; today: string; now: Date }) {
+/** The programme on now or next today, and how far they are with it: one reading for the card and the mascot. */
+async function nextNow({ list, today, now, eyes }: { eyes: Eyes; list: ProgrammeCard[]; today: string; now: Date }) {
   // In the order of being there: the asked time counts before the official start.
   const due = (p: ProgrammeCard) => `${p.date} ${p.reach ?? p.start}`;
   const live = list.filter((p) => p.stored === "planned" && (p.status === "next" || p.status === "now")).sort((a, b) => due(a).localeCompare(due(b)));
   const begun = live.find((p) => p.date === today && (p.reach ?? p.start) <= hm(now));
   const next = begun ?? live[0];
-  const clock = (hhmm: string) => clockWords(hhmm);
   if (!next) return null;
   const [full, day, trip] = await Promise.all([programmeFull(next.id, now, eyes), dayAnalysis(prisma, today), tripView(next.id, now)]);
   const leave = trip?.leaveBy ?? null;
@@ -231,6 +244,41 @@ async function nextCard({ t, locale, list, today, now, eyes }: { eyes: Eyes; t: 
   const on = going ? undefined : begun;
   const late = there && there > next.due ? Math.floor((there.getTime() - next.due.getTime()) / 60_000) : 0;
   const far = going && trip ? await onWayTo(next.id, trip, now) : null;
+  return { next, full, day, trip, leave, pause, there, going, on, late, far };
+}
+type NextNow = Awaited<ReturnType<typeof nextNow>>;
+
+/** What the mascot goes by: only what this login sees on the page anyway. */
+function mascotFacts({ s, list, tomorrow, leg, goesTo, today, now, t }: { s: NextNow; list: ProgrammeCard[]; tomorrow: ProgrammeCard[]; leg?: DayLeg; goesTo: string | null; today: string; now: Date; t: Dictionary }): MascotFacts {
+  const first = tomorrow.find((p) => p.stored === "planned");
+  const open = s && !s.next.hidden ? s : null;
+  return {
+    now,
+    total: list.filter((p) => p.status !== "no" && p.status !== "put").length,
+    after: list.filter((p) => p.status === "next" && p.id !== s?.next.id).length,
+    next: s ? { title: cardTitle(t, s.next), kind: s.next.kind, hidden: s.next.hidden, due: s.next.hidden ? new Date(s.next.span[0]) : s.next.due, end: new Date(s.next.span[1]) } : null,
+    on: !!s?.on,
+    arrived: !!open?.trip?.arrivedAt,
+    going: !!open?.going,
+    pause: open?.pause ? { until: open.pause.until!, name: breakName(t, open.pause) } : null,
+    // As on the card: a time that is over is not said.
+    there: open?.there && open.there > now ? open.there : null,
+    late: open?.late ?? 0,
+    km: open?.far?.left ? open.far.left.km : null,
+    // Once the flight or train to it has left, the time to leave for that is over, marked or not.
+    leave: open && open.next.date === today && !open.trip?.departedAt && !open.trip?.arrivedAt && !open.trip?.legs.some((l) => l.departsAt <= now) ? open.leave : null,
+    leg: leg ? { mode: leg.mode, from: leg.from, to: leg.to, state: leg.state, departsAt: leg.departsAt, arrivesAt: leg.arrivesAt, title: goesTo, leaveBy: leg.before?.leaveBy ?? null, // The car from home fetches them: arranged, as the row of the day says it.
+      ride: leg.after?.home ? "ready" : (leg.after?.ride ?? null), driver: leg.after?.home ?? leg.after?.driver ?? null } : null,
+    grief: list.some((p) => !p.hidden && p.status !== "no" && p.status !== "put" && isSolemn(p.title)),
+    tomorrow: first ? { start: first.hidden ? first.start : (first.reach ?? first.start), hidden: first.hidden, kind: first.kind, title: cardTitle(t, first) } : null,
+  };
+}
+
+/** The card for the programme on now, or the next one today; null when nothing is left. */
+function nextCard({ s, t, locale, today, now }: { s: NextNow; t: Dictionary; locale: Locale; today: string; now: Date }) {
+  if (!s) return null;
+  const { next, full, day, trip, leave, pause, there, going, on, late, far } = s;
+  const clock = (hhmm: string) => clockWords(hhmm);
   const farWords = far ? leftWords(t, far) : null;
   // When to leave (or when they left) and who drives, on the day itself.
   const travel = trip && next.date === today ? [trip.departedAt ? fmt(t.trip.leftAt, { time: clock(formatTime(trip.departedAt)) }) : leave ? fmt(t.trip.leaveAt, { time: timeOn(leave, today) }) : trip.far ? t.trip.far : null, !trip.departedAt && trip.km ? fmt(t.trip.kmOnly, { km: trip.km }) : null, trip.car.driver].filter(Boolean).join(" · ") : "";
@@ -316,7 +364,7 @@ async function nextCard({ t, locale, list, today, now, eyes }: { eyes: Eyes; t: 
 /** The day: the card for now or next, the day's line, and one line for tomorrow. */
 async function Day({ eyes, userId, t, locale, list, tomorrow, today, now }: { eyes: Eyes; userId: string; t: Dictionary; locale: Locale; list: ProgrammeCard[]; tomorrow: ProgrammeCard[]; today: string; now: Date }) {
   const clock = (hhmm: string) => clockWords(hhmm);
-  const [card, { ways, clashes, notes, mine, onWay }, crew, legs, places] = await Promise.all([nextCard({ t, locale, list, today, now, eyes }), dayLineNow(today, now, t, userId), crewOfDay(today, now), legsOfDay(today, now), placesNow(now)]);
+  const [state, { ways, clashes, notes, mine, onWay }, crew, legs, places] = await Promise.all([nextNow({ list, today, now, eyes }), dayLineNow(today, now, t, userId), crewOfDay(today, now), legsOfDay(today, now), placesNow(now)]);
   const along = crew ? [crew.people.join(", "), crew.drivers.length ? fmt(t.today.alongDriver, { names: crew.drivers.join(", ") }) : "", crew.vehicles.join(", ")].filter(Boolean).join(" · ") : "";
   const changes = carChanges(t, crew?.cars ?? []);
   const [car, people] = crew && !crew.over ? await Promise.all([carSheet({ day: today }, now), alongSheet(crew.programmeId, today)]) : [null, null];
@@ -324,7 +372,7 @@ async function Day({ eyes, userId, t, locale, list, tomorrow, today, now }: { ey
   const first = tomorrow.find((p) => p.stored === "planned") ?? tomorrow[0];
   return (
     <>
-      {card}
+      {nextCard({ s: state, t, locale, today, now })}
       {crew && (along || !crew.over) ? (
         <div className="stay-row is-crew">
           <IconTile name="people" tone="blue" />

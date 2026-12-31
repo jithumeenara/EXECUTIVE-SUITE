@@ -14,11 +14,13 @@ import { fyOf, rupees } from "@/lib/fund-sums";
 import { houseOf } from "@/lib/term";
 import { todayKey } from "@/lib/time";
 import { homeViewOf } from "@/server/home-view";
+import { mascotLogins, mascotOf } from "@/server/mascot";
 import { getMember } from "@/server/member";
 import { getBases } from "@/server/stays";
 import { InstallRow } from "@/components/install-app";
 import { SignOutButton } from "./sign-out-button";
 import { HomePicker } from "./home-picker";
+import { MascotPicker } from "./mascot-picker";
 import { ThemePicker } from "./theme-picker";
 import { fundList } from "./funds/summary";
 import "@/app/fund-settings.css";
@@ -43,6 +45,7 @@ export default signedIn(async function SettingsPage({ user, searchParams }: Page
     prisma.officer.count({ where: { removedAt: null } }),
   ]);
   const f = t.fundSet;
+  const [mascot, squirrels] = await Promise.all([mascotOf(user.id), ga && tab === "admin" ? mascotLogins() : []]);
   const key = (d: Date) => d.toISOString().slice(0, 10);
   const activeFunds = funds.filter((x) => x.active);
   const categoriesHref = activeFunds.length === 1 ? `/settings/funds/${activeFunds[0].id}/categories` : "/settings/funds";
@@ -103,6 +106,7 @@ export default signedIn(async function SettingsPage({ user, searchParams }: Page
               <ListRow href="/settings/alerts" icon="bell" tone="red" title={s.alerts} note={fmt(s.alertsCount, { n: ALERT_KEYS.length })} />
               <ListRow href="/settings/history" icon="history" tone="violet" title={s.history} note={s.historyNote} />
               <ListRow href="/settings/privacy" icon="lock" tone="green" title={s.privacy} note={s.privacyNote} />
+              <ListRow href="/settings/mascot" icon="sparkle" tone="red" title={t.mascot.who} note={fmt(t.mascot.whoRow, { n: squirrels.filter((l) => l.allowed).length, all: squirrels.length })} />
               <ListRow href="/settings/system" icon="system" tone="grey" title={t.system.row} note={t.system.rowNote} />
             </ListBox>
     </>
@@ -140,6 +144,13 @@ export default signedIn(async function SettingsPage({ user, searchParams }: Page
         <SectionTitle>{t.dash.openWith}</SectionTitle>
         <HomePicker now={await homeViewOf(user.id)} />
         <Note>{t.dash.openWithNote}</Note>
+        {mascot.may ? (
+          <>
+            <SectionTitle>{t.mascot.set}</SectionTitle>
+            <MascotPicker on={mascot.on} />
+            <Note>{t.mascot.note}</Note>
+          </>
+        ) : null}
         <InstallRow />
         <div className="set-out">
           <ListBox spaced>

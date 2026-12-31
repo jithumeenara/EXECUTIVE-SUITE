@@ -1,0 +1,229 @@
+/* The mascot on the dashboard (owner, 30 Dec 2026). The drawing is in components/mascot/art.ts; its
+   classes begin with "cb-". Everything rests while it is not seen, and with "Reduce motion". */
+@layer components {
+  .mascot {
+    position: relative;
+    aspect-ratio: 460 / 312;
+    overflow: hidden;
+    contain: strict;
+    border-radius: 18px;
+    background: #ffeee6;
+    color: #1f2329;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  .mascot[data-scene="drive"],
+  .mascot[data-scene="fly"],
+  .mascot[data-scene="train"] {
+    background: #dff0f7;
+  }
+  .mascot[data-scene="sleep"] {
+    background: #4a5190;
+  }
+  .mascot[data-scene="calm"] {
+    background: #e9ecf1;
+  }
+  .mascot-art,
+  .mascot-art svg,
+  .mascot-tap {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    display: block;
+  }
+  .mascot-art svg {
+    animation: mascot-in 260ms var(--ease-out);
+  }
+  @keyframes mascot-in {
+    from {
+      opacity: 0;
+    }
+  }
+  .mascot-tap {
+    border-radius: inherit;
+    cursor: pointer;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .mascot-tap:focus-visible {
+    outline: 3px solid #1f2329;
+    outline-offset: -4px;
+  }
+  .mascot-say {
+    position: absolute;
+    left: 10px;
+    top: 10px;
+    max-width: calc(100% - 20px);
+    padding: 7px 12px;
+    border-radius: 16px 16px 16px 4px;
+    background: #fff;
+    color: #1f2329;
+    font-size: 15px;
+    font-weight: 600;
+    line-height: 1.4;
+    box-shadow: 0 3px 10px #1f232926;
+    pointer-events: none;
+    overflow-wrap: anywhere;
+    animation: mascot-say 240ms var(--ease-out);
+  }
+  /* Where it stands on the right, the bubble keeps to the left: the face stays free. */
+  .mascot:is([data-scene="office"], [data-scene="late"], [data-scene="conf"], [data-scene="house"], [data-scene="party"], [data-scene="birthday"], [data-scene="bag"], [data-scene="calm"], [data-scene="tea"]) .mascot-say {
+    max-width: 58%;
+  }
+  .mascot:is([data-scene="drive"], [data-scene="fly"], [data-scene="train"], [data-scene="sleep"]):has(.mascot-voice) .mascot-say {
+    max-width: calc(100% - 62px);
+  }
+  .mascot[data-p="b"] .mascot-say,
+  .mascot[data-p="c"] .mascot-say {
+    background: #c8102e;
+    color: #fff;
+  }
+  @keyframes mascot-say {
+    from {
+      transform: scale(0.94) translateY(6px);
+      opacity: 0;
+    }
+  }
+  .mascot-say[data-long] {
+    padding: 6px 10px;
+    font-size: 13px;
+    line-height: 1.35;
+  }
+  /* A word stays whole ("9:45 AM-ന്"), unless it is longer than the bubble. */
+  .mascot-say i {
+    display: inline-block;
+    max-width: 100%;
+    font-style: normal;
+    opacity: 0;
+  }
+  .mascot-say i[data-on] {
+    opacity: 1;
+  }
+  .mascot-voice {
+    position: absolute;
+    right: 6px;
+    top: 6px;
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    color: #1f2329;
+    background: #ffffffd9;
+  }
+  .mascot-voice[aria-pressed="true"] {
+    background: #1f2329;
+    color: #fff;
+  }
+  .mascot-voice .ic {
+    width: 21px;
+    height: 21px;
+  }
+
+  /* scenery */
+  .cb-lay{animation:cb-go var(--t) linear infinite}
+  @keyframes cb-go{to{transform:translateX(calc(var(--w)*-1px))}}
+  .cb-turn{animation:cb-turn .7s linear infinite;transform-box:fill-box;transform-origin:center}
+  @keyframes cb-turn{to{transform:rotate(360deg)}}
+  .cb-road{animation:cb-road .42s ease-in-out infinite alternate}
+  @keyframes cb-road{to{transform:translateY(-3px)}}
+  .cb-float{animation:cb-float 3.4s ease-in-out infinite alternate}
+  @keyframes cb-float{from{transform:translateY(-6px) rotate(-1deg)}
+  to{transform:translateY(8px) rotate(1.5deg)}}
+  .cb-dust{animation:cb-dust .9s ease-out infinite}
+  @keyframes cb-dust{from{transform:translateX(0);opacity:.7}
+  to{transform:translateX(-46px);opacity:0}}
+  .cb-fall{animation:cb-fall var(--t) linear var(--d) infinite}
+  @keyframes cb-fall{from{transform:translateY(-40px) rotate(0)}
+  to{transform:translateY(340px) rotate(340deg)}}
+  .cb-rise{animation:cb-rise 2.6s ease-in-out var(--d,0s) infinite}
+  @keyframes cb-rise{0%{transform:translateY(8px);opacity:0}
+  40%{opacity:1}
+  100%{transform:translateY(-14px);opacity:0}}
+  .cb-tw{animation:cb-tw 2.4s ease-in-out var(--d) infinite}
+  @keyframes cb-tw{50%{opacity:.25}}
+  .cb-crowd{animation:cb-hop .62s ease-in-out var(--d) infinite alternate}
+  @keyframes cb-hop{to{transform:translateY(-9px)}}
+  .cb-flagw{animation:cb-flagw 1.1s ease-in-out var(--d) infinite alternate;transform-box:fill-box;transform-origin:50% 100%}
+  @keyframes cb-flagw{from{transform:rotate(-9deg)}
+  to{transform:rotate(11deg)}}
+  /* body */
+  .cb-br{animation:cb-br 3s ease-in-out infinite;transform-origin:200px 440px}
+  @keyframes cb-br{50%{transform:scale(1.014,.986)}}
+  .cb-slow{animation-duration:5s}
+  .cb-blink{animation:cb-blink 4.1s infinite;transform-box:fill-box;transform-origin:center}
+  @keyframes cb-blink{0%,94%,100%{transform:scaleY(1)}
+  97%{transform:scaleY(.08)}}
+  .cb-look{transition:transform .18s ease-out}
+  .cb-head{transform-origin:200px 235px;transition:transform .4s cubic-bezier(.23,1,.32,1)}
+  .cb-tail{animation:cb-tail 1.5s ease-in-out infinite alternate;transform-origin:250px 370px}
+  @keyframes cb-tail{from{transform:rotate(-4deg)}
+  to{transform:rotate(7deg)}}
+  .cb-wave{animation:cb-wave .45s ease-in-out infinite alternate;transform-origin:104px 288px}
+  @keyframes cb-wave{from{transform:rotate(-10deg)}
+  to{transform:rotate(11deg)}}
+  .cb-talk{animation:cb-talk .2s ease-in-out infinite alternate paused;transform-box:fill-box;transform-origin:50% 0}
+  @keyframes cb-talk{from{transform:scaleY(1)}
+  to{transform:scaleY(.35)}}
+  .cb-preach{animation:cb-preach .9s ease-in-out infinite alternate;transform-origin:252px 264px}
+  @keyframes cb-preach{from{transform:rotate(-6deg)}
+  to{transform:rotate(14deg)}}
+  .cb-nod{animation:cb-nod 1.3s ease-in-out infinite;transform-origin:200px 235px}
+  @keyframes cb-nod{50%{transform:rotate(4deg) translateY(4px)}}
+  .cb-sip{animation:cb-sip 5s ease-in-out infinite;transform-origin:252px 264px}
+  @keyframes cb-sip{0%,48%,100%{transform:none}
+  58%,78%{transform:rotate(-34deg) translate(-6px,-14px)}}
+  .cb-sipf{animation:cb-sipf 5s steps(1) infinite}
+  @keyframes cb-sipf{0%,54%,82%{opacity:1}
+  55%,81.900%{opacity:0}}
+  .cb-sipg{opacity:0;animation:cb-sipg 5s steps(1) infinite}
+  @keyframes cb-sipg{0%,54%,82%{opacity:0}
+  55%,81.900%{opacity:1}}
+  /* late: reads the watch, gets cross, points the way */
+  .cb-P>*{opacity:0;transition:opacity .16s}
+  .cb-P>.cb-a{opacity:1}
+  .mascot[data-p=b] .cb-P>.cb-a,.mascot[data-p=c] .cb-P>.cb-a{opacity:0}
+  .mascot[data-p=b] .cb-P>.cb-b,.mascot[data-p=c] .cb-P>.cb-b{opacity:1}
+  .cb-point{transform-origin:148px 262px;transition:transform .34s cubic-bezier(.3,1.5,.5,1)}
+  .mascot[data-p=c] .cb-point{transform:rotate(98deg)}
+  .mascot[data-p=b] .cb-point{transform:rotate(22deg)}
+  .mascot[data-p=a] .cb-head{transform:rotate(9deg) translateY(8px)}
+  .mascot[data-p=b] .cb-shake{animation:cb-shake .12s linear 9 alternate}
+  @keyframes cb-shake{from{transform:translateX(-5px)}
+  to{transform:translateX(5px)}}
+  .cb-tap{animation:cb-tap .3s ease-in-out infinite alternate;transform-origin:268px 440px}
+  @keyframes cb-tap{to{transform:rotate(-13deg)}}
+  .cb-puff{opacity:0}
+  .mascot[data-p=b] .cb-puff{animation:cb-puff .7s ease-out infinite}
+  @keyframes cb-puff{from{transform:translate(0,0) scale(.5);opacity:1}
+  to{transform:translate(var(--x),-46px) scale(1.5);opacity:0}}
+  .cb-puff{transform-box:fill-box;transform-origin:center}
+  .cb-flush{opacity:0;transition:opacity .4s}
+  .mascot[data-p=b] .cb-flush,.mascot[data-p=c] .cb-flush{opacity:.42}
+  .cb-hand{animation:cb-hand 1s steps(12) infinite;transform-origin:0 0}
+  @keyframes cb-hand{to{transform:rotate(360deg)}}
+  .mascot[data-talk] .cb-talk {
+    animation-play-state: running;
+  }
+  .cb-plane {
+    animation: cb-plane 9s linear infinite;
+  }
+  @keyframes cb-plane {
+    from {
+      transform: translate(-190px, 34px);
+    }
+    to {
+      transform: translate(170px, -70px);
+    }
+  }
+  .mascot[data-rest] * {
+    animation-play-state: paused !important;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .mascot * {
+      animation: none !important;
+      transition: none !important;
+    }
+  }
+}

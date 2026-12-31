@@ -2,9 +2,10 @@
 
 import { useState } from "react";
 import { ActionForm, Field, TextInput } from "@/components/form";
-import { useT } from "@/i18n/client";
+import { useLocale, useT } from "@/i18n/client";
 import { dmy, fmt, spanText } from "@/i18n/format";
-import { HONORIFICS, POSTS, asksState, isHonorific, isPost, suggestTermEnd, termLeft, termSpan, type Honorific, type Post } from "@/lib/term";
+import { HONORIFICS, honorWord, ownWords } from "@/lib/honorific";
+import { POSTS, asksState, isPost, suggestTermEnd, termLeft, termSpan, type Post } from "@/lib/term";
 import type { MemberView } from "@/server/member";
 import { saveMember } from "./actions";
 
@@ -13,7 +14,13 @@ export function MemberForm({ member, today, next }: { member: MemberView | null;
   const t = useT();
   const w = t.member;
   const [post, setPost] = useState<Post>(member?.post ?? "MLA");
-  const [honorific, setHonorific] = useState<Honorific | "">(member?.honorific ?? "");
+  const locale = useLocale();
+  const HOW = [...HONORIFICS, "own"] as const;
+  type How = (typeof HOW)[number] | "";
+  const [honorific, setHonorific] = useState<How>(!member ? "" : (HONORIFICS.find((h) => h === member.honorific) ?? "own"));
+  const [own, setOwn] = useState(ownWords(member?.honorific));
+  // As a message will say it; the word typed, while they type.
+  const called = honorific === "own" ? (locale === "ml" ? own.ml || own.en : own.en || own.ml).trim() || honorWord("sir", locale) : honorWord(honorific || "sir", locale);
   const [from, setFrom] = useState(member?.from ?? "");
   const [to, setTo] = useState(member?.to ?? "");
   const [suggested, setSuggested] = useState(false);
@@ -63,17 +70,27 @@ export function MemberForm({ member, today, next }: { member: MemberView | null;
           ))}
         </select>
       </Field>
-      <Field label={w.honorific} htmlFor="honorific" hint={fmt(w.honorificHint, { word: w.honorifics[honorific || "sir"] })}>
-        <select id="honorific" name="honorific" value={honorific} aria-describedby="honorific-hint" onChange={(e) => setHonorific(isHonorific(e.target.value) ? e.target.value : "")} required>
+      <Field label={w.honorific} htmlFor="honorific" hint={fmt(w.honorificHint, { word: called })}>
+        <select id="honorific" name="honorific" value={honorific} aria-describedby="honorific-hint" onChange={(e) => setHonorific(HOW.find((h) => h === e.target.value) ?? "")} required>
           {/* Chosen, not guessed: a madam was a sir until somebody noticed. */}
           {member ? null : <option value="">{w.choose}</option>}
-          {HONORIFICS.map((h) => (
+          {HOW.map((h) => (
             <option key={h} value={h}>
               {w.honorifics[h]}
             </option>
           ))}
         </select>
       </Field>
+      {honorific === "own" ? (
+        <div className="two">
+          <Field label={w.honorificMl} htmlFor="honorificMl" hint={w.honorificMlHint}>
+            <TextInput name="honorificMl" value={own.ml} onChange={(e) => setOwn({ ...own, ml: e.target.value })} lang="ml" autoComplete="off" maxLength={30} hint />
+          </Field>
+          <Field label={w.honorificEn} htmlFor="honorificEn" hint={w.honorificEnHint}>
+            <TextInput name="honorificEn" value={own.en} onChange={(e) => setOwn({ ...own, en: e.target.value })} lang="en" autoComplete="off" maxLength={30} hint />
+          </Field>
+        </div>
+      ) : null}
       <Field label={w.designation} htmlFor="designation" hint={w.designationHint}>
         <TextInput name="designation" defaultValue={member?.designation ?? ""} maxLength={120} hint />
       </Field>

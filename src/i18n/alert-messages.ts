@@ -216,8 +216,8 @@ const en = {
       leftOk: ["{to}, {sir} left on time for {what}. There at about {time}."],
       leftLate: ["{to}, {sir} left late for {what}: about {n} late."],
     },
-    askLeader: { sir: "You will call sir or the people with them to remind, won't you?", madam: "You will call madam or the people with them to remind, won't you?" },
-    askAlong: { sir: "You will remind sir, won't you?", madam: "You will remind madam, won't you?" },
+    askLeader: { sir: "You will call sir or the people with them to remind, won't you?", madam: "You will call madam or the people with them to remind, won't you?", own: "You will call {who} or the people with them to remind, won't you?" },
+    askAlong: { sir: "You will remind sir, won't you?", madam: "You will remind madam, won't you?", own: "You will remind {who}, won't you?" },
   },
   morning: { body: "{to}, {hello}. A few things to look at:", pick: "Tap one to answer it." },
   answered: {
@@ -533,8 +533,8 @@ const ml: AlertWords = {
       leftOk: ["{to}, {sir} “{what}” പരിപാടിക്ക് സമയത്തുതന്നെ ഇറങ്ങി. ഏകദേശം {time}-ന് എത്തും."],
       leftLate: ["{to}, {sir} “{what}” പരിപാടിക്ക് ഇറങ്ങാൻ വൈകി. ഏകദേശം {n} വൈകും."],
     },
-    askLeader: { sir: "സാറിനെയോ കൂടെയുള്ളവരെയോ വിളിച്ച് ഓർമ്മിപ്പിക്കുമല്ലോ?", madam: "മാഡത്തിനെയോ കൂടെയുള്ളവരെയോ വിളിച്ച് ഓർമ്മിപ്പിക്കുമല്ലോ?" },
-    askAlong: { sir: "സാറിനെ ഓർമ്മിപ്പിക്കുമല്ലോ?", madam: "മാഡത്തിനെ ഓർമ്മിപ്പിക്കുമല്ലോ?" },
+    askLeader: { sir: "സാറിനെയോ കൂടെയുള്ളവരെയോ വിളിച്ച് ഓർമ്മിപ്പിക്കുമല്ലോ?", madam: "മാഡത്തിനെയോ കൂടെയുള്ളവരെയോ വിളിച്ച് ഓർമ്മിപ്പിക്കുമല്ലോ?", own: "{who}യോ കൂടെയുള്ളവരെയോ വിളിച്ച് ഓർമ്മിപ്പിക്കുമല്ലോ?" },
+    askAlong: { sir: "സാറിനെ ഓർമ്മിപ്പിക്കുമല്ലോ?", madam: "മാഡത്തിനെ ഓർമ്മിപ്പിക്കുമല്ലോ?", own: "{who} ഓർമ്മിപ്പിക്കുമല്ലോ?" },
   },
   morning: { body: "{to}, {hello}. നോക്കാനുള്ളത്:", pick: "മറുപടി പറയാൻ ഒന്നിൽ തൊടുക." },
   answered: {

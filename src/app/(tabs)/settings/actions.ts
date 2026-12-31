@@ -7,6 +7,7 @@ import { auth } from "@/lib/auth";
 import { authorize } from "@/lib/authz";
 import { prisma } from "@/lib/db";
 import { HOME_VIEWS } from "@/lib/home-view";
+import { setOwnMascot } from "@/server/mascot";
 
 /** Sign out of this device. */
 export async function signOut() {
@@ -22,4 +23,13 @@ export async function saveHomeView(view: unknown): Promise<boolean> {
   await prisma.user.update({ where: { id: user.id }, data: { homeView } });
   revalidatePath("/", "layout");
   return true;
+}
+
+/** The mascot on the dashboard: the caller's own login only, and only where it may have one. */
+export async function saveMascot(on: unknown): Promise<boolean> {
+  const user = await authorize();
+  if (typeof on !== "boolean") return false;
+  const kept = await setOwnMascot(user.id, on);
+  revalidatePath("/", "layout");
+  return kept;
 }

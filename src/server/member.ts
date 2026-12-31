@@ -8,7 +8,7 @@ import { isHonorific, isPost, type Honorific, type Post } from "@/lib/term";
 export interface MemberView {
   name: string;
   post: Post;
-  /** How messages address them: sir or madam. */
+  /** How messages address them: sir, madam or the office's own word. */
   honorific: Honorific;
   designation: string | null;
   seat: string;

@@ -3,10 +3,8 @@
 export const POSTS = ["MLA", "LS", "RS"] as const;
 export type Post = (typeof POSTS)[number];
 
-/** How messages address the member (DECISIONS.md 11): സാർ / Sir or മാഡം / Madam. */
-export const HONORIFICS = ["sir", "madam"] as const;
-export type Honorific = (typeof HONORIFICS)[number];
-export const isHonorific = (v: unknown): v is Honorific => typeof v === "string" && (HONORIFICS as readonly string[]).includes(v);
+/** How messages address the member (DECISIONS.md 11 and 137): സാർ / Sir, മാഡം / Madam, or the office's own word. */
+export { HONORIFICS, isHonorific, type Honorific } from "./honorific";
 
 /** Which house the post sits in: the app says "Member of Parliament" or "Member of Legislative Assembly". */
 export const houseOf = (post: Post): "parliament" | "assembly" => (post === "MLA" ? "assembly" : "parliament");

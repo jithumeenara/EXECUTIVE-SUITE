@@ -18,7 +18,7 @@ const DUST = [
  * The top of the dashboard: a greeting for the time of the day, a running clock and the date, on a
  * soft sky with a few slow specks of light. The time is India's, whatever the phone is set to.
  */
-export function DashHero({ name, at, children }: { name: string; /** The server's time: the same first picture on both sides. */ at: number; children?: ReactNode }) {
+export function DashHero({ name, at, stage, children }: { /** The mascot, in place of the sun and the specks. */ stage?: ReactNode; name: string; /** The server's time: the same first picture on both sides. */ at: number; children?: ReactNode }) {
   const t = useT();
   const [now, setNow] = useState(at);
   useEffect(() => {
@@ -47,17 +47,19 @@ export function DashHero({ name, at, children }: { name: string; /** The server'
   const minutes = toInputDateTime(date).slice(14, 16);
   const seconds = String(Math.floor(now / 1000) % 60).padStart(2, "0");
   return (
-    <section className="dash-hero" data-part={part}>
-      <span className="dash-dust" aria-hidden="true">
+    <section className="dash-hero" data-part={part} data-stage={stage ? "" : undefined}>
+      {stage ? null : <span className="dash-dust" aria-hidden="true">
         {DUST.map(([x, size, secs, on]) => (
           <i key={x} style={{ "--x": `${x}%`, "--s": `${size}px`, "--d": `${secs}s`, "--on": `-${on}s` } as CSSProperties} />
         ))}
-      </span>
+      </span>}
       <div className="dash-greet">
         <h2>{fmt(t.dash.to, { greet: t.dash.greet[part], name })}</h2>
-        <span className="dash-sky" aria-hidden="true">
-          <Icon name={part === "night" ? "moon" : "sun"} />
-        </span>
+        {stage ? null : (
+          <span className="dash-sky" aria-hidden="true">
+            <Icon name={part === "night" ? "moon" : "sun"} />
+          </span>
+        )}
       </div>
       <p className="dash-clock">
         <time dateTime={toInputDateTime(date).slice(11)}>
@@ -69,6 +71,7 @@ export function DashHero({ name, at, children }: { name: string; /** The server'
           {t.days[weekday(day)]}, {dmy(day)}
         </span>
       </p>
+      {stage}
       {children}
     </section>
   );

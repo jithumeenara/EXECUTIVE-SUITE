@@ -660,3 +660,26 @@ These add to `REBUILD.md`. Where they differ, this file wins.
     keep the name, and the name can be used again. One that carries one of the five marks stays, because the sums and
     alerts count from it; its name can be changed. Every delete at the end of a page is a light red button, not a line
     of text.
+133. **What the mascot goes by (owner, 30 Dec 2026).** Only what is marked and planned and what this login sees on the page
+    anyway. In the air, on the train or there is said only when marked, never by the clock. A private programme somebody
+    may not see gets the plain office picture, with no name, time or place.
+134. **No jokes at a death.** A title with a word of death, funeral or condolence (both languages) gets the quiet picture:
+    a flower, no shouting, no hurry, nothing to tap. The list of words is in `src/lib/mascot.ts`.
+135. **Its voice is off until somebody turns it on**, on that device only, and only where the device has a voice for the
+    language. By itself it then speaks in the office, on the road and in a break; never in a meeting, in the House or at
+    a visit, unless it is tapped.
+136. **It rests when nobody looks** (another tab, scrolled away, "Reduce motion") and is loaded after the page, so that the
+    dashboard does not open slower.
+137. **How the member is called (owner, 30 Dec 2026).** Sir, Madam, or the office's own word ("സഖാവ്" / "Comrade"), typed in
+    the form of the member, one for each language. It stands in the messages and in what the mascot says. Kept as one
+    value in `member.honorific`; letters only, 30 at most; the Malayalam endings are made in `src/lib/honorific.ts`.
+138. **The mascot knows who reads it (owner, 30 Dec 2026).** The member is spoken to. Everybody else hears about "Manoj Sir"
+    and what is theirs to do: who drives this trip, who goes along, who fetches them at the other end, who works in the town
+    they go to (or near Parliament while it sits), the office leader, a driver who does not drive it, the rest. Whoever
+    drives is never hurried, gets no jokes and is told to look at the road. What somebody has to do with a private
+    programme they may not see is never worked out.
+139. **The flight or train it speaks of** is the one they are on; then one that should have left, the next one, and last one
+    that should be over. Its places come from that ticket alone.
+140. **Free time (owner, 30 Dec 2026).** With no programme, after the last one, and when more than two hours are left: a
+    greeting for the hour, a word about the meal, rest, and one joke, another one each hour. Not on a day with a funeral.
+    Without the mascot the dashboard stays exactly as it was in update 13.

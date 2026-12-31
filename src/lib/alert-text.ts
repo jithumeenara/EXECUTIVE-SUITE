@@ -13,14 +13,14 @@ import { maskPhones } from "./mask-phones";
 import { readWayFacts } from "./on-the-way";
 import { rupees } from "./fund-sums";
 import { GREET_CASES, isLateCase, type GreetCase } from "./greeting";
-import type { Honorific } from "./term";
+import { honorWord, isHonorific, mlCase, type Honorific } from "./honorific";
 import { b, esc } from "./tg-html";
 import { BREAK_LENGTHS, BREAK_NOW, type BreakNow } from "./trip-break";
 import { istDateKey, istHour, toInputDateTime } from "./time";
 import { timeOn } from "./when-words";
 
 export interface Reader {
-  /** "sir" / "madam" for the member, else null and the name is used. */
+  /** Sir, Madam or the office's own word for the member, else null and the name is used. */
   honorific: Honorific | null;
   name: string;
   locale: Locale;
@@ -32,8 +32,6 @@ export interface Reader {
   leader?: boolean;
 }
 
-const HONOR: Record<Locale, Record<Honorific, string>> = { en: { sir: "Sir", madam: "Madam" }, ml: { sir: "സാർ", madam: "മാഡം" } };
-
 /** One line of what somebody typed: no line breaks, not endless, and never a phone number. */
 const line = (v: unknown, max = 160) => {
   const s = maskPhones(String(v ?? "").replace(/\s+/g, " ").trim());
@@ -42,7 +40,7 @@ const line = (v: unknown, max = 160) => {
 /** Fills a sentence; every value is escaped. */
 const say = (text: string, v: Record<string, unknown>) => fmt(text, Object.fromEntries(Object.entries(v).map(([k, x]) => [k, esc(line(x))])));
 
-export const calledAs = (r: Reader) => (r.honorific ? HONOR[r.locale][r.honorific] : line(r.name, 60));
+export const calledAs = (r: Reader) => (r.honorific ? honorWord(r.honorific, r.locale) : line(r.name, 60));
 export const minutesWords = (n: number, w: AlertWords) => {
   const h = Math.floor(n / 60);
   const m = n % 60;
@@ -75,14 +73,16 @@ export function greetText(f: Facts, r: Reader): string[] | null {
   const w = alertWords(r.locale);
   const g = w.greet;
   const late = isLateCase(c);
-  const honor: Honorific = f.gh === "madam" ? "madam" : "sir";
+  const honor: Honorific = isHonorific(f.gh) ? f.gh : "sir";
+  const word = honorWord(honor, r.locale);
+  const plain = honor === "sir" || honor === "madam" ? honor : null;
   const pick = (list: readonly string[]) => list[Number(f.gv ?? 0) % list.length];
-  const words = { to: calledAs(r), sir: r.locale === "en" ? honor : HONOR.ml[honor], what: f.gw, n: minutesWords(Number(f.gn ?? 0), w), time: f.gat ? timeWords(date(f.gat)) : "" };
+  const words = { to: calledAs(r), sir: r.locale === "en" ? (plain ?? word) : word, what: f.gw, n: minutesWords(Number(f.gn ?? 0), w), time: f.gat ? timeWords(date(f.gat)) : "" };
   if (r.honorific) return [mark(GREET_MARK[c], say(pick(g.member[c]), words))];
   const along = String(f.gwith ?? "").split(",").includes(r.id ?? "-");
   if (!r.leader && !(late && along)) return null;
   const ask = r.leader ? g.askLeader : g.askAlong;
-  return [mark(GREET_MARK[c], say(pick(g.office[c]), words)), ...(late ? [mark(r.leader ? "📞" : "🙏", esc(ask[honor]))] : [])];
+  return [mark(GREET_MARK[c], say(pick(g.office[c]), words)), ...(late ? [mark(r.leader ? "📞" : "🙏", plain ? esc(ask[plain]) : say(ask.own, { who: r.locale === "ml" ? mlCase(word, "to") : word }))] : [])];
 }
 
 /** "Kerala car: Insurance", or "Raju: Driving licence". */

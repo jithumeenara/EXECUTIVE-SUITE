@@ -31,6 +31,7 @@ vi.mock("@/lib/db", () => ({
 }));
 
 const { setRecipient } = await import("@/app/(tabs)/settings/alerts/actions");
+const { saveMascotLogins } = await import("@/app/(tabs)/settings/mascot/actions");
 const { saveLimits } = await import("@/app/(tabs)/settings/alerts/actions");
 const { findPerson, saveContact, saveMonths } = await import("@/app/(tabs)/settings/privacy/actions");
 const { checkBot, checkGoogleKeys, saveGoogleKey, setDailyLimit, setGoogleOn } = await import("@/app/(tabs)/settings/system/actions");
@@ -49,6 +50,7 @@ const ID = "0190a0a0-0000-7000-8000-000000000001";
 const CALLS = [
   ["setRecipient", () => setRecipient(null, form({ alert: "fileStuck", who: "driver", on: "1", was: "0" }))],
   ["saveLimits", () => saveLimits(null, form({ decisionDays: "30", completionDays: "", noPaymentDays: "", leadMinutes: "" }))],
+  ["saveMascotLogins", () => saveMascotLogins(null, form({ shown: "u1:0", login: "u1" }))],
   ["saveBot", () => saveBot(null, form({ remove: "1", was: "none" }))],
   ["checkBot", () => checkBot()],
   ["checkGoogleKeys", () => checkGoogleKeys()],
