@@ -61,6 +61,9 @@ const REST = {
   gazeY: 0,
   // What it holds: the cup's tilt.
   prop: 0,
+  // How far the face is turned to the side it walks to; 1 sits on the ground.
+  turn: 0,
+  sit: 0,
 };
 export type Pose = typeof REST;
 type Key = keyof Pose;
@@ -80,6 +83,8 @@ const FEEL = (k: Key): [number, number] => {
   if (k === "gazeX" || k === "gazeY") return [6, 1];
   if (k === "footTap") return [5, 0.7];
   if (k === "prop") return [2, 0.8];
+  if (k === "turn") return [2.4, 0.9];
+  if (k === "sit") return [1.5, 0.82];
   return [4, 0.85];
 };
 
@@ -165,7 +170,30 @@ const TAIL: [number, number, number][] = [
   [384, 172, 15],
 ];
 
+/** A step: so long, and the foot so far ahead and behind. The foot on the ground goes back as fast as the body goes on. */
+const STEP_S = 0.72;
+const STRIDE = 21;
+const PACE = (4 * STRIDE) / STEP_S;
+/** One foot at a moment of its step (0 to 1): on the ground first, then lifted and brought forward. */
+export function footAt(u: number): P {
+  const k = ((u % 1) + 1) % 1;
+  if (k < 0.5) return { x: -STRIDE + k * 4 * STRIDE, y: 0 };
+  const s = (k - 0.5) * 2;
+  return { x: STRIDE - 2 * STRIDE * s * s * (3 - 2 * s), y: -17 * Math.sin(Math.PI * s) };
+}
+/** Where it goes in its free time, in its own measure: the mat, half way, the window. */
+const MAT = 0;
+const PLACES = [-130, -292] as const;
+type Free = "stand" | "stroll" | "look" | "sit" | "stretch";
+/** What comes after `last`, by a number from 0 to 1: never the same twice, and always the mat between two walks. */
+export const nextFree = (last: Free, by: number): Free => {
+  const all = (["stroll", "sit", "stroll", "stretch", "sit"] as const).filter((x) => x !== last);
+  return all[Math.min(all.length - 1, Math.floor(by * all.length))]!;
+};
+
 export interface Rig {
+  /** Nothing is being said: it stands about, walks to the window, sits down. Off: back to the mat. `hush`: a day of mourning, it only stands. */
+  idle(on: boolean, hush: boolean): void;
   /** Late: reads the watch, gets cross, shows the way. */
   phase(p: string | undefined): void;
   act(a: Act): void;
@@ -210,6 +238,60 @@ export function startRig(root: SVGSVGElement, scene: Scene, still: boolean): Rig
   let sounds: { at: number; open: number; wide: number }[] = [];
   let spokeAt = -9;
   let beat = 0;
+
+  // ---- Its free time, where nothing else is going on (owner, 1 Jan 2027) ----
+  const roams = scene === "office" && !still;
+  let idle = false;
+  let hushed = false;
+  let free: Free = "stand";
+  let was: Free = "stand";
+  let freeFrom = 0;
+  let freeFor = 4;
+  /** Where it is, where it goes, how fast, and how far into its step. */
+  let posX = MAT;
+  let goal: number = MAT;
+  let speed = 0;
+  let gait = 0;
+  /** 1 to the left, as it is drawn; -1 to the right; between them it turns round. */
+  let facing = 1;
+  const walking = () => Math.abs(speed) > 4;
+  const begin = (what: Free, seconds: number) => {
+    free = what;
+    freeFrom = t;
+    freeFor = seconds;
+  };
+  const roam = (dt: number) => {
+    const over = t - freeFrom > freeFor;
+    if (!idle) {
+      goal = MAT;
+      if (free !== "stand" && free !== "sit") begin("stand", 4);
+    } else if (free === "stroll" && Math.abs(goal - posX) < 3) {
+      if (goal === MAT) begin("stand", 4 + Math.random() * 5);
+      else begin("look", 4 + Math.random() * 5);
+    } else if (over && free === "look") {
+      // Once more to and fro now and then, else home.
+      goal = Math.random() < 0.35 ? (goal === PLACES[0] ? PLACES[1] : PLACES[0]) : MAT;
+      begin("stroll", 60);
+    } else if (over && (free === "sit" || free === "stretch")) begin("stand", 3 + Math.random() * 4);
+    else if (over && free === "stand" && !hushed) {
+      const next = nextFree(was, Math.random());
+      was = next;
+      if (next === "stroll") goal = PLACES[Math.random() < 0.4 ? 0 : 1]!;
+      begin(next, next === "sit" ? 16 + Math.random() * 14 : next === "stretch" ? 3 : 60);
+    }
+    // First up from the ground and turned round, then it walks.
+    const way = goal - posX;
+    const side = Math.abs(way) < 3 ? 1 : way < 0 ? 1 : -1;
+    facing += clamp(side - facing, -dt * 6, dt * 6);
+    const ready = g("sit") < 0.12 && Math.abs(side - facing) < 0.1;
+    const want = ready && Math.abs(way) >= 3 ? Math.sign(way) * PACE * clamp(Math.abs(way) / 46, 0.3, 1) : 0;
+    speed += clamp(want - speed, -dt * 420, dt * 420);
+    if (Math.abs(way) < 3) {
+      posX = goal;
+      speed = 0;
+    } else posX += speed * dt;
+    gait = walking() ? gait + (dt / STEP_S) * (Math.abs(speed) / PACE) : 0;
+  };
 
   // ---- What each gesture does. `p` starts at rest each time. ----
   const m = (x: number) => 400 - x;
@@ -357,6 +439,37 @@ export function startRig(root: SVGSVGElement, scene: Scene, still: boolean): Rig
     },
   };
 
+  /** Nobody is spoken to: the arms hang, swing at the walk or lie on the knees. */
+  const alone = (p: Pose) => {
+    const s = t - freeFrom;
+    if (walking()) {
+      for (const side of ["l", "r"] as const) {
+        const k = Math.sin(gait * 2 * Math.PI + (side === "l" ? 0 : Math.PI));
+        hang(p, side, k * 13);
+        p[`${side}y`] += Math.abs(k) * -7;
+      }
+      p.turn = 1;
+      p.gazeX -= 5;
+      return;
+    }
+    if (free === "sit") {
+      for (const side of ["l", "r"] as const) hand(p, side, 108, 346, 1, 166, -1, [0.35, 0.45, 0.4]);
+      // Looks about, and now and then the head goes to the side.
+      p.headR += wave(s, 11) * 5;
+      if (s % 9 > 6.5) Object.assign(p, { gazeY: -6, smile: 1.15 });
+      return;
+    }
+    if (free === "stretch") return moods.rest(p, s);
+    for (const side of ["l", "r"] as const) hang(p, side);
+    if (free === "look") {
+      // Out of the window, or at the room.
+      p.turn = goal === PLACES[1] ? 0.75 : 0;
+      p.gazeX = goal === PLACES[1] ? -8 : p.gazeX;
+      p.gazeY = goal === PLACES[1] ? -4 : p.gazeY;
+      if (s > 1.6) hand(p, "r", 168, 334, 1, 62, 1, [0.5, 0.6, 0.5]);
+    }
+  };
+
   /** Both hands together, again and again. */
   const clap = (p: Pose, s: number) => {
     const c = Math.abs(wave(s, 0.92)) ** 0.6 * 1.25;
@@ -488,7 +601,8 @@ export function startRig(root: SVGSVGElement, scene: Scene, still: boolean): Rig
     train: (p, s) => windowSeat(p, s),
   };
   const windowSeat = (p: Pose, s: number) => {
-    const u = s % 6.5;
+    // A wave at first, and then once in a long while.
+    const u = s % 40;
     if (u < 3) waving(p, "l", u);
     else {
       hang(p, "l");
@@ -523,7 +637,10 @@ export function startRig(root: SVGSVGElement, scene: Scene, still: boolean): Rig
     }
     beat = Math.max(0, beat - 1 / 26);
 
-    (plays[scene] ?? moods[act])(p, s);
+    if (plays[scene]) plays[scene](p, s);
+    else if (roams && (idle || walking())) alone(p);
+    else moods[act](p, s);
+    if (roams && free === "sit") p.sit = 1;
 
     // A blink, now and then two.
     if (t > blinkAt) {
@@ -545,6 +662,7 @@ export function startRig(root: SVGSVGElement, scene: Scene, still: boolean): Rig
 
   const step = (dt: number) => {
     t += dt;
+    if (roams) roam(dt);
     const p = wanted();
     p.la = near(p.la, g("la"));
     p.ra = near(p.ra, g("ra"));
@@ -564,15 +682,35 @@ export function startRig(root: SVGSVGElement, scene: Scene, still: boolean): Rig
   const draw = () => {
     const breath = wave(t, 3.4) * 0.008;
     const sq = g("squash");
-    set("root", "transform", `translate(0 ${n1(g("hop"))})`);
-    set("shadow", "transform", `translate(${n1(0)} 0)`);
+    const sit = clamp(g("sit"), 0, 1.06);
+    const down = 40 * sit;
+    const go = walking() ? clamp(Math.abs(speed) / PACE) : 0;
+    const bob = -5 * go * Math.abs(Math.sin(gait * 2 * Math.PI));
+    // A turn round: narrow for a moment, never nothing.
+    const wideK = Math.abs(facing) < 0.14 ? (facing < 0 ? -0.14 : 0.14) : facing;
+    set("root", "transform", `translate(${n1(posX + 200 * (1 - wideK))} ${n1(g("hop") + bob + down)}) scale(${wideK.toFixed(3)} 1)`);
+    set("shadow", "transform", `translate(${n1(posX * 0.5 - 330 * 0.28 * sit)} 0) scale(${(1 + 0.28 * sit).toFixed(3)} 1)`);
     set("shadow", "opacity", String(clamp(0.17 + g("hop") * 0.0014, 0.05, 0.2)));
     set("trunk", "transform", `translate(${n1(g("sway"))} 0) rotate(${g("lean").toFixed(2)} 200 408) translate(200 440) scale(${(1 + sq * 0.7 - breath * 0.6).toFixed(4)} ${(1 - sq + breath).toFixed(4)}) translate(-200 -440)`);
-    for (const [k, x] of [
-      ["legl", 168],
-      ["legr", 232],
-    ] as const)
-      set(k, "d", `M${n1(x + g("sway"))} 362L${x} 408`);
+    for (const [side, x, s, at] of [
+      ["l", 168, -1, 0],
+      ["r", 232, 1, 0.5],
+    ] as const) {
+      const f = footAt(gait + at);
+      const fx = f.x * go;
+      // The body bobs, the foot on the ground does not.
+      const fy = f.y * go - bob;
+      // Down on the ground the knee goes out and the sole comes to the front.
+      const end = { x: mix(x + fx, 200 + s * 108, sit), y: mix(408 + fy, 378, sit) };
+      const hip = { x: mix(x + g("sway"), 200 + s * 40, sit), y: mix(362, 356, sit) };
+      const knee = { x: mix((hip.x + end.x) / 2, 200 + s * 80, sit), y: mix((hip.y + end.y) / 2, 372, sit) };
+      set(`leg${side}`, "d", `M${n1(hip.x)} ${n1(hip.y)}Q${n1(knee.x)} ${n1(knee.y)} ${n1(end.x)} ${n1(end.y)}`);
+      const shown = clamp((sit - 0.35) / 0.3);
+      set(`foot${side}`, "transform", `translate(${n1(fx + s * 82 * sit)} ${n1(fy - 50 * sit)})`);
+      set(`foot${side}`, "opacity", n1(1 - shown));
+      set(`sole${side}`, "transform", `translate(${n1(end.x + s * 14 * sit)} ${n1(end.y - 2)}) rotate(${n1(s * 10 + wave(t, 2.6, at * 0.5) * 7 * sit)}) scale(${(0.7 + 0.3 * sit).toFixed(3)})`);
+      set(`sole${side}`, "opacity", shown.toFixed(2));
+    }
     set("tap", "transform", `rotate(${n1(-g("footTap"))} 258 440)`);
     set("head", "transform", `translate(${n1(g("headX"))} ${n1(g("headY") - g("shrug") * 0.25)}) rotate(${g("headR").toFixed(2)} 200 238)`);
     set("earl", "transform", `rotate(${n1(ears[0]!.x)} 132 88)`);
@@ -685,6 +823,7 @@ export function startRig(root: SVGSVGElement, scene: Scene, still: boolean): Rig
     }
 
     // The face.
+    set("face", "transform", `translate(${n1(-17 * g("turn"))} 0)`);
     const eye = clamp(g("eye"));
     const shut = eye < 0.2;
     set("look", "transform", `translate(${n1(clamp(g("gazeX"), -11, 11))} ${n1(clamp(g("gazeY"), -9, 10))})`);
@@ -772,6 +911,12 @@ export function startRig(root: SVGSVGElement, scene: Scene, still: boolean): Rig
       phase = p;
       since = t;
       if (still) settle(1.2);
+    },
+    idle(on, hush) {
+      hushed = hush;
+      if (on === idle) return;
+      idle = on;
+      if (on && free === "stand") begin("stand", 2.5 + Math.random() * 3);
     },
     act(a) {
       act = a;

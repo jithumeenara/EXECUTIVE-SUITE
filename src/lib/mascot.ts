@@ -101,7 +101,10 @@ export interface MascotSaid extends MascotView {
 
 export interface MascotView {
   scene: Scene;
+  /** What matters comes first; from `main` on they are asides: meals, rest, a joke. */
   lines: string[];
+  /** So many of them matter. The others are for somebody who keeps the page open for long. */
+  main: number;
   /** How each of them is said. */
   acts: Act[];
   /** The address of the recording of each line; null: it is only written. */
@@ -118,6 +121,8 @@ export interface MascotView {
   wait: number;
   /** May be said aloud by itself: never while they are somewhere, and nothing of a private programme. */
   aloud: boolean;
+  /** A day of mourning: it only stands there. */
+  hush: boolean;
 }
 
 /** A visit where nobody smiles: a death, a funeral, a condolence. Told by the title, in both languages. */
@@ -205,12 +210,14 @@ export function mascotView(f: MascotFacts, who: MascotWho, t: Dictionary): Masco
   const quiet = solemn || f.grief || (!!f.tomorrow && !f.tomorrow.hidden && isSolemn(f.tomorrow.title));
   const legSolemn = solemn || f.grief || (!!leg?.title && isSolemn(leg.title));
   const aloud = !f.on && !quiet && !legSolemn && f.next?.kind !== "private" && f.tomorrow?.kind !== "private";
-  const view = (scene: Scene, lines: (string | false | null | undefined)[], taps: readonly string[] = [], more: Partial<MascotView> = {}): MascotSaid => ({
+  const spoken = (all: (string | false | null | undefined)[]) => {
+    const lines = all.filter((x): x is string => !!x);
+    return { lines, acts: lines.map((x) => acts.get(x) ?? "tell"), clips: lines.map((x) => (clips.has(x) ? clips.get(x)! : clip(x))), full: lines.map((x) => fulls.get(x) ?? null) };
+  };
+  const view = (scene: Scene, lines: (string | false | null | undefined)[], taps: readonly string[] = [], more: Partial<MascotView> = {}, asides: (string | false | null | undefined)[] = []): MascotSaid => ({
+    ...spoken([...lines, ...asides]),
     scene,
-    lines: lines.filter((x): x is string => !!x),
-    acts: lines.filter((x): x is string => !!x).map((x) => acts.get(x) ?? "tell"),
-    clips: lines.filter((x): x is string => !!x).map((x) => (clips.has(x) ? clips.get(x)! : clip(x))),
-    full: lines.filter((x): x is string => !!x).map((x) => fulls.get(x) ?? null),
+    main: lines.filter(Boolean).length,
     taps: solemn || f.grief ? [] : taps.map((x) => say(x)),
     tapClips: solemn || f.grief ? [] : taps.map((x) => clip(x)),
     hurry: false,
@@ -218,6 +225,7 @@ export function mascotView(f: MascotFacts, who: MascotWho, t: Dictionary): Masco
     km: null,
     wait,
     aloud,
+    hush: quiet || legSolemn,
     ...more,
   });
 
@@ -255,7 +263,9 @@ export function mascotView(f: MascotFacts, who: MascotWho, t: Dictionary): Masco
     if (role === "driver") return view("drive", [say(w.driver.way), say(w.wayTo), f.late > 0 ? say(w.driver.wayLate, { late: mins(f.late) }) : null], [], { km: f.km, aloud: false, wait: Math.min(wait, AGAIN_MIN * MIN) });
     const late = f.late > 0 ? { late: mins(f.late) } : null;
     const todo = role === "along" ? (late ? w.along.wayLate : w.along.way) : !mine && late ? w.tellThere : null;
-    return view("drive", [say(withThem ? w.wayTo : w.theyWay), gone, late ? as("ask", say(w.willBeLate, late)) : f.there ? w.inTime : null, todo && say(todo)], late ? w.taps.hurry : w.taps.drive, { hurry: !!late, km: f.km, wait: Math.min(wait, AGAIN_MIN * MIN) });
+    const way = [say(withThem ? w.wayTo : w.theyWay), gone];
+    // Late: that first, and what to do about it.
+    return view("drive", late ? [as("ask", say(w.willBeLate, late)), todo && say(todo), ...way] : [...way, f.there ? w.inTime : null, todo && say(todo)], late ? w.taps.hurry : w.taps.drive, { hurry: !!late, km: f.km, wait: Math.min(wait, AGAIN_MIN * MIN) });
   }
 
   // ---- Before the flight or train ----
@@ -263,11 +273,11 @@ export function mascotView(f: MascotFacts, who: MascotWho, t: Dictionary): Masco
     const ahead = leg.departsAt.getTime() - f.now.getTime();
     if (bagFrom! <= f.now && !f.on && leg.mode !== "car") {
       const set = leg.leaveBy && leg.leaveBy > f.now ? say(kind === "flight" ? w.toAirport : kind === "train" ? w.toStation : w.legSet, { time: at(leg.leaveBy) }) : null;
-      if (ahead > 0 && legSolemn) return view("calm", [say(w.legAt, legWords), say(w.fromTo, legWords), set], [], { taps: [] });
+      if (ahead > 0 && legSolemn) return view("calm", [set, say(w.legAt, legWords), say(w.fromTo, legWords)], [], { taps: [] });
       if (ahead > 0) {
         const left = mins(Math.max(1, Math.round(ahead / MIN)));
         const first = aboard ? say(w.legSoon[kind], legWords) : say(w.theyLeg[kind], legWords);
-        return view("bag", [first, say(w.fromTo, legWords), legFor, set, aboard ? say(w.legIn, { time: left }) : legRole === "driver" ? say(w.driver.leg) : ride], w.taps.bag, { wait: Math.min(wait, AGAIN_MIN * MIN) });
+        return view("bag", [set, legRole === "driver" && say(w.driver.leg), first, say(w.fromTo, legWords), legFor, aboard ? say(w.legIn, { time: left }) : legRole === "driver" ? null : ride], w.taps.bag, { wait: Math.min(wait, AGAIN_MIN * MIN) });
       }
       return view(legSolemn ? "calm" : "bag", [say(w.legSaid, legWords), say(aboard ? w.legMark : w.theyBoardedQ)], [], { taps: [] });
     }
@@ -282,7 +292,7 @@ export function mascotView(f: MascotFacts, who: MascotWho, t: Dictionary): Masco
     // What the place is like is said only once they are marked as there.
     const said = !f.arrived ? null : scene === "house" ? w.inHouse : scene === "birthday" ? w.birthday : scene === "party" ? w.party : scene === "conf" && CROWD.test(n.title) ? w.crowd : null;
     const todo = mark ?? (!f.arrived || mine ? null : role === "driver" ? w.driver.at : role === "along" ? w.along.at : scene === "house" ? (role === "there" ? w.there.house : w.noCallHouse) : null);
-    return view(scene, [said, say(f.arrived && !withThem ? w.theyAt : w.nowOn), todo && say(todo), f.after > 0 && say(f.after === 1 ? w.oneMore : w.more, { n: f.after })], w.taps[scene === "office" ? "office" : scene === "birthday" || scene === "party" ? "party" : scene === "house" ? "house" : "conf"]);
+    return view(scene, [say(f.arrived && !withThem ? w.theyAt : w.nowOn), todo && say(todo), f.after > 0 && say(f.after === 1 ? w.oneMore : w.more, { n: f.after })], w.taps[scene === "office" ? "office" : scene === "birthday" || scene === "party" ? "party" : scene === "house" ? "house" : "conf"], {}, [said]);
   }
 
   // ---- Late to leave ----
@@ -310,16 +320,17 @@ export function mascotView(f: MascotFacts, who: MascotWho, t: Dictionary): Masco
     const day = istDateKey(f.next.due) === today;
     if (!n) return view("office", [greet, count], w.taps.office);
     const go = f.arrived ? null : f.leave ? as("think", say(w.goAt, { time: at(f.leave) })) : day ? as("think", say(w.beThere, { time: at(n.due) })) : null;
-    if (solemn) return view("calm", [count, go ?? say(w.nextIs)]);
+    if (solemn) return view("calm", [go ?? say(w.nextIs), count]);
     const todo = f.leave && !f.arrived && (role === "driver" || role === "along" || role === "leader" || role === "standby") ? say(w[role].soon) : null;
-    return view("office", [greet, count, go ?? say(w.nextIs), todo, ...(journey ?? []), free && !quiet && !journey ? say(w.gap) : null, free ? meal : null], quiet ? [] : w.taps.office);
+    // When to leave comes before everything else (owner, 1 Jan 2027); the page itself says good morning.
+    return view("office", [go ?? say(w.nextIs), todo, ...(journey ?? []), count], quiet ? [] : w.taps.office, {}, [free && !quiet && !journey ? say(w.gap) : null, free ? meal : null]);
   }
   const first = f.tomorrow ? (f.tomorrow.hidden ? say(w.tomorrowAt, { time: clockWords(f.tomorrow.start) }) : say(w.tomorrow, { time: clockWords(f.tomorrow.start), title: cut(f.tomorrow.title) })) : w.tomorrowFree;
   const done = f.total === 0 ? w.free : f.total === 1 ? w.oneDone : say(w.done, { n: f.total });
-  if (journey) return view("office", legSolemn || quiet ? [say(w.legAt, legWords), journey[1], journey[2]] : [greet, ...journey, meal, f.tomorrow ? first : null], quiet ? [] : w.taps.office);
+  if (journey) return view("office", legSolemn || quiet ? [say(w.legAt, legWords), journey[1], journey[2]] : [...journey, f.tomorrow ? first : null], quiet ? [] : w.taps.office, {}, legSolemn || quiet ? [] : [meal]);
   if (hour >= 21 || hour < 5) return view("sleep", [hour < 5 ? null : done, hour < 5 ? null : first, say(w.night)], quiet ? [] : w.taps.sleep);
   if (quiet) return view("office", [greet, done, first]);
   // Free time: rest, a meal at its hour, and a joke now and then.
   const rest = as("rest", say(pick(mine ? w.rest.member : who.drives ? w.rest.driver : w.rest.office)));
-  return view("office", [greet, done, rest, meal, as("laugh", say(pick(w.jokes))), first], [pick(w.jokes, 1), pick(w.jokes, 2), pick(w.jokes, 3)]);
+  return view("office", [greet, done, first], [pick(w.jokes, 1), pick(w.jokes, 2), pick(w.jokes, 3)], {}, [meal, rest, as("laugh", say(pick(w.jokes)))]);
 }

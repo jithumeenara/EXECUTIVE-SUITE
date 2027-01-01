@@ -45,11 +45,23 @@ describe("what the mascot does", () => {
   it("waits in the office, and says when to leave for what", () => {
     const v = see({});
     expect(v.scene).toBe("office");
-    expect(v.lines[0]).toMatch(/morning, Sir!$/);
-    expect(v.lines.slice(1)).toEqual(["3 programmes today.", "We leave at 9:45 AM for “Library day”."]);
+    // What matters comes first (owner, 1 Jan 2027); the page says good morning.
+    expect([v.lines, v.main]).toEqual([["We leave at 9:45 AM for “Library day”.", "3 programmes today."], 2]);
     // Read again when it is time to leave.
     expect(v.wait).toBe(45 * 60_000);
-    expect(see({ arrived: true, leave: null }).lines.slice(1)).toEqual(["3 programmes today.", "Next: “Library day”"]);
+    expect(see({ arrived: true, leave: null }).lines).toEqual(["Next: “Library day”", "3 programmes today."]);
+  });
+
+  it("keeps jokes, meals and rest behind what matters, whoever reads it", () => {
+    const fun = [...E.mascotSay.jokes, ...Object.values(E.mascotSay.meals), ...Object.values(E.mascotSay.rest).flat()].map((x) => String(x).split("{")[0]!).filter((x) => x.length > 6);
+    for (const role of ROLES)
+      for (const [name, f] of Object.entries(STATES)) {
+        const v = see(f, role);
+        expect(v.main, `${role} ${name}`).toBeGreaterThan(0);
+        for (const l of v.lines.slice(0, v.main)) expect(fun.some((x) => l.startsWith(x)), `${role} ${name}: ${l}`).toBe(false);
+      }
+    expect(see(STATES.free!).main).toBe(3);
+    expect(see(STATES.free!).lines.length).toBeGreaterThan(3);
   });
 
   it("is late once the time to leave is over and nobody left, and is read again each minute", () => {
@@ -67,7 +79,7 @@ describe("what the mascot does", () => {
     expect([v.scene, v.hurry, v.km]).toEqual(["drive", false, 18]);
     expect(v.lines).toEqual(["On the way to “Library day”.", "18 km to go. There at 10:22 AM.", "Right on time!"]);
     const late = see(STATES.wayLate);
-    expect([late.scene, late.hurry, late.lines.at(-1)]).toEqual(["drive", true, "Oh no, 20 min late!"]);
+    expect([late.scene, late.hurry, late.lines[0]]).toEqual(["drive", true, "Oh no, 20 min late!"]);
     // Where they are is not known: nothing is said of the time.
     expect(see({ going: true, leave: null }).lines).toEqual(["On the way to “Library day”."]);
   });
@@ -82,7 +94,7 @@ describe("what the mascot does", () => {
     const on = STATES.there;
     const scenes = Object.fromEntries(["official", "custom", "parliament", "assembly", "wedding", "function", "birthday", "private"].map((k) => [k, see({ ...on, next: next(k) }).scene]));
     expect(scenes).toEqual({ official: "conf", custom: "conf", parliament: "house", assembly: "house", wedding: "party", function: "party", birthday: "birthday", private: "office" });
-    expect(see({ ...on, next: next("birthday") }).lines).toEqual(["Happy birthday!", "On now: “Library day”", "2 more after this."]);
+    expect(see({ ...on, next: next("birthday") }).lines).toEqual(["On now: “Library day”", "2 more after this.", "Happy birthday!"]);
     expect(see({ ...on, arrived: false }).lines[0]).toBe("On now: “Library day”");
   });
 
@@ -149,7 +161,7 @@ describe("what the mascot does", () => {
     const f = { leg: leg("ahead", "flight", "12:00", "15:00", { title: "Review in Delhi", leaveBy: at("10:00") }), leave: null, next: null };
     expect(see({ ...f, now: at("08:59") }).scene).toBe("office");
     expect(see({ ...f, now: at("08:59") }).wait).toBe(60_000);
-    expect(see({ ...f, now: at("09:00") }).lines).toEqual(["Flight at 12:00 PM, Sir!", "Kochi → Delhi", "For “Review in Delhi”.", "Leave for the airport at 10:00 AM.", "Only 3 hr left. Is the ticket in the bag?"]);
+    expect(see({ ...f, now: at("09:00") }).lines).toEqual(["Leave for the airport at 10:00 AM.", "Flight at 12:00 PM, Sir!", "Kochi → Delhi", "For “Review in Delhi”.", "Only 3 hr left. Is the ticket in the bag?"]);
     // A long road to the airport: the bag is out an hour before it.
     const far = { ...f, leg: leg("ahead", "flight", "14:00", "17:00", { leaveBy: at("10:30") }) };
     expect([see({ ...far, now: at("09:29") }).scene, see({ ...far, now: at("09:30") }).scene]).toEqual(["office", "bag"]);
@@ -176,8 +188,8 @@ describe("what the mascot does", () => {
   });
 
   it("speaks of a crowd only at a meeting of many", () => {
-    expect(see({ ...STATES.there, next: next("official", "District conference") }).lines[0]).toBe("Comrades! What a crowd!");
-    expect(see({ ...STATES.there, next: next("official", "Visit to a patient") }).lines[0]).toBe("On now: “Visit to a patient”");
+    expect(see({ ...STATES.there, next: next("official", "District conference") }).lines.at(-1)).toBe("Comrades! What a crowd!");
+    expect(see({ ...STATES.there, next: next("official", "Visit to a patient") }).lines.join()).not.toContain("crowd");
   });
 
   it("says nothing aloud by itself while they are somewhere, and nothing of a private one", () => {
@@ -226,7 +238,7 @@ describe("free time (owner, 30 Dec 2026)", () => {
     expect(v.taps).toHaveLength(3);
   });
   it("speaks to each of their own rest", () => {
-    expect(day("11:00", "standby").lines[2]).toMatch(/car|road|horn/);
+    expect(day("11:00", "standby").lines[3]).toMatch(/car|road|horn/);
     expect(day("11:00", "office", M).lines.join(" ")).toMatch(/ചിത്തു/);
   });
   it("tells of the free time before the next one, but not within two hours of leaving", () => {
@@ -263,7 +275,7 @@ describe("it knows who reads it (owner, 30 Dec 2026)", () => {
   });
   it("whoever goes along marks, and tells the organisers when late", () => {
     expect(last("way", "along")).toBe("Once there, mark “Arrived”.");
-    expect(last("wayLate", "along")).toBe("Call the organisers and tell them.");
+    expect(see(STATES.wayLate!, "along").lines[1]).toBe("Call the organisers and tell them.");
     expect(see(STATES.there!, "along").lines).toContain("When you leave, mark “Left”.");
     expect(see(STATES.on!, "along").lines).toContain("Are you there? Mark “Arrived”.");
     expect(see(STATES.flying!, "along").lines.at(-1)).toBe("Once there, mark it in the app.");
@@ -281,7 +293,7 @@ describe("it knows who reads it (owner, 30 Dec 2026)", () => {
     expect(see(STATES.bag!, "there").lines.at(-1)).toBe("Delhi: is the car ready? Please check.");
     expect(see(STATES.bag!, "leader").lines.at(-1)).toBe("Delhi: no car arranged yet.");
     expect(see({ ...STATES.bag!, leg: { ...STATES.bag!.leg!, ride: "asked" } }, "office").lines.at(-1)).toContain("asked for");
-    expect(see(STATES.bag!, "driver").lines.slice(-2)).toEqual(["Leave for the station at 9:20 AM.", "Have the car ready a little before."]);
+    expect(see(STATES.bag!, "driver").lines.slice(0, 2)).toEqual(["Leave for the station at 9:20 AM.", "Have the car ready a little before."]);
   });
   it("always has something to say, in both languages, with every {place} filled", () => {
     for (const t of [E, M])
@@ -354,10 +366,10 @@ describe("the voice", () => {
     const said = (v: ReturnType<typeof see>) => v.clips.map((c) => (c ? text.get(c) : null));
     expect(said(see(STATES.late!))).toEqual(["Sir, the time to leave is over. What time is it now?", "Oh no! We are late!", "Quick, Sir! They are waiting for us!"]);
     expect(said(see(STATES.late!, "member", M))[2]).toMatch(/സാർ/);
-    expect(said(see({}))[1]).toBe("Three programmes today.");
-    expect(said(see({ total: 12 }))[1]).toBe("Many programmes today!");
+    expect(said(see({})).at(-1)).toBe("Three programmes today.");
+    expect(said(see({ total: 12 })).at(-1)).toBe("Many programmes today!");
     // Their own name is only written.
-    expect(said(see({}, "office"))[0]).toMatch(/^(Good|A bright) morning!$/);
+    expect(said(see({ ...STATES.free, now: at("09:00") }, "office"))[0]).toMatch(/^(Good|A bright) morning!$/);
     // A word of the office's own: with its recording when there is one, else without.
     const own = (to: string) => mascotView({ ...base, ...STATES.late }, { ...as("member"), to, one: to, whom: to, forOne: to }, E);
     expect(said(own("Comrade"))[0]).toMatch(/^Comrade, /);
@@ -368,10 +380,10 @@ describe("the voice", () => {
   it("knows which lines need a recording of their own, and gives them whole", () => {
     const long = "A very long title of a programme that the bubble has to cut";
     const v = see({ next: next("official", long) });
-    expect(v.lines[2]).toContain("…");
-    expect(v.full).toEqual([null, null, { text: `We leave at nine forty-five in the morning for ${long}.`, feel: "happy" }]);
+    expect(v.lines[0]).toContain("…");
+    expect(v.full).toEqual([{ text: `We leave at nine forty-five in the morning for ${long}.`, feel: "happy" }, null]);
     // Somebody at a desk is greeted by name; how late it is changes each minute, and stays general.
-    expect(see({}, "office").full[0]?.text).toMatch(/Chithu!$/);
+    expect(see({ ...STATES.free, now: at("09:00") }, "office").full[0]?.text).toMatch(/Chithu!$/);
     expect(see(STATES.late!, "office").full.map((x) => x?.text ?? null)).toEqual([null, "The time to leave for Library day was nine forty-five in the morning.", "Call Sir and remind them."]);
     expect(see(STATES.late!, "member", M).full[2]?.text).toBe("വേഗം ഇറങ്ങാം, സാർ! Library day കാത്തിരിക്കുന്നു.");
     for (const f of Object.values(STATES)) for (const role of ROLES) for (const t of [E, M]) for (const x of see(f, role, t).full) expect(x?.text ?? "").not.toMatch(/[{}<>“”|]|\d:\d/);

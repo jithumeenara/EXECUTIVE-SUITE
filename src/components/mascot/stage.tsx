@@ -5,15 +5,16 @@ import { useRouter } from "next/navigation";
 import type { Rig } from "./rig";
 import { Icon } from "@/components/ui/icons";
 import type { MascotView } from "@/lib/mascot";
+import { AWAY_MS, newFrom, turnOf } from "@/lib/mascot-turns";
 import "@/app/mascot.css";
 
 /** One word after another, while the mouth moves. */
 const WORD_MS = 190;
-/** So long a line stays; after a few rounds it says less often. */
-const LINE_MS = 4600;
+/** So long a line stays, then the bubble goes and it is silent (src/lib/mascot-turns.ts). */
+const LINE_MS = 5200;
 const LATE_MS = 2900;
-const CALM_MS = 10_000;
-const ROUNDS = 3;
+/** Before it speaks it comes back from the window. */
+const HOME_MS = 3200;
 /** Late: it reads the watch, gets cross, shows the way. */
 const PHASES = ["a", "b", "c"] as const;
 
@@ -50,6 +51,12 @@ export function MascotStage({ view, names }: { view: MascotView; /** From the se
   const [drawn, setDrawn] = useState<{ svg: string; scene: MascotView["scene"]; rig: typeof import("./rig") } | null>(null);
   const [seen, setSeen] = useState(true);
   const [step, setStep] = useState(0);
+  /** The line was said and read: nothing is written until the next one. */
+  const [quiet, setQuiet] = useState(false);
+  /** One more each time it starts again from a line, even from the one it is at. */
+  const [round, setRound] = useState(0);
+  /** What it knew before somebody was away for long: nothing of it is said any more. */
+  const [old, setOld] = useState<MascotView | null>(null);
   const [answer, setAnswer] = useState<{ n: number; text: string; clip: string | null } | null>(null);
   /** So many words are shown; at first the whole line, as the server wrote it. */
   const [words, setWords] = useState(Number.POSITIVE_INFINITY);
@@ -58,21 +65,46 @@ export function MascotStage({ view, names }: { view: MascotView; /** From the se
   /** One player for all: a phone lets it speak by itself only after a touch started it once. */
   const player = useRef<HTMLAudioElement | null>(null);
 
+  const again = (from: number) => {
+    setStep(from);
+    setQuiet(false);
+    setAnswer(null);
+    setRound((r) => r + 1);
+  };
+
   const { scene, dark, hurry, km } = view;
-  const text = answer?.text ?? view.lines[step % view.lines.length] ?? "";
+  const turn = turnOf(step, view.main, view.lines.length, scene === "late");
+  const text = answer?.text ?? view.lines[turn.line] ?? "";
   const parts = text.split(" ");
   const many = parts.length;
   const talking = words < many;
   // Each line is said once and then only written; a tap is always answered aloud.
-  const clip = !aloud ? null : answer ? answer.clip : view.aloud ? (view.clips[step % view.lines.length] ?? null) : null;
+  const clip = !aloud || old ? null : answer ? answer.clip : view.aloud ? (view.clips[turn.line] ?? null) : null;
   const said = useRef(new Set<string>());
+  /** The browser lets nothing be heard before the first touch of the page: what matters is said then. */
+  const owed = useRef(false);
+  /** Since when nobody sees it. */
+  const gone = useRef<number | null>(null);
+  const shown = useRef(view);
+  useEffect(() => {
+    shown.current = view;
+  }, [view]);
 
-  // Another scene starts from its first line.
-  const [was, setWas] = useState(scene);
-  if (was !== scene) {
-    setWas(scene);
-    setStep(0);
-    setAnswer(null);
+  // Another scene starts from its first line; in the same one only what is new is said, and at once.
+  // Late says another number each minute: that is no news.
+  // A greeting of another hour is none either.
+  const main = view.lines.slice(0, view.main).map((l, i) => (view.acts[i] === "wave" ? "" : l));
+  const [was, setWas] = useState({ scene, main });
+  if (was.scene !== scene || was.main.join("\n") !== main.join("\n")) {
+    const from = was.scene !== scene ? 0 : scene === "late" ? null : newFrom(was.main, main);
+    setWas({ scene, main });
+    // Back to what is new, never on to it: nothing that matters is left out.
+    if (from !== null && from <= step) again(from);
+  }
+  // Back after a while: silent until the server has said how things stand now.
+  if (old && old !== view) {
+    setOld(null);
+    again(0);
   }
 
   useEffect(() => {
@@ -104,7 +136,23 @@ export function MascotStage({ view, names }: { view: MascotView; /** From the se
     const el = box.current;
     if (!el) return;
     let inView = true;
-    const say = () => setSeen(inView && !document.hidden);
+    const say = () => {
+      const here = inView && !document.hidden;
+      // Scrolled away is not gone; the screen off or another page is.
+      if (document.hidden) gone.current ??= Date.now();
+      else {
+        if (gone.current !== null && Date.now() - gone.current >= AWAY_MS) {
+          said.current.clear();
+          setAnswer(null);
+          setQuiet(true);
+          setOld(shown.current);
+          router.refresh();
+        }
+        gone.current = null;
+      }
+      setSeen(here);
+    };
+    say();
     const io = new IntersectionObserver(([e]) => {
       inView = !!e?.isIntersecting;
       say();
@@ -114,31 +162,62 @@ export function MascotStage({ view, names }: { view: MascotView; /** From the se
     return () => {
       io.disconnect();
       document.removeEventListener("visibilitychange", say);
+      // Another page of the app: this one is kept, and comes back as it was.
+      gone.current ??= Date.now();
     };
-  }, []);
+  }, [router]);
 
   // The body goes with what is said. A joke somebody tapped for is told laughing.
-  const phase = scene === "late" ? PHASES[step % PHASES.length] : undefined;
-  const act = answer ? "laugh" : hurry ? "ask" : (view.acts[step % view.acts.length] ?? "tell");
+  const phase = scene === "late" ? (quiet ? PHASES[0] : PHASES[turn.line % PHASES.length]) : undefined;
+  const act = answer ? "laugh" : hurry ? "ask" : (view.acts[turn.line] ?? "tell");
   useEffect(() => rig.current?.rest(!seen), [seen, drawn]);
   useEffect(() => rig.current?.phase(phase), [phase, drawn]);
   useEffect(() => rig.current?.act(act), [act, step, answer, drawn]);
+  useEffect(() => rig.current?.idle(quiet && !answer, view.hush), [quiet, answer, drawn, seen, view.hush]);
   useEffect(() => {
-    if (talking && seen) rig.current?.word(parts[words - 1] ?? "");
+    if (talking && seen && !quiet) rig.current?.word(parts[words - 1] ?? "");
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [words, talking, seen]);
+  }, [words, talking, seen, quiet]);
 
-  // Word by word, as long as the voice needs for it; the next line when this one was read and said.
-  const key = `${scene} ${step} ${answer?.n ?? ""}`;
   useEffect(() => {
-    if (!seen) return;
+    if (!seen || !quiet || !aloud) return;
+    const touched = () => {
+      if (!owed.current || !voice.on()) return;
+      owed.current = false;
+      setStep(0);
+      setQuiet(false);
+      setRound((r) => r + 1);
+    };
+    document.addEventListener("click", touched);
+    return () => document.removeEventListener("click", touched);
+  }, [seen, quiet, aloud]);
+
+  // Silent: the next line comes only after the page was looked at for so long without a break.
+  const gap = turn.gap;
+  useEffect(() => {
+    if (!seen || !quiet || answer) return;
+    const home = setTimeout(() => rig.current?.idle(false, false), Math.max(0, gap - HOME_MS));
+    const next = setTimeout(() => {
+      setStep((s) => s + 1);
+      setQuiet(false);
+    }, gap);
+    return () => {
+      clearTimeout(home);
+      clearTimeout(next);
+    };
+  }, [seen, quiet, answer, gap, step]);
+
+  // Word by word, as long as the voice needs for it; then it is silent.
+  const key = `${scene} ${round} ${step} ${answer?.n ?? ""}`;
+  const speaks = !!answer || !quiet;
+  useEffect(() => {
+    if (!seen || !speaks) return;
     const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
     let n = still ? many : 1;
     let typing: ReturnType<typeof setInterval> | undefined;
     let next: ReturnType<typeof setTimeout> | undefined;
     const start = requestAnimationFrame(() => setWords(n));
-    const long = step >= view.lines.length * ROUNDS;
-    const read = scene === "late" && !long ? LATE_MS : long || still ? CALM_MS : LINE_MS;
+    const read = scene === "late" ? LATE_MS : LINE_MS;
     let begun = false;
     let over = false;
     /** `length` of the recording, when there is one that plays. */
@@ -152,11 +231,11 @@ export function MascotStage({ view, names }: { view: MascotView; /** From the se
           setWords(n);
           if (n >= many) clearInterval(typing);
         }, pace);
-      if (view.lines.length > 1 || answer)
-        next = setTimeout(() => {
-          setAnswer(null);
-          if (!answer) setStep((s) => s + 1);
-        }, Math.max(length ? length + 1100 : read, many * pace + (length ? 700 : 1600)));
+      next = setTimeout(() => {
+        // A line that a tap broke off is said after the answer.
+        if (answer) setAnswer(null);
+        else setQuiet(true);
+      }, Math.max(length ? length + 1100 : read, many * pace + (length ? 700 : 1600)));
     };
     const sound = clip && (answer || !said.current.has(clip)) ? clip : null;
     if (!sound) begin();
@@ -164,6 +243,7 @@ export function MascotStage({ view, names }: { view: MascotView; /** From the se
     const wait = p ? setTimeout(() => begin(), START_MS) : undefined;
     const plays = () => {
       said.current.add(sound!);
+      if (!answer) owed.current = false;
       begin(p && Number.isFinite(p.duration) ? p.duration * 1000 : 0);
     };
     // Not allowed before the first touch of the page: said then, if the line still stands there.
@@ -174,7 +254,9 @@ export function MascotStage({ view, names }: { view: MascotView; /** From the se
       p.play().catch((e: unknown) => {
         if (over) return;
         begin();
-        if (e instanceof DOMException && e.name === "NotAllowedError") document.addEventListener("click", touched, { once: true });
+        if (!(e instanceof DOMException && e.name === "NotAllowedError")) return;
+        owed.current = true;
+        document.addEventListener("click", touched, { once: true });
       });
     }
     return () => {
@@ -190,7 +272,7 @@ export function MascotStage({ view, names }: { view: MascotView; /** From the se
     };
     // The words themselves may change in between (a minute more); that starts nothing anew.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, seen, aloud]);
+  }, [key, seen, aloud, speaks]);
 
   // What it says is over after a while: read again then, or when somebody looks again. Each answer of the
   // server is a new view and starts its own time, measured on this device's clock from when it came.
@@ -249,19 +331,18 @@ export function MascotStage({ view, names }: { view: MascotView; /** From the se
     // Switched on: it tells the day from its first line, so that somebody hears it at once.
     if (!aloud) {
       said.current.clear();
-      setAnswer(null);
-      setStep(0);
+      again(0);
     }
     window.dispatchEvent(new Event("es-mascot-voice"));
   };
 
   return (
-    <div ref={box} className="mascot" data-scene={scene} data-rest={seen ? undefined : ""} data-talk={talking ? "" : undefined} data-p={phase}>
+    <div ref={box} className="mascot" data-scene={scene} data-rest={seen ? undefined : ""} data-quiet={speaks ? undefined : ""} data-talk={talking && speaks ? "" : undefined} data-p={phase}>
       <span ref={art} className="mascot-art" aria-hidden="true" dangerouslySetInnerHTML={drawing} />
       {/* Read once and whole by a screen reader; the bubble below is the same, bit by bit. */}
       <p className="sr-only">{view.lines.join(" ")}</p>
       {view.taps.length ? <button type="button" className="mascot-tap" aria-label={names.name} onClick={tap} /> : null}
-      {text ? (
+      {text && speaks ? (
         <span key={key} className="mascot-say" data-long={text.length > LONG ? "" : undefined} aria-hidden="true">
           {parts.map((w, i) => (
             <Fragment key={i}>

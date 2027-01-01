@@ -205,6 +205,85 @@ test("its voice is a recording of this site, only once somebody switched it on",
   clean();
 });
 
+test("it says what matters first, is silent for long, and tells the rest only to somebody who stays", async ({ browser }) => {
+  const minute = Math.floor((Date.now() / 60_000 + 330) % 1440);
+  test.skip(minute > 1220, "too close to midnight for a programme later today");
+  test.setTimeout(240_000);
+  await clear();
+  await add("Library day", 200, 210);
+  const page = await signedInPage(browser, "one");
+  const clean = noConsoleErrors(page);
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.clock.install();
+  await page.goto("/");
+  const box = stage(page);
+  await expect(box.locator(".mascot-art svg")).toHaveCount(1);
+  const told: { at: number; text: string }[] = [];
+  let silent = 0;
+  let farLeft = 0;
+  for (let s = 0; s < 330; s += 1) {
+    await page.clock.runFor(1000);
+    const now = await box.evaluate((el) => ({ text: el.querySelector(".mascot-say")?.textContent ?? "", x: Number(/translate\((-?[\d.]+)/.exec(el.querySelector('[data-k="root"]')?.getAttribute("transform") ?? "")?.[1] ?? 0) }));
+    if (!now.text) silent += 1;
+    else if (told.at(-1)?.text !== now.text) told.push({ at: s, text: now.text });
+    farLeft = Math.min(farLeft, now.x);
+  }
+  // First the next programme, then how many; the third one is an aside and comes after three minutes of silence.
+  expect(told[0]!.text).toContain("Library day");
+  expect(told[1]!.text).toBe("1 programme today.");
+  expect(told[1]!.at - told[0]!.at).toBeGreaterThanOrEqual(15);
+  expect(told.length).toBeGreaterThan(2);
+  expect(told[2]!.at).toBeGreaterThan(190);
+  expect(silent).toBeGreaterThan(280);
+  // Meanwhile it did not only stand there.
+  expect(farLeft).toBeLessThan(-60);
+  clean();
+  await clear();
+});
+
+test("back after a while it says how things stand now, and a line broken off by a tap is said after the answer", async ({ browser }) => {
+  const minute = Math.floor((Date.now() / 60_000 + 330) % 1440);
+  test.skip(minute > 1220, "too close to midnight for a programme later today");
+  test.setTimeout(120_000);
+  await clear();
+  const id = await add("Library day", 200, 210);
+  const page = await signedInPage(browser, "one");
+  const clean = noConsoleErrors(page);
+  await page.clock.install();
+  await page.goto("/");
+  const say = stage(page).locator(".mascot-say");
+  await expect(stage(page).locator(".mascot-art svg")).toHaveCount(1);
+  await expect(say).toContainText("Library day");
+  await stage(page).getByRole("button", { name: "Chemban" }).click();
+  await expect(say).not.toContainText("Library day");
+  await page.clock.runFor(8000);
+  await expect(say).toContainText("Library day");
+
+  // The screen goes off; meanwhile the programme is another one.
+  const screen = (off: boolean) =>
+    page.evaluate((x) => {
+      Object.defineProperty(document, "hidden", { configurable: true, get: () => x });
+      document.dispatchEvent(new Event("visibilitychange"));
+    }, off);
+  await screen(true);
+  await row(`UPDATE "programmes" SET "title" = $2 WHERE "id" = $1::uuid`, [id, `${MARK}School day`]);
+  await page.clock.fastForward(11 * 60_000);
+  // Every word it writes from now on is kept.
+  await page.evaluate(() => {
+    const w = window as unknown as { told: string[] };
+    w.told = [];
+    new MutationObserver(() => document.querySelectorAll(".mascot-say").forEach((e) => w.told.push(e.textContent ?? ""))).observe(document.body, { subtree: true, childList: true, characterData: true });
+  });
+  // From here on the clock goes by itself: the page is asked for anew, and the server takes its time.
+  await page.clock.resume();
+  await screen(false);
+  await expect(say).toContainText("School day", { timeout: 30_000 });
+  const told = await page.evaluate(() => (window as unknown as { told: string[] }).told);
+  expect(told.filter((x) => x.includes("Library"))).toEqual([]);
+  clean();
+  await clear();
+});
+
 test("each login hides it for itself; nobody else's changes", async ({ browser }) => {
   test.setTimeout(120_000);
   const page = await signedInPage(browser, "one");

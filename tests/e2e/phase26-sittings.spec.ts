@@ -11,8 +11,10 @@ const tag = Math.random().toString(36).slice(2, 8);
 const name = (x: string) => `E2E T26 ${x} ${tag}`;
 const row = (sql: string, p: unknown[] = []) => query<Record<string, unknown>>(sql, p);
 const id = async (sql: string, p: unknown[] = []) => String((await row(sql, p))[0].id);
-const YEAR = new Date().getUTCFullYear() + 1;
-const month = `${YEAR}-09`;
+// Always ahead and less than a year away: the app takes no session further off than that.
+const NOW = new Date().toISOString();
+const YEAR = Number(NOW.slice(0, 4));
+const month = NOW.slice(5, 7) === "09" ? `${YEAR}-11` : `${NOW.slice(5, 7) < "09" ? YEAR : YEAR + 1}-09`;
 const day = (d: number) => `${month}-${String(d).padStart(2, "0")}`;
 const TOKEN = `123456789:${"A".repeat(35)}`;
 const PA = randomInt(1_000_000, 9_000_000) * 1000 + 1;

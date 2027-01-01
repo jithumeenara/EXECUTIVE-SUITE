@@ -7,8 +7,10 @@ import { noConsoleErrors, query, signedInPage } from "./helpers";
 const tag = Math.random().toString(36).slice(2, 8);
 const name = (s: string) => `E2E T21 ${s} ${tag}`;
 const row = (sql: string, p: unknown[] = []) => query<Record<string, unknown>>(sql, p);
-const YEAR = new Date().getUTCFullYear() + 1;
-const month = `${YEAR}-08`;
+// Always ahead and less than a year away: the app takes no session further off than that.
+const NOW = new Date().toISOString();
+const YEAR = Number(NOW.slice(0, 4));
+const month = NOW.slice(5, 7) === "08" ? `${YEAR}-12` : `${NOW.slice(5, 7) < "08" ? YEAR : YEAR + 1}-08`;
 const day = (d: number) => `${month}-${String(d).padStart(2, "0")}`;
 let post = "";
 let base = "";

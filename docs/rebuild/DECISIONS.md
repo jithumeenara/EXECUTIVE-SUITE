@@ -700,3 +700,11 @@ These add to `REBUILD.md`. Where they differ, this file wins.
 145. **Off for everybody at first (owner, 31 Dec 2026).** Only the logins the Global Admin ticks have the mascot, its voice and
     its options under Settings; every other login sees nothing of it. This replaces "both start on" of update 14: with this
     update it goes from every login once, and the Global Admin ticks who shall have it.
+146. **What matters first, then silence (owner, 1 Jan 2027).** It says the lines that matter one by one, the next programme and
+    when to leave before all else, with 15, 30 and 45 seconds of silence after them; the bubble goes meanwhile. Jokes, meals and
+    rest come one at a time and only when the page was looked at for three minutes without a break; after all was said, every
+    five minutes. Nothing is said or moves while the screen is off; back after ten minutes, it asks the
+    server how things stand and only then says what matters once more; nothing old is said, neither written nor aloud.
+    Something new is said at once. Late: its three lines again every 45 seconds. This replaces "the next line follows" of 143.
+147. **It lives while it is silent (owner, 1 Jan 2027).** In the office it stands about, walks to the window and back, sits down
+    and stretches, in no fixed order; it does not wave all the time. It walks back before it speaks. On a day of mourning it only stands.
