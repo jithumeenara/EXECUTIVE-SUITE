@@ -190,6 +190,8 @@ test("stages: to the office and back, own lists, dates and instalments", async (
   expect(wasLater).toBeGreaterThan(0);
   await page.goto("/settings/stages");
   const names = () => page.locator(".fs-row:visible").allInnerTexts();
+  // Read once the list stands there: "all of them" of a list still on its way is nothing.
+  await expect(page.locator(".fs-row:visible").nth(1)).toBeVisible();
   const order = await names();
   await page.getByRole("button", { name: /^Move down: / }).filter({ visible: true }).first().click();
   await expect.poll(async () => (await names())[1]).toBe(order[0]);

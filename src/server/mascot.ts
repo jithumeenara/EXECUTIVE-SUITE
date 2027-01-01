@@ -87,6 +87,7 @@ export async function mascotWho({ user, member, locale, next, legId, now }: { no
   const fetches = !!person && !!leg && (leg.pickupPersonId ? leg.pickupPersonId === person.id : !leg.pickupName && drives && (await homeCarsOf([legId!], now)).get(legId!)?.driverId === person.id);
   const one = honorWord(member.honorific, locale);
   return {
+    locale,
     trip: user.isMember ? "member" : (on(trip) ?? (next?.kind === "parliament" && near(PARLIAMENT) ? "there" : rest(trip))),
     leg: user.isMember ? "member" : fetches ? "fetch" : along ? "along" : out && person && leg!.trip!.driverId === person.id ? "driver" : leg && near(legTo(leg)) ? "there" : rest(null),
     to: user.isMember ? one : callName(person?.name ?? user.name),

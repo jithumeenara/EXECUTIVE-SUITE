@@ -29,7 +29,7 @@ test.afterAll(async () => {
   await row(`DELETE FROM "programmes" WHERE "title" LIKE $1`, [`${MARK}%`]);
   for (const o of others) await row(`UPDATE "programmes" SET "status" = $2 WHERE "id" = $1::uuid`, [o.id, o.status]);
   await row(`UPDATE "trip_legs" SET "cancelledAt" = NULL WHERE "id" = ANY($1::uuid[])`, [legs.map((l) => l.id)]);
-  await row(`UPDATE "user" SET "homeView" = 'today', "mascot" = true, "mascotAllowed" = true WHERE "username" = ANY($1)`, [[user("ga"), user("one"), user("two")]]);
+  await row(`UPDATE "user" SET "homeView" = 'today', "mascot" = true, "mascotAllowed" = false WHERE "username" = ANY($1)`, [[user("ga"), user("one"), user("two")]]);
 });
 const clear = () => row(`DELETE FROM "programmes" WHERE "title" LIKE $1`, [`${MARK}%`]);
 
@@ -172,6 +172,39 @@ test("it speaks to each one of what is theirs to do, and calls the member by the
   }
 });
 
+test("its voice is a recording of this site, only once somebody switched it on", async ({ browser }) => {
+  test.setTimeout(120_000);
+  await clear();
+  // Something comes later: with nothing ahead it sleeps between midnight and five, and says one line only.
+  await add("Library day", 200, 260);
+  const page = await signedInPage(browser, "one");
+  const clean = noConsoleErrors(page);
+  const asked: { url: string; status: number; type: string }[] = [];
+  page.on("response", (r) => void (r.url().includes("/voice/") && asked.push({ url: r.url(), status: r.status(), type: r.headers()["content-type"] ?? "" })));
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.goto("/");
+  const on = stage(page).getByRole("button", { name: "Say it aloud too" });
+  await expect(on).toHaveAttribute("aria-pressed", "false");
+  await expect(stage(page).locator(".mascot-say i[data-on]").first()).toBeVisible();
+  expect(asked).toEqual([]);
+  // Nothing is given to the voice of the phone, which may send the words away.
+  await page.evaluate(() => { window.speechSynthesis.speak = () => { throw new Error("the phone's own voice"); }; });
+  await on.click();
+  await expect(on).toHaveAttribute("aria-pressed", "true");
+  await expect.poll(() => asked.length).toBeGreaterThan(0);
+  const own = new URL(page.url()).origin;
+  for (const a of asked) expect([a.url.startsWith(`${own}/voice/`), [200, 206].includes(a.status), a.type]).toEqual([true, true, "audio/mpeg"]);
+  // The next lines follow, each with its own recording.
+  await expect.poll(() => new Set(asked.map((a) => a.url)).size, { timeout: 30_000 }).toBeGreaterThan(1);
+  // Off: silent again, and the words go on.
+  await on.click();
+  const n = asked.length;
+  await stage(page).getByRole("button", { name: "Chemban" }).click();
+  await page.waitForTimeout(1500);
+  expect(asked.length).toBe(n);
+  clean();
+});
+
 test("each login hides it for itself; nobody else's changes", async ({ browser }) => {
   test.setTimeout(120_000);
   const page = await signedInPage(browser, "one");
@@ -212,6 +245,8 @@ test("the Global Admin decides who may have it; an office login neither sees nor
   expect(log[1]?.summary ?? "").not.toContain(await name("one"));
   clean();
 
+  // A new login starts without it: only the Global Admin gives it.
+  expect((await row<{ d: string }>(`SELECT column_default AS d FROM information_schema.columns WHERE table_name = 'user' AND column_name = 'mascotAllowed'`))[0].d).toBe("false");
   // Not allowed: no mascot, no choice under Settings, and no hint of one.
   const two = await signedInPage(browser, "two");
   await two.goto("/");

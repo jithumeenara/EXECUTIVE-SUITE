@@ -147,7 +147,7 @@ export default signedIn(async function SettingsPage({ user, searchParams }: Page
         {mascot.may ? (
           <>
             <SectionTitle>{t.mascot.set}</SectionTitle>
-            <MascotPicker on={mascot.on} />
+            <MascotPicker on={mascot.on} words={{ set: t.mascot.set, on: t.mascot.on, off: t.mascot.off }} />
             <Note>{t.mascot.note}</Note>
           </>
         ) : null}

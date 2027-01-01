@@ -68,6 +68,8 @@ const nextConfig: NextConfig = {
         source,
         headers: [{ key: "Content-Security-Policy", value: "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'none'; sandbox" }],
       })),
+      // The mascot's recordings: the name changes with the words, so a phone keeps them.
+      { source: "/voice/:file", headers: [{ key: "Cache-Control", value: "public, max-age=31536000, immutable" }] },
       // The address of an organiser link holds its key: other requests never repeat it (server logs).
       { source: "/add/:path*", headers: [{ key: "Referrer-Policy", value: "strict-origin" }] },
       { source: "/ride/:path*", headers: [{ key: "Referrer-Policy", value: "strict-origin" }] },

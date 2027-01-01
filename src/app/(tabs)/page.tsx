@@ -60,6 +60,7 @@ import { alongSheet } from "@/server/trips";
 import { placesNow } from "@/server/live-places";
 import { legsOfDay, rideNow, type DayLeg } from "@/server/journeys";
 import { mascotOf, mascotWho } from "@/server/mascot";
+import { withFullVoice } from "@/server/voice-lines";
 import { getMember } from "@/server/member";
 import { dayAnalysis } from "@/server/programme-plan";
 import { cardsOfDay, countOpenInvitations, dueTodos, listCards, programmeFull, type ProgrammeCard } from "@/server/programmes";
@@ -102,7 +103,7 @@ export default signedIn(async function TodayPage({ searchParams, user }: PagePro
     const early = legs.length || istHour(now) < 18 ? [] : (await legsOfDay(addDaysKey(today, 1), now)).filter((l) => l.state === "ahead" && !l.forNothing && l.departsAt.getTime() - now.getTime() < EARLY_MS);
     const leg = legToTell(legs.length ? legs : early);
     const who = await mascotWho({ user: { id: user.id, name: me.name, isMember: me.alertLabel === "executive" }, member, locale, next: state && !state.next.hidden ? state.next : null, legId: leg?.id ?? null, now });
-    mascot = mascotView(mascotFacts({ s: state, list, tomorrow, leg, goesTo: who.goesTo, today, now, t }), who, t);
+    mascot = await withFullVoice(mascotView(mascotFacts({ s: state, list, tomorrow, leg, goesTo: who.goesTo, today, now, t }), who, t), locale, now, user.role !== "superadmin");
   }
   const waiting = asks.length + invites + due.length + alerts.filter((a) => !a.info && !a.asksAt).length;
   const info = alerts.filter((a) => a.info);

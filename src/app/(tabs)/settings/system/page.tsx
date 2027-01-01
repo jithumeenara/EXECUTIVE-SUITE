@@ -10,7 +10,8 @@ import { formatDateTime } from "@/lib/time";
 import { FREE_A_DAY } from "@/lib/google-maps";
 import { mapsUsage } from "@/server/google-maps";
 import { backupState, workerStatus } from "@/server/worker-status";
-import { BotForm, CheckBot, KeyForm, LimitForm, OnSwitch } from "./forms";
+import { MAKER_KEY, makerState } from "@/server/voice-lines";
+import { BotForm, CheckBot, KeyForm, LimitForm, OnSwitch, VoiceKey } from "./forms";
 import { VerifyKeys } from "./verify-keys";
 
 // System configuration (PAGES.md /settings/system), the Google part: the server key (Places and
@@ -20,7 +21,7 @@ export default signedIn(async function SystemPage() {
   await io();
   const t = await getDictionary();
   const w = t.system;
-  const rows = await prisma.systemSetting.findMany({ where: { key: { in: ["maps.apiKey", "maps.browserKey", "maps.enabled", "maps.dailyLimit", "telegram.botToken", "telegram.botName"] } }, select: { key: true, value: true, secret: true, updatedAt: true } });
+  const rows = await prisma.systemSetting.findMany({ where: { key: { in: ["maps.apiKey", "maps.browserKey", "maps.enabled", "maps.dailyLimit", "telegram.botToken", "telegram.botName", MAKER_KEY] } }, select: { key: true, value: true, secret: true, updatedAt: true } });
   const row = (k: string) => rows.find((r) => r.key === k);
   const key = row("maps.apiKey");
   const set = !!key?.secret;
@@ -28,7 +29,8 @@ export default signedIn(async function SystemPage() {
   const on = row("maps.enabled")?.value !== "off";
   const limit = row("maps.dailyLimit");
   const bot = row("telegram.botToken");
-  const [usage, worker, backup] = await Promise.all([mapsUsage(), workerStatus(new Date()), backupState(new Date())]);
+  const [usage, worker, backup, voice] = await Promise.all([mapsUsage(), workerStatus(new Date()), backupState(new Date()), makerState(new Date())]);
+  const voiceRow = row(MAKER_KEY);
   const state = worker.telegram as keyof typeof w.worker | null;
   return (
     <>
@@ -51,6 +53,16 @@ export default signedIn(async function SystemPage() {
           {backup.failedAt ? <small className="sys-stop">{fmt(w.backupFailed, { when: formatDateTime(backup.failedAt) })}</small> : backup.at && backup.bad ? <small className="sys-stop">{w.backupOld}</small> : null}
         </p>
         <Note>{w.backupNote}</Note>
+
+        <SectionTitle icon="sound">{w.voice}</SectionTitle>
+        <Note>{w.voiceNote}</Note>
+        {voice.on ? (
+          <p className="sys-state">
+            <b>{voice.running ? w.voiceOn : voice.seenAt ? fmt(w.voiceSeen, { when: formatDateTime(voice.seenAt) }) : w.voiceNever}</b>
+            <small>{fmt(w.voiceCount, { made: voice.made, waiting: voice.waiting })}</small>
+          </p>
+        ) : null}
+        <VoiceKey set={voice.on} was={voiceRow ? voiceRow.updatedAt.toISOString() : "none"} />
 
         <SectionTitle icon="map">{w.google}</SectionTitle>
         <div className="list-box">

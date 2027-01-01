@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
+import { existsSync, readdirSync, statSync } from "node:fs";
 import { mascotArt } from "@/components/mascot/art";
 import { en } from "@/i18n/dictionaries/en";
 import { ml } from "@/i18n/dictionaries/ml";
 import type { Dictionary } from "@/i18n/dictionaries/en";
 import { clientWords } from "@/lib/client-words";
+import { allClips } from "@/lib/mascot-voice";
 import { isSolemn, legToTell, mascotView, ROLES, SCENES, type MascotFacts, type MascotRole, type MascotWho } from "@/lib/mascot";
 import { parseISTDateTime } from "@/lib/time";
 
@@ -14,8 +16,8 @@ const E = en as unknown as Dictionary;
 const M = ml as unknown as Dictionary;
 const as = (role: MascotRole, t = E, leg = role): MascotWho =>
   t === M
-    ? { trip: role, leg, to: role === "member" ? "സാർ" : "ചിത്തു", sir: "മനോജ് സാർ", one: "സാർ", whom: "സാറിനെ", forOne: "സാറിന്", drives: role === "standby" }
-    : { trip: role, leg, to: role === "member" ? "Sir" : "Chithu", sir: "Manoj Sir", one: "Sir", whom: "Sir", forOne: "Sir", drives: role === "standby" };
+    ? { locale: "ml", trip: role, leg, to: role === "member" ? "സാർ" : "ചിത്തു", sir: "മനോജ് സാർ", one: "സാർ", whom: "സാറിനെ", forOne: "സാറിന്", drives: role === "standby" }
+    : { locale: "en", trip: role, leg, to: role === "member" ? "Sir" : "Chithu", sir: "Manoj Sir", one: "Sir", whom: "Sir", forOne: "Sir", drives: role === "standby" };
 const see = (f: Partial<MascotFacts>, role: MascotRole = "member", t = E) => mascotView({ ...base, ...f }, as(role, t), t);
 const leg = (state: string, mode = "flight", from = "12:00", to = "15:00", x: Partial<NonNullable<MascotFacts["leg"]>> = {}) => ({ mode, from: "Kochi", to: "Delhi", state, departsAt: at(from), arrivesAt: at(to), title: null, leaveBy: null, ride: null, driver: null, ...x });
 
@@ -310,8 +312,68 @@ describe("the drawing", () => {
   });
 });
 
-it("the words of who may have it go to nobody else's browser", () => {
+it("no other login's browser gets a word of it: one that has it is sent its own by the server", () => {
   const w = clientWords(E, "office") as unknown as Record<string, Record<string, string>>;
-  expect(Object.keys(w.mascot).sort()).toEqual(["name", "note", "off", "on", "set", "voice"]);
-  expect(w.mascotSay).toBeUndefined();
+  expect([w.mascot, w.mascotSay]).toEqual([undefined, undefined]);
+  for (const t of [E, M]) expect(JSON.stringify(clientWords(t, "office"))).not.toMatch(/chemban|squirrel|ചെമ്പ|അണ്ണാ/i);
+});
+
+describe("the voice", () => {
+  const all = [...allClips(E.mascotSay, "en"), ...allClips(M.mascotSay, "ml")];
+  const text = new Map(all.map((c) => [`/voice/${c.file}.mp3`, c.text]));
+
+  it("has a recording of every line it says, and none too many", () => {
+    const files = readdirSync("public/voice").sort();
+    expect(files).toEqual(all.map((c) => `${c.file}.mp3`).sort());
+    for (const f of files) expect(statSync(`public/voice/${f}`).size, f).toBeGreaterThan(1500);
+    expect(existsSync("public/voice/index.html")).toBe(false);
+  });
+
+  it("belongs to the line beside it, in every state and for everybody", () => {
+    for (const [name, f] of Object.entries(STATES))
+      for (const role of ROLES)
+        for (const t of [E, M]) {
+          const v = see(f, role, t);
+          expect(v.clips, name).toHaveLength(v.lines.length);
+          expect(v.tapClips, name).toHaveLength(v.taps.length);
+          // Said aloud: only the places of a journey ("Kochi → Delhi") are written and not said.
+          if (v.aloud) v.lines.forEach((l, i) => (l.includes("→") ? null : expect(text.has(v.clips[i] ?? ""), `${name} ${role}: ${l}`).toBe(true)));
+          v.taps.forEach((l, i) => expect(text.has(v.tapClips[i] ?? ""), `${name} ${role}: ${l}`).toBe(true));
+        }
+  });
+
+  it("is silent on a day with a funeral, before one, and on the way to one", () => {
+    const solemn = { start: "10:00 AM", hidden: false, kind: "official", title: "Funeral" };
+    expect(see(STATES.free!).aloud).toBe(true);
+    expect(see({ ...STATES.free, grief: true }).aloud).toBe(false);
+    expect(see({ ...STATES.free, tomorrow: solemn }).aloud).toBe(false);
+    expect(see({ leg: leg("ahead", "flight", "10:00", "15:00", { title: "Funeral" }), leave: null, next: null }).aloud).toBe(false);
+  });
+
+  it("calls the member by the word, and says no name, title or time", () => {
+    const said = (v: ReturnType<typeof see>) => v.clips.map((c) => (c ? text.get(c) : null));
+    expect(said(see(STATES.late!))).toEqual(["Sir, the time to leave is over. What time is it now?", "Oh no! We are late!", "Quick, Sir! They are waiting for us!"]);
+    expect(said(see(STATES.late!, "member", M))[2]).toMatch(/സാർ/);
+    expect(said(see({}))[1]).toBe("Three programmes today.");
+    expect(said(see({ total: 12 }))[1]).toBe("Many programmes today!");
+    // Their own name is only written.
+    expect(said(see({}, "office"))[0]).toMatch(/^(Good|A bright) morning!$/);
+    // A word of the office's own: with its recording when there is one, else without.
+    const own = (to: string) => mascotView({ ...base, ...STATES.late }, { ...as("member"), to, one: to, whom: to, forOne: to }, E);
+    expect(said(own("Comrade"))[0]).toMatch(/^Comrade, /);
+    expect(said(own("Your Honour"))[0]).toBe("The time to leave is over. What time is it now?");
+    for (const c of all) expect(c.text).not.toMatch(/[{}]|Library|Manoj|Chithu/);
+  });
+
+  it("knows which lines need a recording of their own, and gives them whole", () => {
+    const long = "A very long title of a programme that the bubble has to cut";
+    const v = see({ next: next("official", long) });
+    expect(v.lines[2]).toContain("…");
+    expect(v.full).toEqual([null, null, { text: `We leave at nine forty-five in the morning for ${long}.`, feel: "happy" }]);
+    // Somebody at a desk is greeted by name; how late it is changes each minute, and stays general.
+    expect(see({}, "office").full[0]?.text).toMatch(/Chithu!$/);
+    expect(see(STATES.late!, "office").full.map((x) => x?.text ?? null)).toEqual([null, "The time to leave for Library day was nine forty-five in the morning.", "Call Sir and remind them."]);
+    expect(see(STATES.late!, "member", M).full[2]?.text).toBe("വേഗം ഇറങ്ങാം, സാർ! Library day കാത്തിരിക്കുന്നു.");
+    for (const f of Object.values(STATES)) for (const role of ROLES) for (const t of [E, M]) for (const x of see(f, role, t).full) expect(x?.text ?? "").not.toMatch(/[{}<>“”|]|\d:\d/);
+  });
 });

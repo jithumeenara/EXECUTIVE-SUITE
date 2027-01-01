@@ -1,13 +1,14 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useState, useTransition, type ReactNode } from "react";
+import { useRouter } from "next/navigation";
 
 import { Icon } from "@/components/ui/icons";
 import { Sheet } from "@/components/ui/sheet";
 import { ActionForm, Field, AskForm, QuickForm, TextInput } from "@/components/form";
 import { useT } from "@/i18n/client";
 import { fmt } from "@/i18n/format";
-import { checkBot, saveBot, saveGoogleKey, setDailyLimit, setGoogleOn } from "./actions";
+import { checkBot, makeVoiceKey, removeVoiceKey, saveBot, saveGoogleKey, setDailyLimit, setGoogleOn } from "./actions";
 
 /** One key or bot as a row: "+ Add" until there is one, then a tick with "Added"; a tap opens the field. */
 function Slot({ name, add, added, children }: { name: string; add: string; added: string | null; children: ReactNode }) {
@@ -79,6 +80,46 @@ export function LimitForm({ limit, free, was }: { limit: string; free: number; w
         <TextInput name="limit" inputMode="numeric" maxLength={4} defaultValue={limit} hint />
       </Field>
     </ActionForm>
+  );
+}
+
+/** The key of the voice maker: made here, shown once, and typed into the program on the office's computer. */
+export function VoiceKey({ set, was }: { set: boolean; was: string }) {
+  const t = useT();
+  const w = t.system;
+  const router = useRouter();
+  const [key, setKey] = useState("");
+  const [bad, setBad] = useState("");
+  const [busy, start] = useTransition();
+  const make = () =>
+    start(async () => {
+      setBad("");
+      const a = await makeVoiceKey(was).catch(() => null);
+      if (a?.ok) setKey(a.key);
+      else setBad(t.refusals[a ? a.say : "failed"]);
+    });
+  if (key)
+    return (
+      <div className="sys-state sys-after">
+        <b>{w.voiceOnce}</b>
+        <input className="input" readOnly value={key} aria-label={w.voiceKey} onFocus={(e) => e.currentTarget.select()} />
+        <button type="button" className="btn-big btn-sec press" onClick={() => { setKey(""); router.refresh(); }}>
+          {w.voiceKept}
+        </button>
+      </div>
+    );
+  return (
+    <>
+      <button type="button" className="btn-big btn-sec press" disabled={busy} onClick={make}>
+        {busy ? w.saving : set ? w.voiceNewKey : w.voiceMakeKey}
+      </button>
+      {bad ? <p className="form-answer is-error" role="alert">{bad}</p> : null}
+      {set ? (
+        <AskForm action={removeVoiceKey} ask={t.ask.remove} about={w.voiceRemove} values={{ was }} className="prog-delete press">
+          <Icon name="remove" /> {w.voiceRemove}
+        </AskForm>
+      ) : null}
+    </>
   );
 }
 

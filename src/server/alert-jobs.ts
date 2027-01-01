@@ -9,6 +9,7 @@ import { dropHere, dropPlaces } from "@/server/live-places";
 import { attendArrived } from "@/server/trip-marks";
 import { forgetPhones } from "@/server/privacy";
 import { pushAlerts } from "@/server/push";
+import { tidyLines } from "@/server/voice-lines";
 import { clearChats } from "@/server/telegram/chat";
 
 /** Everything the worker does for the alerts each minute. Each part runs on its own. */
@@ -26,6 +27,7 @@ export async function runAlertJobs(token: string | null, now = new Date()): Prom
   await part("privacy", async () => ({ forgotten: await forgetPhones(now) }));
   await part("tickets", async () => ({ ticketFiles: await dropOldTickets(now) }));
   await part("places", async () => ({ placesGone: (await dropPlaces(now)) + (await dropHere(now)) }));
+  await part("voice", async () => ({ voiceGone: await tidyLines(now) }));
   await part("attended", async () => ({ attended: await attendArrived(now) }));
   // Before the alerts: they go to whoever drives now.
   await part("cars", async () => ({ cars: await settleCars(now) }));

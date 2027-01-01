@@ -1,5 +1,7 @@
 import type { Dictionary } from "@/i18n/dictionaries/en";
 import { clockWords, fmt } from "@/i18n/format";
+import type { Locale } from "@/i18n/locale";
+import { clipOf, fullOf, type FullLine } from "@/lib/mascot-voice";
 import { addDaysKey, formatTime, istDateKey, istHour, parseISTDateTime } from "@/lib/time";
 
 // The mascot on the dashboard (owner, 30 Dec 2026): what it does and says comes only from what is
@@ -9,6 +11,10 @@ import { addDaysKey, formatTime, istDateKey, istHour, parseISTDateTime } from "@
 export const SCENES = ["office", "drive", "late", "conf", "house", "party", "birthday", "calm", "bag", "fly", "train", "tea", "sleep"] as const;
 export type Scene = (typeof SCENES)[number];
 
+/** How a line is said: the body, the face and the voice go with it. */
+export const ACTS = ["wave", "tell", "ask", "think", "laugh", "eat", "rest", "sad"] as const;
+export type Act = (typeof ACTS)[number];
+
 /**
  * What the reader has to do with this trip or flight: the member, who drives it, who goes along, who fetches them at
  * the other end, who works there, the office leader, a driver who does not drive it, and everybody else.
@@ -16,6 +22,8 @@ export type Scene = (typeof SCENES)[number];
 export const ROLES = ["member", "driver", "along", "fetch", "there", "leader", "standby", "office"] as const;
 export type MascotRole = (typeof ROLES)[number];
 export interface MascotWho {
+  /** The language it speaks. */
+  locale: Locale;
   /** For the next programme, and for the flight or train: two different trips. */
   trip: MascotRole;
   leg: MascotRole;
@@ -86,11 +94,21 @@ export interface MascotFacts {
   tomorrow: { start: string; hidden: boolean; kind: string; title: string } | null;
 }
 
+/** What the view says in full: for the server alone, which looks for a recording of it (src/server/voice-lines.ts). */
+export interface MascotSaid extends MascotView {
+  full: (FullLine | null)[];
+}
+
 export interface MascotView {
   scene: Scene;
   lines: string[];
+  /** How each of them is said. */
+  acts: Act[];
+  /** The address of the recording of each line; null: it is only written. */
+  clips: (string | null)[];
   /** What it answers to a tap; none where a joke has no place. */
   taps: string[];
+  tapClips: (string | null)[];
   /** On the road and late: everything goes by faster. */
   hurry: boolean;
   /** After sunset. */
@@ -128,6 +146,11 @@ const short = (s: string, max = 32) => {
   return `${out.trimEnd()}…`;
 };
 
+interface Cut {
+  short: string;
+  whole: string;
+}
+
 const THERE: Record<string, Scene> = { parliament: "house", assembly: "house", wedding: "party", function: "party", birthday: "birthday", private: "office" };
 
 /** The leg to speak of: the one they are on, then one not marked, then the next, and one that should be over last. */
@@ -139,18 +162,36 @@ export function legToTell<T extends { state: string; departsAt: Date }>(legs: re
 type Meal = "breakfast" | "lunch" | "lunched" | "tea" | "dinner";
 const mealAt = (hour: number): Meal | null => (hour >= 7 && hour < 10 ? "breakfast" : hour >= 12 && hour < 14 ? "lunch" : hour === 14 ? "lunched" : hour >= 16 && hour < 18 ? "tea" : hour >= 19 && hour < 21 ? "dinner" : null);
 
-export function mascotView(f: MascotFacts, who: MascotWho, t: Dictionary): MascotView {
+export function mascotView(f: MascotFacts, who: MascotWho, t: Dictionary): MascotSaid {
   const w = t.mascotSay;
   const today = istDateKey(f.now);
   const hour = istHour(f.now);
   const at = (d: Date) => clockWords(formatTime(d));
   const mins = (n: number) => (n < 60 ? fmt(w.min, { n }) : n % 60 ? fmt(w.hourMin, { h: Math.floor(n / 60), m: n % 60 }) : fmt(w.hour, { h: n / 60 }));
   const n = f.next && !f.next.hidden ? f.next : null;
-  const title = n ? short(n.title) : "";
+  /** Cut in the bubble, whole for the voice. */
+  const cut = (s: string): Cut => ({ short: short(s), whole: short(s, 100) });
+  const title = n ? cut(n.title) : "";
   const solemn = !!n && isSolemn(n.title);
   const leg = f.leg;
-  const people = { to: short(who.to), sir: short(who.sir), one: who.one, whom: who.whom, for: who.forOne };
-  const say = (text: string, more: Record<string, string | number> = {}) => fmt(text, { ...people, title, ...more });
+  const people = { to: cut(who.to), sir: cut(who.sir), one: who.one, whom: who.whom, for: who.forOne };
+  /** The recording of each line said so far: found by the words of the dictionary, not by what was put into them. */
+  const clips = new Map<string, string | null>();
+  const fulls = new Map<string, FullLine | null>();
+  const clip = (text: string, n?: number) => clipOf(w, text, who.locale, who.to, n);
+  const say = (text: string, more: Record<string, string | number | Cut> = {}) => {
+    const words = Object.entries({ ...people, title, ...more });
+    const line = fmt(text, Object.fromEntries(words.map(([k, v]) => [k, typeof v === "object" ? v.short : v])));
+    if (!fulls.has(line)) fulls.set(line, fullOf(w, text, who.locale, who.to, fmt(text, Object.fromEntries(words.map(([k, v]) => [k, typeof v === "object" ? v.whole : v])))));
+    clips.set(line, clip(text, typeof more.n === "number" ? more.n : undefined));
+    return line;
+  };
+  const acts = new Map<string, Act>();
+  /** Marks how a line is said; without a mark it is simply told. */
+  const as = (act: Act, line: string) => {
+    acts.set(line, act);
+    return line;
+  };
   /** Another one every hour, and another first one every day. */
   const turn = Math.floor((f.now.getTime() + 330 * MIN) / 3_600_000);
   const pick = <T,>(list: readonly T[], on = 0) => list[(turn + on) % list.length]!;
@@ -160,11 +201,18 @@ export function mascotView(f: MascotFacts, who: MascotWho, t: Dictionary): Masco
   const bagFrom = leg ? new Date(Math.min(leg.departsAt.getTime() - BAG_MIN * MIN, leg.leaveBy ? leg.leaveBy.getTime() - SET_MIN * MIN : Infinity)) : null;
   const later = [f.leave, f.pause?.until, f.next?.due, f.next?.end, f.there, leg?.departsAt, leg?.arrivesAt, leg?.leaveBy, bagFrom, f.leave && n ? new Date(f.leave.getTime() - FREE_MIN * MIN) : null, new Date((Math.floor((f.now.getTime() + 30 * MIN) / 3_600_000) + 1) * 3_600_000 - 30 * MIN), parseISTDateTime(`${today}T21:00`), parseISTDateTime(`${addDaysKey(today, 1)}T00:00`)].filter((d): d is Date => !!d && d > f.now);
   const wait = Math.min(...later.map((d) => d.getTime() - f.now.getTime()));
-  const aloud = !f.on && !solemn && f.next?.kind !== "private" && f.tomorrow?.kind !== "private";
-  const view = (scene: Scene, lines: (string | false | null | undefined)[], taps: readonly string[] = [], more: Partial<MascotView> = {}): MascotView => ({
+  /** A death or a funeral today, tomorrow, or at the end of the journey: nothing is said aloud. */
+  const quiet = solemn || f.grief || (!!f.tomorrow && !f.tomorrow.hidden && isSolemn(f.tomorrow.title));
+  const legSolemn = solemn || f.grief || (!!leg?.title && isSolemn(leg.title));
+  const aloud = !f.on && !quiet && !legSolemn && f.next?.kind !== "private" && f.tomorrow?.kind !== "private";
+  const view = (scene: Scene, lines: (string | false | null | undefined)[], taps: readonly string[] = [], more: Partial<MascotView> = {}): MascotSaid => ({
     scene,
     lines: lines.filter((x): x is string => !!x),
+    acts: lines.filter((x): x is string => !!x).map((x) => acts.get(x) ?? "tell"),
+    clips: lines.filter((x): x is string => !!x).map((x) => (clips.has(x) ? clips.get(x)! : clip(x))),
+    full: lines.filter((x): x is string => !!x).map((x) => fulls.get(x) ?? null),
     taps: solemn || f.grief ? [] : taps.map((x) => say(x)),
+    tapClips: solemn || f.grief ? [] : taps.map((x) => clip(x)),
     hurry: false,
     dark: hour >= 19 || hour < 6,
     km: null,
@@ -178,9 +226,8 @@ export function mascotView(f: MascotFacts, who: MascotWho, t: Dictionary): Masco
   /** On board themselves: told as "we", everybody else as "they". */
   const aboard = legRole === "member" || legRole === "along";
   const kind = leg?.mode === "flight" ? "flight" : leg?.mode === "train" ? "train" : "other";
-  const legWords: Record<string, string> = leg ? { from: short(leg.from), place: short(leg.to), time: at(leg.departsAt), lands: at(leg.arrivesAt), driver: leg.driver ?? "" } : {};
-  const legFor = leg?.title ? say(w.legFor, { title: short(leg.title) }) : null;
-  const legSolemn = solemn || f.grief || (!!leg?.title && isSolemn(leg.title));
+  const legWords: Record<string, string | Cut> = leg ? { from: cut(leg.from), place: cut(leg.to), time: at(leg.departsAt), lands: at(leg.arrivesAt), driver: leg.driver ? cut(leg.driver) : "" } : {};
+  const legFor = leg?.title ? say(w.legFor, { title: cut(leg.title) }) : null;
   /** The car at the other end, for those who can see to it. */
   const ride = !leg?.ride || leg.ride === "no" || legRole === "member" || legRole === "driver" || legRole === "standby" ? null : legRole === "fetch" ? say(w.fetchAt, legWords) : leg.ride === "ready" ? (leg.driver ? say(w.rideReady, legWords) : null) : say(legRole === "there" ? w.rideCheck : leg.ride === "asked" ? w.rideAsked : w.rideNone, legWords);
   // Never "in the air" only because the clock says so: that is marked.
@@ -208,7 +255,7 @@ export function mascotView(f: MascotFacts, who: MascotWho, t: Dictionary): Masco
     if (role === "driver") return view("drive", [say(w.driver.way), say(w.wayTo), f.late > 0 ? say(w.driver.wayLate, { late: mins(f.late) }) : null], [], { km: f.km, aloud: false, wait: Math.min(wait, AGAIN_MIN * MIN) });
     const late = f.late > 0 ? { late: mins(f.late) } : null;
     const todo = role === "along" ? (late ? w.along.wayLate : w.along.way) : !mine && late ? w.tellThere : null;
-    return view("drive", [say(withThem ? w.wayTo : w.theyWay), gone, late ? say(w.willBeLate, late) : f.there ? w.inTime : null, todo && say(todo)], late ? w.taps.hurry : w.taps.drive, { hurry: !!late, km: f.km, wait: Math.min(wait, AGAIN_MIN * MIN) });
+    return view("drive", [say(withThem ? w.wayTo : w.theyWay), gone, late ? as("ask", say(w.willBeLate, late)) : f.there ? w.inTime : null, todo && say(todo)], late ? w.taps.hurry : w.taps.drive, { hurry: !!late, km: f.km, wait: Math.min(wait, AGAIN_MIN * MIN) });
   }
 
   // ---- Before the flight or train ----
@@ -254,26 +301,25 @@ export function mascotView(f: MascotFacts, who: MascotWho, t: Dictionary): Masco
 
   // ---- Later today, or nothing any more ----
   const part = hour < 5 ? "night" : hour < 12 ? "morning" : hour < 16 ? "noon" : hour < 19 ? "evening" : "night";
-  const greet = say(pick(w.greet[part]));
-  const quiet = solemn || f.grief || (!!f.tomorrow && !f.tomorrow.hidden && isSolemn(f.tomorrow.title));
+  const greet = as("wave", say(pick(w.greet[part])));
   /** A flight or train later on: the day is not free. */
   const journey = leg?.state === "ahead" ? [say(aboard ? w.legSoon[kind] : w.theyLeg[kind], legWords), say(w.fromTo, legWords), leg.leaveBy && leg.leaveBy > f.now ? say(kind === "flight" ? w.toAirport : kind === "train" ? w.toStation : w.legSet, { time: at(leg.leaveBy) }) : null] : null;
-  const meal = !quiet && mealAt(hour) ? say(w.meals[mealAt(hour)!]) : null;
+  const meal = !quiet && mealAt(hour) ? as("eat", say(w.meals[mealAt(hour)!])) : null;
   if (f.next) {
-    const count = f.total === 1 ? w.oneToday : fmt(w.today, { n: f.total });
+    const count = f.total === 1 ? w.oneToday : say(w.today, { n: f.total });
     const day = istDateKey(f.next.due) === today;
     if (!n) return view("office", [greet, count], w.taps.office);
-    const go = f.arrived ? null : f.leave ? say(w.goAt, { time: at(f.leave) }) : day ? say(w.beThere, { time: at(n.due) }) : null;
+    const go = f.arrived ? null : f.leave ? as("think", say(w.goAt, { time: at(f.leave) })) : day ? as("think", say(w.beThere, { time: at(n.due) })) : null;
     if (solemn) return view("calm", [count, go ?? say(w.nextIs)]);
     const todo = f.leave && !f.arrived && (role === "driver" || role === "along" || role === "leader" || role === "standby") ? say(w[role].soon) : null;
     return view("office", [greet, count, go ?? say(w.nextIs), todo, ...(journey ?? []), free && !quiet && !journey ? say(w.gap) : null, free ? meal : null], quiet ? [] : w.taps.office);
   }
-  const first = f.tomorrow ? (f.tomorrow.hidden ? fmt(w.tomorrowAt, { time: clockWords(f.tomorrow.start) }) : fmt(w.tomorrow, { time: clockWords(f.tomorrow.start), title: short(f.tomorrow.title) })) : w.tomorrowFree;
-  const done = f.total === 0 ? w.free : f.total === 1 ? w.oneDone : fmt(w.done, { n: f.total });
+  const first = f.tomorrow ? (f.tomorrow.hidden ? say(w.tomorrowAt, { time: clockWords(f.tomorrow.start) }) : say(w.tomorrow, { time: clockWords(f.tomorrow.start), title: cut(f.tomorrow.title) })) : w.tomorrowFree;
+  const done = f.total === 0 ? w.free : f.total === 1 ? w.oneDone : say(w.done, { n: f.total });
   if (journey) return view("office", legSolemn || quiet ? [say(w.legAt, legWords), journey[1], journey[2]] : [greet, ...journey, meal, f.tomorrow ? first : null], quiet ? [] : w.taps.office);
   if (hour >= 21 || hour < 5) return view("sleep", [hour < 5 ? null : done, hour < 5 ? null : first, say(w.night)], quiet ? [] : w.taps.sleep);
   if (quiet) return view("office", [greet, done, first]);
   // Free time: rest, a meal at its hour, and a joke now and then.
-  const rest = say(pick(mine ? w.rest.member : who.drives ? w.rest.driver : w.rest.office));
-  return view("office", [greet, done, rest, meal, say(pick(w.jokes)), first], [pick(w.jokes, 1), pick(w.jokes, 2), pick(w.jokes, 3)]);
+  const rest = as("rest", say(pick(mine ? w.rest.member : who.drives ? w.rest.driver : w.rest.office)));
+  return view("office", [greet, done, rest, meal, as("laugh", say(pick(w.jokes))), first], [pick(w.jokes, 1), pick(w.jokes, 2), pick(w.jokes, 3)]);
 }

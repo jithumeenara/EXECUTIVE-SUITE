@@ -104,7 +104,7 @@ export function Dashboard({ mascot, t, name, now, list, next, leg, safety, withN
   if (mascot)
     return (
       <div className="dash" data-mascot="">
-        <DashHero name={name} at={now.getTime()} stage={<MascotStage view={mascot} />}>
+        <DashHero name={name} at={now.getTime()} stage={<MascotStage view={mascot} names={{ name: t.mascot.name, voice: t.mascot.voice }} />}>
           {today}
         </DashHero>
         <div className="dash-now">

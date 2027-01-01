@@ -37,7 +37,8 @@ finish() {
 }
 trap finish EXIT
 
-pg_dump --format=custom --no-owner --dbname="$DB" \
+# The recordings of the mascot are made anew; the table itself is in the copy.
+pg_dump --format=custom --no-owner --exclude-table-data=voice_lines --dbname="$DB" \
   | gpg --batch --yes --quiet --pinentry-mode loopback --symmetric --cipher-algo AES256 \
         --passphrase-file "$KEY" -o "$OUT.part"
 # Proof that it opens to the end and holds a table list, before it counts as a backup (pg_restore

@@ -17,6 +17,7 @@ import type { KeyState } from "@/lib/map-problem";
 import { wakeRoads } from "@/server/road-routes";
 import { workerStatus } from "@/server/worker-status";
 import { getSecret } from "@/server/system-settings";
+import { hashOf, MAKER_KEY, newMakerKey } from "@/server/voice-lines";
 
 // System configuration, Google part (Global Admin only, checked here). The key is sealed with
 // SETTINGS_ENCRYPTION_KEY and never written to the audit log, a log or the browser. Every form
@@ -175,6 +176,50 @@ export async function setDailyLimit(_: ActionState, form: FormData): Promise<Act
     wakeRoads();
     revalidatePath("/settings", "layout");
   }
+  return result;
+}
+
+export type MakerAnswer = { ok: true; key: string } | { ok: false; say: Say };
+
+/** A new key for the voice maker, shown this once; an older one ends with it. Only its SHA-256 is kept. */
+export async function makeVoiceKey(was: string): Promise<MakerAnswer> {
+  let key = "";
+  const result = await guarded(async () => {
+    const user = await authorize("system");
+    const p = z.string().max(40).safeParse(was);
+    if (!p.success) return refuse("invalid");
+    return prisma.$transaction(async (tx) => {
+      if ((await shown(tx, MAKER_KEY)) !== p.data) return refuse("stale");
+      const had = !!(await tx.systemSetting.findUnique({ where: { key: MAKER_KEY }, select: { value: true } }))?.value;
+      const made = newMakerKey();
+      const value = hashOf(made);
+      await tx.systemSetting.upsert({ where: { key: MAKER_KEY }, create: { key: MAKER_KEY, value, updatedById: user.id }, update: { value, updatedById: user.id } });
+      // Whoever held the old key may have sent anything: all of it goes and is made anew.
+      await tx.voiceLine.deleteMany({});
+      await audit(tx, actorOf(user), "app", { action: "system.voiceKey.save", entityType: "setting", entityId: MAKER_KEY, summary: "Key for the voice maker made", before: { set: had }, after: { set: true } });
+      key = made;
+      return done();
+    });
+  });
+  return result.ok && key ? { ok: true, key } : { ok: false, say: result.ok ? "failed" : result.say };
+}
+
+/** Takes the key away: the maker is shut out, and names are only written again. */
+export async function removeVoiceKey(_: ActionState, form: FormData): Promise<ActionResult> {
+  const result = await guarded(async () => {
+    const user = await authorize("system");
+    const was = z.string().max(40).safeParse(form.get("was"));
+    if (!was.success) return refuse("invalid");
+    return prisma.$transaction(async (tx) => {
+      if ((await shown(tx, MAKER_KEY)) !== was.data) return refuse("stale");
+      if (!(await tx.systemSetting.findUnique({ where: { key: MAKER_KEY }, select: { value: true } }))?.value) return done("keyRemoved");
+      await tx.systemSetting.update({ where: { key: MAKER_KEY }, data: { value: "", updatedById: user.id } });
+      await tx.voiceLine.deleteMany({});
+      await audit(tx, actorOf(user), "app", { action: "system.voiceKey.remove", entityType: "setting", entityId: MAKER_KEY, summary: "Key for the voice maker removed", before: { set: true }, after: { set: false } });
+      return done("keyRemoved");
+    });
+  });
+  if (result.ok) revalidatePath("/settings", "layout");
   return result;
 }
 

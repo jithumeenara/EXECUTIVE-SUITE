@@ -683,3 +683,20 @@ These add to `REBUILD.md`. Where they differ, this file wins.
 140. **Free time (owner, 30 Dec 2026).** With no programme, after the last one, and when more than two hours are left: a
     greeting for the hour, a word about the meal, rest, and one joke, another one each hour. Not on a day with a funeral.
     Without the mascot the dashboard stays exactly as it was in update 13.
+141. **The voice of the mascot (owner, 31 Dec 2026: "All implement using option A").** One man's voice for both languages,
+    made beforehand with the free model Svara-TTS (Apache 2.0) on our own computer and kept in `public/voice`. No Google,
+    no Sarvam, no voice of the phone, and no word is sent anywhere. It is off until somebody switches it on, on each device.
+142. **Names, titles, places and times are said too (owner, 31 Dec 2026).** They are not known beforehand and the server is too
+    small for the voice model. The app writes the line down, a computer of the office makes it with the same voice and
+    sends it back (`voice-maker/`), about a minute later; the lines of today and tomorrow are asked for by themselves.
+    Until then, or with the computer off, the voice says the same line without them ("The time to leave for the next
+    programme is written here"). A speech reader checks each one; one it does not understand is left out. How late they
+    are and how far it is changes each minute and is only written. Nothing of a private programme or a funeral is ever
+    written down for the voice. The Global Admin makes the computer's key under System; only its SHA-256 is kept.
+143. **When it speaks.** Each line once, then only written; a tap is always answered aloud. Never while they are at a
+    programme, never to the driver on the road, never on a quiet day, nothing of a private programme: as before.
+144. **It moves with a skeleton (owner, 31 Dec 2026).** Shoulder, elbow, wrist, hip and knee follow each other, and the
+    gesture, the face and the voice go with the feeling of the line: wave, tell, ask, think, laugh, eat, rest, sad.
+145. **Off for everybody at first (owner, 31 Dec 2026).** Only the logins the Global Admin ticks have the mascot, its voice and
+    its options under Settings; every other login sees nothing of it. This replaces "both start on" of update 14: with this
+    update it goes from every login once, and the Global Admin ticks who shall have it.

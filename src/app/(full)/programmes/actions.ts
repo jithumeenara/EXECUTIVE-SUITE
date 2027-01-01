@@ -19,6 +19,7 @@ import { NO_BREAK, attendIn } from "@/server/trip-marks";
 import { audit } from "@/server/audit";
 import { prepareUpload, removeStoredFile, storeFile, UploadRejected, type PreparedFile } from "@/server/files";
 import { inheritCrew } from "@/server/day-crew";
+import { dropLinesOf } from "@/server/voice-lines";
 import { eyesOf, mayOpen, mustSee, mustSeeTodo, viewersFollow } from "@/server/private";
 import { loosenLegs } from "@/server/journeys";
 import { kindByName, kindRows } from "@/server/kinds";
@@ -212,6 +213,11 @@ export async function saveProgramme(_: ActionState, form: FormData): Promise<Act
         }
         rowId = cur.id;
         await viewersFollow(tx, user, cur.id, cur.kind, v.kind);
+        const closed = v.kind === "private" && cur.kind !== "private";
+        if (closed || v.title !== cur.title) {
+          const legs = closed ? await tx.tripLeg.findMany({ where: { trip: { programmeId: cur.id } }, select: { fromText: true, toText: true } }) : [];
+          await dropLinesOf(tx, cur.title, legs.flatMap((l) => [l.fromText, l.toText]));
+        }
         const what = [...diff.changed.map(String), ...(placeMoved ? ["position of the place"] : []), ...(phoneChanged ? ["phone"] : []), ...(descChanged && !diff.changed.includes("description") ? ["description"] : []), ...(file.file ? ["file added"] : [])];
         await audit(tx, actorOf(user), "app", {
           action: "programme.update",
@@ -577,6 +583,7 @@ export async function deleteProgramme(_: ActionState, form: FormData): Promise<A
       // Its promises would tell about it on To do: those of a private one go with it.
       if (p.kind === "private") await tx.todo.deleteMany({ where: { programmeId: id } });
       await tx.programme.delete({ where: { id } });
+      await dropLinesOf(tx, p.title);
       const date = istDateKey(p.startsAt);
       await audit(tx, actorOf(user), "app", {
         action: "programme.delete",
