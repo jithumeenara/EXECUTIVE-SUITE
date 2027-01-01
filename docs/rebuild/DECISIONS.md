@@ -708,3 +708,16 @@ These add to `REBUILD.md`. Where they differ, this file wins.
     Something new is said at once. Late: its three lines again every 45 seconds. This replaces "the next line follows" of 143.
 147. **It lives while it is silent (owner, 1 Jan 2027).** In the office it stands about, walks to the window and back, sits down
     and stretches, in no fixed order; it does not wave all the time. It walks back before it speaks. On a day of mourning it only stands.
+148. **Its voice is chosen in Settings (owner, 1 Jan 2027).** Under "Chemban on the dashboard": sound or no sound, for this phone or
+    computer only, and off until chosen. No loudspeaker button stands on the picture any more. Switched on, it says a word at once.
+149. **In an emergency it comes on any page (owner, 1 Jan 2027).** Three things and no other: 5 minutes past the time to leave and not
+    marked as left; 10 minutes or more late on the road; 5 minutes past the time to leave for a flight or train. A small card at the top,
+    with Open and Close, gone by itself after half a minute; once for each matter on a device, and once more when it is half an hour. Only for logins
+    that have and show the mascot, never to whoever is driving, never on the dashboard (it stands there already), never
+    about a private programme the login may not see. Quiet and without sound before a funeral, and no sound during a programme.
+    The app asks `/api/mascot` once a minute while it is looked at. Rules: `src/lib/mascot-urgent.ts`.
+150. **Home is one tap away (owner, 1 Jan 2027).** The bottom bar stands on the inner pages of the phone too. This replaces "no bottom bar" of
+    REBUILD.md 3 for the day, the programme, the trip, the ticket and the work. Forms and the letter stay without it (`noBar`), so that
+    a tap by mistake does not lose what was typed.
+151. **The arrow really goes back.** When the page it names was open before, it goes back to that one; else it takes this page's place. The
+    phone's own back button then does not walk through the same pages again and again.

@@ -1,5 +1,4 @@
 import type { ReactNode } from "react";
-import Link from "next/link";
 import { WhereSlot } from "@/components/where-slot";
 import { Icon, type IconName } from "./icons";
 
@@ -40,13 +39,7 @@ export function PageHeader({
   );
 }
 
-export function BackLink({ href, label, close = false }: { href: string; label: string; close?: boolean }) {
-  return (
-    <Link href={href} className="head-btn head-back press" aria-label={label}>
-      <Icon name={close ? "close" : "back"} />
-    </Link>
-  );
-}
+export { BackLink } from "./back-link";
 
 export function PageBody({ children }: { children: ReactNode }) {
   return <div className="page-body">{children}</div>;

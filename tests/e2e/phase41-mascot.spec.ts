@@ -183,21 +183,34 @@ test("its voice is a recording of this site, only once somebody switched it on",
   page.on("response", (r) => void (r.url().includes("/voice/") && asked.push({ url: r.url(), status: r.status(), type: r.headers()["content-type"] ?? "" })));
   await page.setViewportSize({ width: 360, height: 800 });
   await page.goto("/");
-  const on = stage(page).getByRole("button", { name: "Say it aloud too" });
-  await expect(on).toHaveAttribute("aria-pressed", "false");
+  // No button for it on the picture (owner, 1 Jan 2027): the choice stands in Settings.
+  await expect(stage(page).getByRole("button")).toHaveCount(1);
   await expect(stage(page).locator(".mascot-say i[data-on]").first()).toBeVisible();
   expect(asked).toEqual([]);
   // Nothing is given to the voice of the phone, which may send the words away.
   await page.evaluate(() => { window.speechSynthesis.speak = () => { throw new Error("the phone's own voice"); }; });
-  await on.click();
-  await expect(on).toHaveAttribute("aria-pressed", "true");
+  const choice = async (name: string) => {
+    await page.goto("/settings");
+    const pick = page.getByRole("group", { name: "Chemban's voice" });
+    await expect(pick.getByRole("button", { name: name === "Sound on" ? "No sound" : "Sound on" })).toHaveAttribute("aria-pressed", "true");
+    await pick.getByRole("button", { name }).click();
+    await expect(pick.getByRole("button", { name })).toHaveAttribute("aria-pressed", "true");
+  };
+  await choice("Sound on");
+  // It says a word there at once.
+  await expect.poll(() => asked.length).toBeGreaterThan(0);
+  asked.length = 0;
+  await page.locator(".main-nav").getByRole("link").first().click();
+  await expect(stage(page)).toBeVisible();
   await expect.poll(() => asked.length).toBeGreaterThan(0);
   const own = new URL(page.url()).origin;
   for (const a of asked) expect([a.url.startsWith(`${own}/voice/`), [200, 206].includes(a.status), a.type]).toEqual([true, true, "audio/mpeg"]);
   // The next lines follow, each with its own recording.
   await expect.poll(() => new Set(asked.map((a) => a.url)).size, { timeout: 30_000 }).toBeGreaterThan(1);
   // Off: silent again, and the words go on.
-  await on.click();
+  await choice("No sound");
+  await page.locator(".main-nav").getByRole("link").first().click();
+  await expect(stage(page)).toBeVisible();
   const n = asked.length;
   await stage(page).getByRole("button", { name: "Chemban" }).click();
   await page.waitForTimeout(1500);
@@ -280,6 +293,94 @@ test("back after a while it says how things stand now, and a line broken off by 
   await expect(say).toContainText("School day", { timeout: 30_000 });
   const told = await page.evaluate(() => (window as unknown as { told: string[] }).told);
   expect(told.filter((x) => x.includes("Library"))).toEqual([]);
+  clean();
+  await clear();
+});
+
+test("only in an emergency it comes on another page too, once, and never with what a login may not see", async ({ browser }) => {
+  const minute = Math.floor((Date.now() / 60_000 + 330) % 1440);
+  test.skip(minute > 1330 || minute < 60, "too close to midnight for a programme of today");
+  test.setTimeout(240_000);
+  await clear();
+  const p = await add("Library day", 30, 90);
+  const trip = (own: number) => row(`INSERT INTO "trips" ("id","programmeId","ownMinutes","updatedAt") VALUES (gen_random_uuid(), $1::uuid, $2, now()) ON CONFLICT ("programmeId") DO UPDATE SET "ownMinutes" = $2`, [p, own]);
+  const page = await signedInPage(browser, "one");
+  const clean = noConsoleErrors(page);
+  await page.setViewportSize({ width: 360, height: 800 });
+  const card = page.locator(".mascot-urgent");
+  const asked = () => page.waitForResponse((r) => r.url().endsWith("/api/mascot"));
+  const open = async (to: string) => {
+    const a = asked();
+    await page.goto(to);
+    await (await a).finished();
+  };
+  // Nothing late: nothing comes.
+  await trip(5);
+  await open("/calendar");
+  await page.waitForTimeout(800);
+  await expect(card).toHaveCount(0);
+  // Late to leave, by less than half an hour (the spare minutes before the start count too).
+  await trip(30);
+  await open("/calendar");
+  await expect(card).toBeVisible();
+  await expect(card.locator(".mascot")).toHaveAttribute("data-scene", "late");
+  await expect(card.locator(".sr-only")).toContainText(/\d+ min late to leave!/);
+  await expect(card.locator(".mascot-art svg")).toHaveCount(1);
+  // The words stay, also between two lines.
+  for (let n = 0; n < 12; n += 1) {
+    await expect(card.locator(".mascot-say")).not.toBeEmpty({ timeout: 1000 });
+    await page.waitForTimeout(700);
+  }
+  expect(await fits(page)).toBe(true);
+  await card.getByRole("link", { name: "Open" }).click();
+  await page.waitForURL(new RegExp(`/programmes/${p}`));
+  await expect(card).toHaveCount(0);
+  // Once for the same matter.
+  await open("/fund");
+  await page.waitForTimeout(800);
+  await expect(card).toHaveCount(0);
+  // Much later: once more. It goes along to the next page, and can be sent away.
+  await trip(75);
+  await open("/programmes");
+  await expect(card).toBeVisible();
+  await page.getByRole("link", { name: new RegExp(`${MARK}Library day`) }).first().click({ position: { x: 20, y: 20 }, force: true });
+  await page.waitForURL(new RegExp(`/programmes/${p}`));
+  await expect(card).toHaveCount(1);
+  await expect(card).toBeVisible();
+  await card.getByRole("button", { name: "Close" }).click();
+  await expect(card).toHaveCount(0);
+
+  // Nor does it stand on the page it was left on.
+  await page.goBack();
+  await page.waitForURL(/\/programmes$/);
+  await page.waitForTimeout(800);
+  await expect(card).toHaveCount(0);
+  // By train it is the train that counts, and not the time to leave by road.
+  await page.evaluate(() => localStorage.removeItem("es.mascot.told"));
+  const train = (await row<{ id: string }>(`INSERT INTO "trip_legs" ("id","tripId","position","mode","fromText","toText","departsAt","arrivesAt","updatedAt") SELECT gen_random_uuid(), "id", 1, 'train', 'Kollam', 'Kochi', (now() AT TIME ZONE 'UTC') + interval '10 minutes', (now() AT TIME ZONE 'UTC') + interval '25 minutes', now() FROM "trips" WHERE "programmeId" = $1::uuid RETURNING "id"`, [p]))[0].id;
+  const byTrain = (await (await page.request.get("/api/mascot")).json()).urgent as { key: string } | null;
+  expect(byTrain?.key ?? "leg:").toMatch(/^leg:/);
+  await row(`DELETE FROM "trip_legs" WHERE "id" = $1::uuid`, [train]);
+
+  // On the dashboard the mascot stands there already.
+  await page.evaluate(() => localStorage.removeItem("es.mascot.told"));
+  await open("/");
+  await page.waitForTimeout(800);
+  await expect(card).toHaveCount(0);
+
+  // A private one: not a word to a login that may not see it, neither on the page nor in the answer.
+  await row(`UPDATE "programmes" SET "kind" = 'private' WHERE "id" = $1::uuid`, [p]);
+  await page.evaluate(() => localStorage.removeItem("es.mascot.told"));
+  expect(await (await page.request.get("/api/mascot")).json()).toEqual({ urgent: null });
+  // Hidden by the login itself, or not allowed: nothing is asked, and nothing is told.
+  await row(`UPDATE "programmes" SET "kind" = 'official' WHERE "id" = $1::uuid`, [p]);
+  expect((await (await page.request.get("/api/mascot")).json()).urgent.key).toMatch(new RegExp(`^leave:${p}:\\d+:1$`));
+  await row(`UPDATE "user" SET "mascotAllowed" = false WHERE "username" = $1`, [user("one")]);
+  expect(await (await page.request.get("/api/mascot")).json()).toEqual({ urgent: null });
+  await row(`UPDATE "user" SET "mascotAllowed" = true WHERE "username" = $1`, [user("one")]);
+  const visitor = await request.newContext({ baseURL: process.env.E2E_BASE_URL });
+  expect((await visitor.get("/api/mascot")).status()).toBe(401);
+  await visitor.dispose();
   clean();
   await clear();
 });

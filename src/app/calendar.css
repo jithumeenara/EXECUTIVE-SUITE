@@ -456,7 +456,7 @@
   }
   .day-body {
     padding-top: 12px;
-    padding-bottom: 96px;
+    padding-bottom: calc(var(--bh, 0px) + 84px);
   }
 
   @media (hover: hover) and (pointer: fine) {

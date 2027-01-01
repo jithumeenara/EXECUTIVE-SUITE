@@ -6,7 +6,7 @@ import type { CSSProperties, ReactNode } from "react";
 import { Icon } from "@/components/ui/icons";
 import { useT } from "@/i18n/client";
 import type { HomeView } from "@/lib/home-view";
-import { MORE_ITEMS, NAV, navKeyFor, under } from "./nav-items";
+import { MORE_ITEMS, NAV, navKeyFor, noBar, under } from "./nav-items";
 
 /**
  * Phone: the bottom bar of five (12 px labels so all fit at 360 px), with a marker that slides to
@@ -19,7 +19,7 @@ export function MainNav({ brand, extra, home = "today" }: { brand?: ReactNode; e
   const current = navKeyFor(path);
   const index = NAV.findIndex((i) => i.key === current);
   return (
-    <nav className="main-nav" aria-label={t.nav.main} style={{ "--i": index } as CSSProperties}>
+    <nav className="main-nav" aria-label={t.nav.main} data-away={noBar(path) ? "" : undefined} style={{ "--i": index } as CSSProperties}>
       {brand ? <div className="nav-brand">{brand}</div> : null}
       <span className="nav-mark" aria-hidden="true" data-on={index >= 0 || undefined}>
         <svg viewBox="0 0 96 18" preserveAspectRatio="none">

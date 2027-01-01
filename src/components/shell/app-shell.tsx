@@ -1,5 +1,6 @@
 import { Suspense, type ReactNode } from "react";
 import { InstallBar } from "@/components/install-app";
+import { MascotUrgent } from "@/components/mascot/urgent";
 import { MainNav } from "@/components/shell/main-nav";
 import { SwipeTabs } from "@/components/shell/swipe-tabs";
 import { TapOrigin } from "@/components/shell/tap-origin";
@@ -10,11 +11,12 @@ import { getCurrentUser } from "@/lib/authz";
 import { clientWords } from "@/lib/client-words";
 import { houseOf } from "@/lib/term";
 import { homeViewOf } from "@/server/home-view";
+import { mascotOf } from "@/server/mascot";
 import { getMember } from "@/server/member";
 
 /**
  * The frame of every signed-in page: the menu and the language. `full` pages (day, programme, add
- * form, trip) have no bottom bar on the phone; on a wide screen the side bar stays.
+ * form, trip) are opened from another one; on their forms the phone has no bottom bar (`noBar`).
  */
 export function AppShell({ children, full = false }: { children: ReactNode; full?: boolean }) {
   return (
@@ -36,6 +38,7 @@ async function Shell({ children, full }: { children: ReactNode; full: boolean })
           {full ? null : <InstallBar />}
           {children}
         </main>
+        {user && (await mascotOf(user.id)).on ? <MascotUrgent me={user.id} home={await homeViewOf(user.id)} words={{ name: words.mascot.name, open: words.mascot.open, close: words.mascot.close }} /> : null}
         <MainNav
           home={user ? await homeViewOf(user.id) : undefined}
           brand={

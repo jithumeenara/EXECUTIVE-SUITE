@@ -291,14 +291,14 @@
     position: fixed;
     left: 0;
     right: 0;
-    bottom: 0;
+    bottom: var(--bh);
     z-index: 20;
-    padding: 10px 16px calc(12px + env(safe-area-inset-bottom, 0px));
+    padding: 10px 16px 12px;
     background: var(--bg);
     border-top: 1px solid var(--line);
   }
   .work-page {
-    padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px));
+    padding-bottom: calc(var(--bh) + 96px);
   }
   .work-e button.cd {
     text-align: start;

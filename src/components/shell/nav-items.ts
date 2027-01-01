@@ -23,6 +23,9 @@ export const MORE_PAGES = ["/more", ...MORE_ITEMS.map((i) => i.href)];
 
 export const under = (path: string, base: string) => path === base || path.startsWith(base + "/");
 
+/** Where something is being typed, or read over the whole screen: no bar there on the phone, so that no tap by mistake loses it. */
+export const noBar = (path: string) => /^\/welcome$|^\/programmes\/(new|link)$|^\/programmes\/[^/]+\/(edit|letter)$|^\/fund\/work\/(new|[^/]+\/edit)$/.test(path);
+
 export type NavKey = (typeof NAV)[number]["key"];
 
 /** Which bar item a path belongs to. */

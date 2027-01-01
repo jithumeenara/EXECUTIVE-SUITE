@@ -71,9 +71,6 @@
   .mascot:is([data-scene="office"], [data-scene="late"], [data-scene="conf"], [data-scene="house"], [data-scene="party"], [data-scene="birthday"], [data-scene="bag"], [data-scene="calm"], [data-scene="tea"]) .mascot-say {
     max-width: 58%;
   }
-  .mascot:is([data-scene="drive"], [data-scene="fly"], [data-scene="train"], [data-scene="sleep"]):has(.mascot-voice) .mascot-say {
-    max-width: calc(100% - 62px);
-  }
   .mascot[data-p="b"] .mascot-say,
   .mascot[data-p="c"] .mascot-say {
     background: #c8102e;
@@ -100,25 +97,67 @@
   .mascot-say i[data-on] {
     opacity: 1;
   }
-  .mascot-voice {
-    position: absolute;
-    right: 6px;
-    top: 6px;
-    display: grid;
-    place-items: center;
-    width: 44px;
-    height: 44px;
-    border-radius: 50%;
-    color: #1f2329;
-    background: #ffffffd9;
+  .mascot-sound-title {
+    margin: 18px 0 8px;
+    font-size: 15px;
+    font-weight: 600;
   }
-  .mascot-voice[aria-pressed="true"] {
-    background: #1f2329;
+  /* In an emergency, on any page: a small card under the page's title. */
+  .mascot-urgent {
+    position: fixed;
+    top: calc(64px + env(safe-area-inset-top, 0px));
+    right: 12px;
+    z-index: 70;
+    width: min(320px, calc(100vw - 24px));
+    padding: 8px;
+    border: 2px solid var(--red);
+    border-radius: 24px;
+    background: var(--bg);
+    box-shadow: 0 10px 30px #1f232940;
+    animation: mascot-come 420ms var(--ease-out);
+  }
+  @media (min-width: 1024px) {
+    .mascot-urgent {
+      top: 84px;
+      right: 24px;
+    }
+  }
+  @keyframes mascot-come {
+    from {
+      transform: translateY(-24px) scale(0.96);
+      opacity: 0;
+    }
+  }
+  .mascot-urgent-do {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    margin-top: 8px;
+  }
+  .mascot-urgent-do > * {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-height: 44px;
+    border-radius: 14px;
+    background: var(--soft);
+    color: var(--ink);
+    font-size: 15px;
+    font-weight: 600;
+  }
+  .mascot-urgent-do > a {
+    background: #c8102e;
     color: #fff;
   }
-  .mascot-voice .ic {
-    width: 21px;
-    height: 21px;
+  .mascot-urgent-do .ic {
+    width: 18px;
+    height: 18px;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .mascot-urgent {
+      animation: none;
+    }
   }
 
   /* scenery */

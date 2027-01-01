@@ -2007,13 +2007,13 @@
   }
 }
 
-/* Full-screen pages (day, programme, form, trip): no bottom bar on the phone. */
+/* Forms and the letter: no bottom bar on the phone. Every other page has it (owner, 1 Jan 2027). */
 @layer components {
   @media (max-width: 1023.98px) {
-    .is-full {
+    .with-nav:has(.main-nav[data-away]) {
       --bh: 0px;
     }
-    .is-full .main-nav {
+    .main-nav[data-away] {
       display: none;
     }
   }

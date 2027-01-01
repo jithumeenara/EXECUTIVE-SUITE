@@ -1,11 +1,11 @@
 "use client";
 
-import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import type { Rig } from "./rig";
-import { Icon } from "@/components/ui/icons";
 import type { MascotView } from "@/lib/mascot";
 import { AWAY_MS, newFrom, turnOf } from "@/lib/mascot-turns";
+import { voice } from "./voice";
 import "@/app/mascot.css";
 
 /** One word after another, while the mouth moves. */
@@ -21,20 +21,6 @@ const PHASES = ["a", "b", "c"] as const;
 /** Longer than this: smaller letters, so that the face stays free. */
 const LONG = 40;
 
-const VOICE_KEY = "es.mascot.voice";
-const voice = {
-  subscribe(changed: () => void) {
-    window.addEventListener("es-mascot-voice", changed);
-    return () => window.removeEventListener("es-mascot-voice", changed);
-  },
-  on() {
-    try {
-      return localStorage.getItem(VOICE_KEY) === "1";
-    } catch {
-      return false;
-    }
-  },
-};
 /** The recording has to start within this, or the words go on without it. */
 const START_MS = 1500;
 
@@ -43,8 +29,13 @@ const START_MS = 1500;
  * moves, talks word by word, follows the finger with its eyes and answers a tap. The drawing comes
  * after the page, and everything rests while it is not seen.
  */
-export function MascotStage({ view, names }: { view: MascotView; /** From the server: no other login's browser has them. */ names: { name: string; voice: string } }) {
+export function MascotStage({ view, name, ask }: { view: MascotView; /** From the server: no other login's browser has it. */ name: string; /** How to hear how things stand now, where it is not part of the page. */ ask?: () => void }) {
   const router = useRouter();
+  const asks = useRef(ask);
+  useEffect(() => {
+    asks.current = ask;
+  }, [ask]);
+  const refresh = useCallback(() => (asks.current ? asks.current() : router.refresh()), [router]);
   const box = useRef<HTMLDivElement>(null);
   const art = useRef<HTMLSpanElement>(null);
   const rig = useRef<Rig | null>(null);
@@ -71,6 +62,13 @@ export function MascotStage({ view, names }: { view: MascotView; /** From the se
     setAnswer(null);
     setRound((r) => r + 1);
   };
+
+  // Switched on meanwhile: it tells the day from its first line.
+  const [heard, setHeard] = useState(aloud);
+  if (heard !== aloud) {
+    setHeard(aloud);
+    if (aloud) again(0);
+  }
 
   const { scene, dark, hurry, km } = view;
   const turn = turnOf(step, view.main, view.lines.length, scene === "late");
@@ -146,7 +144,7 @@ export function MascotStage({ view, names }: { view: MascotView; /** From the se
           setAnswer(null);
           setQuiet(true);
           setOld(shown.current);
-          router.refresh();
+          refresh();
         }
         gone.current = null;
       }
@@ -165,7 +163,7 @@ export function MascotStage({ view, names }: { view: MascotView; /** From the se
       // Another page of the app: this one is kept, and comes back as it was.
       gone.current ??= Date.now();
     };
-  }, [router]);
+  }, [refresh]);
 
   // The body goes with what is said. A joke somebody tapped for is told laughing.
   const phase = scene === "late" ? (quiet ? PHASES[0] : PHASES[turn.line % PHASES.length]) : undefined;
@@ -283,9 +281,9 @@ export function MascotStage({ view, names }: { view: MascotView; /** From the se
   }, [view]);
   useEffect(() => {
     if (!seen) return;
-    const timer = setTimeout(() => router.refresh(), Math.max(1000, view.wait - Math.max(performance.now() - came.current.up, Date.now() - came.current.day) + 1000));
+    const timer = setTimeout(() => refresh(), Math.max(1000, view.wait - Math.max(performance.now() - came.current.up, Date.now() - came.current.day) + 1000));
     return () => clearTimeout(timer);
-  }, [view, seen, router]);
+  }, [view, seen, refresh]);
 
   // Its eyes follow the finger or the mouse.
   useEffect(() => {
@@ -322,27 +320,14 @@ export function MascotStage({ view, names }: { view: MascotView; /** From the se
     setAnswer({ n: taps.current, text: say, clip: view.tapClips[at] ?? null });
     rig.current?.hop();
   };
-  const switchVoice = () => {
-    try {
-      localStorage.setItem(VOICE_KEY, aloud ? "0" : "1");
-    } catch {
-      /* Private mode: nothing is kept. */
-    }
-    // Switched on: it tells the day from its first line, so that somebody hears it at once.
-    if (!aloud) {
-      said.current.clear();
-      again(0);
-    }
-    window.dispatchEvent(new Event("es-mascot-voice"));
-  };
-
   return (
     <div ref={box} className="mascot" data-scene={scene} data-rest={seen ? undefined : ""} data-quiet={speaks ? undefined : ""} data-talk={talking && speaks ? "" : undefined} data-p={phase}>
       <span ref={art} className="mascot-art" aria-hidden="true" dangerouslySetInnerHTML={drawing} />
       {/* Read once and whole by a screen reader; the bubble below is the same, bit by bit. */}
       <p className="sr-only">{view.lines.join(" ")}</p>
-      {view.taps.length ? <button type="button" className="mascot-tap" aria-label={names.name} onClick={tap} /> : null}
-      {text && speaks ? (
+      {view.taps.length ? <button type="button" className="mascot-tap" aria-label={name} onClick={tap} /> : null}
+      {/* On its card in an emergency the words stay: a short look has to be enough. */}
+      {text && (speaks || ask) ? (
         <span key={key} className="mascot-say" data-long={text.length > LONG ? "" : undefined} aria-hidden="true">
           {parts.map((w, i) => (
             <Fragment key={i}>
@@ -351,11 +336,6 @@ export function MascotStage({ view, names }: { view: MascotView; /** From the se
             </Fragment>
           ))}
         </span>
-      ) : null}
-      {canSpeak ? (
-        <button type="button" className="mascot-voice" aria-pressed={aloud} aria-label={names.voice} onClick={switchVoice}>
-          <Icon name={aloud ? "sound" : "soundOff"} />
-        </button>
       ) : null}
     </div>
   );

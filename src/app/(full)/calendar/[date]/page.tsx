@@ -17,6 +17,7 @@ import { prisma } from "@/lib/db";
 import { DelhiContact } from "@/components/delhi-contact";
 import { ParliamentMark, SessionEdit, SittingAdd } from "@/components/sitting";
 import { SpotIcon } from "@/components/where-now";
+import { BackLink } from "@/components/ui/back-link";
 import { Icon } from "@/components/ui/icons";
 import { Timeline, TimelineItem } from "@/components/ui/timeline";
 import { getDictionary, getLocale } from "@/i18n/server";
@@ -67,9 +68,7 @@ export default signedIn(async function DayPage({ params, user }: PageProps<"/cal
     <>
       <header className="page-head day-head">
         <div className="head-row">
-          <Link href={`/calendar?m=${monthOf(date)}&d=${date}`} className="head-btn head-back press" aria-label={w.toCalendar}>
-            <Icon name="back" />
-          </Link>
+          <BackLink href={`/calendar?m=${monthOf(date)}&d=${date}`} label={w.toCalendar} />
           <Link href={`/calendar/${addDaysKey(date, -1)}`} className="head-btn press" aria-label={w.prevDay} data-swipe-prev>
             <Icon name="prev" />
           </Link>

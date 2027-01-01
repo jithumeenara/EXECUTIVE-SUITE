@@ -5,10 +5,11 @@ import { Icon } from "@/components/ui/icons";
 import { ListBox, ListRow } from "@/components/ui/list-box";
 import { BackLink, Note, PageBody, PageHeader, SectionTitle } from "@/components/ui/page";
 import { dmy, fmt } from "@/i18n/format";
-import { getDictionary } from "@/i18n/server";
+import { getDictionary, getLocale } from "@/i18n/server";
 import type { CurrentUser } from "@/lib/authz";
 import { ALERT_KEYS } from "@/lib/alerts";
 import { prisma } from "@/lib/db";
+import { clipOf } from "@/lib/mascot-voice";
 import { may } from "@/lib/roles";
 import { fyOf, rupees } from "@/lib/fund-sums";
 import { houseOf } from "@/lib/term";
@@ -147,7 +148,7 @@ export default signedIn(async function SettingsPage({ user, searchParams }: Page
         {mascot.may ? (
           <>
             <SectionTitle>{t.mascot.set}</SectionTitle>
-            <MascotPicker on={mascot.on} words={{ set: t.mascot.set, on: t.mascot.on, off: t.mascot.off }} />
+            <MascotPicker on={mascot.on} sample={clipOf(t.mascotSay, t.mascotSay.taps.office[0]!, await getLocale(), "")} words={{ set: t.mascot.set, on: t.mascot.on, off: t.mascot.off, sound: t.mascot.sound, soundOn: t.mascot.soundOn, soundOff: t.mascot.soundOff, soundNote: t.mascot.soundNote, soundLost: t.mascot.soundLost }} />
             <Note>{t.mascot.note}</Note>
           </>
         ) : null}
